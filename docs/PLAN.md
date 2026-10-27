@@ -5,7 +5,7 @@
 - One app. It holds its own Linux userland. It needs no other app and no bridge to Termux.
 - The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
 - Backend: a native userland with our own package name, plus proot for extra tools.
-  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, tmux, nodejs, git, ripgrep, glibc and glibc-runner.
+  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, fish, tmux, nodejs, git, ripgrep, glibc and glibc-runner.
   - The agents run in the native core, at native speed. Claude Code runs through glibc-runner, as in Termux now.
   - Termux packages have the `com.termux` path built in, so the core packages need our own small apt repo.
   - Optional: `proot` with a Debian arm64 rootfs, for tools that are not in the core. It uses normal `apt` and is slower.
@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | `claude` | Claude Code | The user's own Claude login |
 | `claude-go` | Claude Code with OpenCode Go as the model provider | OpenCode Go key |
-| `shell` | bash | none |
+| `shell` | fish (the user can pick bash) | none |
 
 - `claude-go` uses its own `CLAUDE_CONFIG_DIR`. The Claude login and settings of the `claude` window stay separate.
 - Go serves Qwen 3.8, MiniMax M3 and Claude Haiku 5.5 on its Anthropic route. Claude Code uses these with no proxy.
