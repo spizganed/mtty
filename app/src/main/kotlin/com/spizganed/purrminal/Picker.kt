@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -169,13 +170,43 @@ class HiddenModels(private val prefs: SharedPreferences) {
     }
 }
 
-/** Settings: a checkmark on each model that shows in the model sheet. */
+/**
+ * Settings: the skills of each harness with a switch, then a checkmark on each model that shows in the model sheet.
+ * A skill switch writes the harness settings; Claude Code reads them for the next prompt.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsSheet(models: Map<String, Models>, hidden: Map<String, Set<String>>, onToggle: (String, String) -> Unit, onDismiss: () -> Unit) {
+fun SettingsSheet(
+    skills: Map<String, List<Skill>>,
+    onSkill: (String, String, Boolean) -> Unit,
+    models: Map<String, Models>,
+    hidden: Map<String, Set<String>>,
+    onToggle: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
             Text("Settings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            skills.filterValues { it.isNotEmpty() }.forEach { (harness, list) ->
+                Spacer(Modifier.height(20.dp))
+                Text("Skills · $harness", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                list.forEach { skill ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
+                            .clickable { onSkill(harness, skill.name, !skill.on) }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(skill.name, color = MaterialTheme.colorScheme.onSurface)
+                            Text(skill.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                        Switch(skill.on, { onSkill(harness, skill.name, it) })
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Text("Models", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(4.dp))
             Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->

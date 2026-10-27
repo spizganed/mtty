@@ -387,6 +387,49 @@ function commands(cwd) {
   return list;
 }
 
+// Skills of one harness: the folders in its config dir, and `skillOverrides` in its settings.json.
+const skillsDir = harness => join(CONFIG_DIR(harness), 'skills');
+
+function skills(harness) {
+  if (!isClaude(harness)) return [];
+  const off = readJson(join(CONFIG_DIR(harness), 'settings.json')).skillOverrides || {};
+  return safeList(skillsDir(harness))
+    .filter(name => existsSync(join(skillsDir(harness), name, 'SKILL.md')))
+    .sort()
+    .map(name => ({ name, description: described(join(skillsDir(harness), name, 'SKILL.md')), on: off[name] !== 'off' }));
+}
+
+function setSkill(harness, name, on) {
+  if (!skills(harness).some(s => s.name === name)) throw new Error(`no skill ${name}`);
+  const path = join(CONFIG_DIR(harness), 'settings.json');
+  const settings = readJson(path);
+  const overrides = { ...settings.skillOverrides };
+  if (on) delete overrides[name]; else overrides[name] = 'off';
+  settings.skillOverrides = overrides;
+  writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+}
+
+// A skill added, removed or switched in any harness reaches every open app.
+function watchSkills() {
+  const dirs = new Map();
+  for (const h of Object.keys(HARNESS).filter(isClaude)) {
+    const d = CONFIG_DIR(h);
+    dirs.set(d, [...(dirs.get(d) || []), h]);
+  }
+  for (const [dir, harnesses] of dirs) {
+    let timer = null;
+    const push = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        for (const h of harnesses) for (const reply of clients) reply({ t: 'skills', harness: h, list: skills(h) });
+      }, 300);
+    };
+    for (const d of [dir, join(dir, 'skills')]) {
+      try { watch(d, (_e, f) => { if (d !== dir || f === 'settings.json') push(); }); } catch {} // no folder yet
+    }
+  }
+}
+
 function safeList(dir) {
   try { return readdirSync(dir); } catch { return []; }
 }
@@ -545,6 +588,8 @@ function serve(key) {
         try { reply({ t: 'image', src: m.src, ...(await image(m.src, images, session)) }); }
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
       },
+      skills: m => reply({ t: 'skills', harness: m.harness, list: skills(m.harness) }),
+      skill: m => setSkill(m.harness, m.name, !!m.on), // the folder watch sends the new list
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),
       effort: m => {
@@ -573,4 +618,5 @@ function serve(key) {
 
 await setup();
 watchProjects();
+watchSkills();
 serve(token());

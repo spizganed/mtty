@@ -71,6 +71,9 @@ data class Model(val id: String, val name: String)
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean)
 
+/** A skill of one harness. [on] is false when the harness settings switch it off. */
+data class Skill(val name: String, val description: String, val on: Boolean)
+
 /** A slash command for the chat box hints. */
 data class Command(val name: String, val description: String)
 
@@ -108,6 +111,8 @@ class Agentd(private val url: String) {
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
     val commands = MutableStateFlow<List<Command>>(emptyList())
+    /** Skills by harness name. agentd sends a new list when a skill folder or setting changes. */
+    val skills = MutableStateFlow<Map<String, List<Skill>>>(emptyMap())
     /** Images by source. An entry exists once the UI asks for the image. */
     val images = mutableStateMapOf<String, Pic>()
 
@@ -243,6 +248,12 @@ class Agentd(private val url: String) {
                 val list = m.getJSONArray("list")
                 commands.value = (0 until list.length()).map {
                     list.getJSONObject(it).let { o -> Command(o.getString("name"), o.optString("description")) }
+                }
+            }
+            "skills" -> {
+                val list = m.getJSONArray("list")
+                skills.value += m.getString("harness") to (0 until list.length()).map {
+                    list.getJSONObject(it).let { o -> Skill(o.getString("name"), o.optString("description"), o.getBoolean("on")) }
                 }
             }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))

@@ -21,6 +21,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
+| `skills` | `harness` | Replies `skills` |
+| `skill` | `harness`, `name`, `on` | Sets `skillOverrides.<name>` to `off`, or removes it, in the harness settings.json. Every app gets the new `skills` |
 | `commands` | | Replies `commands`: the slash commands for the chat box hints |
 | `image` | `src` | Replies `image`. `src` is a transcript image (`tx:<id>`) or an image file, relative to the session folder |
 | `model` | `model` | Sends `/model <model>`. Claude Code also saves it as the default for new sessions |
@@ -47,6 +49,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `trashed` | `name`, `to` |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort }` from the status line JSON, or null |
+| `skills` | `harness`; `list`: `{ name, description, on }`, from `<config dir>/skills`. Sent again when a skill folder or the settings change |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
 | `models` | `harness`; `list`: `{ id, name }`; `efforts`; `ready`: false while the harness has no login |

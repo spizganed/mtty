@@ -224,6 +224,7 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
     var settingsOpen by remember { mutableStateOf(false) }
     val hidden by hiddenModels.map.collectAsState()
     val commands by agentd.commands.collectAsState()
+    val skills by agentd.skills.collectAsState()
     // A window with no transcript (the shell) has only the terminal.
     val terminal = terminalWanted || !chatAvailable
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -274,7 +275,10 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
                 newSession = true
                 scope.launch { drawer.close() }
             }, onKill = { agentd.send("kill", "session" to it) }, onSettings = {
-                agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
+                agentd.harness.value.forEach { h ->
+                    agentd.send("models", "harness" to h)
+                    agentd.send("skills", "harness" to h)
+                }
                 settingsOpen = true
                 scope.launch { drawer.close() }
             }, onForget = onForget)
@@ -351,7 +355,13 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
             onDismiss = { modelOpen = false },
         )
     }
-    if (settingsOpen) SettingsSheet(models, hidden, hiddenModels::toggle) { settingsOpen = false }
+    if (settingsOpen) SettingsSheet(
+        skills,
+        onSkill = { h, name, on -> agentd.send("skill", "harness" to h, "name" to name, "on" to on) },
+        models,
+        hidden,
+        hiddenModels::toggle,
+    ) { settingsOpen = false }
     if (goKeyOpen) GoKeySheet(onSave = {
         agentd.send("go-key", "key" to it)
         agentd.send("window", "harness" to "opencodeGO")
