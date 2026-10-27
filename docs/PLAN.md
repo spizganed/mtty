@@ -32,6 +32,20 @@ Test app: `tools/prootrunner`. Results:
 - Installed: node v26.12.1, npm 12.2.1, git 2.56.0, curl 8.23.0.
 - Claude Code 2.1.311 installs with `curl -fsSL https://claude.ai/install.sh | bash` in 34 s and runs with Arch's glibc, with no glibc-runner.
 - Speed, proot (Arch) against native Termux: 200 process starts 8165 against 7404 ms (1.1x); node start ×5 719 against 1202 ms (faster); 2 s compute equal; `git status` ×3 1838 against 170 ms (10.8x); `find` 572 against 81 ms (7.1x); `claude --version` ×2 241 against 343 ms (faster). Only file-heavy work is slow.
+- HTTPS inside Arch after the update: `cadir` has 354 CA files, `curl https://github.com` returns 200, `git ls-remote` to GitHub works.
+- Speed with the proot options (`rt/run6.sh`, mean of 2 rounds, ms):
+
+  | Task | `-L`, seccomp | no `-L`, seccomp | `-L`, no seccomp | no `-L`, no seccomp | Termux |
+  | --- | --- | --- | --- | --- | --- |
+  | 200 process starts | 8775 | 8756 | 14101 | 14165 | 7404 |
+  | node start ×5 | 739 | 755 | 1502 | 1514 | 1202 |
+  | `git status` ×3 | 1754 | 1658 | 1987 | 1983 | 170 |
+  | `find` | 636 | 597 | 897 | 878 | 81 |
+  | `claude --version` ×2 | 231 | 232 | 556 | 535 | 343 |
+
+  Termux's proot uses seccomp by default (`PROOT_NO_SECCOMP=1` turns it off). Keep it on: process starts are 1.6 times faster with it.
+  `-L` costs about 6% on file work. Keep it for Debian and Ubuntu (proot-distro uses it for dpkg). Arch can run without it.
+  No option fixes the file-heavy slowdown: `git status` stays 10 times slower. Each path system call stops in proot. Next try: fewer `lstat` calls in git (`core.untrackedCache`, `core.fsmonitor`).
 
 Setup notes from the test:
 - Pick the fastest mirror with a 1 MB test of a few mirrors; use the same order in pacman's `mirrorlist`. Resume broken downloads with HTTP Range.

@@ -13,3 +13,4 @@ The script gets `NLD` (the native lib folder with proot) and `FILES` (the app fi
 
 `rt/run3.sh`: pacman setup and nodejs, npm, git, with signatures off. `rt/run4.sh`: Claude Code and the speed test (`rt/bench-tasks.sh`).
 `rt/run5.sh`: a fresh unpack, the keyring, `pacman -Syu` and nodejs, npm, git, with signatures on (the proot options of proot-distro).
+`rt/run6.sh`: the HTTPS check inside Arch and the speed test with and without `-L` and seccomp.
