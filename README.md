@@ -1,4 +1,4 @@
-# Conch
+# Purrminal
 
 One Android app: a built-in Linux userland and a GUI for terminal coding agents.
 You see the live agent terminal. Under it, a native chat box sends text and files.

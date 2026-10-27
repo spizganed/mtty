@@ -4,9 +4,12 @@
 
 - One app. It holds its own Linux userland. It needs no other app and no bridge to Termux.
 - The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
-- Backend choice (step 0 decides):
-  - **A. Termux fork with its own package name.** Native speed. Needs its own bootstrap and its own package repo, because Termux packages have the `com.termux` path built in. targetSdk 28, so GitHub or F-Droid only.
-  - **B. proot with a Debian arm64 rootfs.** `proot` ships in `jniLibs`; the rootfs downloads on first start. Normal `apt` and the official Claude Code linux-arm64 build work with no rebuild. Slower system calls.
+- Backend: `proot` with a Debian arm64 rootfs and normal `apt`.
+  - `proot` ships in `jniLibs`. The rootfs downloads on first start.
+  - The official Claude Code linux-arm64 build and Debian `nodejs` and `tmux` run with no rebuild.
+  - Cost: slower system calls. Step 0 measures Claude, git and node speed.
+  - Step 0 also proves the proot loader with a recent targetSdk.
+  - Was: a Termux fork with its own package name. Is: dropped, because it needs its own package repo.
 - `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
 - The UI talks to `agentd` over a pipe or a loopback socket inside the app.
 - The built-in terminal tab can run `tmux attach -t <project>` and show the same session.
@@ -36,7 +39,7 @@
 
 ## Milestones
 
-1. **Step 0:** check node-pty in Termux, the tmux paste path, the transcript path, and the Go setup for `claude-go`.
+1. **Step 0:** check proot with a recent targetSdk, node-pty in the rootfs, the tmux paste path, the transcript path, and the Go setup for `claude-go`.
 2. **Prototype:** `agentd` with tmux, the byte stream, send, capture and upload. App with Term, keys row, composer, harness chips, copy screen, attach from the file picker, and an "open Termux" button.
 3. Files screen with the viewer.
 4. Reader and bars.
