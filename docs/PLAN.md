@@ -47,10 +47,15 @@ Test app: `tools/prootrunner`. Results:
   `-L` costs about 6% on file work. Keep it for Debian and Ubuntu (proot-distro uses it for dpkg). Arch can run without it.
   No option fixes the file-heavy slowdown: `git status` stays 10 times slower. Each path system call stops in proot. Next try: fewer `lstat` calls in git (`core.untrackedCache`, `core.fsmonitor`).
 
-Setup notes from the test:
-- Pick the fastest mirror with a 1 MB test of a few mirrors; use the same order in pacman's `mirrorlist`. Resume broken downloads with HTTP Range.
-- Check the tarball's GPG signature (`.sig`), not only the MD5.
-- Look for a smaller official image: the tarball holds a kernel and firmware that proot does not use.
+Downloads and images (`rt/run7.sh`, `rt/fetch7.txt`, `Run.kt`, `Pgp.kt`):
+- Mirror choice: a 1 MB Range request to each Arch Linux ARM mirror; the fastest wins. From the phone, `de4` won (3.3 MB/s in the test) and then gave about 12 MB/s: 790 MB in about 60 s. The 1 MB test shows less than the real speed (TCP slow start), but the order is right. `os.archlinuxarm.org` sent the phone to Florida (0.5 to 0.9 MB/s in the test). Some mirrors in the old `mirrorlist` give 404 or no answer.
+- Resume: the download goes to `name.part`; a restart sends `Range: bytes=N-` and appends on 206. Test: app stopped at 339 MB, the download went on from there.
+- Signatures: `Pgp.kt` checks a detached OpenPGP v4 RSA signature (SHA-256 or SHA-512, binary or ASCII armor) with `java.security`, with no gpg and no library. The app ships the signing keys in assets: Arch Linux ARM Build System `68B3537F39A313B3E574D06777193F152BDBE6A6`, Ubuntu CD Image Automatic Signing Key (2012) `843938DF228D22F7B3742BC0D94AA3F0EFE21092`. Both keys come from keyserver.ubuntu.com, not from the images. Arch tarball: good in 1.8 s. A `SHA256SUMS` with 1 changed byte: BAD, and the run stops.
+- Android's toybox `sha256sum -c` does not check stdin: it returns 0 for a wrong hash. Compare the hash directly (in the app: in Kotlin).
+- Arch Linux ARM: no official image is smaller than the 790 MB tarball. The kernel and firmware are 1317 MB of the 2015 MB unpacked. `tar --exclude ./boot --exclude ./usr/lib/firmware --exclude ./usr/lib/modules` gives 765 MB on disk, but the unpack is not faster (374 s): gzip is the slow part. Our own image (no kernel, no firmware, zstd) can be about 200 MB, but it needs a build job, our own signing key and hosting. Do it before the public release. An old image is good: `pacman -Syu` updates it at the first start.
+- Ubuntu: the official Ubuntu Base tarball, 26.04.1 LTS, 35 MB, from cdimage.ubuntu.com over HTTPS. Check the signature of `SHA256SUMS`, then the SHA-256 of the tarball. Unpack 35 s, 120 MB. `apt-get update` and `install git` 86 s.
+- Debian: Debian's official Docker rootfs (debuerreotype, `dist-arm64v8` branch of github.com/debuerreotype/docker-debian-artifacts, `trixie/oci/blobs/rootfs.tar.gz`), 13 trixie, 50 MB over HTTPS. It has no signature of its own. Unpack 30 s, 149 MB. `apt-get update` and `install git` 101 s.
+- apt runs as root under proot `-0` with no extra settings. HTTPS to GitHub works in both.
 
 ## First start
 
