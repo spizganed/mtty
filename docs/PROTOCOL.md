@@ -20,6 +20,9 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
+| `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
+| `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
+| `project-trash` | `name` | Moves the folder to `~/.local/share/purrminal/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
 
@@ -34,6 +37,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `uploaded` | `path`, relative to the session folder |
 | `detached` | `session` |
 | `killed` | `session` |
+| `projects` | `list`: `{ name, path, git, modified }` |
+| `trashed` | `name`, `to` |
 | `error` | `error`, `id` |
 
 A session is `{ name, path, window, title, busy, attached }`.

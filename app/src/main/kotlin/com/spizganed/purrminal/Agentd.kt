@@ -21,11 +21,14 @@ data class Session(
     val busy: Boolean,
 )
 
+data class Project(val name: String, val path: String, val git: Boolean)
+
 /** One message from agentd that the UI shows once: a capture, an upload path or an error. */
 sealed interface Event {
     data class Captured(val text: String) : Event
     data class Uploaded(val path: String) : Event
     data class Failed(val error: String) : Event
+    data class Trashed(val name: String, val to: String) : Event
 }
 
 /**
@@ -35,6 +38,7 @@ sealed interface Event {
 class Agentd(private val url: String) {
     val connected = MutableStateFlow(false)
     val sessions = MutableStateFlow<List<Session>>(emptyList())
+    val projects = MutableStateFlow<List<Project>>(emptyList())
     val harness = MutableStateFlow(listOf("claude", "claude-go", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
@@ -111,6 +115,14 @@ class Agentd(private val url: String) {
                 attach(m.getString("session"))
             }
             "killed", "detached" -> send("list")
+            "projects" -> {
+                val list = m.getJSONArray("list")
+                projects.value = (0 until list.length()).map {
+                    val o = list.getJSONObject(it)
+                    Project(o.getString("name"), o.getString("path"), o.getBoolean("git"))
+                }
+            }
+            "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "capture" -> events.tryEmit(Event.Captured(m.getString("text")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))

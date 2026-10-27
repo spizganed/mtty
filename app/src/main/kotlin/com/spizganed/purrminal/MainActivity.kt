@@ -53,8 +53,10 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -225,6 +227,7 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
                 is Event.Captured -> capture = e.text
                 is Event.Uploaded -> attachments.add(e.path)
                 is Event.Failed -> snackbar.showSnackbar(e.error)
+                is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
             }
         }
     }
@@ -549,31 +552,82 @@ private fun CopySheet(text: String, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * New session: pick a project folder in ~/projects and a harness. "+" makes a folder.
+ * The trash icon moves a folder to agentd's trash, after a confirm step.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
     val harness by agentd.harness.collectAsState()
-    var folder by remember { mutableStateOf("") }
+    val projects by agentd.projects.collectAsState()
     var pick by remember { mutableStateOf(harness.firstOrNull() ?: "claude") }
+    var creating by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var trash by remember { mutableStateOf<Project?>(null) }
+    LaunchedEffect(Unit) { agentd.send("projects") }
+
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("New session", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                folder, { folder = it }, Modifier.fillMaxWidth(),
-                label = { Text("Folder") }, placeholder = { Text("~/projects/misa") }, singleLine = true,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Projects", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                IconButton({ creating = !creating }) {
+                    Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 harness.forEach { h -> Chip(h, h == pick) { pick = h } }
             }
-            Spacer(Modifier.height(16.dp))
-            Button({
-                val home = "/data/data/com.termux/files/home"
-                val dir = folder.trim().replaceFirst(Regex("^~"), home)
-                agentd.send("new", "cwd" to dir.ifEmpty { null }, "harness" to pick)
-                onDismiss()
-            }, Modifier.fillMaxWidth()) { Text("Start") }
+            AnimatedVisibility(creating) {
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("Project name") }, singleLine = true)
+                    Spacer(Modifier.width(8.dp))
+                    Button({
+                        agentd.send("project-new", "name" to name)
+                        name = ""
+                        creating = false
+                    }, enabled = name.isNotEmpty()) { Text("Create") }
+                }
+            }
+            if (projects.isEmpty()) {
+                Text("No projects in ~/projects yet. Tap + to make one.", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(projects, key = { it.name }) { p ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                agentd.send("new", "cwd" to p.path, "harness" to pick)
+                                onDismiss()
+                            }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            Text(if (p.git) "git" else "folder", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                        IconButton({ trash = p }) {
+                            Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    trash?.let { p ->
+        AlertDialog(
+            onDismissRequest = { trash = null },
+            title = { Text("Move ${p.name} to trash?") },
+            text = { Text("The folder moves to ~/.local/share/purrminal/trash. Nothing is deleted. You can move it back from there.") },
+            confirmButton = {
+                TextButton({
+                    agentd.send("project-trash", "name" to p.name)
+                    trash = null
+                }) { Text("Move to trash", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ trash = null }) { Text("Cancel") } },
+        )
     }
 }

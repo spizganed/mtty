@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -16,6 +16,9 @@ const CONF = join(HOME, '.config', 'purrminal');
 const PORT = Number(process.env.PURRMINAL_PORT || 8765);
 const SOCK = 'purrminal'; // own tmux server: `tmux -L purrminal attach` from a shell
 const MAX_UPLOAD = 20 * 1024 * 1024;
+const PROJECTS = join(HOME, 'projects');
+const TRASH = join(HOME, '.local', 'share', 'purrminal', 'trash');
+const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
 const HARNESS = {
@@ -116,6 +119,32 @@ async function upload(session, name, b64) {
   return `.attach/${file}`;
 }
 
+function projects() {
+  mkdirSync(PROJECTS, { recursive: true });
+  return readdirSync(PROJECTS, { withFileTypes: true })
+    .filter(d => d.isDirectory() && !d.name.startsWith('.'))
+    .map(d => {
+      const path = join(PROJECTS, d.name);
+      return { name: d.name, path, git: existsSync(join(path, '.git')), modified: statSync(path).mtimeMs };
+    })
+    .sort((a, b) => b.modified - a.modified);
+}
+
+function projectPath(name) {
+  if (!PROJECT_NAME.test(name || '')) throw new Error('A project name uses letters, digits, ".", "_" and "-" only');
+  return join(PROJECTS, name);
+}
+
+// Trash moves the folder out of ~/projects. Nothing is deleted.
+function trashProject(name) {
+  const path = projectPath(name);
+  if (!existsSync(path)) throw new Error(`no project ${name}`);
+  mkdirSync(TRASH, { recursive: true });
+  const to = join(TRASH, `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  renameSync(path, to);
+  return to;
+}
+
 function serve(key) {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: PORT });
   wss.on('connection', (ws, req) => {
@@ -157,6 +186,18 @@ function serve(key) {
         text: (await tmux('capture-pane', '-p', '-J', '-S', `-${m.lines || 2000}`, '-t', m.session || session)).trimEnd(),
       }),
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
+      projects: () => reply({ t: 'projects', list: projects() }),
+      'project-new': m => {
+        const path = projectPath(m.name);
+        if (existsSync(path)) throw new Error(`${m.name} exists already`);
+        mkdirSync(path);
+        reply({ t: 'projects', list: projects() });
+      },
+      'project-trash': m => {
+        const to = trashProject(m.name);
+        reply({ t: 'trashed', name: m.name, to });
+        reply({ t: 'projects', list: projects() });
+      },
       kill: async m => { await tmux('kill-session', '-t', m.session); reply({ t: 'killed', session: m.session }); },
     };
 
