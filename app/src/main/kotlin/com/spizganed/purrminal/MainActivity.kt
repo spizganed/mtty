@@ -1,0 +1,579 @@
+package com.spizganed.purrminal
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.view.HapticFeedbackConstants
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.launch
+
+/** OLED black with one accent. */
+private val Colors = darkColorScheme(
+    background = Color.Black,
+    surface = Color(0xFF0E0E0E),
+    surfaceVariant = Color(0xFF1A1A1A),
+    surfaceContainerLow = Color(0xFF0E0E0E),
+    primary = Color(0xFFC3A6FF),
+    onPrimary = Color.Black,
+    onSurface = Color(0xFFE6E6E6),
+    onSurfaceVariant = Color(0xFF9A9A9A),
+    outline = Color(0xFF2A2A2A),
+    error = Color(0xFFFF6B6B),
+)
+
+/** Shared motion. Press 100 ms, small change 180 ms. */
+private object Motion {
+    const val PRESS = 100
+    const val SMALL = 180
+}
+
+private const val AGENTD_URL = "ws://127.0.0.1:8765"
+
+class MainActivity : ComponentActivity() {
+    private val agentd = Agentd(AGENTD_URL)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val prefs = getSharedPreferences("purrminal", MODE_PRIVATE)
+        val term = Term(this, agentd)
+        setContent {
+            MaterialTheme(colorScheme = Colors) {
+                var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    if (token.isEmpty()) {
+                        TokenScreen { t ->
+                            prefs.edit().putString("token", t).apply()
+                            token = t
+                        }
+                    } else {
+                        LaunchedEffect(token) { agentd.open(token) }
+                        Main(agentd, term) {
+                            agentd.close()
+                            prefs.edit().remove("token").apply()
+                            token = ""
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        agentd.close()
+        super.onDestroy()
+    }
+}
+
+/** Dev only: the token comes from agentd in Termux. The bundled core removes this screen. */
+@Composable
+private fun TokenScreen(onDone: (String) -> Unit) {
+    val context = LocalView.current.context
+    var text by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        LogoSpot(64)
+        Spacer(Modifier.height(24.dp))
+        Text("Connect to agentd", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "In Termux, run agentd, then copy its token:\ntermux-clipboard-set < ~/.config/purrminal/token",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(text, { text = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true)
+        Spacer(Modifier.height(12.dp))
+        Row {
+            TextButton({
+                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                text = clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim() ?: ""
+            }) { Text("Paste") }
+            Spacer(Modifier.weight(1f))
+            Button({ onDone(text) }, enabled = text.length >= 16) { Text("Connect") }
+        }
+    }
+}
+
+/** The place for the black cat logo. A plain disc until the logo exists. */
+@Composable
+private fun LogoSpot(size: Int) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) { Text("🐈‍⬛", fontSize = (size / 2).sp) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
+    val connected by agentd.connected.collectAsState()
+    val sessions by agentd.sessions.collectAsState()
+    val current by agentd.current.collectAsState()
+    val wanted by agentd.wanted.collectAsState()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var capture by remember { mutableStateOf<String?>(null) }
+    var newSession by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    val attachments = remember { mutableStateListOf<String>() }
+
+    // First connect: open the first session, or ask for a new one.
+    LaunchedEffect(sessions, connected) {
+        if (connected && wanted == null && sessions.isNotEmpty()) agentd.attach(sessions.first().name)
+    }
+    // Show the wanted session. A reconnect attaches it again.
+    LaunchedEffect(wanted, connected) {
+        val name = wanted
+        if (connected && name != null) term.show(name)
+    }
+    LaunchedEffect(Unit) {
+        agentd.events.collect { e ->
+            when (e) {
+                is Event.Captured -> capture = e.text
+                is Event.Uploaded -> attachments.add(e.path)
+                is Event.Failed -> snackbar.showSnackbar(e.error)
+            }
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            SessionDrawer(sessions, wanted, onPick = {
+                agentd.attach(it)
+                scope.launch { drawer.close() }
+            }, onNew = {
+                newSession = true
+                scope.launch { drawer.close() }
+            }, onKill = { agentd.send("kill", "session" to it) }, onForget = onForget)
+        },
+    ) {
+        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
+            TopBar(
+                title = current?.title?.ifBlank { null } ?: wanted ?: "Purrminal",
+                folder = current?.path,
+                busy = current?.busy == true,
+                connected = connected,
+                onMenu = { scope.launch { drawer.open() } },
+                onCopy = { agentd.send("capture") },
+            )
+            HarnessChips(agentd, current?.window)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (wanted == null) {
+                    EmptyState(connected) { newSession = true }
+                } else {
+                    AndroidView({ term.view }, Modifier.fillMaxSize().padding(horizontal = 4.dp))
+                }
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
+            KeysRow(term)
+            Composer(
+                draft = draft,
+                onDraft = { draft = it },
+                attachments = attachments,
+                busy = current?.busy == true,
+                enabled = connected && wanted != null,
+                onUpload = { name, bytes ->
+                    agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
+                },
+                onSend = {
+                    val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
+                    if (text.isNotBlank()) agentd.send("send", "text" to text)
+                    draft = ""
+                    attachments.clear()
+                },
+                onStop = { agentd.send("stop") },
+            )
+        }
+    }
+
+    capture?.let { text -> CopySheet(text) { capture = null } }
+    if (newSession) NewSessionSheet(agentd) { newSession = false }
+}
+
+@Composable
+private fun TopBar(
+    title: String,
+    folder: String?,
+    busy: Boolean,
+    connected: Boolean,
+    onMenu: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
+        LogoSpot(28)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
+            Text(
+                if (!connected) "Not connected" else folder ?: "",
+                color = if (connected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                fontSize = 12.sp,
+            )
+        }
+        BusyDot(busy)
+        IconButton(onCopy, enabled = connected) {
+            Icon(Icons.Rounded.ContentCopy, "Copy screen", tint = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+/** A dot that pulses while the agent works. The label says the same for screen readers. */
+@Composable
+private fun BusyDot(busy: Boolean) {
+    val a by animateFloatAsState(if (busy) 1f else 0f, tween(Motion.SMALL), label = "busy")
+    Box(
+        Modifier.padding(horizontal = 8.dp).size(10.dp).scale(0.6f + 0.4f * a).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f + 0.75f * a)),
+    )
+}
+
+@Composable
+private fun HarnessChips(agentd: Agentd, window: String?) {
+    val harness by agentd.harness.collectAsState()
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        harness.forEach { h -> Chip(h, selected = h == window) { agentd.send("window", "harness" to h) } }
+    }
+}
+
+@Composable
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        tween(Motion.SMALL), label = "chip",
+    )
+    Text(
+        label,
+        Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        fontSize = 13.sp,
+    )
+}
+
+/** The keys a phone keyboard lacks. Ctrl and Alt latch for the next typed key. */
+@Composable
+private fun KeysRow(term: Term) {
+    val ctrl by term.ctrl.collectAsState()
+    val alt by term.alt.collectAsState()
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Key("Esc") { term.type(byteArrayOf(27)) }
+        Key("Tab") { term.type(byteArrayOf(9)) }
+        Key("⇧Tab") { term.type("\u001b[Z".toByteArray()) }
+        Key("Ctrl", latched = ctrl) { term.ctrl.value = !ctrl }
+        Key("Alt", latched = alt) { term.alt.value = !alt }
+        Key("/") { term.type("/".toByteArray()) }
+        Key("@") { term.type("@".toByteArray()) }
+        Key("←") { term.type("\u001b[D".toByteArray()) }
+        Key("↓") { term.type("\u001b[B".toByteArray()) }
+        Key("↑") { term.type("\u001b[A".toByteArray()) }
+        Key("→") { term.type("\u001b[C".toByteArray()) }
+    }
+}
+
+@Composable
+private fun Key(label: String, latched: Boolean = false, onClick: () -> Unit) {
+    val view = LocalView.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) 0.9f else 1f, tween(Motion.PRESS), label = "press")
+    Box(
+        Modifier.height(48.dp).width(52.dp).scale(s).clip(RoundedCornerShape(10.dp))
+            .background(if (latched) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .clickable(source, null) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (latched) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+@Composable
+private fun Composer(
+    draft: String,
+    onDraft: (String) -> Unit,
+    attachments: MutableList<String>,
+    busy: Boolean,
+    enabled: Boolean,
+    onUpload: (String, ByteArray) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val context = LocalView.current.context
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@rememberLauncherForActivityResult
+        onUpload(name, bytes)
+    }
+    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+        AnimatedVisibility(attachments.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                attachments.toList().forEach { path ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(path.substringAfterLast('/'), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 1)
+                        IconButton({ attachments.remove(path) }, Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Close, "Remove ${path.substringAfterLast('/')}", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            IconButton({ pick.launch(arrayOf("*/*")) }, enabled = enabled) {
+                Icon(Icons.Rounded.Add, "Attach a file", tint = MaterialTheme.colorScheme.onSurface)
+            }
+            BasicTextField(
+                draft,
+                onDraft,
+                Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp).padding(vertical = 14.dp),
+                enabled = enabled,
+                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { inner ->
+                    if (draft.isEmpty()) Text("Message", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                    inner()
+                },
+            )
+            AnimatedContent(
+                busy,
+                transitionSpec = {
+                    (fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f)) togetherWith
+                        (fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f))
+                },
+                label = "send-stop",
+            ) { running ->
+                if (running) {
+                    IconButton(onStop, enabled = enabled) {
+                        Icon(Icons.Rounded.Stop, "Stop (Esc)", tint = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    IconButton(onSend, enabled = enabled && (draft.isNotBlank() || attachments.isNotEmpty())) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, "Send", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(connected: Boolean, onNew: () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        LogoSpot(96)
+        Spacer(Modifier.height(16.dp))
+        Text(if (connected) "No session yet" else "Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Button(onNew, enabled = connected) { Text("New session") }
+    }
+}
+
+@Composable
+private fun SessionDrawer(
+    sessions: List<Session>,
+    selected: String?,
+    onPick: (String) -> Unit,
+    onNew: () -> Unit,
+    onKill: (String) -> Unit,
+    onForget: () -> Unit,
+) {
+    ModalDrawerSheet(drawerContainerColor = Color.Black) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            LogoSpot(36)
+            Spacer(Modifier.width(12.dp))
+            Text("Sessions", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+        LazyColumn(Modifier.weight(1f)) {
+            items(sessions, key = { it.name }) { s ->
+                val on = s.name == selected
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                        .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                        .clickable { onPick(s.name) }.padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("${s.window} · ${s.title}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+                        Text(s.path, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+                    }
+                    BusyDot(s.busy)
+                    IconButton({ onKill(s.name) }) { Icon(Icons.Rounded.Close, "Close ${s.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+        }
+        TextButton(onNew, Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { Text("New session") }
+        TextButton(onForget, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text("Forget token", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CopySheet(text: String, onDismiss: () -> Unit) {
+    val context = LocalView.current.context
+    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Screen text", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            TextButton({
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("screen", text))
+                onDismiss()
+            }) { Text("Copy all") }
+        }
+        SelectionContainer {
+            Text(
+                text,
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState(Int.MAX_VALUE)).padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
+    val harness by agentd.harness.collectAsState()
+    var folder by remember { mutableStateOf("") }
+    var pick by remember { mutableStateOf(harness.firstOrNull() ?: "claude") }
+    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("New session", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                folder, { folder = it }, Modifier.fillMaxWidth(),
+                label = { Text("Folder") }, placeholder = { Text("~/projects/misa") }, singleLine = true,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                harness.forEach { h -> Chip(h, h == pick) { pick = h } }
+            }
+            Spacer(Modifier.height(16.dp))
+            Button({
+                val home = "/data/data/com.termux/files/home"
+                val dir = folder.trim().replaceFirst(Regex("^~"), home)
+                agentd.send("new", "cwd" to dir.ifEmpty { null }, "harness" to pick)
+                onDismiss()
+            }, Modifier.fillMaxWidth()) { Text("Start") }
+        }
+    }
+}

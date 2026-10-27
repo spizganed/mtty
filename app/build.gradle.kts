@@ -1,0 +1,52 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.spizganed.purrminal"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.spizganed.purrminal"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.0.1"
+    }
+
+    // One debug key in the repo, so every build installs over the last.
+    signingConfigs.getByName("debug") {
+        storeFile = rootProject.file("keystore/debug.keystore")
+    }
+
+    buildFeatures { compose = true }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("purrminal-${variant.name}.apk")
+        }
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.annotation:annotation:1.11.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+}
