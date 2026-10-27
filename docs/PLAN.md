@@ -37,11 +37,21 @@
 - **Files:** explorer for `~/`, the project and `/sdcard`. Viewer with syntax colours (Sora Editor), Markdown render, copy all, copy path, attach, open Termux here.
 - **Bars:** top shows 5 h, 7 d and context use from the status line JSON. Bottom shows the skill chips.
 
+## Sessions and hosts
+
+- A session is one tmux session: one project folder, with its harness windows. Many sessions can run at the same time.
+- A drawer lists the sessions of each host, with the harness, the folder and a busy dot. A swipe on the terminal switches to the next session.
+- A host is a machine that runs `agentd`. The phone core is the first host.
+- A remote host is a PC on Tailscale. The app opens an SSH tunnel (OpenSSH in the core, key login) to the `agentd` on that PC. The protocol is the same, so every screen works the same: terminal, chat box, copy, attach, explorer.
+- linuxPC runs `agentd` with Node and tmux. windowsPC needs WSL for tmux; leave it out of the first version.
+- Sessions on a host keep running when the app closes. The app attaches again when it opens.
+- Claude Remote Control in the official Claude app is a separate path. Purrminal does not use its private protocol.
+
 ## Keep alive
 
 - A foreground service of type `specialUse` owns the core processes, as `EngineService` in Misa. Its notification stays while a session runs.
 - The notification has actions: wakelock on/off and exit.
-- The wakelock is a partial wakelock. It is off by default, as in Termux.
+- The wakelock is a partial wakelock. It is on by default. The notification action turns it off.
 - First start asks for the exemption from battery optimisation.
 - Android 12 and later can kill child processes (the phantom process killer). The app shows how to switch this off: Developer options, "Disable child process restrictions" on Android 14 and later, or one `adb` command on Android 12 and 13.
 
