@@ -134,6 +134,9 @@ const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mo
 const MODE_LINE = /(?:⏵⏵|⏸)\s+(manual mode|accept edits|plan mode|auto mode|bypass permissions) on/;
 const PROMPT_FOOT = /Enter to confirm|Esc to cancel/;
 
+// Logo art and the banner on the screen: block characters, or lines of only dots and stars.
+const ART = /[█▓▒░▀▄▌▐▖▗▘▝▚▞▙▛▜▟▮■▪]|^[\s.*·•]+$|^[.*·•\s]{3,}[^\w]*$|^Welcome to Claude Code/;
+
 const indent = line => line.search(/\S/);
 
 /**
@@ -146,17 +149,18 @@ function parsePrompt(text) {
   let foot = -1;
   for (let i = lines.length - 1; i >= 0 && foot < 0; i--) if (PROMPT_FOOT.test(lines[i])) foot = i;
   if (foot < 0) {
-    // Some menus (the login choice) have no foot line: a numbered "❯ 1." option marks them.
+    // Some menus (the login and theme choices) have no foot line: a "❯ 1." or "❯ ✔" option marks them.
     let end = lines.length;
     while (end > 0 && !lines[end - 1].trim()) end--;
-    for (let i = end - 1; i >= Math.max(0, end - 40); i--) if (/^\s*❯\s+\d+\.\s+\S/.test(lines[i])) { foot = end; break; }
+    for (let i = end - 1; i >= Math.max(0, end - 40); i--) if (/^\s*❯\s+(?:\d+\.|[✔✓])\s+\S/.test(lines[i])) { foot = end; break; }
   }
   if (foot < 0) return null;
   let sel = -1;
   for (let i = foot - 1; i >= Math.max(0, foot - 40) && sel < 0; i--) if (/^\s*❯\s+\S/.test(lines[i])) sel = i;
   if (sel < 0) return null;
-  const col = lines[sel].indexOf('❯') + lines[sel].slice(lines[sel].indexOf('❯') + 1).search(/\S/) + 1;
-  const isOption = l => l.trim() && (indent(l) === col || (/^\s*❯/.test(l) && l.indexOf('❯') < col));
+  const mark = lines[sel].match(/❯\s*(?:[✔✓]\s*)?/);
+  const col = lines[sel].indexOf('❯') + mark[0].length;
+  const isOption = l => l.trim() && (indent(l) === col || (/^\s*[❯✔✓]/.test(l) && l.search(/[❯✔✓]/) < col));
   // The first option above the selected line, then every option and its wrapped lines down to the foot.
   let top = sel;
   for (let i = sel - 1; i >= 0; i--) {
@@ -170,7 +174,7 @@ function parsePrompt(text) {
     if (!l.trim()) continue;
     if (isOption(l)) {
       if (i === sel) selected = options.length;
-      options.push(l.replace(/^\s*❯?\s*/, '').replace(/^\d+\.\s+/, ''));
+      options.push(l.replace(/^\s*(?:❯\s*)?(?:[✔✓]\s*)?/, '').replace(/^\d+\.\s+/, ''));
     } else if (indent(l) > col && options.length) {
       options[options.length - 1] += ' ' + l.trim();
     } else break;
@@ -180,14 +184,14 @@ function parsePrompt(text) {
   for (let i = top - 1; i >= 0 && above.length < 12; i--) {
     const l = lines[i].trim().replace(/^│\s*|\s*│$/g, '');
     if (/^─{8,}/.test(l)) break;
-    if (l && !/^╌{8,}/.test(l)) above.unshift(l);
+    if (l && !/^╌{8,}/.test(l) && !ART.test(l)) above.unshift(l);
   }
   if (!options.length) return null;
   // Join the lines that the screen width cut: a line near the longest length goes on in the next one.
   const width = Math.max(0, ...lines.map(l => l.length));
   const para = [];
   above.forEach((l, i) => (i && above[i - 1].length >= width - 14 ? (para[para.length - 1] += ' ' + l) : para.push(l)));
-  const q = para.findLastIndex(l => /[?:]$/.test(l));
+  const q = para.findLastIndex(l => /[?:]$/.test(l) || /^(Choose|Select|Pick)\b/.test(l));
   const question = q >= 0 ? para.splice(q, 1)[0] : '';
   return { question, detail: para.slice(-6).join('\n'), options, selected };
 }
