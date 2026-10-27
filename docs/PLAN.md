@@ -2,17 +2,69 @@
 
 ## Shape
 
-- One app. It holds its own Linux userland. It needs no other app and no bridge to Termux.
+- One app. It needs no other app. The real Termux app is an optional host, not a need.
 - The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
-- Backend: a native userland with our own package name, plus proot for extra tools.
-  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, fish, tmux, nodejs, git, gh, ripgrep, openssh, syncthing, glibc and glibc-runner. The Cloudflare CLIs (`cf`, `wrangler`) come from npm.
-  - The agents run in the native core, at native speed. Claude Code runs through glibc-runner, as in Termux now.
-  - Termux packages have the `com.termux` path built in, so the core packages need our own small apt repo.
-  - Optional: `proot` with a Debian arm64 rootfs, for tools that are not in the core. It uses normal `apt` and is slower.
-  - Was: proot for everything. Is: native core first, proot only when a tool needs it.
+- Userland: a normal Linux distro under `proot`. The user picks it at first start.
+  - The APK ships `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
+  - proot starts the distro's own glibc loader, so glibc programs run with no glibc-runner.
+  - Distros: Arch Linux ARM, Debian, Ubuntu (Alpine later). Each comes as the official rootfs tarball of its project. proot-distro keeps a list of these sources.
+  - Packages come from the distro's official repositories. Harnesses install with their official install scripts.
+  - Was: our own Termux build (never: the user does not want our own package builds). Was: Termux's bootstrap as the core. Is: a normal distro under proot.
+- Optional extras:
+  - Termux userland: the official Termux bootstrap under proot, with `/data/data/com.termux/files` bound to the app folder. It gives the Termux packages.
+  - Termux host: agentd runs in the real Termux app, at native speed. Purrminal is then only the GUI (the dev setup now).
 - `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
-- The UI talks to `agentd` over a pipe or a loopback socket inside the app.
-- The built-in terminal tab can run `tmux attach -t <project>` and show the same session.
+- The UI talks to `agentd` over a loopback socket inside the app.
+- Android tools come from the app, not from Termux: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
+- `/sdcard` shows in the userland after the app gets the storage permission.
+
+## First start
+
+One screen with steps. Each download and install has a progress bar. The user can leave the screen; the work goes on in the foreground service.
+
+1. Welcome: the full cat, one sentence on what the app does.
+2. Keep alive, before anything runs:
+   - The app needs a foreground service and a wakelock (on by default) to keep agents running with the screen off.
+   - Android 12 and later kill child processes (the phantom process killer). The screen shows how to switch it off: Developer options, "Disable child process restrictions" on Android 14 and later, or one `adb` command on 12 and 13.
+   - The battery optimisation exemption, with one button.
+3. Distro: Arch Linux ARM, Debian or Ubuntu. One line on each.
+4. Packages, with checkmarks. Recommended items have the checkmark set:
+   - Base (always): bash, tmux, nodejs, git, curl, ca-certificates.
+   - Shells: bash (the default), fish, zsh. The default shell setting lists only the installed ones.
+   - GitHub: gh. Archives: zip, unzip, p7zip. Search: ripgrep, fd. Editors: nano, micro, vim. Build: make, gcc or clang, python.
+   - Network: openssh (sshd for the PC, ssh for the PC), tailscale (tailscaled), syncthing.
+   - Termux userland (extra): the Termux packages next to the distro, under proot.
+   Each item has one line on why the user wants it.
+5. Harnesses, with checkmarks: Claude Code, OpenCode, dsh (DeepSeek Harness). Each installs with its official script. More harnesses come from user requests.
+6. Providers and logins, in the same screen, after the installs:
+   - Claude Code: the Claude login (the link flow, inside the app), or an API key.
+   - OpenCode Go: the Go key. OpenCode itself: its own login.
+   - GitHub: `gh auth login` with the device code flow.
+   - Tailscale: the login link of tailscaled.
+   The app never stores a key: it goes into each tool's own config.
+7. Optional now or later in Settings: SSH (switch), Syncthing (switch), LAN access (switch).
+8. Done: the New session screen.
+
+Notes on the setup screen:
+- ARM: every distro package is arm64. Programs only for x86 do not run: for example Google's `aapt2` (Android builds need the arm64 aapt2) and some npm packages with x86 prebuilt binaries. `box64` can emulate x86, slowly. The screen says this in one line.
+- Debug: a temporary import button loads a config archive (for example `~/.claude`) from a file, so a test install does not need a full login each time. The clean app has no settings or skills of the developer.
+
+## Network
+
+- Tailscale: `tailscaled` in userspace mode runs inside the userland by default. An option uses the Tailscale Android app instead.
+  - Incoming tailnet connections reach `127.0.0.1`, so sshd listens on loopback only.
+  - Outgoing connections to tailnet peers go through tailscaled's SOCKS5 proxy. ssh uses `tailscale nc` as ProxyCommand. Syncthing uses `ALL_PROXY`.
+  - The phone is its own device in the tailnet. With the Tailscale app and tailscaled both on, it shows twice.
+- Ports: no port below 1024 (Android gives no app that right). sshd uses 8022, dev servers use 8080 and up. `tailscale serve` can map 443 to a local port.
+- All apps share one network: a port that Termux uses already is not free. The app shows "port in use" with the program that holds it, if it can see it.
+- LAN access is a separate switch. Default: key login only.
+- No `ping` (no raw sockets), no `systemd` (agentd starts the services), no Docker.
+
+## Guides in the app
+
+A Guides screen. Each guide has a "Copy prompt" button: a prompt for a coding agent on the user's PC that does the setup, and the manual steps below it.
+- Always-on ADB: wireless debugging, pairing, `adb tcpip`, and the local ADB link on the phone itself. With it, the app can switch off the phantom process killer.
+- Tailscale on PC and phone, SSH both ways (PC to phone, phone to PC), and Syncthing between them.
 
 ## Harnesses
 
@@ -75,12 +127,11 @@ Was: the Termux extra-keys row, small and hard to hit. Is:
 
 ## Sync and SSH
 
-- Syncthing runs in the core. A native screen shows folders, devices, the sync state, and pause and resume. It uses the Syncthing REST API on `127.0.0.1:8384` with the key from its config.
+- Syncthing runs in the userland. A native screen shows folders, devices, the sync state, and pause and resume. It uses the Syncthing REST API on `127.0.0.1:8384` with the key from its config.
 - An import step copies an existing Syncthing config and keys, so the device ID stays the same.
-- SSH: `sshd` in the core on port 8022, key login only. One switch turns it on and off.
-- `sshd` listens only on the Tailscale address (`100.x`), not on Wi-Fi or mobile data.
-- First version: the Tailscale Android app gives the tailnet.
-- Later: embed Tailscale in the app (`tailscaled` in userspace mode, or `tsnet`), so the app needs no other app.
+- SSH: `sshd` in the userland on port 8022, key login only. One switch turns it on and off.
+- `sshd` listens on loopback for tailscaled (see Network). The LAN switch adds Wi-Fi.
+- Tailscale: `tailscaled` in userspace mode by default; the Tailscale Android app as an option (see Network).
 - The switch and the Syncthing state also show in the notification.
 
 ## Keep alive
@@ -105,7 +156,7 @@ The logo is a black cat. It is not drawn yet. Keep a place for it in:
 
 1. **Step 0:** build the core bootstrap on the PC, check exec from the app with a recent targetSdk, node-pty in the core, the tmux paste path, the transcript path, and the Go setup for `opencodeGO`.
    - Exec result (2026-10-27, Android 16, targetSdk 37): direct exec of a file in app data fails with `EACCES`. `/system/bin/linker64 <file>` works. A file in the APK native lib dir works. So the core starts every bionic binary through `linker64`, as termux-exec does with system linker exec.
-   - glibc result (same day): `linker64` cannot load the glibc `ld-linux-aarch64.so.1` ("Could not find a PHDR"). The glibc loader runs when it is in the APK native lib dir (`libgld.so`, 240 KB). It then loads libc and the program from app data. Claude Code 2.1.308, downloaded into app data over loopback, prints its version this way. Decision: the APK ships the unchanged LGPL glibc loader as `libgld.so`, with a link to its source. All other core files come by download at first start.
+   - glibc result (same day): `linker64` cannot load the glibc `ld-linux-aarch64.so.1` ("Could not find a PHDR"). The glibc loader runs when it is in the APK native lib dir (`libgld.so`, 240 KB). It then loads libc and the program from app data. Claude Code 2.1.308, downloaded into app data over loopback, prints its version this way. Was: the APK ships the glibc loader as `libgld.so`. Is: no longer needed, because the userland runs under proot (see Shape), and proot starts the distro's own glibc loader.
 2. **Prototype:** `agentd` with tmux, the byte stream, send, capture and upload. App with Term, keys row, composer, harness chips, copy screen, attach from the file picker, and an "open Termux" button.
 3. Files screen with the viewer.
 4. Reader and bars.
