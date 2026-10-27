@@ -355,10 +355,12 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
             onDismiss = { modelOpen = false },
         )
     }
+    // Sections follow the order of the harness chips.
+    val order = agentd.harness.collectAsState().value
     if (settingsOpen) SettingsSheet(
-        skills,
+        order.mapNotNull { h -> skills[h]?.let { h to it } }.toMap(),
         onSkill = { h, name, on -> agentd.send("skill", "harness" to h, "name" to name, "on" to on) },
-        models,
+        order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
         hidden,
         hiddenModels::toggle,
     ) { settingsOpen = false }
@@ -627,7 +629,7 @@ private fun SessionDrawer(
                     Column(Modifier.weight(1f)) {
                         Text(s.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text("${s.window} · ${s.title}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
-                        Text(s.path, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+                        Text(s.path.replace(HOME, "~"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
                     }
                     BusyDot(s.busy)
                     IconButton({ onKill(s.name) }) { Icon(Icons.Rounded.Close, "Close ${s.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }

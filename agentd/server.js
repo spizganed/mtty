@@ -166,10 +166,10 @@ function resultText(content) {
   return content.map(c => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
 }
 
-// A slash command in the transcript looks like <command-name>/compact</command-name>.
+// A slash command in the transcript looks like <command-name>/effort</command-name><command-args>low</command-args>.
 function userText(text) {
   const cmd = text.match(/<command-name>([^<]*)<\/command-name>/);
-  if (cmd) return cmd[1];
+  if (cmd) return [cmd[1], text.match(/<command-args>([^<]*)<\/command-args>/)?.[1]].filter(Boolean).join(' ');
   if (text.startsWith('<')) return null; // command output and other tool frames
   return text;
 }
