@@ -211,6 +211,66 @@ const CONFIG_DIR = harness => {
 
 const MAX_HISTORY = 400; // items sent on a reset
 
+// Models: Claude Code aliases for `claude`, the OpenCode Go models on its Anthropic route for `opencodeGO`.
+const CLAUDE_MODELS = [
+  { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }, { id: 'fable', name: 'Fable' },
+];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const GO_URL = 'https://opencode.ai/inference/go/anthropic';
+const GO_DEFAULT = 'qwen3.8-max';
+// Used when models.dev cannot be reached.
+const GO_MODELS = [
+  { id: 'qwen3.8-max', name: 'Qwen3.8 Max' }, { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash' },
+  { id: 'minimax-m3', name: 'MiniMax-M3' }, { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+];
+let goCache = { at: 0, list: null };
+
+// The live Go catalog from models.dev, the source OpenCode itself uses. Kept for 1 h.
+async function goModels() {
+  if (goCache.list && Date.now() - goCache.at < 3600_000) return goCache.list;
+  try {
+    const r = await fetch('https://models.dev/api.json', { signal: AbortSignal.timeout(8000) });
+    const models = (await r.json())['opencode-go']?.models || {};
+    const list = Object.entries(models)
+      .filter(([, m]) => m.provider?.npm === '@ai-sdk/anthropic')
+      .map(([id, m]) => ({ id, name: m.name }));
+    if (list.length) goCache = { at: Date.now(), list };
+  } catch {}
+  return goCache.list || GO_MODELS;
+}
+
+const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
+const goReady = () => !!readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN;
+
+// The Go key goes into the Claude Code settings of the opencodeGO config dir, never to the app.
+function saveGoKey(key) {
+  if (!/^\S{10,300}$/.test(key || '')) throw new Error('The key has no spaces and 10 to 300 characters');
+  const path = goSettingsPath();
+  mkdirSync(CONFIG_DIR('opencodeGO'), { recursive: true });
+  const settings = readJson(path);
+  settings.env = {
+    ANTHROPIC_MODEL: GO_DEFAULT,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5', // background tasks
+    ...settings.env,
+    ANTHROPIC_BASE_URL: GO_URL,
+    ANTHROPIC_AUTH_TOKEN: key,
+    CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1', // non-Claude models refuse the Claude beta options
+  };
+  writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+}
+
+async function modelList(harness) {
+  if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady() };
+  if (isClaude(harness)) return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: true };
+  return { list: [], efforts: [], ready: true };
+}
+
+// `/model` also saves the model as the default for new sessions, as in the terminal.
+function switchModel(session, model) {
+  if (!/^[\w.-]{1,64}$/.test(model || '')) throw new Error('bad model name');
+  return send(session, `/model ${model}`);
+}
+
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(send) {
   let key = '', file, offset = 0, rest = '', statusMtime = 0;
@@ -236,6 +296,8 @@ function reader(send) {
         sevenDay: status.rate_limits?.seven_day || null,
         context: status.context_window || null,
         model: status.model?.display_name || null,
+        modelId: status.model?.id || null,
+        effort: status.effort?.level || null,
       } });
     }
 
@@ -396,6 +458,16 @@ function serve(key) {
       'project-trash': m => {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });
+      },
+      models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
+      model: m => switchModel(m.session || session, m.model),
+      effort: m => {
+        if (!EFFORTS.includes(m.level)) throw new Error(`unknown effort: ${m.level}`);
+        return send(m.session || session, `/effort ${m.level}`);
+      },
+      'go-key': async m => {
+        saveGoKey(m.key);
+        reply({ t: 'models', harness: 'opencodeGO', ...(await modelList('opencodeGO')) });
       },
       kill: async m => { await tmux('kill-session', '-t', m.session); reply({ t: 'killed', session: m.session }); },
     };

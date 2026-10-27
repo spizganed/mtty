@@ -20,6 +20,10 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
+| `models` | `harness` | Replies `models` |
+| `model` | `model` | Sends `/model <model>`. Claude Code also saves it as the default for new sessions |
+| `effort` | `level` | Sends `/effort <level>` |
+| `go-key` | `key` | Saves the OpenCode Go key in `~/.claude-go/settings.json`. Replies `models` for `opencodeGO` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/purrminal/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
@@ -40,7 +44,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `projects` | `list`: `{ name, path, git, modified }` |
 | `trashed` | `name`, `to` |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
-| `usage` | `usage`: `{ fiveHour, sevenDay, context, model }` from the status line JSON, or null |
+| `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort }` from the status line JSON, or null |
+| `models` | `harness`; `list`: `{ id, name }`; `efforts`; `ready`: false while the harness has no login |
 | `error` | `error`, `id` |
 
 A session is `{ name, path, window, title, busy, attached }`.
@@ -60,6 +65,12 @@ agentd reads the Claude Code transcript JSONL of the attached window every 400 m
 agentd starts each Claude Code window with `--settings ~/.config/purrminal/claude-settings.json` and `PURRMINAL_STATUS` in its environment.
 That status line command saves the status JSON to `~/.cache/purrminal/status/<session>.<harness>.json`, then runs the user's own status line command.
 The status JSON gives the transcript path. A window from before agentd set this uses the newest transcript of its folder.
+
+## Models
+
+`claude` lists the Claude Code aliases: opus, sonnet, haiku, fable.
+`opencodeGO` lists the OpenCode Go models on its Anthropic route, from `https://models.dev/api.json` (kept for 1 h).
+`go-key` sets `ANTHROPIC_BASE_URL` to `https://opencode.ai/inference/go/anthropic`, the key as `ANTHROPIC_AUTH_TOKEN`, `qwen3.8-max` as the first model, and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`.
 
 ## Harnesses
 

@@ -215,6 +215,9 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
     val usage by agentd.usage.collectAsState()
     var terminalWanted by remember { mutableStateOf(false) }
     var usageOpen by remember { mutableStateOf(false) }
+    val models by agentd.models.collectAsState()
+    var modelOpen by remember { mutableStateOf(false) }
+    var goKeyOpen by remember { mutableStateOf(false) }
     // A window with no transcript (the shell) has only the terminal.
     val terminal = terminalWanted || !chatAvailable
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -233,6 +236,12 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
     LaunchedEffect(wanted, connected) {
         val name = wanted
         if (connected && name != null) term.show(name)
+    }
+    // opencodeGO needs its key before its first window. The model list of the open window loads once.
+    LaunchedEffect(connected) { if (connected) agentd.send("models", "harness" to "opencodeGO") }
+    LaunchedEffect(current?.window, connected) {
+        val w = current?.window
+        if (connected && w != null && w !in models) agentd.send("models", "harness" to w)
     }
     LaunchedEffect(Unit) {
         agentd.events.collect { e ->
@@ -277,7 +286,9 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
             AnimatedVisibility(usage?.context != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 usage?.context?.let { ContextBar(it) { usageOpen = true } }
             }
-            HarnessChips(agentd, current?.window)
+            HarnessChips(agentd, current?.window) { h ->
+                if (h == "opencodeGO" && models[h]?.ready == false) goKeyOpen = true else agentd.send("window", "harness" to h)
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (wanted == null) {
                     EmptyState(connected) { newSession = true }
@@ -293,6 +304,9 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
             AnimatedVisibility(terminal) { KeysRow(term) }
+            AnimatedVisibility(!terminal && usage?.model != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+                usage?.let { ModelPill(it) { modelOpen = true } }
+            }
             Composer(
                 draft = draft,
                 onDraft = { draft = it },
@@ -315,6 +329,20 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
 
     capture?.let { text -> CopySheet(text) { capture = null } }
     usage?.let { u -> if (usageOpen) UsageSheet(u) { usageOpen = false } }
+    usage?.let { u ->
+        if (modelOpen) ModelSheet(
+            models[current?.window],
+            u,
+            onModel = { agentd.send("model", "model" to it) },
+            onEffort = { agentd.send("effort", "level" to it) },
+            onDismiss = { modelOpen = false },
+        )
+    }
+    if (goKeyOpen) GoKeySheet(onSave = {
+        agentd.send("go-key", "key" to it)
+        agentd.send("window", "harness" to "opencodeGO")
+        goKeyOpen = false
+    }, onDismiss = { goKeyOpen = false })
     if (newSession) NewSessionSheet(agentd) { newSession = false }
 }
 
@@ -377,18 +405,18 @@ private fun BusyDot(busy: Boolean) {
 }
 
 @Composable
-private fun HarnessChips(agentd: Agentd, window: String?) {
+private fun HarnessChips(agentd: Agentd, window: String?, onPick: (String) -> Unit) {
     val harness by agentd.harness.collectAsState()
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        harness.forEach { h -> Chip(h, selected = h == window) { agentd.send("window", "harness" to h) } }
+        harness.forEach { h -> Chip(h, selected = h == window) { onPick(h) } }
     }
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
         tween(Motion.SMALL), label = "chip",

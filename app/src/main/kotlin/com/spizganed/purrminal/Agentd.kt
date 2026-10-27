@@ -49,7 +49,19 @@ data class Limit(val percent: Float, val resetsAt: Long)
 data class Context(val percent: Float, val used: Long, val size: Long)
 
 /** From the Claude Code status line JSON. A field is null when Claude Code does not report it. */
-data class Usage(val fiveHour: Limit?, val sevenDay: Limit?, val context: Context?, val model: String?)
+data class Usage(
+    val fiveHour: Limit?,
+    val sevenDay: Limit?,
+    val context: Context?,
+    val model: String?,
+    val modelId: String?,
+    val effort: String?,
+)
+
+data class Model(val id: String, val name: String)
+
+/** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
+data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean)
 
 /** One message from agentd that the UI shows once: a capture, an upload path or an error. */
 sealed interface Event {
@@ -77,6 +89,8 @@ class Agentd(private val url: String) {
     /** False when the attached window has no transcript, for example the shell harness. */
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
+    /** Model lists by harness name. */
+    val models = MutableStateFlow<Map<String, Models>>(emptyMap())
 
     /** Terminal bytes of the attached session. */
     var onBytes: (ByteArray) -> Unit = {}
@@ -182,7 +196,18 @@ class Agentd(private val url: String) {
                             it.optLong("context_window_size"),
                         )
                     },
-                    u.optString("model").ifBlank { null },
+                    u.text("model"),
+                    u.text("modelId"),
+                    u.text("effort"),
+                )
+            }
+            "models" -> {
+                val list = m.getJSONArray("list")
+                val efforts = m.getJSONArray("efforts")
+                models.value += m.getString("harness") to Models(
+                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name")) } },
+                    (0 until efforts.length()).map { efforts.getString(it) },
+                    m.getBoolean("ready"),
                 )
             }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
@@ -192,6 +217,9 @@ class Agentd(private val url: String) {
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
         }
     }
+
+    /** A string field, or null when it is missing, JSON null or blank. */
+    private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
 
     private fun limit(o: JSONObject) = Limit(o.optDouble("used_percentage", 0.0).toFloat(), o.optLong("resets_at"))
 
