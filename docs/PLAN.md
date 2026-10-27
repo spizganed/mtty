@@ -69,7 +69,9 @@ Was: the Termux extra-keys row, small and hard to hit. Is:
 - Syncthing runs in the core. A native screen shows folders, devices, the sync state, and pause and resume. It uses the Syncthing REST API on `127.0.0.1:8384` with the key from its config.
 - An import step copies an existing Syncthing config and keys, so the device ID stays the same.
 - SSH: `sshd` in the core on port 8022, key login only. One switch turns it on and off.
-- `sshd` listens only on the Tailscale address (`100.x`), not on Wi-Fi or mobile data. The Tailscale Android app gives the tailnet. Purrminal does not embed Tailscale in the first version.
+- `sshd` listens only on the Tailscale address (`100.x`), not on Wi-Fi or mobile data.
+- First version: the Tailscale Android app gives the tailnet.
+- Later: embed Tailscale in the app (`tailscaled` in userspace mode, or `tsnet`), so the app needs no other app.
 - The switch and the Syncthing state also show in the notification.
 
 ## Keep alive
