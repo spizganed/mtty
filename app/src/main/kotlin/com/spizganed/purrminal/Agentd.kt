@@ -26,6 +26,31 @@ data class Project(val name: String, val path: String, val branch: String?, val 
 
 data class Repo(val name: String, val private: Boolean, val description: String)
 
+/** One entry of the chat view, from the Claude Code transcript (the Reader in docs/PLAN.md). */
+sealed interface ChatItem {
+    val id: String
+
+    data class User(override val id: String, val text: String) : ChatItem
+    data class Reply(override val id: String, val text: String) : ChatItem
+
+    /** [result] is null while the tool runs. [input] holds the tool arguments as text. */
+    data class Tool(
+        override val id: String,
+        val name: String,
+        val input: Map<String, String>,
+        val result: String? = null,
+        val error: Boolean = false,
+    ) : ChatItem
+}
+
+/** [percent] is 0 to 100. [resetsAt] is in epoch seconds. */
+data class Limit(val percent: Float, val resetsAt: Long)
+
+data class Context(val percent: Float, val used: Long, val size: Long)
+
+/** From the Claude Code status line JSON. A field is null when Claude Code does not report it. */
+data class Usage(val fiveHour: Limit?, val sevenDay: Limit?, val context: Context?, val model: String?)
+
 /** One message from agentd that the UI shows once: a capture, an upload path or an error. */
 sealed interface Event {
     data class Captured(val text: String) : Event
@@ -48,6 +73,10 @@ class Agentd(private val url: String) {
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
+    val chat = MutableStateFlow<List<ChatItem>>(emptyList())
+    /** False when the attached window has no transcript, for example the shell harness. */
+    val chatAvailable = MutableStateFlow(true)
+    val usage = MutableStateFlow<Usage?>(null)
 
     /** Terminal bytes of the attached session. */
     var onBytes: (ByteArray) -> Unit = {}
@@ -135,12 +164,53 @@ class Agentd(private val url: String) {
                     Repo(o.getString("nameWithOwner"), o.getBoolean("isPrivate"), o.optString("description"))
                 }
             }
+            "chat" -> {
+                val list = m.getJSONArray("items")
+                var items = if (m.optBoolean("reset")) emptyList() else chat.value
+                for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
+                chat.value = items
+                if (m.has("available")) chatAvailable.value = m.getBoolean("available")
+            }
+            "usage" -> usage.value = m.optJSONObject("usage")?.let { u ->
+                Usage(
+                    u.optJSONObject("fiveHour")?.let(::limit),
+                    u.optJSONObject("sevenDay")?.let(::limit),
+                    u.optJSONObject("context")?.takeIf { it.has("used_percentage") && !it.isNull("used_percentage") }?.let {
+                        Context(
+                            it.getDouble("used_percentage").toFloat(),
+                            it.optLong("total_input_tokens"),
+                            it.optLong("context_window_size"),
+                        )
+                    },
+                    u.optString("model").ifBlank { null },
+                )
+            }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "capture" -> events.tryEmit(Event.Captured(m.getString("text")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
         }
+    }
+
+    private fun limit(o: JSONObject) = Limit(o.optDouble("used_percentage", 0.0).toFloat(), o.optLong("resets_at"))
+
+    /** Adds one item. A tool result goes into its tool card. */
+    private fun merge(items: List<ChatItem>, o: JSONObject): List<ChatItem> = when (o.getString("kind")) {
+        "user" -> items + ChatItem.User(o.getString("id"), o.getString("text"))
+        "text" -> items + ChatItem.Reply(o.getString("id"), o.getString("text"))
+        "tool" -> {
+            val input = o.optJSONObject("input")
+            val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
+            items + ChatItem.Tool(o.getString("id"), o.getString("name"), fields ?: emptyMap())
+        }
+        "result" -> {
+            val tool = o.getString("tool")
+            items.map {
+                if (it is ChatItem.Tool && it.id == tool) it.copy(result = o.getString("text"), error = o.optBoolean("error")) else it
+            }
+        }
+        else -> items
     }
 
     private fun session(o: JSONObject) = Session(

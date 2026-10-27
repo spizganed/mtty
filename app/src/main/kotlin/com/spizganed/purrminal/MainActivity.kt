@@ -14,7 +14,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -56,6 +58,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -111,10 +115,12 @@ private val Colors = darkColorScheme(
     error = Color(0xFFFF6B6B),
 )
 
-/** Shared motion. Press 100 ms, small change 180 ms. */
-private object Motion {
+/** Shared motion. Press 100 ms, small change 180 ms, screen change 250 ms. Settle: about 0.5 s with a small overshoot. */
+internal object Motion {
     const val PRESS = 100
     const val SMALL = 180
+    const val SCREEN = 250
+    fun <T> settle() = spring<T>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
 }
 
 private const val AGENTD_URL = "ws://127.0.0.1:8765"
@@ -190,7 +196,7 @@ private fun TokenScreen(onDone: (String) -> Unit) {
 
 /** The place for the black cat logo. A plain disc until the logo exists. */
 @Composable
-private fun LogoSpot(size: Int) {
+internal fun LogoSpot(size: Int) {
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
@@ -204,6 +210,13 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
     val sessions by agentd.sessions.collectAsState()
     val current by agentd.current.collectAsState()
     val wanted by agentd.wanted.collectAsState()
+    val chat by agentd.chat.collectAsState()
+    val chatAvailable by agentd.chatAvailable.collectAsState()
+    val usage by agentd.usage.collectAsState()
+    var terminalWanted by remember { mutableStateOf(false) }
+    var usageOpen by remember { mutableStateOf(false) }
+    // A window with no transcript (the shell) has only the terminal.
+    val terminal = terminalWanted || !chatAvailable
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -253,19 +266,33 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
                 folder = current?.path,
                 busy = current?.busy == true,
                 connected = connected,
+                terminal = terminal,
+                canChat = chatAvailable && wanted != null,
+                usage = usage,
                 onMenu = { scope.launch { drawer.open() } },
                 onCopy = { agentd.send("capture") },
+                onView = { terminalWanted = !terminalWanted },
+                onUsage = { usageOpen = true },
             )
+            AnimatedVisibility(usage?.context != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+                usage?.context?.let { ContextBar(it) { usageOpen = true } }
+            }
             HarnessChips(agentd, current?.window)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (wanted == null) {
                     EmptyState(connected) { newSession = true }
                 } else {
+                    // The terminal stays laid out under the chat, so the session stays attached at its size.
                     AndroidView({ term.view }, Modifier.fillMaxSize().padding(horizontal = 4.dp))
+                    androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
+                        Box(Modifier.fillMaxSize().background(Color.Black)) {
+                            ChatView(chat, current?.busy == true, current?.path)
+                        }
+                    }
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
-            KeysRow(term)
+            AnimatedVisibility(terminal) { KeysRow(term) }
             Composer(
                 draft = draft,
                 onDraft = { draft = it },
@@ -287,8 +314,12 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
     }
 
     capture?.let { text -> CopySheet(text) { capture = null } }
+    usage?.let { u -> if (usageOpen) UsageSheet(u) { usageOpen = false } }
     if (newSession) NewSessionSheet(agentd) { newSession = false }
 }
+
+/** The userland home folder. The top bar shows it as "~". */
+private val HOME = Regex("^/data/data/[^/]+/files/home")
 
 @Composable
 private fun TopBar(
@@ -296,8 +327,13 @@ private fun TopBar(
     folder: String?,
     busy: Boolean,
     connected: Boolean,
+    terminal: Boolean,
+    canChat: Boolean,
+    usage: Usage?,
     onMenu: () -> Unit,
     onCopy: () -> Unit,
+    onView: () -> Unit,
+    onUsage: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
@@ -306,16 +342,27 @@ private fun TopBar(
         Column(Modifier.weight(1f)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
             Text(
-                if (!connected) "Not connected" else folder ?: "",
+                if (!connected) "Not connected" else folder?.replace(HOME, "~") ?: "",
                 color = if (connected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 maxLines = 1,
                 fontSize = 12.sp,
             )
         }
         BusyDot(busy)
-        IconButton(onCopy, enabled = connected) {
-            Icon(Icons.Rounded.ContentCopy, "Copy screen", tint = MaterialTheme.colorScheme.onSurface)
+        AnimatedVisibility(terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+            IconButton(onCopy, enabled = connected) {
+                Icon(Icons.Rounded.ContentCopy, "Copy screen", tint = MaterialTheme.colorScheme.onSurface)
+            }
         }
+        if (canChat) {
+            IconButton(onView) {
+                AnimatedContent(terminal, transitionSpec = { fadeIn(tween(Motion.SMALL)) togetherWith fadeOut(tween(Motion.PRESS)) }, label = "view") { t ->
+                    if (t) Icon(Icons.AutoMirrored.Rounded.Chat, "Show chat", tint = MaterialTheme.colorScheme.onSurface)
+                    else Icon(Icons.Rounded.Terminal, "Show terminal", tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+        if (usage?.fiveHour != null) UsageRing(usage, onUsage)
     }
 }
 

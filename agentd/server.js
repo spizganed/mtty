@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -18,6 +18,7 @@ const SOCK = 'purrminal'; // own tmux server: `tmux -L purrminal attach` from a 
 const MAX_UPLOAD = 20 * 1024 * 1024;
 const PROJECTS = join(HOME, 'projects');
 const TRASH = join(HOME, '.local', 'share', 'purrminal', 'trash');
+const STATUS = join(HOME, '.cache', 'purrminal', 'status'); // status line JSON of each Claude Code window
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const clients = new Set(); // reply functions of the open connections
@@ -29,6 +30,32 @@ const HARNESS = {
   shell: process.env.SHELL || 'bash',
   ...readJson(join(CONF, 'harness.json')),
 };
+
+// A harness whose command runs Claude Code writes a transcript and a status line.
+const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
+
+// Claude Code gets one more status line command: it saves the status JSON for agentd, then runs the user's own command.
+// The settings go in a file: Termux `grun` splits arguments at spaces, so inline JSON breaks.
+function harnessCommand(harness) {
+  const cmd = HARNESS[harness];
+  if (!isClaude(harness)) return cmd;
+  const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
+  const statusLine = { type: 'command', command: own ? `tee "$PURRMINAL_STATUS" | ${own}` : 'cat > "$PURRMINAL_STATUS"' };
+  const file = join(CONF, 'claude-settings.json');
+  mkdirSync(CONF, { recursive: true });
+  writeFileSync(file, JSON.stringify({ statusLine }));
+  return `${cmd} --settings ${file}`;
+}
+
+const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
+
+// A new window starts with an empty status file: no old transcript, and the reader waits for the new one.
+function freshStatus(session, harness) {
+  mkdirSync(STATUS, { recursive: true });
+  const f = statusFile(session, harness);
+  writeFileSync(f, '{}');
+  return `PURRMINAL_STATUS=${f}`;
+}
 
 function readJson(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return {}; }
@@ -89,17 +116,16 @@ async function newSession({ name, cwd, harness = 'claude' }) {
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
   const id = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
-  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, cmd);
+  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness), harnessCommand(harness));
   return id;
 }
 
 async function selectWindow(session, harness) {
   const names = (await tmux('list-windows', '-t', session, '-F', '#{window_name}')).split('\n');
   if (!names.includes(harness)) {
-    const cmd = HARNESS[harness];
-    if (!cmd) throw new Error(`unknown harness: ${harness}`);
+    if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
-    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, cmd);
+    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), harnessCommand(harness));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
 }
@@ -119,6 +145,128 @@ async function upload(session, name, b64) {
   const file = basename(name).replace(/[^\w.-]/g, '_');
   writeFileSync(join(dir, file), data);
   return `.attach/${file}`;
+}
+
+// Reader: the Claude Code transcript JSONL as chat items for the app.
+// An item is { id, kind: 'user' | 'text' | 'tool' | 'result', ... }. A result names its tool in `tool`.
+const MAX_FIELD = 4000;
+const cut = s => (s.length > MAX_FIELD ? s.slice(0, MAX_FIELD) + '\n…' : s);
+
+function resultText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(c => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
+}
+
+// A slash command in the transcript looks like <command-name>/compact</command-name>.
+function userText(text) {
+  const cmd = text.match(/<command-name>([^<]*)<\/command-name>/);
+  if (cmd) return cmd[1];
+  if (text.startsWith('<')) return null; // command output and other tool frames
+  return text;
+}
+
+function chatItems(line) {
+  let e;
+  try { e = JSON.parse(line); } catch { return []; }
+  if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
+  const content = e.message?.content;
+  if (typeof content === 'string') {
+    const text = userText(content);
+    return text ? [{ id: e.uuid, kind: 'user', text }] : [];
+  }
+  if (!Array.isArray(content)) return [];
+  const items = [];
+  content.forEach((c, i) => {
+    const id = `${e.uuid}.${i}`;
+    if (c.type === 'text' && c.text.trim()) {
+      if (e.type === 'assistant') items.push({ id, kind: 'text', text: c.text });
+      else { const text = userText(c.text); if (text) items.push({ id, kind: 'user', text }); }
+    } else if (c.type === 'tool_use') {
+      items.push({ id: c.id, kind: 'tool', name: c.name, input: Object.fromEntries(
+        Object.entries(c.input || {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : v])) });
+    } else if (c.type === 'tool_result') {
+      items.push({ id, kind: 'result', tool: c.tool_use_id, error: !!c.is_error, text: cut(resultText(c.content)) });
+    } else if (c.type === 'image' && e.type === 'user') {
+      items.push({ id, kind: 'user', text: '[image]' });
+    }
+  });
+  return items;
+}
+
+// Without a status file (a session from before agentd set one), the newest transcript of the folder.
+function newestTranscript(cwd, configDir) {
+  const dir = join(configDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  try {
+    return readdirSync(dir).filter(f => f.endsWith('.jsonl'))
+      .map(f => ({ f: join(dir, f), m: statSync(join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.m - a.m)[0]?.f || null;
+  } catch { return null; }
+}
+
+const CONFIG_DIR = harness => {
+  const m = (HARNESS[harness] || '').match(/CLAUDE_CONFIG_DIR=(\S+)/);
+  return m ? m[1].replace(/^\$HOME|^~/, HOME) : join(HOME, '.claude');
+};
+
+const MAX_HISTORY = 400; // items sent on a reset
+
+// Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
+function reader(send) {
+  let key = '', file, offset = 0, rest = '', statusMtime = 0;
+  let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
+  return function check(session, harness, cwd) {
+    if (!session || !isClaude(harness)) {
+      if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
+      return;
+    }
+    const k = `${session}.${harness}`;
+    if (k !== key) { key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; send({ t: 'usage', usage: null }); }
+
+    let status = null;
+    const sf = statusFile(session, harness);
+    try {
+      const m = statSync(sf).mtimeMs;
+      if (m !== statusMtime) { statusMtime = m; status = readJson(sf); }
+    } catch {}
+    if (status) statusTranscript = status.transcript_path || null;
+    if (status?.model) {
+      send({ t: 'usage', usage: {
+        fiveHour: status.rate_limits?.five_hour || null,
+        sevenDay: status.rate_limits?.seven_day || null,
+        context: status.context_window || null,
+        model: status.model?.display_name || null,
+      } });
+    }
+
+    const want = statusTranscript !== undefined
+      ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
+      : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness)));
+    if (want !== file) {
+      file = want; offset = 0; rest = '';
+      const items = file ? readNew() : [];
+      send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
+      return;
+    }
+    if (!file) return;
+    const items = readNew();
+    if (items.length) send({ t: 'chat', items });
+  };
+
+  // Reads the bytes after offset. A part line waits for the next check.
+  function readNew() {
+    let size;
+    try { size = statSync(file).size; } catch { return []; }
+    if (size < offset) { offset = 0; rest = ''; }
+    if (size === offset) return [];
+    const fd = openSync(file, 'r');
+    const buf = Buffer.alloc(size - offset);
+    try { readSync(fd, buf, 0, buf.length, offset); } finally { closeSync(fd); }
+    offset = size;
+    const lines = (rest + buf.toString('utf8')).split('\n');
+    rest = lines.pop();
+    return lines.flatMap(chatItems);
+  }
 }
 
 function run(cmd, args, opts = {}) {
@@ -183,6 +331,8 @@ function serve(key) {
     let term = null; // the PTY of `tmux attach` for this connection
     let session = null;
     let lastStatus = '';
+    let window = null; // the active window of the attached session, from the last status
+    let cwd = null;
 
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
     clients.add(reply);
@@ -191,9 +341,15 @@ function serve(key) {
     const tick = setInterval(async () => {
       if (!session) return;
       const s = (await sessions()).find(x => x.name === session);
+      window = s?.window || null;
+      cwd = s?.path || null;
       const status = JSON.stringify(s || null);
       if (status !== lastStatus) { lastStatus = status; reply({ t: 'status', session: s || null }); }
     }, 1000);
+
+    // The transcript changes fast while Claude works: check it more often than the session status.
+    const readChat = reader(reply);
+    const chatTick = setInterval(() => { if (session && window) readChat(session, window, cwd); }, 400);
 
     const handlers = {
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: Object.keys(HARNESS) }),
@@ -202,6 +358,7 @@ function serve(key) {
         detach();
         session = m.session;
         lastStatus = '';
+        window = null;
         term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', session], {
           name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env,
         });
@@ -251,7 +408,7 @@ function serve(key) {
       if (!h) return reply({ t: 'error', id: m.id, error: `unknown message: ${m.t}` });
       try { await h(m); } catch (e) { reply({ t: 'error', id: m.id, error: e.message }); }
     });
-    ws.on('close', () => { clients.delete(reply); clearInterval(tick); detach(); });
+    ws.on('close', () => { clients.delete(reply); clearInterval(tick); clearInterval(chatTick); detach(); });
   });
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }

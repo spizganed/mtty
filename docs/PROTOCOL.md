@@ -39,10 +39,27 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `killed` | `session` |
 | `projects` | `list`: `{ name, path, git, modified }` |
 | `trashed` | `name`, `to` |
+| `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
+| `usage` | `usage`: `{ fiveHour, sevenDay, context, model }` from the status line JSON, or null |
 | `error` | `error`, `id` |
 
 A session is `{ name, path, window, title, busy, attached }`.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
+
+A chat item is one of:
+- `{ id, kind: 'user', text }`
+- `{ id, kind: 'text', text }`: a reply in Markdown
+- `{ id, kind: 'tool', name, input }`: a tool call. Long input strings end after 4000 characters.
+- `{ id, kind: 'result', tool, error, text }`: the result of the tool call with the id `tool`
+
+agentd reads the Claude Code transcript JSONL of the attached window every 400 ms and sends only the new items.
+`fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.
+
+## Status line
+
+agentd starts each Claude Code window with `--settings ~/.config/purrminal/claude-settings.json` and `PURRMINAL_STATUS` in its environment.
+That status line command saves the status JSON to `~/.cache/purrminal/status/<session>.<harness>.json`, then runs the user's own status line command.
+The status JSON gives the transcript path. A window from before agentd set this uses the newest transcript of its folder.
 
 ## Harnesses
 
