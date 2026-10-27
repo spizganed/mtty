@@ -23,6 +23,13 @@ const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const clients = new Set(); // reply functions of the open connections
 
+// Variables of the shell that started agentd. A window must start clean, as a new Termux session does:
+// SSH_CONNECTION makes some rc files start a login menu, and CLAUDE* makes Claude Code think it is a child.
+const STRIP_ENV = /^(SSH_\w+|CLAUDE\w*|CLAUDECODE|TMUX\w*)$/;
+for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.env[k];
+
+const SHELLS = ['bash', 'fish', 'zsh', 'dash', 'sh'];
+
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
 const HARNESS = {
   claude: 'claude',
@@ -45,11 +52,27 @@ const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
 const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
 
 // `mode` is the permission mode for the new window. `bypass` puts bypass permissions in the Shift+Tab cycle.
-function harnessCommand(harness, { mode, bypass } = {}) {
+// The installed shells, for the shell choice in the app.
+async function shells() {
+  const found = await Promise.all(SHELLS.map(s => run('sh', ['-c', `command -v ${s}`]).then(() => s, () => null)));
+  return found.filter(Boolean);
+}
+
+// `shell` picks the program of the shell harness; it must be one of SHELLS.
+function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
   const cmd = HARNESS[harness];
+  if (harness === 'shell' && shell) {
+    if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
+    return shell;
+  }
   if (!isClaude(harness)) return cmd;
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
-  const flags = [mode ? `--permission-mode ${mode}` : '', bypass ? '--allow-dangerously-skip-permissions' : ''].filter(Boolean).join(' ');
+  if (model && !/^[\w.-]{1,64}$/.test(model)) throw new Error('bad model name');
+  if (effort && !EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  const flags = [
+    mode ? `--permission-mode ${mode}` : '', bypass ? '--allow-dangerously-skip-permissions' : '',
+    model ? `--model ${model}` : '', effort ? `--effort ${effort}` : '',
+  ].filter(Boolean).join(' ');
   const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
   const statusLine = { type: 'command', command: own ? `tee "$PURRMINAL_STATUS" | ${own}` : 'cat > "$PURRMINAL_STATUS"' };
   const file = join(CONF, 'claude-settings.json');
@@ -186,14 +209,20 @@ async function setup() {
   await tmux('start-server', ';', 'set', '-g', 'status', 'off', ';', 'set', '-g', 'escape-time', '0', ';',
     'set', '-g', 'history-limit', '50000', ';', 'set', '-g', 'mouse', 'on', ';',
     'set', '-g', 'default-terminal', 'tmux-256color', ';', 'set', '-g', 'focus-events', 'on', ';', 'set', '-g', 'exit-empty', 'off').catch(() => {});
+  // A tmux server from an older agentd can still hold the variables of an SSH login.
+  const env = await tmux('show-environment', '-g').catch(() => '');
+  for (const line of env.split('\n')) {
+    const k = line.replace(/^-/, '').split('=')[0];
+    if (STRIP_ENV.test(k)) await tmux('set-environment', '-g', '-u', k).catch(() => {});
+  }
 }
 
-async function newSession({ name, cwd, harness = 'claude', mode, bypass }) {
+async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort }) {
   const cmd = HARNESS[harness];
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
   const id = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
-  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness), harnessCommand(harness, { mode, bypass }));
+  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness), harnessCommand(harness, { mode, bypass, shell, model, effort }));
   return id;
 }
 
@@ -742,6 +771,7 @@ function serve(key, checkLimits) {
       },
       skills: m => reply({ t: 'skills', harness: m.harness, list: skills(m.harness) }),
       skill: m => setSkill(m.harness, m.name, !!m.on), // the folder watch sends the new list
+      shells: async () => reply({ t: 'shells', list: await shells() }),
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),
       effort: m => {

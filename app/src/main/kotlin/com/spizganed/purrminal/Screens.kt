@@ -1,0 +1,301 @@
+package com.spizganed.purrminal
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
+enum class Screen { Main, Settings, NewSession }
+
+@Composable
+private fun ScreenBar(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
+        Spacer(Modifier.width(8.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** A screen: black, inside the safe area, with the bar on top and the content below. */
+@Composable
+private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        ScreenBar(title, onBack)
+        content()
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        Modifier.padding(top = 24.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+/**
+ * Settings: new windows (permission mode, shell), the skills and the models of each harness, and the connection.
+ * A skill switch writes the harness settings; Claude Code reads them for the next prompt.
+ */
+@Composable
+fun SettingsScreen(
+    launch: LaunchPrefs,
+    shells: List<String>,
+    skills: Map<String, List<Skill>>,
+    onSkill: (String, String, Boolean) -> Unit,
+    models: Map<String, Models>,
+    hidden: Map<String, Set<String>>,
+    onToggle: (String, String) -> Unit,
+    onForget: () -> Unit,
+    onBack: () -> Unit,
+) {
+    ScreenFrame("Settings", onBack) {
+        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            SectionTitle("New windows")
+            PermissionSettings(launch)
+            Spacer(Modifier.height(16.dp))
+            ShellSettings(launch, shells)
+
+            skills.filterValues { it.isNotEmpty() }.forEach { (harness, list) ->
+                SectionTitle("Skills · $harness")
+                list.forEach { skill ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
+                            .clickable { onSkill(harness, skill.name, !skill.on) }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(skill.name, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                skill.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Switch(skill.on, { onSkill(harness, skill.name, it) })
+                    }
+                }
+            }
+
+            models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
+                SectionTitle("Models · $harness")
+                Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                m.list.forEach { model ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
+                        Column(Modifier.weight(1f)) {
+                            Text(model.name, color = MaterialTheme.colorScheme.onSurface)
+                            Text(model.id, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            SectionTitle("Connection")
+            Text(
+                "The app talks to agentd with a token. Forget it to connect to an agentd with a new token.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onForget) { Text("Forget token", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+/** True for a Claude model id or a Claude Code alias: only these take an effort level. */
+private fun takesEffort(model: String?) = model == null || model.startsWith("claude") || model in listOf("opus", "sonnet", "haiku", "fable")
+
+/**
+ * New session: the project folder, the harness, the model and the effort. "Start" makes the session.
+ * "+" makes a project folder or clones a GitHub repo. The trash icon moves a folder to agentd's trash.
+ */
+@Composable
+fun NewSessionScreen(
+    agentd: Agentd,
+    launch: LaunchPrefs,
+    hidden: Map<String, Set<String>>,
+    onStart: (Array<Pair<String, Any?>>) -> Unit,
+    onBack: () -> Unit,
+) {
+    val harnesses by agentd.harness.collectAsState()
+    val projects by agentd.projects.collectAsState()
+    val models by agentd.models.collectAsState()
+    var project by remember { mutableStateOf<String?>(null) }
+    var harness by remember { mutableStateOf(harnesses.firstOrNull() ?: "claude") }
+    var model by remember { mutableStateOf<String?>(null) }
+    var effort by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var trash by remember { mutableStateOf<Project?>(null) }
+    var cloning by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        agentd.send("projects")
+        harnesses.forEach { agentd.send("models", "harness" to it) }
+    }
+    // The newest project is the first choice.
+    LaunchedEffect(projects) { if (project == null || projects.none { it.path == project }) project = projects.firstOrNull()?.path }
+
+    ScreenFrame("New session", onBack) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Project", Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                )
+                IconButton({ creating = !creating }) { Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary) }
+            }
+            AnimatedVisibility(creating) {
+                Column(Modifier.padding(bottom = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("New project name") }, singleLine = true)
+                        Spacer(Modifier.width(8.dp))
+                        Button({
+                            agentd.send("project-new", "name" to name)
+                            name = ""
+                            creating = false
+                        }, enabled = name.isNotEmpty()) { Text("Create") }
+                    }
+                    TextButton({
+                        creating = false
+                        cloning = true
+                    }) { Text("Clone from GitHub") }
+                }
+            }
+            if (projects.isEmpty()) {
+                Text("No projects in ~/projects yet. Tap + to make one.", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                projects.forEach { p ->
+                    val on = p.path == project
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                            .clickable { project = p.path }.padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                when {
+                                    p.branch == null -> "folder, no git"
+                                    p.changed == 0 -> p.branch
+                                    else -> "${p.branch} · ${p.changed} changed"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
+                        IconButton({ trash = p }) {
+                            Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            SectionTitle("Harness")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                harnesses.forEach { h ->
+                    Chip(h, h == harness) {
+                        harness = h
+                        model = null
+                        effort = null
+                    }
+                }
+            }
+
+            val list = models[harness]?.list.orEmpty().filter { it.id !in hidden[harness].orEmpty() }
+            if (list.isNotEmpty()) {
+                SectionTitle("Model")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Default", model == null) { model = null }
+                    list.forEach { m -> Chip(m.name, m.id == model) { model = m.id } }
+                }
+                if (takesEffort(model)) {
+                    SectionTitle("Effort")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("Default", effort == null) { effort = null }
+                        models[harness]?.efforts.orEmpty().forEach { e -> Chip(e, e == effort) { effort = e } }
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+        Button(
+            {
+                onStart(arrayOf("cwd" to project, "harness" to harness, "model" to model, "effort" to effort, *launch.fields()))
+            },
+            Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
+            enabled = project != null,
+        ) { Text("Start session") }
+    }
+
+    if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
+
+    trash?.let { p ->
+        AlertDialog(
+            onDismissRequest = { trash = null },
+            title = { Text("Move ${p.name} to trash?") },
+            text = { Text("The folder moves to ~/.local/share/purrminal/trash. Nothing is deleted. You can move it back from there.") },
+            confirmButton = {
+                TextButton({
+                    agentd.send("project-trash", "name" to p.name)
+                    trash = null
+                }) { Text("Move to trash", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ trash = null }) { Text("Cancel") } },
+        )
+    }
+}

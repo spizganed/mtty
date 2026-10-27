@@ -11,7 +11,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `t` | Fields | Does |
 | --- | --- | --- |
 | `list` | | Replies `sessions` |
-| `new` | `cwd`, `harness`, `name`, `mode`, `bypass` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions` |
+| `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell`, `model`, `effort` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the program of the shell harness; `model` and `effort` go to Claude Code as flags |
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
@@ -23,6 +23,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
+| `shells` | | Replies `shells`: `list` of the installed shells |
 | `skills` | `harness` | Replies `skills` |
 | `skill` | `harness`, `name`, `on` | Sets `skillOverrides.<name>` to `off`, or removes it, in the harness settings.json. Every app gets the new `skills` |
 | `commands` | | Replies `commands`: the slash commands for the chat box hints |

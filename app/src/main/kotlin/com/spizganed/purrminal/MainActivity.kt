@@ -14,12 +14,17 @@ import android.util.Base64
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -30,6 +35,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,6 +71,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.automirrored.rounded.Chat
@@ -278,8 +285,10 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
     var usageOpen by remember { mutableStateOf(false) }
     val models by agentd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
-    var goKeyOpen by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
+    /** The new session that waits for the OpenCode Go key: opencodeGO needs it before its first window. */
+    var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
+    var screen by remember { mutableStateOf(Screen.Main) }
+    BackHandler(screen != Screen.Main) { screen = Screen.Main }
     val hidden by hiddenModels.map.collectAsState()
     val commands by agentd.commands.collectAsState()
     val skills by agentd.skills.collectAsState()
@@ -289,7 +298,6 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var capture by remember { mutableStateOf<String?>(null) }
-    var newSession by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     val attachments = remember { mutableStateListOf<String>() }
 
@@ -331,16 +339,17 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
                 agentd.attach(it)
                 scope.launch { drawer.close() }
             }, onNew = {
-                newSession = true
+                screen = Screen.NewSession
                 scope.launch { drawer.close() }
             }, onKill = { agentd.send("kill", "session" to it) }, onSettings = {
+                agentd.send("shells")
                 agentd.harness.value.forEach { h ->
                     agentd.send("models", "harness" to h)
                     agentd.send("skills", "harness" to h)
                 }
-                settingsOpen = true
+                screen = Screen.Settings
                 scope.launch { drawer.close() }
-            }, onForget = onForget)
+            })
         },
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
@@ -360,12 +369,9 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
             AnimatedVisibility(usage?.context != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 usage?.context?.let { ContextBar(it) { usageOpen = true } }
             }
-            HarnessChips(agentd, current?.window) { h ->
-                if (h == "opencodeGO" && models[h]?.ready == false) goKeyOpen = true else agentd.send("window", "harness" to h, *launch.fields())
-            }
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 if (wanted == null) {
-                    EmptyState(connected) { newSession = true }
+                    EmptyState(connected) { screen = Screen.NewSession }
                 } else {
                     // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
                     // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
@@ -429,22 +435,51 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
             onDismiss = { modelOpen = false },
         )
     }
-    // Sections follow the order of the harness chips.
+    goKeyFor?.let { fields ->
+        GoKeySheet(onSave = {
+            agentd.send("go-key", "key" to it)
+            agentd.send("new", *fields)
+            goKeyFor = null
+        }, onDismiss = { goKeyFor = null })
+    }
+
+    // Settings and New session cover Main and slide in from the right, as screens.
     val order = agentd.harness.collectAsState().value
-    if (settingsOpen) SettingsSheet(
-        launch,
-        order.mapNotNull { h -> skills[h]?.let { h to it } }.toMap(),
-        onSkill = { h, name, on -> agentd.send("skill", "harness" to h, "name" to name, "on" to on) },
-        order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
-        hidden,
-        hiddenModels::toggle,
-    ) { settingsOpen = false }
-    if (goKeyOpen) GoKeySheet(onSave = {
-        agentd.send("go-key", "key" to it)
-        agentd.send("window", "harness" to "opencodeGO", *launch.fields())
-        goKeyOpen = false
-    }, onDismiss = { goKeyOpen = false })
-    if (newSession) NewSessionSheet(agentd, launch) { newSession = false }
+    val shells by agentd.shells.collectAsState()
+    AnimatedContent(
+        screen,
+        transitionSpec = {
+            if (targetState != Screen.Main) {
+                slideInHorizontally(tween(Motion.SCREEN, easing = LinearOutSlowInEasing)) { it } togetherWith
+                    fadeOut(tween(Motion.SMALL))
+            } else {
+                fadeIn(tween(Motion.SMALL)) togetherWith
+                    slideOutHorizontally(tween(Motion.SMALL, easing = FastOutLinearInEasing)) { it }
+            }
+        },
+        label = "screen",
+    ) { s ->
+        when (s) {
+            Screen.Main -> Box(Modifier.fillMaxSize())
+            Screen.Settings -> SettingsScreen(
+                launch,
+                shells,
+                order.mapNotNull { h -> skills[h]?.let { h to it } }.toMap(),
+                onSkill = { h, name, on -> agentd.send("skill", "harness" to h, "name" to name, "on" to on) },
+                order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
+                hidden,
+                hiddenModels::toggle,
+                onForget = onForget,
+                onBack = { screen = Screen.Main },
+            )
+            Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
+                // opencodeGO needs the Go key before its first session.
+                if (fields.toMap()["harness"] == "opencodeGO" && models["opencodeGO"]?.ready == false) goKeyFor = fields
+                else agentd.send("new", *fields)
+                screen = Screen.Main
+            }, onBack = { screen = Screen.Main })
+        }
+    }
 }
 
 /** The userland home folder. The top bar shows it as "~". */
@@ -503,17 +538,6 @@ private fun BusyDot(busy: Boolean) {
         Modifier.padding(horizontal = 8.dp).size(10.dp).scale(0.6f + 0.4f * a).clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f + 0.75f * a)),
     )
-}
-
-@Composable
-private fun HarnessChips(agentd: Agentd, window: String?, onPick: (String) -> Unit) {
-    val harness by agentd.harness.collectAsState()
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        harness.forEach { h -> Chip(h, selected = h == window) { onPick(h) } }
-    }
 }
 
 @Composable
@@ -684,7 +708,6 @@ private fun SessionDrawer(
     onNew: () -> Unit,
     onKill: (String) -> Unit,
     onSettings: () -> Unit,
-    onForget: () -> Unit,
 ) {
     ModalDrawerSheet(drawerContainerColor = Color.Black) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -710,11 +733,27 @@ private fun SessionDrawer(
                     IconButton({ onKill(s.name) }) { Icon(Icons.Rounded.Close, "Close ${s.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
+            // New session is the last card of the list: a place for the next session.
+            item(key = "new") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 72.dp).clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                        .clickable(onClick = onNew).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("New session", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Rounded.Add, "New session", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
-        TextButton(onNew, Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { Text("New session") }
-        TextButton(onSettings, Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { Text("Settings") }
-        TextButton(onForget, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text("Forget token", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onSettings).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Settings, null, tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(16.dp))
+            Text("Settings", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -743,107 +782,10 @@ private fun CopySheet(text: String, onDismiss: () -> Unit) {
     }
 }
 
-/**
- * New session: pick a project folder in ~/projects and a harness. "+" makes a folder.
- * The trash icon moves a folder to agentd's trash, after a confirm step.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NewSessionSheet(agentd: Agentd, launch: LaunchPrefs, onDismiss: () -> Unit) {
-    val harness by agentd.harness.collectAsState()
-    val projects by agentd.projects.collectAsState()
-    var pick by remember { mutableStateOf(harness.firstOrNull() ?: "claude") }
-    var creating by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var trash by remember { mutableStateOf<Project?>(null) }
-    var cloning by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { agentd.send("projects") }
-
-    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Projects", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                IconButton({ creating = !creating }) {
-                    Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                harness.forEach { h -> Chip(h, h == pick) { pick = h } }
-            }
-            AnimatedVisibility(creating) {
-                Column(Modifier.padding(vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("New project name") }, singleLine = true)
-                        Spacer(Modifier.width(8.dp))
-                        Button({
-                            agentd.send("project-new", "name" to name)
-                            name = ""
-                            creating = false
-                        }, enabled = name.isNotEmpty()) { Text("Create") }
-                    }
-                    TextButton({
-                        creating = false
-                        cloning = true
-                    }) { Text("Clone from GitHub") }
-                }
-            }
-            if (projects.isEmpty()) {
-                Text("No projects in ~/projects yet. Tap + to make one.", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(projects, key = { it.name }) { p ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable {
-                                agentd.send("new", "cwd" to p.path, "harness" to pick, *launch.fields())
-                                onDismiss()
-                            }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                when {
-                                    p.branch == null -> "folder, no git"
-                                    p.changed == 0 -> p.branch
-                                    else -> "${p.branch} · ${p.changed} changed"
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        IconButton({ trash = p }) {
-                            Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
-
-    trash?.let { p ->
-        AlertDialog(
-            onDismissRequest = { trash = null },
-            title = { Text("Move ${p.name} to trash?") },
-            text = { Text("The folder moves to ~/.local/share/purrminal/trash. Nothing is deleted. You can move it back from there.") },
-            confirmButton = {
-                TextButton({
-                    agentd.send("project-trash", "name" to p.name)
-                    trash = null
-                }) { Text("Move to trash", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton({ trash = null }) { Text("Cancel") } },
-        )
-    }
-}
-
 /** The user's GitHub repos from `gh repo list`. A tap clones the repo into ~/projects. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit) {
+internal fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit) {
     val repos by agentd.repos.collectAsState()
     var filter by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { agentd.send("repos") }

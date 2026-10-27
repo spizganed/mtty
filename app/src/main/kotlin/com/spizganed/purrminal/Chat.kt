@@ -40,7 +40,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.launch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -101,6 +118,19 @@ private val DiffRemove = Color(0xFF45201F)
 /** The link that loads images for the chat. */
 private val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
 
+/** Opens the image viewer on one image source. */
+private val LocalOpenImage = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/** Every image source of the chat, in chat order, for the viewer. */
+private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
+    when (item) {
+        is ChatItem.Image -> listOf(item.src)
+        is ChatItem.Tool -> item.images
+        is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { it.src }
+        is ChatItem.User -> emptyList()
+    }
+}.distinct()
+
 /** The conversation as native UI. The newest item stays in view while the user is at the end. */
 @Composable
 fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?) {
@@ -109,6 +139,14 @@ fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?)
 
 @Composable
 private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?) {
+    val sources = remember(items) { imageSources(items) }
+    var viewing by remember { mutableStateOf<String?>(null) }
+    CompositionLocalProvider(LocalOpenImage provides { viewing = it }) { ChatList(items, busy, cwd) }
+    viewing?.let { src -> ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null } }
+}
+
+@Composable
+private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?) {
     val list = rememberLazyListState()
     var seen by remember { mutableIntStateOf(0) }
     LaunchedEffect(items.size) {
@@ -421,14 +459,14 @@ private fun inline(text: String): AnnotatedString {
 }
 
 /**
- * An image in the chat, at most 320 dp high. A tap opens it full screen; a second tap closes it.
+ * An image in the chat, at most 320 dp high. A tap opens the viewer on it.
  * While it loads, a box of the final height holds its place.
  */
 @Composable
 private fun ChatImage(src: String, label: String) {
     val agentd = LocalAgentd.current ?: return
+    val open = LocalOpenImage.current
     LaunchedEffect(src) { agentd.image(src) }
-    var full by remember { mutableStateOf(false) }
     when (val pic = agentd.images[src] ?: Pic.Loading) {
         Pic.Loading -> Box(
             Modifier.size(200.dp, 160.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),
@@ -443,18 +481,91 @@ private fun ChatImage(src: String, label: String) {
             Image(
                 pic.bitmap,
                 label,
-                Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable { full = true },
+                Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable { open(src) },
                 contentScale = ContentScale.Fit,
             )
-            if (full) {
-                Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
-                    Box(Modifier.fillMaxSize().background(Color.Black).clickable { full = false }, contentAlignment = Alignment.Center) {
-                        Image(pic.bitmap, label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
+    }
+}
+
+/**
+ * All images of the chat, full screen. A swipe or the arrow buttons go to the next image.
+ * Top right: Save (to Pictures/Purrminal) and Close.
+ */
+@Composable
+private fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) {
+    val agentd = LocalAgentd.current ?: return
+    val context = LocalView.current.context
+    val pager = rememberPagerState(start) { sources.size }
+    val scope = rememberCoroutineScope()
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                val src = sources[page]
+                LaunchedEffect(src) { agentd.image(src) }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    when (val pic = agentd.images[src] ?: Pic.Loading) {
+                        Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                        is Pic.Failed -> Text("Cannot show $src: ${pic.error}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        is Pic.Ready -> Image(pic.bitmap, src.substringAfterLast('/'), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
+                }
+            }
+            Row(
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val pic = agentd.images[sources[pager.currentPage]] as? Pic.Ready
+                ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) {
+                    pic?.let { saveImage(context, it.bitmap, sources[pager.currentPage]) }
+                }
+                ViewerButton(Icons.Rounded.Close, "Close", onClick = onClose)
+            }
+            if (sources.size > 1) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous image", enabled = pager.currentPage > 0) {
+                        scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+                    }
+                    Text("${pager.currentPage + 1} / ${sources.size}", color = Color.White, fontSize = 14.sp)
+                    ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next image", enabled = pager.currentPage < sources.lastIndex) {
+                        scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                     }
                 }
             }
         }
     }
+}
+
+/** A round 48 dp button on a dark disc, so it shows on light and dark images. */
+@Composable
+private fun ViewerButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(
+        onClick,
+        Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+        enabled = enabled,
+    ) {
+        Icon(icon, label, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
+    }
+}
+
+/** Saves the image as PNG in Pictures/Purrminal. No permission is needed for the app's own files. */
+private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src: String) {
+    val name = src.substringAfterLast('/').substringBeforeLast('.').ifBlank { "image" }
+        .replace(Regex("[^\\w.-]"), "_").take(40) + "-" + System.currentTimeMillis() / 1000 + ".png"
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Purrminal")
+    }
+    val saved = runCatching {
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(uri)!!.use { bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }.isSuccess
+    Toast.makeText(context, if (saved) "Saved to Pictures/Purrminal" else "Could not save the image", Toast.LENGTH_SHORT).show()
 }
 
 @Composable

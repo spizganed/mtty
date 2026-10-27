@@ -122,6 +122,8 @@ class Agentd(private val url: String) {
     /** Live plan limits (5 h, 7 d) from agentd, every 30 s. Newer than the status line values. */
     val limits = MutableStateFlow<Pair<Limit?, Limit?>?>(null)
     val commands = MutableStateFlow<List<Command>>(emptyList())
+    /** The shells installed in the userland, for the shell setting. */
+    val shells = MutableStateFlow<List<String>>(emptyList())
     /** Skills by harness name. agentd sends a new list when a skill folder or setting changes. */
     val skills = MutableStateFlow<Map<String, List<Skill>>>(emptyMap())
     /** Images by source. An entry exists once the UI asks for the image. */
@@ -248,6 +250,7 @@ class Agentd(private val url: String) {
                     u.text("effort"),
                 )
             }
+            "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "limits" -> limits.value = m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit)
             "models" -> {
                 val list = m.getJSONArray("list")

@@ -184,70 +184,6 @@ class HiddenModels(private val prefs: SharedPreferences) {
     }
 }
 
-/**
- * Settings: the skills of each harness with a switch, then a checkmark on each model that shows in the model sheet.
- * A skill switch writes the harness settings; Claude Code reads them for the next prompt.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SettingsSheet(
-    launch: LaunchPrefs,
-    skills: Map<String, List<Skill>>,
-    onSkill: (String, String, Boolean) -> Unit,
-    models: Map<String, Models>,
-    hidden: Map<String, Set<String>>,
-    onToggle: (String, String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
-            Text("Settings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(16.dp))
-            PermissionSettings(launch)
-            skills.filterValues { it.isNotEmpty() }.forEach { (harness, list) ->
-                Spacer(Modifier.height(20.dp))
-                Text("Skills · $harness", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                list.forEach { skill ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable { onSkill(harness, skill.name, !skill.on) }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(skill.name, color = MaterialTheme.colorScheme.onSurface)
-                            Text(skill.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis)
-                        }
-                        Switch(skill.on, { onSkill(harness, skill.name, it) })
-                    }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-            Text("Models", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(4.dp))
-            Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
-                Spacer(Modifier.height(20.dp))
-                Text(harness, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                m.list.forEach { model ->
-                    val on = model.id !in hidden[harness].orEmpty()
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable { onToggle(harness, model.id) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(on, { onToggle(harness, model.id) })
-                        Column(Modifier.weight(1f)) {
-                            Text(model.name, color = MaterialTheme.colorScheme.onSurface)
-                            Text(model.id, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** Slash commands that match the typed text. A tap puts the command in the chat box. */
 @Composable
 fun SlashHints(draft: String, commands: List<Command>, onPick: (String) -> Unit) {
@@ -287,6 +223,13 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** Null: Claude Code uses its own default. */
     val mode = MutableStateFlow(prefs.getString(MODE, null))
     val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, false))
+    /** The program of the shell harness. Null: agentd uses its own default. */
+    val shell = MutableStateFlow(prefs.getString(SHELL, null))
+
+    fun setShell(s: String) {
+        shell.value = s
+        prefs.edit().putString(SHELL, s).apply()
+    }
 
     fun setMode(m: String?) {
         mode.value = m
@@ -299,11 +242,12 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     }
 
     /** The fields for the agentd `new` and `window` messages. */
-    fun fields(): Array<Pair<String, Any?>> = arrayOf("mode" to mode.value, "bypass" to bypass.value)
+    fun fields(): Array<Pair<String, Any?>> = arrayOf("mode" to mode.value, "bypass" to bypass.value, "shell" to shell.value)
 
     private companion object {
         const val MODE = "launch.mode"
         const val BYPASS = "launch.bypass"
+        const val SHELL = "launch.shell"
     }
 }
 
@@ -312,7 +256,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
 fun PermissionSettings(launch: LaunchPrefs) {
     val mode by launch.mode.collectAsState()
     val bypass by launch.bypass.collectAsState()
-    Text("Permissions for new windows", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    Text("Permission mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Chip("Default", mode == null) { launch.setMode(null) }
@@ -332,6 +276,18 @@ fun PermissionSettings(launch: LaunchPrefs) {
             )
         }
         Switch(bypass, { launch.setBypass(it) })
+    }
+}
+
+/** The shell for new shell sessions: one chip for each shell that agentd finds installed. */
+@Composable
+fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
+    if (shells.isEmpty()) return
+    val shell by launch.shell.collectAsState()
+    Text("Shell", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        shells.forEach { s -> Chip(s, s == (shell ?: shells.first())) { launch.setShell(s) } }
     }
 }
 
