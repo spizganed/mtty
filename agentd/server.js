@@ -66,6 +66,8 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
     return shell;
   }
   if (!isClaude(harness)) return cmd;
+  // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland.
+  if (process.getuid?.() === 0) { if (mode === 'bypassPermissions') mode = undefined; bypass = false; }
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w.-]{1,64}$/.test(model)) throw new Error('bad model name');
   if (effort && !EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
