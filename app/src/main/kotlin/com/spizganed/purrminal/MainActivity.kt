@@ -598,16 +598,17 @@ private fun KeysRow(term: Term) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Key("Esc") { term.type(byteArrayOf(27)) }
+        Key("←") { term.type("\u001b[D".toByteArray()) }
+        Key("↓") { term.type("\u001b[B".toByteArray()) }
+        Key("↑") { term.type("\u001b[A".toByteArray()) }
+        Key("→") { term.type("\u001b[C".toByteArray()) }
+        Key("⏎") { term.type(byteArrayOf(13)) }
         Key("Tab") { term.type(byteArrayOf(9)) }
         Key("⇧Tab") { term.type("\u001b[Z".toByteArray()) }
         Key("Ctrl", latched = ctrl) { term.ctrl.value = !ctrl }
         Key("Alt", latched = alt) { term.alt.value = !alt }
         Key("/") { term.type("/".toByteArray()) }
         Key("@") { term.type("@".toByteArray()) }
-        Key("←") { term.type("\u001b[D".toByteArray()) }
-        Key("↓") { term.type("\u001b[B".toByteArray()) }
-        Key("↑") { term.type("\u001b[A".toByteArray()) }
-        Key("→") { term.type("\u001b[C".toByteArray()) }
     }
 }
 
