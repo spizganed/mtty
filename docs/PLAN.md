@@ -2,11 +2,14 @@
 
 ## Shape
 
-- The app is a standalone Android app. It does not fork Termux.
-- `agentd` runs in Termux. It owns one tmux session for each project, with one window for each harness.
-- The app talks to `agentd` on `127.0.0.1` over a WebSocket. A random token from the setup guards the socket.
-- The app starts `agentd` with the Termux `RUN_COMMAND` intent.
-- The user can run `tmux attach -t <project>` in Termux and see the same session.
+- One app. It holds its own Linux userland. It needs no other app and no bridge to Termux.
+- The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
+- Backend choice (step 0 decides):
+  - **A. Termux fork with its own package name.** Native speed. Needs its own bootstrap and its own package repo, because Termux packages have the `com.termux` path built in. targetSdk 28, so GitHub or F-Droid only.
+  - **B. proot with a Debian arm64 rootfs.** `proot` ships in `jniLibs`; the rootfs downloads on first start. Normal `apt` and the official Claude Code linux-arm64 build work with no rebuild. Slower system calls.
+- `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
+- The UI talks to `agentd` over a pipe or a loopback socket inside the app.
+- The built-in terminal tab can run `tmux attach -t <project>` and show the same session.
 
 ## Harnesses
 
