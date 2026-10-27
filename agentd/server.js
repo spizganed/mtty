@@ -567,6 +567,37 @@ function watchSessions() {
   }, 1500);
 }
 
+// Plan limits from the endpoint of Claude Code's /usage, with the user's own Claude login on this device.
+// The status line has the limits only from the last reply; this shows use from other devices too.
+const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+let limits = null;
+
+async function planLimits() {
+  const oauth = readJson(join(HOME, '.claude', '.credentials.json')).claudeAiOauth;
+  if (!oauth?.accessToken || oauth.expiresAt < Date.now()) return null; // Claude Code renews it while it runs
+  const r = await fetch(USAGE_URL, {
+    headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'purrminal-agentd' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!r.ok) return null;
+  const u = await r.json();
+  const limit = x => x && { used_percentage: x.utilization, resets_at: Math.floor(Date.parse(x.resets_at) / 1000) };
+  return { fiveHour: limit(u.five_hour), sevenDay: limit(u.seven_day) };
+}
+
+// Every 30 s while an app is connected. Returns the check, so a new connection gets fresh limits at once.
+function watchLimits() {
+  const check = async () => {
+    if (!clients.size) return;
+    try {
+      const l = await planLimits();
+      if (l) { limits = l; for (const reply of clients) reply({ t: 'limits', ...l }); }
+    } catch {} // offline: keep the last limits
+  };
+  setInterval(check, 30_000);
+  return check;
+}
+
 function alert(a) {
   for (const reply of clients) reply({ t: 'alert', ...a });
 }
@@ -626,7 +657,7 @@ function trashProject(name) {
   return to;
 }
 
-function serve(key) {
+function serve(key, checkLimits) {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: PORT });
   wss.on('connection', (ws, req) => {
     if (new URL(req.url, 'http://x').searchParams.get('token') !== key) return ws.close(4001, 'bad token');
@@ -638,6 +669,8 @@ function serve(key) {
 
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
     clients.add(reply);
+    if (limits) reply({ t: 'limits', ...limits });
+    checkLimits();
     const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } };
 
     const tick = setInterval(async () => {
@@ -739,4 +772,4 @@ await setup();
 watchProjects();
 watchSkills();
 watchSessions();
-serve(token());
+serve(token(), watchLimits());

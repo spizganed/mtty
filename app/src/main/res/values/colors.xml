@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by art/trace.py. Do not edit. -->
+<resources>
+  <color name="cat_black">#171918</color>
+  <color name="cat_shade">#303334</color>
+  <color name="cat_grey">#585c5f</color>
+  <color name="cat_mauve">#745a5e</color>
+  <color name="cat_orange">#c88814</color>
+  <color name="cat_white">#e8e4de</color>
+</resources>

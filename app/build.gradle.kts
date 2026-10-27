@@ -20,6 +20,17 @@ android {
         storeFile = rootProject.file("keystore/debug.keystore")
     }
 
+    // Release: R8 and no debuggable flag. Compose in a debug build is too slow to judge the frame rate.
+    // Until the app has its own release key, the release build uses the debug key from the repo.
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures { compose = true }
 
     compileOptions {

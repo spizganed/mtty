@@ -119,6 +119,8 @@ class Agentd(private val url: String) {
     /** False when the attached window has no transcript, for example the shell harness. */
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
+    /** Live plan limits (5 h, 7 d) from agentd, every 30 s. Newer than the status line values. */
+    val limits = MutableStateFlow<Pair<Limit?, Limit?>?>(null)
     val commands = MutableStateFlow<List<Command>>(emptyList())
     /** Skills by harness name. agentd sends a new list when a skill folder or setting changes. */
     val skills = MutableStateFlow<Map<String, List<Skill>>>(emptyMap())
@@ -246,6 +248,7 @@ class Agentd(private val url: String) {
                     u.text("effort"),
                 )
             }
+            "limits" -> limits.value = m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit)
             "models" -> {
                 val list = m.getJSONArray("list")
                 val efforts = m.getJSONArray("efforts")

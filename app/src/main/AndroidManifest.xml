@@ -7,6 +7,8 @@
 
   <application
       android:name=".App"
+      android:icon="@mipmap/ic_launcher"
+      android:roundIcon="@mipmap/ic_launcher"
       android:label="@string/app_name"
       android:theme="@style/Theme.Purrminal"
       android:networkSecurityConfig="@xml/network">

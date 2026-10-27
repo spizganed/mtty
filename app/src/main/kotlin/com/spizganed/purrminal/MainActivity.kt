@@ -6,7 +6,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.HapticFeedbackConstants
@@ -26,6 +28,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -107,20 +110,21 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 
-/** OLED black with one accent. */
+/** OLED black, the cat's greys, and its orange as the one accent (art/trace.py PALETTE). */
 private val Colors = darkColorScheme(
     background = Color.Black,
-    surface = Color(0xFF0E0E0E),
-    surfaceVariant = Color(0xFF1A1A1A),
-    surfaceContainerLow = Color(0xFF0E0E0E),
-    primary = Color(0xFFC3A6FF),
+    surface = Color(0xFF111312),
+    surfaceVariant = Color(0xFF232627),
+    surfaceContainerLow = Color(0xFF111312),
+    primary = Color(0xFFC88814),
     onPrimary = Color.Black,
-    onSurface = Color(0xFFE6E6E6),
-    onSurfaceVariant = Color(0xFF9A9A9A),
-    outline = Color(0xFF2A2A2A),
+    onSurface = Color(0xFFE8E4DE),
+    onSurfaceVariant = Color(0xFF9A9C9E),
+    outline = Color(0xFF303334),
     error = Color(0xFFFF6B6B),
 )
 
@@ -139,6 +143,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        fastestDisplayMode()
         val prefs = getSharedPreferences("purrminal", MODE_PRIVATE)
         val term = Term(this, agentd)
         val hidden = HiddenModels(prefs)
@@ -173,6 +178,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Asks for the fastest refresh rate of the screen, at the same resolution. On Android 15 and later the
+     * views also vote a frame rate category, and "normal" means 60 Hz on some phones, so ask for "high".
+     */
+    private fun fastestDisplayMode() {
+        val now = display.mode
+        val best = display.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        if (Build.VERSION.SDK_INT >= 35) window.decorView.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openFrom(intent)
@@ -203,7 +221,7 @@ private fun TokenScreen(onDone: (String) -> Unit) {
         Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        LogoSpot(64)
+        LogoCat(120)
         Spacer(Modifier.height(24.dp))
         Text("Connect to agentd", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
@@ -227,13 +245,16 @@ private fun TokenScreen(onDone: (String) -> Unit) {
     }
 }
 
-/** The place for the black cat logo. A plain disc until the logo exists. */
+/** The cat head on its orange disc. Decorative: the text next to it names the screen. */
 @Composable
 internal fun LogoSpot(size: Int) {
-    Box(
-        Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) { Text("🐈‍⬛", fontSize = (size / 2).sp) }
+    Image(painterResource(R.drawable.logo_head), null, Modifier.size(size.dp))
+}
+
+/** The full cat, for the empty and first-start screens. */
+@Composable
+internal fun LogoCat(size: Int) {
+    Image(painterResource(R.drawable.logo_cat), null, Modifier.size(size.dp))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -245,7 +266,14 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
     val wanted by agentd.wanted.collectAsState()
     val chat by agentd.chat.collectAsState()
     val chatAvailable by agentd.chatAvailable.collectAsState()
-    val usage by agentd.usage.collectAsState()
+    val status by agentd.usage.collectAsState()
+    val limits by agentd.limits.collectAsState()
+    // The live limits win over the status line ones, which change only when a reply comes back.
+    val usage = when {
+        limits == null -> status
+        status == null -> Usage(limits?.first, limits?.second, null, null, null, null)
+        else -> status!!.copy(fiveHour = limits?.first ?: status!!.fiveHour, sevenDay = limits?.second ?: status!!.sevenDay)
+    }
     var terminalWanted by remember { mutableStateOf(false) }
     var usageOpen by remember { mutableStateOf(false) }
     val models by agentd.models.collectAsState()
@@ -342,9 +370,11 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
                     // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
                     // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
                     val screenHeight = LocalConfiguration.current.screenHeightDp
+                    // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat covers it.
                     AndroidView(
                         { term.view },
-                        if (terminal) Modifier.fillMaxSize().padding(horizontal = 4.dp)
+                        update = { it.visibility = if (terminal) View.VISIBLE else View.INVISIBLE },
+                        modifier = if (terminal) Modifier.fillMaxSize().padding(horizontal = 4.dp)
                         else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                             .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = 4.dp),
                     )
@@ -638,7 +668,7 @@ private fun Composer(
 @Composable
 private fun EmptyState(connected: Boolean, onNew: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        LogoSpot(96)
+        LogoCat(160)
         Spacer(Modifier.height(16.dp))
         Text(if (connected) "No session yet" else "Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))

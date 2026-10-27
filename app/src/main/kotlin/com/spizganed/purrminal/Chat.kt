@@ -87,12 +87,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Usage state colours: the accent below 60 %, amber from 60 %, red from 85 %. */
+/** Usage state colours: grey below 60 %, the orange accent from 60 %, red from 85 %. */
 @Composable
 private fun levelColor(percent: Float) = when {
     percent >= 85f -> MaterialTheme.colorScheme.error
-    percent >= 60f -> Color(0xFFFFC266)
-    else -> MaterialTheme.colorScheme.primary
+    percent >= 60f -> MaterialTheme.colorScheme.primary
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 private val DiffAdd = Color(0xFF1E3A26)
@@ -120,7 +120,7 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?) {
     }
     if (items.isEmpty()) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            LogoSpot(72)
+            LogoCat(140)
             Spacer(Modifier.height(16.dp))
             Text("No messages yet. Write one below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
