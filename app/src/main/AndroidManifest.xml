@@ -4,6 +4,8 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
   <application
       android:name=".App"
@@ -11,7 +13,8 @@
       android:roundIcon="@mipmap/ic_launcher"
       android:label="@string/app_name"
       android:theme="@style/Theme.Purrminal"
-      android:networkSecurityConfig="@xml/network">
+      android:networkSecurityConfig="@xml/network"
+      android:extractNativeLibs="true">
     <activity
         android:name=".MainActivity"
         android:exported="true"
@@ -29,7 +32,7 @@
         android:foregroundServiceType="specialUse">
       <property
           android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-          android:value="Keeps the link to the local agent daemon open, to tell the user when a coding agent finishes or waits for an answer." />
+          android:value="Runs the local Linux userland with its coding agents and keeps the link to them open, to tell the user when an agent finishes or waits for an answer." />
     </service>
   </application>
 </manifest>

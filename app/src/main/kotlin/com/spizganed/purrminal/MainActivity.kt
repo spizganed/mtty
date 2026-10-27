@@ -158,27 +158,55 @@ class MainActivity : ComponentActivity() {
         openFrom(intent)
         setContent {
             MaterialTheme(colorScheme = Colors) {
+                // host: "userland" (the distro in the app) or "termux" (dev: agentd in Termux). An old install with a token is "termux".
+                var host by remember {
+                    mutableStateOf(prefs.getString("host", null) ?: if (prefs.contains("token")) "termux" else null)
+                }
                 var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
+                val installed by app.userland.installed.collectAsState()
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    if (token.isEmpty()) {
-                        TokenScreen { t ->
+                    when {
+                        host == "termux" && token.isEmpty() -> TokenScreen { t ->
                             prefs.edit().putString("token", t).apply()
                             token = t
                         }
-                    } else {
-                        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-                        LaunchedEffect(token) {
-                            agentd.open(token)
-                            startForegroundService(Intent(this@MainActivity, LinkService::class.java))
-                            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        host == "termux" || installed != null -> {
+                            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                            LaunchedEffect(host, token) {
+                                startForegroundService(Intent(this@MainActivity, LinkService::class.java))
+                                if (host == "termux") agentd.open(token) else app.userland.startAgentd()?.let { agentd.open(it) }
+                                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                    ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                            // Forget: in the app's userland this switches to agentd in Termux, which needs the port.
+                            // A Termux user with an installed userland can go back to it.
+                            val toApp = if (host == "termux" && installed != null) {
+                                {
+                                    agentd.close()
+                                    prefs.edit().putString("host", "userland").apply()
+                                    host = "userland"
+                                }
+                            } else null
+                            Main(agentd, term, hidden, launch, host != "termux", toApp) {
+                                agentd.close()
+                                app.userland.stopAgentd()
+                                prefs.edit().remove("token").putString("host", "termux").apply()
+                                token = ""
+                                host = "termux"
                             }
                         }
-                        Main(agentd, term, hidden, launch) {
-                            agentd.close()
-                            prefs.edit().remove("token").apply()
-                            token = ""
-                        }
+                        else -> SetupScreen(
+                            app.userland,
+                            onInstall = { d ->
+                                prefs.edit().putString("host", "userland").apply()
+                                app.install(d)
+                            },
+                            onTermux = {
+                                prefs.edit().putString("host", "termux").apply()
+                                host = "termux"
+                            },
+                        )
                     }
                 }
             }
@@ -266,7 +294,10 @@ internal fun LogoCat(size: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, onForget: () -> Unit) {
+private fun Main(
+    agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, inApp: Boolean,
+    onInApp: (() -> Unit)?, onForget: () -> Unit,
+) {
     val connected by agentd.connected.collectAsState()
     val sessions by agentd.sessions.collectAsState()
     val current by agentd.current.collectAsState()
@@ -469,7 +500,9 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch:
                 order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
                 hidden,
                 hiddenModels::toggle,
+                inApp = inApp,
                 onForget = onForget,
+                onInApp = onInApp,
                 onBack = { screen = Screen.Main },
             )
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->

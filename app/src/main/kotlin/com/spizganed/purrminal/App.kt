@@ -14,9 +14,18 @@ import kotlinx.coroutines.launch
 
 private const val AGENTD_URL = "ws://127.0.0.1:8765"
 
-/** Owns the agentd link, so it lives on while the app is in the background. */
+/** Owns the agentd link and the userland, so they live on while the app is in the background. */
 class App : Application() {
     val agentd by lazy { Agentd(AGENTD_URL) }
+    val userland by lazy { Userland(this) }
+    val scope = MainScope()
+
+    /** Installs [d] and keeps the process alive with the foreground service while it runs. */
+    fun install(d: Distro) {
+        if (userland.running.value) return
+        startForegroundService(Intent(this, LinkService::class.java))
+        scope.launch { userland.install(d) }
+    }
 
     /** True while MainActivity is in front. */
     @Volatile
@@ -26,7 +35,7 @@ class App : Application() {
         super.onCreate()
         Notify.channels(this)
         // An alert for the session in front is no news: the user sees it.
-        MainScope().launch {
+        scope.launch {
             agentd.events.collect { e ->
                 if (e is Event.Alert && !(foreground && e.session == agentd.wanted.value)) Notify.alert(this@App, e)
             }

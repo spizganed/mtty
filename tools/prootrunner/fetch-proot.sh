@@ -1,11 +1,12 @@
 #!/bin/sh
 # Fetches proot, libtalloc and libandroid-shmem from the official Termux repository and puts them into
-# app/src/main/jniLibs/arm64-v8a with lib*.so names, because Android packs only those into an APK.
+# app/src/main/jniLibs/arm64-v8a of the test app, or of the app folder in $1, with lib*.so names, because Android packs only those into an APK.
 # proot is GPL-2 (source: https://github.com/termux/proot). Needs curl, bsdtar and patchelf.
 set -eu
+T=$(realpath "${1:-$(dirname "$0")/app}")
 cd "$(dirname "$0")"
 REPO=https://packages-cf.termux.dev/apt/termux-main
-J=app/src/main/jniLibs/arm64-v8a
+J=$T/src/main/jniLibs/arm64-v8a
 W=$(mktemp -d)
 curl -s $REPO/dists/stable/main/binary-aarch64/Packages.gz | gunzip > "$W/Packages"
 for p in proot libtalloc libandroid-shmem; do

@@ -1,0 +1,376 @@
+package com.spizganed.purrminal
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/** A distro the app can install. [size] is the download in MB. */
+enum class Distro(val label: String, val line: String, val size: Int) {
+    Debian("Debian 13", "Stable and slow to change.", 50),
+    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates.", 35),
+    Arch("Arch Linux ARM", "The newest packages, updated all the time.", 790),
+}
+
+/** One step of the install. [progress] is 0 to 1, or null when the step cannot measure it. */
+data class Step(val name: String, val state: State = State.Waiting, val progress: Float? = null, val detail: String = "") {
+    enum class State { Waiting, Running, Done, Failed }
+}
+
+/**
+ * The Linux userland under proot: install (download, check, unpack, set up, packages, Claude Code) and agentd.
+ * The distro lives in files/<distro>; its /root is the user's home. Each finished step leaves a mark file, so a
+ * new start after a failure goes on from the failed step.
+ */
+class Userland(private val context: Context) {
+    private val files = context.filesDir
+    private val nld = context.applicationInfo.nativeLibraryDir
+    private val prefs = context.getSharedPreferences("purrminal", Context.MODE_PRIVATE)
+
+    /** The installed distro, or null before the install ends. */
+    val installed = MutableStateFlow(prefs.getString("distro", null)?.let { Distro.valueOf(it) })
+
+    val steps = MutableStateFlow<List<Step>>(emptyList())
+    val running = MutableStateFlow(false)
+
+    fun root(d: Distro) = File(files, d.name.lowercase())
+
+    private fun mark(d: Distro, step: Int) = File(files, "${d.name.lowercase()}.step$step")
+
+    /** Runs the install of [d]. Returns true when all steps are done. */
+    suspend fun install(d: Distro): Boolean = withContext(Dispatchers.IO) {
+        val work: List<Pair<String, (Int) -> Unit>> = listOf(
+            "Download ${d.label}" to { i -> downloadAndUnpack(d, i) },
+            "Unpack" to { i -> unpack(d, i); tarball(d).delete() },
+            "Set up the package manager" to { i -> shell(i, d, setupScript(d)) },
+            "Install bash, tmux, node, git and curl" to { i -> shell(i, d, packagesScript(d)) },
+            "Install Claude Code" to { i -> shell(i, d, "curl -fsSL https://claude.ai/install.sh | bash") },
+        )
+        steps.value = work.mapIndexed { i, (name, _) -> Step(name, if (mark(d, i).exists()) Step.State.Done else Step.State.Waiting) }
+        running.value = true
+        downloadDone = mark(d, 0).exists()
+        stopUnpack = false
+        try {
+            for ((i, w) in work.withIndex()) {
+                if (mark(d, i).exists()) continue
+                update(i) { it.copy(state = Step.State.Running, progress = null, detail = "") }
+                try {
+                    w.second(i)
+                } catch (e: Exception) {
+                    update(i) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }
+                    return@withContext false
+                }
+                mark(d, i).createNewFile()
+                update(i) { it.copy(state = Step.State.Done, progress = 1f, detail = "") }
+            }
+            prefs.edit().putString("distro", d.name).apply()
+            installed.value = d
+            true
+        } finally {
+            running.value = false
+        }
+    }
+
+    private fun update(i: Int, f: (Step) -> Step) {
+        steps.value = steps.value.toMutableList().also { it[i] = f(it[i]) }
+    }
+
+    private fun progress(i: Int, done: Long, total: Long, detail: String) =
+        update(i) { it.copy(progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null, detail = detail) }
+
+    // Download --------------------------------------------------------------------------------------------------
+
+    // The unpack reads the tarball while the download still writes it.
+    @Volatile private var downloadDone = false
+    @Volatile private var stopUnpack = false
+    @Volatile private var totalBytes = 0L
+
+    /**
+     * Step [i] is the download, step i + 1 the unpack. Both run at once: the unpack reads the .part file as it grows.
+     * The signature check ends the download. If it fails, the unpack stops or its result is void.
+     */
+    private fun downloadAndUnpack(d: Distro, i: Int) {
+        if (mark(d, i + 1).exists()) { download(d, i); return }
+        var failure: Throwable? = null
+        update(i + 1) { it.copy(state = Step.State.Running, progress = null, detail = "") }
+        val t = Thread {
+            try { unpack(d, i + 1) } catch (e: Throwable) { failure = e }
+        }.also { it.start() }
+        try {
+            download(d, i)
+            downloadDone = true
+        } catch (e: Throwable) {
+            stopUnpack = true
+            t.join()
+            throw e
+        }
+        t.join()
+        failure?.let { e ->
+            update(i + 1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }
+            throw e
+        }
+        tarball(d).delete()
+        mark(d, i + 1).createNewFile()
+        update(i + 1) { it.copy(state = Step.State.Done, progress = 1f, detail = "") }
+    }
+
+    private fun download(d: Distro, i: Int) {
+        when (d) {
+            Distro.Arch -> {
+                val path = "os/ArchLinuxARM-aarch64-latest.tar.gz"
+                val mirror = ARCH_MIRRORS.maxBy { speed("http://$it.mirror.archlinuxarm.org/$path") }
+                prefs.edit().putString("archMirror", mirror).apply()
+                val f = fetch("http://$mirror.mirror.archlinuxarm.org/$path", tarball(d), i)
+                check(f, URL("http://$mirror.mirror.archlinuxarm.org/$path.sig").readBytes(), "archlinuxarm.gpg")
+            }
+            Distro.Ubuntu -> {
+                val base = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release"
+                val name = "ubuntu-base-26.04.1-base-arm64.tar.gz"
+                val sums = File(files, "ubuntu.sums").apply { writeBytes(URL("$base/SHA256SUMS").readBytes()) }
+                check(sums, URL("$base/SHA256SUMS.gpg").readBytes(), "ubuntu-cdimage.gpg")
+                val want = sums.readLines().firstOrNull { it.endsWith(name) }?.take(64) ?: error("$name is not in SHA256SUMS")
+                val f = fetch("$base/$name", tarball(d), i)
+                if (sha256(f) != want) { f.delete(); error("The Ubuntu download is damaged. Try again.") }
+            }
+            // Debian's official Docker rootfs has no signature of its own: HTTPS from GitHub is the check.
+            Distro.Debian -> fetch(
+                "https://github.com/debuerreotype/docker-debian-artifacts/raw/dist-arm64v8/trixie/oci/blobs/rootfs.tar.gz",
+                tarball(d), i,
+            )
+        }
+    }
+
+    private fun tarball(d: Distro) = File(files, "${d.name.lowercase()}.tar.gz")
+
+    /** MB/s of a 1 MB request; 0 if the mirror fails. The order is right, the value is low (TCP slow start). */
+    private fun speed(url: String): Double = runCatching {
+        val t0 = System.nanoTime()
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000; readTimeout = 10000; setRequestProperty("Range", "bytes=0-1048575")
+        }
+        val n = c.inputStream.use { it.readBytes().size }
+        n / ((System.nanoTime() - t0) / 1e9) / 1048576
+    }.getOrDefault(0.0)
+
+    /** Downloads [url] to [f]. A .part file from a broken download resumes with HTTP Range. */
+    private fun fetch(url: String, f: File, i: Int): File {
+        if (f.exists()) { totalBytes = f.length(); return f }
+        val part = File(f.path + ".part")
+        val have = part.length()
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000; readTimeout = 60000
+            if (have > 0) setRequestProperty("Range", "bytes=$have-")
+        }
+        val append = c.responseCode == 206
+        val total = c.contentLengthLong + if (append) have else 0
+        var done = if (append) have else 0L
+        totalBytes = total
+        var shown = 0L
+        c.inputStream.use { input ->
+            FileOutputStream(part, append).use { out ->
+                val buf = ByteArray(1 shl 16)
+                while (true) {
+                    val r = input.read(buf)
+                    if (r < 0) break
+                    out.write(buf, 0, r)
+                    done += r
+                    if (done - shown > 1 shl 20) {
+                        shown = done
+                        progress(i, done, total, "${done shr 20} of ${total shr 20} MB")
+                    }
+                }
+            }
+        }
+        if (total > 0 && done != total) error("The download stopped at ${done shr 20} of ${total shr 20} MB. Try again.")
+        part.renameTo(f)
+        return f
+    }
+
+    private fun check(f: File, sig: ByteArray, key: String) {
+        if (Pgp.verify(f, sig, context.assets.open(key).readBytes()) == null) {
+            f.delete()
+            error("The signature of ${f.name} is bad. The file is deleted. Try again.")
+        }
+    }
+
+    private fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").run {
+        f.inputStream().use { i -> val buf = ByteArray(1 shl 16); while (true) { val r = i.read(buf); if (r < 0) break; update(buf, 0, r) } }
+        digest().joinToString("") { "%02x".format(it) }
+    }
+
+    // Unpack and run --------------------------------------------------------------------------------------------
+
+    private fun prootEnv(pb: ProcessBuilder) = pb.apply {
+        environment()["LD_LIBRARY_PATH"] = nld
+        environment()["PROOT_LOADER"] = "$nld/libproot-loader.so"
+        environment()["PROOT_TMP_DIR"] = context.cacheDir.path
+    }
+
+    /** Reads the tarball of [d] as it grows. It ends when the download is done; it fails when the download stops. */
+    private inner class TailStream(private val d: Distro) : java.io.InputStream() {
+        private var file: java.io.FileInputStream? = null
+        var pos = 0L
+
+        private fun open(): java.io.FileInputStream {
+            while (true) {
+                if (stopUnpack) throw java.io.IOException("The download stopped.")
+                for (f in listOf(tarball(d), File(tarball(d).path + ".part"))) {
+                    try { return java.io.FileInputStream(f) } catch (_: java.io.IOException) { }
+                }
+                Thread.sleep(100)
+            }
+        }
+
+        override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 255 }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val f = file ?: open().also { file = it }
+            while (true) {
+                if (stopUnpack) throw java.io.IOException("The download stopped.")
+                // Read the flag before the size: the size can only grow after it.
+                val finished = downloadDone
+                val avail = f.channel.size() - pos
+                if (avail > 0) {
+                    val n = f.read(b, off, minOf(len.toLong(), avail).toInt())
+                    if (n > 0) { pos += n; return n }
+                } else if (finished) return -1
+                Thread.sleep(50)
+            }
+        }
+
+        override fun close() { file?.close() }
+    }
+
+    /** Unpacks the tarball with [TarExtract], not with proot: that is about 10 times faster (PLAN "Proot test"). */
+    private fun unpack(d: Distro, i: Int) {
+        val root = root(d)
+        if (root.exists()) {
+            // The tarballs have read-only folders: make them writable, then delete.
+            root.walkTopDown().forEach { it.setWritable(true) }
+            root.deleteRecursively()
+        }
+        root.mkdirs()
+        // Arch: no kernel and no firmware, proot does not use them.
+        val skip = if (d == Distro.Arch) listOf("boot", "usr/lib/firmware", "usr/lib/modules") else emptyList()
+        var shown = 0L
+        TailStream(d).use { tail ->
+            java.util.zip.GZIPInputStream(tail, 1 shl 16).use { gz ->
+                TarExtract.extract(gz, root, skip) {
+                    val now = System.nanoTime()
+                    if (now - shown > 200_000_000L) { shown = now; progress(i, tail.pos, totalBytes, if (totalBytes > 0) "${tail.pos * 100 / totalBytes}%" else "") }
+                }
+            }
+        }
+        if (!File(root, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
+        File(root, "tmp").apply { mkdirs(); setWritable(true, false) }
+        File(files, "shm").apply { mkdirs(); setWritable(true, false) }
+        File(root, "etc/resolv.conf").apply { delete(); writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n") }
+        File(root, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
+    }
+
+    /** The proot command line for [d]: the options of proot-distro. --kill-on-exit also stops gpg-agent. */
+    private fun proot(d: Distro, vararg cmd: String) = listOf(
+        "$nld/libproot.so", "--kill-on-exit", "--link2symlink", "--sysvipc", "-L", "-0", "-r", root(d).path, "-w", "/root",
+        "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", "/proc/self/fd:/dev/fd",
+        "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
+        "-b", "${files.path}/shm:/dev/shm",
+        "/usr/bin/env", "-i", "HOME=/root", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
+        "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    ) + cmd
+
+    /** Runs [script] with bash inside [d]. The last output line is the step detail. */
+    private fun shell(i: Int, d: Distro, script: String) {
+        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+        val tail = ArrayDeque<String>()
+        p.inputStream.bufferedReader().forEachLine { line ->
+            val l = line.substringAfterLast('\r').trim()
+            if (l.isEmpty()) return@forEachLine
+            tail.addLast(l); if (tail.size > 8) tail.removeFirst()
+            update(i) { it.copy(detail = l.take(120)) }
+        }
+        val rc = p.waitFor()
+        if (rc != 0) error("Exit code $rc: ${tail.joinToString(" / ")}")
+    }
+
+    private fun mirrorList(): String {
+        val first = prefs.getString("archMirror", "de4")
+        return (listOf(first) + ARCH_MIRRORS.filter { it != first }).joinToString("\n") {
+            "Server = http://$it.mirror.archlinuxarm.org/${'$'}arch/${'$'}repo"
+        }
+    }
+
+    private fun setupScript(d: Distro) = when (d) {
+        Distro.Arch -> """
+            # pacman: no download sandbox (it changes user and uses Landlock), no space check (no mount table).
+            sed -i 's/^#\?DisableSandbox.*/DisableSandbox/; s/^DownloadUser/#DownloadUser/; s/^CheckSpace/#CheckSpace/' /etc/pacman.conf
+            grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+            # The chosen mirror first, then the others: a mirror can lag behind its own database (404 for a package).
+            printf '%s\n' '${mirrorList()}' > /etc/pacman.d/mirrorlist
+            rm -rf /etc/pacman.d/gnupg
+            pacman-key --init
+            pacman-key --populate archlinuxarm
+            # The unpack left out the kernel and the firmware: remove only their package entries.
+            pacman -Rdd --dbonly --noconfirm linux-aarch64 linux-firmware || true
+        """.trimIndent()
+        else -> "apt-get update"
+    }
+
+    private fun packagesScript(d: Distro) = when (d) {
+        Distro.Arch -> "pacman -Syu --noconfirm --needed bash tmux nodejs git curl ca-certificates"
+        else -> "apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates"
+    }
+
+    // agentd ----------------------------------------------------------------------------------------------------
+
+    private var agentd: Process? = null
+
+    /**
+     * Starts agentd in the installed userland, if it does not run. The app's agentd (server.js and node_modules,
+     * node-pty built for arm64 glibc) is assets/agentd.tar; each start unpacks it again, so an app update updates it.
+     * Returns agentd's token, or null if agentd did not write one in 15 s.
+     */
+    suspend fun startAgentd(): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext null
+        val tokenFile = File(root(d), "root/.config/purrminal/token")
+        if (agentd?.isAlive != true) {
+            try {
+                val dir = File(root(d), "opt/purrminal/agentd").apply { deleteRecursively(); mkdirs() }
+                val tar = File(context.cacheDir, "agentd.tar")
+                context.assets.open("agentd.tar").use { i -> tar.outputStream().use { i.copyTo(it) } }
+                ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).start().waitFor()
+                tar.delete()
+                agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/purrminal/agentd && exec node server.js")))
+                    .redirectErrorStream(true).redirectOutput(File(files, "agentd.log")).start()
+            } catch (e: Exception) {
+                File(files, "agentd.log").writeText("agentd did not start: $e\n")
+                return@withContext null
+            }
+        }
+        repeat(30) {
+            if (tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
+            Thread.sleep(500)
+        }
+        null
+    }
+
+    /**
+     * Stops agentd and its tmux sessions. proot does not stop on SIGTERM, so stop node, the first process:
+     * --kill-on-exit then stops the rest. pkill reaches only the app's own processes.
+     */
+    fun stopAgentd() {
+        val p = agentd ?: return
+        ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor()
+        if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
+        agentd = null
+    }
+
+    private companion object {
+        /** Arch Linux ARM mirrors that answered in the test (PLAN "Proot test"). */
+        val ARCH_MIRRORS = listOf("de4", "dk", "fr", "gr", "hu", "tw2", "ca.us", "fl.us")
+    }
+}

@@ -33,6 +33,9 @@ android {
 
     buildFeatures { compose = true }
 
+    // proot runs from the native lib folder: Android must unpack the libs to files.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -56,6 +56,8 @@ Downloads and images (`rt/run7.sh`, `rt/fetch7.txt`, `Run.kt`, `Pgp.kt`):
 - Ubuntu: the official Ubuntu Base tarball, 26.04.1 LTS, 35 MB, from cdimage.ubuntu.com over HTTPS. Check the signature of `SHA256SUMS`, then the SHA-256 of the tarball. Unpack 35 s, 120 MB. `apt-get update` and `install git` 86 s.
 - Debian: Debian's official Docker rootfs (debuerreotype, `dist-arm64v8` branch of github.com/debuerreotype/docker-debian-artifacts, `trixie/oci/blobs/rootfs.tar.gz`), 13 trixie, 50 MB over HTTPS. It has no signature of its own. Unpack 30 s, 149 MB. `apt-get update` and `install git` 101 s.
 - apt runs as root under proot `-0` with no extra settings. HTTPS to GitHub works in both.
+- Unpack (2026-10-27, in the app): `TarExtract.kt` reads the gzip tar with plain file calls, with no proot, and the unpack reads the tarball while the download still writes it. Was: toybox `tar` under proot used about 2 cores (122% system CPU, ptrace stops for each file call) and took 300 s for Arch. Is: Arch unpacks as fast as it downloads (63% unpacked at 503 of 790 MB). Debian: download, unpack and package manager setup in 25 s. A hard link becomes a copy with the mode of its source; an absolute symlink in the archive cannot lead out of the folder. Left out: owners, times, device nodes, special mode bits. The signature or checksum check runs at the end of the download; if it fails, the install stops.
+- Default distro: Debian (tested end to end). The Welcome list is Debian, Ubuntu, Arch.
 
 ## First start
 

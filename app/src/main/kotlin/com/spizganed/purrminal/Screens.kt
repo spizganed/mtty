@@ -95,7 +95,9 @@ fun SettingsScreen(
     models: Map<String, Models>,
     hidden: Map<String, Set<String>>,
     onToggle: (String, String) -> Unit,
+    inApp: Boolean,
     onForget: () -> Unit,
+    onInApp: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     ScreenFrame("Settings", onBack) {
@@ -144,12 +146,14 @@ fun SettingsScreen(
 
             SectionTitle("Connection")
             Text(
-                "The app talks to agentd with a token. Forget it to connect to an agentd with a new token.",
+                if (inApp) "agentd runs in the app's Linux system. Developers can use agentd in Termux instead."
+                else "The app talks to agentd with a token. Forget it to connect to an agentd with a new token.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onForget) { Text("Forget token", color = MaterialTheme.colorScheme.error) }
+            OutlinedButton(onForget) { Text(if (inApp) "Use agentd in Termux" else "Forget token", color = MaterialTheme.colorScheme.error) }
+            onInApp?.let { OutlinedButton(it) { Text("Use the app's Linux system") } }
         }
     }
 }

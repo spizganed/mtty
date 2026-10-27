@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 
 /**
- * Keeps the app process, and with it the agentd link, alive in the background, so alerts reach the user.
- * Its notification has an Exit action that closes the link and stops the service.
+ * Keeps the app process alive in the background: the agentd link (so alerts reach the user), the install, and
+ * agentd in the userland. A wakelock keeps the CPU on with the screen off. Exit closes the link, stops agentd
+ * in the userland and stops the service.
  */
 class LinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -18,6 +20,7 @@ class LinkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_EXIT) {
             (application as App).agentd.close()
+            (application as App).userland.stopAgentd()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -26,15 +29,26 @@ class LinkService : Service() {
         )
         val n = Notification.Builder(this, Notify.LINK)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Purrminal is connected")
-            .setContentText("Alerts come when an agent finishes or waits")
+            .setContentTitle("Purrminal runs")
+            .setContentText("Agents work on with the screen off")
             .setContentIntent(Notify.open(this, null))
             .addAction(Notification.Action.Builder(null, "Exit", exit).build())
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID, n)
+        if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "purrminal:agents").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
         return START_STICKY
+    }
+
+    private var lock: PowerManager.WakeLock? = null
+
+    override fun onDestroy() {
+        lock?.release()
+        super.onDestroy()
     }
 
     private companion object {
