@@ -4,12 +4,12 @@
 
 - One app. It holds its own Linux userland. It needs no other app and no bridge to Termux.
 - The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
-- Backend: `proot` with a Debian arm64 rootfs and normal `apt`.
-  - `proot` ships in `jniLibs`. The rootfs downloads on first start.
-  - The official Claude Code linux-arm64 build and Debian `nodejs` and `tmux` run with no rebuild.
-  - Cost: slower system calls. Step 0 measures Claude, git and node speed.
-  - Step 0 also proves the proot loader with a recent targetSdk.
-  - Was: a Termux fork with its own package name. Is: dropped, because it needs its own package repo.
+- Backend: a native userland with our own package name, plus proot for extra tools.
+  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, tmux, nodejs, git, ripgrep, glibc and glibc-runner.
+  - The agents run in the native core, at native speed. Claude Code runs through glibc-runner, as in Termux now.
+  - Termux packages have the `com.termux` path built in, so the core packages need our own small apt repo.
+  - Optional: `proot` with a Debian arm64 rootfs, for tools that are not in the core. It uses normal `apt` and is slower.
+  - Was: proot for everything. Is: native core first, proot only when a tool needs it.
 - `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
 - The UI talks to `agentd` over a pipe or a loopback socket inside the app.
 - The built-in terminal tab can run `tmux attach -t <project>` and show the same session.
@@ -39,7 +39,7 @@
 
 ## Milestones
 
-1. **Step 0:** check proot with a recent targetSdk, node-pty in the rootfs, the tmux paste path, the transcript path, and the Go setup for `claude-go`.
+1. **Step 0:** build the core bootstrap on the PC, check exec from the app with a recent targetSdk, node-pty in the core, the tmux paste path, the transcript path, and the Go setup for `claude-go`.
 2. **Prototype:** `agentd` with tmux, the byte stream, send, capture and upload. App with Term, keys row, composer, harness chips, copy screen, attach from the file picker, and an "open Termux" button.
 3. Files screen with the viewer.
 4. Reader and bars.
