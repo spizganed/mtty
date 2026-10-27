@@ -18,6 +18,23 @@
 - Android tools come from the app, not from Termux: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
 - `/sdcard` shows in the userland after the app gets the storage permission.
 
+## Proot test (2026-10-27, Nothing Phone 3a, Android 16, targetSdk 37)
+
+Test app: `tools/prootrunner`. Results:
+- proot, its loader, libtalloc and libandroid-shmem start from the APK native lib folder. No root is needed.
+- The official Arch Linux ARM tarball: 790 MB over plain HTTP (the HTTPS certificate of the mirror fails), MD5 good. The redirect sent the phone to a North American mirror: 3.2 MB/s. Unpack with Android's toybox `tar` under `proot --link2symlink` (Android forbids hard links): 340 s, 2.1 GB. 1 CA link failed; `update-ca-trust` repairs it.
+- `/etc/resolv.conf` is a link to systemd's resolver: remove it, then write the file.
+- pacman needs `DisableSandbox`, no `DownloadUser`, no `CheckSpace`.
+- Open problem: `pacman-key --init` and the keyring hooks hang on `gpg-agent` under our proot options. The test used `SigLevel = Never`, which the real setup must not use. Next try: the proot options of proot-distro (`--sysvipc`, `--kill-on-exit`, binds for `/dev/fd`, `/dev/shm` and `/tmp`, fake `/proc` files), because Arch under proot-distro runs pacman-key.
+- Installed before the hang: node v26.12.1, npm 12.2.1, git 2.56.0, curl 8.23.0.
+- Claude Code 2.1.311 installs with `curl -fsSL https://claude.ai/install.sh | bash` in 34 s and runs with Arch's glibc, with no glibc-runner.
+- Speed, proot (Arch) against native Termux: 200 process starts 8165 against 7404 ms (1.1x); node start ×5 719 against 1202 ms (faster); 2 s compute equal; `git status` ×3 1838 against 170 ms (10.8x); `find` 572 against 81 ms (7.1x); `claude --version` ×2 241 against 343 ms (faster). Only file-heavy work is slow.
+
+Setup notes from the test:
+- Pick the fastest mirror with a 1 MB test of a few mirrors; use the same order in pacman's `mirrorlist`. Resume broken downloads with HTTP Range.
+- Check the tarball's GPG signature (`.sig`), not only the MD5.
+- Look for a smaller official image: the tarball holds a kernel and firmware that proot does not use.
+
 ## First start
 
 One screen with steps. Each download and install has a progress bar. The user can leave the screen; the work goes on in the foreground service.

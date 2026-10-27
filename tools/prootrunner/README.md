@@ -1,0 +1,14 @@
+# prootrunner
+
+Test app for the userland under proot (PLAN "Shape"). Not part of Purrminal.
+
+A foreground service gets `fetch.txt` ("url name" lines) and `run.sh` from Termux on `127.0.0.1:8899`,
+downloads the missing files, runs `run.sh` with `sh`, and sends each output line to `127.0.0.1:9999`.
+The script gets `NLD` (the native lib folder with proot) and `FILES` (the app files folder).
+
+1. `./fetch-proot.sh` (PC: curl, bsdtar, patchelf).
+2. Build: `sh ../../gradlew -p . assembleDebug`, then `adb install -r` the APK.
+3. On the phone: put `rt/` in `~/rt`, copy one step script to `~/rt/run.sh`, then `bash rt-go.sh`.
+   Read the output in `~/rt/log.txt`.
+
+`rt/run3.sh`: pacman setup and nodejs, npm, git. `rt/run4.sh`: Claude Code and the speed test (`rt/bench-tasks.sh`).
