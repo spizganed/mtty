@@ -22,11 +22,14 @@
 
 Test app: `tools/prootrunner`. Results:
 - proot, its loader, libtalloc and libandroid-shmem start from the APK native lib folder. No root is needed.
-- The official Arch Linux ARM tarball: 790 MB over plain HTTP (the HTTPS certificate of the mirror fails), MD5 good. The redirect sent the phone to a North American mirror: 3.2 MB/s. Unpack with Android's toybox `tar` under `proot --link2symlink` (Android forbids hard links): 340 s, 2.1 GB. 1 CA link failed; `update-ca-trust` repairs it.
+- The official Arch Linux ARM tarball: 790 MB over plain HTTP (the HTTPS certificate of the mirror fails), MD5 good. The redirect sent the phone to a North American mirror: 3.2 MB/s. Unpack with Android's toybox `tar` under `proot --link2symlink` (Android forbids hard links): 340 s, 2.1 GB. Some CA files in `etc/ca-certificates/extracted/cadir` fail; `update-ca-trust` repairs them.
 - `/etc/resolv.conf` is a link to systemd's resolver: remove it, then write the file.
 - pacman needs `DisableSandbox`, no `DownloadUser`, no `CheckSpace`.
-- Open problem: `pacman-key --init` and the keyring hooks hang on `gpg-agent` under our proot options. The test used `SigLevel = Never`, which the real setup must not use. Next try: the proot options of proot-distro (`--sysvipc`, `--kill-on-exit`, binds for `/dev/fd`, `/dev/shm` and `/tmp`, fake `/proc` files), because Arch under proot-distro runs pacman-key.
-- Installed before the hang: node v26.12.1, npm 12.2.1, git 2.56.0, curl 8.23.0.
+- `pacman-key` and signatures work with the proot options of proot-distro: `--kill-on-exit --link2symlink --sysvipc -L`, and binds for `/dev/random` (to `/dev/urandom`), `/dev/fd`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` and `/dev/shm`. Was: `pacman-key` hung. Cause: `pacman-key` starts `gpg-agent` as a daemon, and proot without `--kill-on-exit` waits for it. `--kill-on-exit` alone fixes the hang; `--sysvipc` alone does not.
+- A fresh run with `SigLevel = Required DatabaseOptional` (`rt/run5.sh`): unpack 306 s; `pacman-key --init` and `--populate archlinuxarm` 6 s; `pacman -Syu` with nodejs, npm and git 330 s, return code 0. No `gpg-agent` stays after the run.
+- The tarball has read-only folders: `chmod -R u+w` before `rm -rf` of an old userland.
+- Harmless messages in the pacman hooks: systemd-tmpfiles and the initcpio hook skip their work, because the root is not booted.
+- Installed: node v26.12.1, npm 12.2.1, git 2.56.0, curl 8.23.0.
 - Claude Code 2.1.311 installs with `curl -fsSL https://claude.ai/install.sh | bash` in 34 s and runs with Arch's glibc, with no glibc-runner.
 - Speed, proot (Arch) against native Termux: 200 process starts 8165 against 7404 ms (1.1x); node start ×5 719 against 1202 ms (faster); 2 s compute equal; `git status` ×3 1838 against 170 ms (10.8x); `find` 572 against 81 ms (7.1x); `claude --version` ×2 241 against 343 ms (faster). Only file-heavy work is slow.
 

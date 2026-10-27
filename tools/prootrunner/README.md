@@ -11,4 +11,5 @@ The script gets `NLD` (the native lib folder with proot) and `FILES` (the app fi
 3. On the phone: put `rt/` in `~/rt`, copy one step script to `~/rt/run.sh`, then `bash rt-go.sh`.
    Read the output in `~/rt/log.txt`.
 
-`rt/run3.sh`: pacman setup and nodejs, npm, git. `rt/run4.sh`: Claude Code and the speed test (`rt/bench-tasks.sh`).
+`rt/run3.sh`: pacman setup and nodejs, npm, git, with signatures off. `rt/run4.sh`: Claude Code and the speed test (`rt/bench-tasks.sh`).
+`rt/run5.sh`: a fresh unpack, the keyring, `pacman -Syu` and nodejs, npm, git, with signatures on (the proot options of proot-distro).
