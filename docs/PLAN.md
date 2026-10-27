@@ -37,6 +37,24 @@
 - **Files:** explorer for `~/`, the project and `/sdcard`. Viewer with syntax colours (Sora Editor), Markdown render, copy all, copy path, attach, open Termux here.
 - **Bars:** top shows 5 h, 7 d and context use from the status line JSON. Bottom shows the skill chips.
 
+## Keep alive
+
+- A foreground service of type `specialUse` owns the core processes, as `EngineService` in Misa. Its notification stays while a session runs.
+- The notification has actions: wakelock on/off and exit.
+- The wakelock is a partial wakelock. It is off by default, as in Termux.
+- First start asks for the exemption from battery optimisation.
+- Android 12 and later can kill child processes (the phantom process killer). The app shows how to switch this off: Developer options, "Disable child process restrictions" on Android 14 and later, or one `adb` command on Android 12 and 13.
+
+## Logo space
+
+The logo is a black cat. It is not drawn yet. Keep a place for it in:
+
+- the app icon (adaptive, with a monochrome layer for themed icons),
+- the notification icon (monochrome),
+- the first-start screen, while the core unpacks,
+- the left end of the top bar, small,
+- the empty state of a new session and of the explorer.
+
 ## Milestones
 
 1. **Step 0:** build the core bootstrap on the PC, check exec from the app with a recent targetSdk, node-pty in the core, the tmux paste path, the transcript path, and the Go setup for `claude-go`.
