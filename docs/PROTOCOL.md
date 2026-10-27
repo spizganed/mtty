@@ -1,0 +1,45 @@
+# agentd protocol
+
+The app connects to `ws://127.0.0.1:8765/?token=<token>`. The token is in `~/.config/purrminal/token`.
+A wrong token closes the socket with code 4001.
+
+Binary frames carry terminal bytes. From agentd: the output of `tmux attach`. To agentd: keys for that terminal.
+Text frames carry JSON. Each message has a type in `t`. A message can have an `id`; an error echoes it.
+
+## App to agentd
+
+| `t` | Fields | Does |
+| --- | --- | --- |
+| `list` | | Replies `sessions` |
+| `new` | `cwd`, `harness`, `name` (optional) | Starts a tmux session. Replies `created` |
+| `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
+| `resize` | `cols`, `rows` | Resizes the attached terminal |
+| `window` | `harness`, `session` (optional) | Opens or selects the harness window |
+| `send` | `text` | Pastes the text (bracketed paste), then Enter |
+| `stop` | | Sends Esc |
+| `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
+| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
+| `kill` | `session` | Ends the session. Replies `killed` |
+
+`session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
+
+## agentd to app
+
+| `t` | Fields |
+| --- | --- |
+| `sessions` | `list`: sessions; `harness`: harness names |
+| `created` | `session` |
+| `status` | `session`: one session, sent when it changes (1 s check) |
+| `capture` | `text` |
+| `uploaded` | `path`, relative to the session folder |
+| `detached` | `session` |
+| `killed` | `session` |
+| `error` | `error`, `id` |
+
+A session is `{ name, path, window, title, busy, attached }`.
+`busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
+
+## Harnesses
+
+`claude`, `claude-go` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
+agentd uses its own tmux server: `tmux -L purrminal attach` opens the same sessions in a shell.
