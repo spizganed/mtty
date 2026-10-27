@@ -215,8 +215,22 @@ async function loginState(name, text) {
   if (!/Paste code here|Browser didn't open/.test(text)) return null;
   let joined = '';
   try { joined = await tmux('capture-pane', '-p', '-J', '-t', name); } catch { return null; }
-  const url = joined.match(/https:\/\/\S*oauth\/authorize\S*/)?.[0];
+  const url = loginUrl(joined);
   return url ? { url, code: /Paste code here/.test(joined) } : null;
+}
+
+/** The OAuth link. Claude Code wraps it with real line breaks: join the lines that follow, up to a blank line or text. */
+function loginUrl(text) {
+  const lines = text.split('\n');
+  const i = lines.findIndex(l => /https:\/\/\S*oauth\/authorize/.test(l));
+  if (i < 0) return null;
+  let url = lines[i].trim().match(/https:\/\/\S*/)[0];
+  for (let j = i + 1; j < lines.length; j++) {
+    const t = lines[j].trim();
+    if (!t || /\s/.test(t)) break;
+    url += t;
+  }
+  return url;
 }
 
 async function sessions() {
