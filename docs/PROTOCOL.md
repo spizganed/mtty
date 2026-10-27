@@ -33,6 +33,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `go-key` | `key` | Saves the OpenCode Go key in `~/.claude-go/settings.json`. Replies `models` for `opencodeGO` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
+| `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
+| `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/purrminal/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
@@ -50,6 +52,9 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `killed` | `session` |
 | `projects` | `list`: `{ name, path, git, modified }` |
 | `trashed` | `name`, `to` |
+| `repos` | `list`: `{ nameWithOwner, isPrivate, description, updatedAt }` |
+| `cloned` | `name` |
+| `limits` | `fiveHour`, `sevenDay`: `{ used_percentage, resets_at }`. Every 30 s while an app is connected, and at once on connect |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort }` from the status line JSON, or null |
 | `skills` | `harness`; `list`: `{ name, description, on }`, from `<config dir>/skills`. Sent again when a skill folder or the settings change |
@@ -73,6 +78,7 @@ A chat item is one of:
 
 agentd reads the Claude Code transcript JSONL of the attached window every 400 ms and sends only the new items.
 `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.
+The status line limits change only when a reply comes back. `limits` comes from `https://api.anthropic.com/api/oauth/usage` (the endpoint of Claude Code's `/usage`), with the Claude login in `~/.claude/.credentials.json`, so it also shows use from other devices. The app prefers `limits`.
 
 ## Status line
 
@@ -91,3 +97,4 @@ The status JSON gives the transcript path. A window from before agentd set this 
 
 `claude`, `opencodeGO` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
 agentd uses its own tmux server: `tmux -L purrminal attach` opens the same sessions in a shell.
+A window starts clean, as a new Termux session does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.

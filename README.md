@@ -2,22 +2,26 @@
 
 # Purrminal
 
-One Android app: a built-in Linux userland and a GUI for terminal coding agents.
-You see the live agent terminal. Under it, a native chat box sends text and files.
-Clean copy and a file explorer fix the weak parts of a phone terminal.
+One Android app: a GUI for terminal coding agents (Claude Code, OpenCode) on its own Linux userland.
+The agent's conversation shows as a native chat: Markdown, code with copy, tool cards, diffs, images.
+The live terminal is one tap away. Notifications tell you when an agent finishes or waits for an answer.
 
-Status: a working prototype. agentd runs in Termux for now; the built-in userland comes next. See [docs/PLAN.md](docs/PLAN.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
+Status: a working prototype. For now agentd runs in Termux and the app connects to it.
+Next: the app downloads a Linux distro (Arch Linux ARM, Debian or Ubuntu) and runs it under proot, so it needs no other app.
+See [docs/PLAN.md](docs/PLAN.md), [docs/PROTOCOL.md](docs/PROTOCOL.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ## Parts
 
 ```text
 app/      Android app, Kotlin + Compose, OLED black
-agentd/   Node daemon inside the bundled userland
-setup/    first-start script for the userland
+agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
+setup/    dev only: starts agentd in Termux
+tools/    prootrunner: the test app for the userland under proot
 docs/     the plan, the protocol, the handoff
 art/      the cat logo: sources, SVGs, and trace.py, which also makes the Android icons
 ```
 
 ## Needs
 
-- Nothing else. The app holds its own userland.
+- Now (dev): Termux with node, tmux and the harnesses; `setup/dev-agentd.sh` starts agentd.
+- Goal: nothing else. The app downloads its userland at first start.

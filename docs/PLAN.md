@@ -85,27 +85,36 @@ A Guides screen. Each guide has a "Copy prompt" button: a prompt for a coding ag
 
 ## Harnesses
 
-| Window | What runs | Account |
+A session runs one harness in a tmux window. The New session screen picks it.
+
+| Harness | What runs | Account |
 | --- | --- | --- |
 | `claude` | Claude Code | The user's own Claude login |
-| `opencodeGO` | Claude Code with OpenCode Go as the model provider | OpenCode Go key |
-| `shell` | fish (the user can pick bash) | none |
+| `opencodeGO` | Claude Code with OpenCode Go as the model provider (`CLAUDE_CONFIG_DIR=~/.claude-go`) | OpenCode Go key |
+| `shell` | The shell from Settings (bash by default) | none |
 
-- `opencodeGO` uses its own `CLAUDE_CONFIG_DIR`. The Claude login and settings of the `claude` window stay separate.
+- Planned: OpenCode with its own TUI, and `dsh` (DeepSeek Harness). `dsh` has no TUI in its core package; add it only if its community TUI plugin works well.
+- `opencodeGO` keeps its own config dir, so the Claude login and settings of `claude` stay separate.
 - Go serves Qwen 3.8, MiniMax M3 and Claude Haiku 5.5 on its Anthropic route. Claude Code uses these with no proxy.
-- DeepSeek V4.1 Flash is only on the OpenAI chat route. It needs a translating proxy, such as claude-code-router, in Termux.
-- DeepSeek Harness (`dsh`) has no TUI in its core package. A TUI exists only as a community plugin. Add a `dsh` window only if that plugin works well.
+- DeepSeek V4.1 Flash is only on Go's OpenAI chat route. It needs a translating proxy, such as claude-code-router.
 
 ## Screens
 
-- **Term:** Termux `terminal-view` fed by the `agentd` byte stream. Harness chips on top. A keys row: Esc, Ctrl-C, Tab, arrows, Shift-Tab, `/`.
-- **Composer:** a native text box under the terminal. It sends with `tmux load-buffer` and `tmux paste-buffer -p`.
-- **Stop:** while the agent runs a task, the send button turns into a stop button. Stop sends Esc. The busy state comes from the title the agent sets (the Claude spinner). When the task ends, the send button comes back.
-- **Attach:** photo picker, file picker, explorer, and share-to-app. The file goes to `<project>/.attach/`, and the box adds `@.attach/<name>`.
-- **Copy screen:** `tmux capture-pane -p -J`. The text opens in a sheet with normal selection.
-- **Reader:** clean Markdown from the Claude transcript JSONL, with a copy button on each reply and code block.
-- **Files:** explorer for `~/`, the project and `/sdcard`. Viewer with syntax colours (Sora Editor), Markdown render, copy all, copy path, attach, open Termux here.
-- **Bars:** top shows 5 h, 7 d and context use from the status line JSON. Bottom shows the skill chips.
+Done:
+- **Main:** the top bar (sessions menu, logo, title and folder, busy dot, chat or terminal switch, usage ring), the context bar, the chat view or the terminal view, the prompt card, the model pill, and the chat box.
+- **Chat view:** the Claude Code transcript as native UI: Markdown, code blocks with copy, tool cards that fold, Edit diffs, images. A copy button on each reply.
+- **Terminal view:** the Termux `terminal-view`, fed by the agentd byte stream, with the keys row. Copy screen (`tmux capture-pane -p -J`) opens the text with normal selection.
+- **Chat box:** sends with bracketed paste. Slash command hints. Attach from the file picker (the file goes to `<project>/.attach/`, the box adds `@.attach/<name>`). The send button turns into Stop (Esc) while the agent works.
+- **Prompt card:** a Claude Code choice (permission, folder trust, question) as one button for each option.
+- **Image viewer:** all images of the chat; swipe and arrow buttons, Save (Pictures/Purrminal), Close.
+- **Sheets for short pickers:** model, effort and permission mode; usage (5 h, 7 d, context); OpenCode Go key.
+- **Settings screen:** permission mode and bypass switch for new windows, the shell, the skills of each harness, model checkmarks, Forget token.
+- **New session screen:** project (with create, clone from GitHub, trash), harness, model, effort.
+
+Planned:
+- **First start** (see above), **Guides** (see above).
+- **Files:** explorer for `~/`, the project and `/sdcard`. Viewer with syntax colours (Sora Editor), Markdown render, copy all, copy path, attach.
+- **Share to Purrminal:** share an image or text from any app into the current session.
 
 ## Projects
 
@@ -114,18 +123,15 @@ A Guides screen. Each guide has a "Copy prompt" button: a prompt for a coding ag
 - The project list shows the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones one of the user's repos with `gh repo clone`.
 - Trash moves a folder to `~/.local/share/purrminal/trash`. Nothing is deleted.
-- Logins stay in each CLI: `gh auth login`, `wrangler login`. The app never stores a token.
 
 ## Sessions and hosts
 
-- A session is one tmux session: one project folder, with its harness windows. Many sessions can run at the same time.
-- A drawer lists the sessions of each host. Was: the Termux drawer, which shows only the terminal title. Is: a card for each session with the host, the harness icon, the folder, the title the agent sets, and a busy dot.
-- A swipe on the terminal switches to the next session. A long press on a card renames or closes the session.
-- "New session" asks for the host, the folder and the harness in one sheet.
-- A host is a machine that runs `agentd`. The phone core is the first host.
-- A remote host is a PC on Tailscale. The app opens an SSH tunnel (OpenSSH in the core, key login) to the `agentd` on that PC. The protocol is the same, so every screen works the same: terminal, chat box, copy, attach, explorer.
-- linuxPC runs `agentd` with Node and tmux. windowsPC needs WSL for tmux; leave it out of the first version.
-- Sessions on a host keep running when the app closes. The app attaches again when it opens.
+- A session is one tmux session: one project folder and its harness. Many sessions can run at the same time.
+- The drawer has a card for each session (name, harness, title, folder, busy dot, close), then the New session card, and the Settings row at its foot.
+- Sessions keep running when the app closes. The app attaches again when it opens. A notification comes when an agent finishes or waits.
+- A host is a machine that runs `agentd`. The phone userland is the first host.
+- Planned: a remote host is a PC on Tailscale. The app opens an SSH tunnel to the `agentd` on that PC; the protocol is the same, so every screen works the same. linuxPC runs `agentd` with Node and tmux; windowsPC needs WSL.
+- Planned: a swipe on the terminal goes to the next session; a long press on a card renames it.
 - Claude Remote Control in the official Claude app is a separate path. Purrminal does not use its private protocol.
 
 ## Keys bar
@@ -153,34 +159,21 @@ Was: the Termux extra-keys row, small and hard to hit. Is:
 
 ## Keep alive
 
-- A foreground service of type `specialUse` owns the core processes, as `EngineService` in Misa. Its notification stays while a session runs.
-- The notification has actions: wakelock on/off and exit.
-- The wakelock is a partial wakelock. It is on by default. The notification action turns it off.
-- First start asks for the exemption from battery optimisation.
-- Android 12 and later can kill child processes (the phantom process killer). The app shows how to switch this off: Developer options, "Disable child process restrictions" on Android 14 and later, or one `adb` command on Android 12 and 13.
+- Now: `LinkService`, a foreground service of type `specialUse`, keeps the agentd link and the alerts alive. Its notification has an Exit action.
+- Planned: the same service owns the userland processes, as `EngineService` in Misa. A partial wakelock is on by default; a notification action turns it off.
+- First start asks for the battery optimisation exemption and explains the phantom process killer (see First start).
 
-## Logo space
+## Logo
 
-The logo is a black cat. It is not drawn yet. Keep a place for it in:
+The black cat: `art/source` (the drawings), `art/*.svg` (traced), `art/trace.py` (makes the SVGs, the Android drawables and `colors.xml`). In use: the launcher icon (adaptive, with a monochrome layer), the notification icon, the top bar and drawer (head), the empty screens and the README (full cat).
 
-- the app icon (adaptive, with a monochrome layer for themed icons),
-- the notification icon (monochrome),
-- the first-start screen, while the core unpacks,
-- the left end of the top bar, small,
-- the empty state of a new session and of the explorer.
+## History
 
-## Milestones
-
-1. **Step 0:** build the core bootstrap on the PC, check exec from the app with a recent targetSdk, node-pty in the core, the tmux paste path, the transcript path, and the Go setup for `opencodeGO`.
-   - Exec result (2026-10-27, Android 16, targetSdk 37): direct exec of a file in app data fails with `EACCES`. `/system/bin/linker64 <file>` works. A file in the APK native lib dir works. So the core starts every bionic binary through `linker64`, as termux-exec does with system linker exec.
-   - glibc result (same day): `linker64` cannot load the glibc `ld-linux-aarch64.so.1` ("Could not find a PHDR"). The glibc loader runs when it is in the APK native lib dir (`libgld.so`, 240 KB). It then loads libc and the program from app data. Claude Code 2.1.308, downloaded into app data over loopback, prints its version this way. Was: the APK ships the glibc loader as `libgld.so`. Is: no longer needed, because the userland runs under proot (see Shape), and proot starts the distro's own glibc loader.
-2. **Prototype:** `agentd` with tmux, the byte stream, send, capture and upload. App with Term, keys row, composer, harness chips, copy screen, attach from the file picker, and an "open Termux" button.
-3. Files screen with the viewer.
-4. Reader and bars.
-5. Polish: animations, share-to-app, settings.
+- Exec test (2026-10-27, Android 16, targetSdk 37): a file in app data does not start (`EACCES`); `/system/bin/linker64 <file>` and files in the APK native lib folder do. `linker64` cannot load the glibc loader. Was: a native core with our own Termux build and the glibc loader in the APK. Is: a distro under proot (see Shape).
 
 ## Publish rules
 
 - Do not use "Termux" or "Claude" in the app name or logo.
-- The app never reads or stores credentials. Each user signs in with each CLI's own flow.
-- The app runs the unmodified `claude` binary. It types into the terminal only.
+- The app never stores credentials. Each user signs in with each CLI's own flow. agentd puts a key the user gives (OpenCode Go) into the tool's own config, and reads the Claude login on the device only for the usage endpoint.
+- The app runs the unmodified `claude` binary. It adds only `--settings` (status line, Stop hook) and `--append-system-prompt-file`, and types into the terminal.
+- Licenses: the Termux terminal libraries (Apache 2.0) are in the source; proot (GPL-2) ships in the APK with a source link. Decide the app license with the user before any publish.
