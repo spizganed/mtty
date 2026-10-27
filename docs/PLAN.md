@@ -5,7 +5,7 @@
 - One app. It holds its own Linux userland. It needs no other app and no bridge to Termux.
 - The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
 - Backend: a native userland with our own package name, plus proot for extra tools.
-  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, fish, tmux, nodejs, git, ripgrep, glibc and glibc-runner.
+  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, fish, tmux, nodejs, git, ripgrep, openssh, syncthing, glibc and glibc-runner.
   - The agents run in the native core, at native speed. Claude Code runs through glibc-runner, as in Termux now.
   - Termux packages have the `com.termux` path built in, so the core packages need our own small apt repo.
   - Optional: `proot` with a Debian arm64 rootfs, for tools that are not in the core. It uses normal `apt` and is slower.
@@ -40,12 +40,34 @@
 ## Sessions and hosts
 
 - A session is one tmux session: one project folder, with its harness windows. Many sessions can run at the same time.
-- A drawer lists the sessions of each host, with the harness, the folder and a busy dot. A swipe on the terminal switches to the next session.
+- A drawer lists the sessions of each host. Was: the Termux drawer, which shows only the terminal title. Is: a card for each session with the host, the harness icon, the folder, the title the agent sets, and a busy dot.
+- A swipe on the terminal switches to the next session. A long press on a card renames or closes the session.
+- "New session" asks for the host, the folder and the harness in one sheet.
 - A host is a machine that runs `agentd`. The phone core is the first host.
 - A remote host is a PC on Tailscale. The app opens an SSH tunnel (OpenSSH in the core, key login) to the `agentd` on that PC. The protocol is the same, so every screen works the same: terminal, chat box, copy, attach, explorer.
 - linuxPC runs `agentd` with Node and tmux. windowsPC needs WSL for tmux; leave it out of the first version.
 - Sessions on a host keep running when the app closes. The app attaches again when it opens.
 - Claude Remote Control in the official Claude app is a separate path. Purrminal does not use its private protocol.
+
+## Keys bar
+
+Was: the Termux extra-keys row, small and hard to hit. Is:
+
+- One row by default: Esc, Tab, Shift-Tab, Ctrl, Alt, `/`, `@`, and a cursor pad.
+- Ctrl and Alt latch for one key. A double tap locks them. The key shows the state.
+- The cursor pad is one key: a drag moves the cursor in that direction and repeats while held.
+- A swipe up on a key gives its second key, for example `|` on `/` and Ctrl-C on Esc.
+- A swipe up on the bar opens a full PC panel: F1 to F12, Home, End, PgUp, PgDn, Ins, Del.
+- Large hit areas and a haptic tick. The user can edit the row.
+- The bar hides while the chat box has focus.
+
+## Sync and SSH
+
+- Syncthing runs in the core. A native screen shows folders, devices, the sync state, and pause and resume. It uses the Syncthing REST API on `127.0.0.1:8384` with the key from its config.
+- An import step copies an existing Syncthing config and keys, so the device ID stays the same.
+- SSH: `sshd` in the core on port 8022, key login only. One switch turns it on and off.
+- `sshd` listens only on the Tailscale address (`100.x`), not on Wi-Fi or mobile data. The Tailscale Android app gives the tailnet. Purrminal does not embed Tailscale in the first version.
+- The switch and the Syncthing state also show in the notification.
 
 ## Keep alive
 
