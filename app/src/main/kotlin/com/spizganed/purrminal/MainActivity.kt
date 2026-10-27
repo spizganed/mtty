@@ -423,6 +423,10 @@ private fun Main(
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
+            val login = current?.login
+            AnimatedVisibility(login != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+                login?.let { LoginCard(it) { code -> agentd.send("send", "text" to code) } }
+            }
             val prompt = current?.prompt
             AnimatedVisibility(prompt != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }

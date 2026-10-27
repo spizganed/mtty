@@ -338,3 +338,41 @@ fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
         }
     }
 }
+
+/**
+ * The Claude Code sign-in as a card: open the link or copy it, then paste the code that the page shows.
+ * The code field appears when Claude Code waits for it.
+ */
+@Composable
+fun LoginCard(login: Login, onCode: (String) -> Unit) {
+    val view = LocalView.current
+    val ctx = view.context
+    var code by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Sign in to Claude", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Open the page, sign in, then paste the code it shows.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(login.url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open page") }
+            TextButton({
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", login.url))
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                android.widget.Toast.makeText(ctx, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Text("Copy link") }
+        }
+        if (login.code) {
+            OutlinedTextField(
+                code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Code") }, singleLine = true,
+                trailingIcon = {
+                    TextButton({ if (code.isNotBlank()) { onCode(code.trim()); code = "" } }) { Text("Send") }
+                },
+            )
+        }
+    }
+}

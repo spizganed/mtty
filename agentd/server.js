@@ -201,12 +201,25 @@ function screenState(text) {
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}';
 
+/**
+ * The Claude Code sign-in: the OAuth link and, once it waits for it, the code prompt. The link is long and the
+ * screen wraps it, so the joined capture (-J) gives it whole. Returns { url, code } or null.
+ */
+async function loginState(name, text) {
+  if (!/Paste code here|Browser didn't open/.test(text)) return null;
+  let joined = '';
+  try { joined = await tmux('capture-pane', '-p', '-J', '-t', name); } catch { return null; }
+  const url = joined.match(/https:\/\/\S*oauth\/authorize\S*/)?.[0];
+  return url ? { url, code: /Paste code here/.test(joined) } : null;
+}
+
 async function sessions() {
   let out;
   try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
   return Promise.all(out.trim().split('\n').filter(Boolean).map(async line => {
     const [name, path, window, title, attached] = line.split('\t');
-    return { name, path, window, title, ...screenState(await screen(name)), attached: attached !== '0' };
+    const text = await screen(name);
+    return { name, path, window, title, ...screenState(text), login: await loginState(name, text), attached: attached !== '0' };
   }));
 }
 
