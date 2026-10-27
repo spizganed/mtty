@@ -103,6 +103,12 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.TextUnit
 
 /** Usage state colours: grey below 60 %, the orange accent from 60 %, red from 85 %. */
 @Composable
@@ -407,15 +413,15 @@ private fun Markdown(md: String) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (b in blocks(md)) when (b) {
                 is Block.Code -> CodeBlock(b.text, b.lang)
-                is Block.Heading -> Text(
+                is Block.Heading -> LinkText(
                     inline(b.text), color = color, fontWeight = FontWeight.SemiBold,
                     fontSize = if (b.level <= 2) 17.sp else 15.sp,
                 )
                 is Block.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
                     Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-                    Text(inline(b.text), color = color, fontSize = 15.sp)
+                    LinkText(inline(b.text), color = color, fontSize = 15.sp)
                 }
-                is Block.Quote -> Text(
+                is Block.Quote -> LinkText(
                     inline(b.text),
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp,
@@ -425,7 +431,7 @@ private fun Markdown(md: String) {
                     Modifier.horizontalScroll(rememberScrollState()),
                     color = color, fontFamily = FontFamily.Monospace, fontSize = 12.sp, softWrap = false,
                 )
-                is Block.Para -> Text(inline(b.text), color = color, fontSize = 15.sp, lineHeight = 22.sp)
+                is Block.Para -> LinkText(inline(b.text), color = color, fontSize = 15.sp, lineHeight = 22.sp)
                 Block.Rule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
             }
@@ -433,7 +439,43 @@ private fun Markdown(md: String) {
     }
 }
 
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)")
+/**
+ * Text with links. A tap opens a link (LinkAnnotation). A long press on a link copies its URL; a long press
+ * elsewhere is left to the text selection.
+ */
+@Composable
+private fun LinkText(
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontWeight: FontWeight? = null,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val view = LocalView.current
+    Text(
+        text,
+        modifier.pointerInput(text) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                val l = layout ?: return@awaitEachGesture
+                val at = l.getOffsetForPosition(held.position).coerceAtMost(text.length - 1).coerceAtLeast(0)
+                val url = (text.getLinkAnnotations(at, at + 1).firstOrNull()?.item as? LinkAnnotation.Url)?.url
+                    ?: return@awaitEachGesture
+                held.consume()
+                view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", url))
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                Toast.makeText(view.context, "Link copied", Toast.LENGTH_SHORT).show()
+            }
+        },
+        color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight,
+        onTextLayout = { layout = it },
+    )
+}
+
+private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])")
 
 @Composable
 private fun inline(text: String): AnnotatedString {
@@ -449,6 +491,7 @@ private fun inline(text: String): AnnotatedString {
                     g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, fontSize = 13.sp)) { append(g[1]) }
                     g[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(g[2]) }
                     g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[4], link)) { append(g[3]) }
+                    g[7].isNotEmpty() -> withLink(LinkAnnotation.Url(g[7], link)) { append(g[7]) }
                     else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[5].ifEmpty { g[6] }) }
                 }
                 at = m.range.last + 1
