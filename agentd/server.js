@@ -153,6 +153,9 @@ function parsePrompt(text) {
     let end = lines.length;
     while (end > 0 && !lines[end - 1].trim()) end--;
     for (let i = end - 1; i >= Math.max(0, end - 40); i--) if (/^\s*❯\s+(?:\d+\.|[✔✓])\s+\S/.test(lines[i])) { foot = end; break; }
+    // A screen that waits for Enter (login done, security notes) gets one Continue button.
+    const c = lines.findLastIndex(l => /Press Enter to continue/i.test(l));
+    if (foot < 0 && c >= 0 && c >= end - 3) return continuePrompt(lines, c);
   }
   if (foot < 0) return null;
   let sel = -1;
@@ -194,6 +197,21 @@ function parsePrompt(text) {
   const q = para.findLastIndex(l => /[?:]$/.test(l) || /^(Choose|Select|Pick)\b/.test(l));
   const question = q >= 0 ? para.splice(q, 1)[0] : '';
   return { question, detail: para.slice(-6).join('\n'), options, selected };
+}
+
+/** A screen that waits for Enter ("Press Enter to continue"): the text above it, and one Continue button. */
+function continuePrompt(lines, c) {
+  const own = lines[c].replace(/\s*Press Enter to continue.*$/i, '').trim();
+  const text = [];
+  for (let i = c - 1; i >= 0 && text.length < 12; i--) {
+    const l = lines[i].trim();
+    if (ART.test(l)) break;
+    if (l) text.unshift(l);
+  }
+  const head = own ? -1 : text.findIndex(l => /:$/.test(l));
+  const question = own || (head >= 0 ? text[head] : '');
+  const detail = (head >= 0 ? text.slice(head + 1) : text).join('\n');
+  return { question, detail, options: ['Continue'], selected: 0 };
 }
 
 async function screen(session) {

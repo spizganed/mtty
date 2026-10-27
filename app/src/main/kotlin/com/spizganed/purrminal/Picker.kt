@@ -48,6 +48,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 
+/** The order of the permission mode button. Bypass is left out: Claude Code refuses it as root (the userland). */
+private val MODE_CYCLE = listOf("manual", "acceptEdits", "plan", "auto")
+
+fun nextMode(current: String) = MODE_CYCLE[(MODE_CYCLE.indexOf(current) + 1) % MODE_CYCLE.size]
+
+/** The permission mode of the session as a button: a tap goes to the next mode, like Shift+Tab in the terminal. */
+@Composable
+fun ModeButton(mode: String, onClick: () -> Unit) {
+    val view = LocalView.current
+    Row(
+        Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            onClick()
+        }.padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+    }
+}
+
 /** The model and effort of the session, above the chat box. A tap opens the model sheet. */
 @Composable
 fun ModelPill(usage: Usage, onClick: () -> Unit) {

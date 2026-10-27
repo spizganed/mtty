@@ -267,7 +267,8 @@ class Userland(private val context: Context) {
             }
         }
         if (!File(root, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
-        File(root, "tmp").apply { mkdirs(); setWritable(true, false) }
+        // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
+        File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
         File(files, "shm").apply { mkdirs(); setWritable(true, false) }
         File(root, "etc/resolv.conf").apply { delete(); writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n") }
         File(root, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
@@ -336,6 +337,7 @@ class Userland(private val context: Context) {
      */
     suspend fun startAgentd(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
+        runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
         val tokenFile = File(root(d), "root/.config/purrminal/token")
         if (agentd?.isAlive != true) {
             try {

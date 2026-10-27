@@ -424,16 +424,19 @@ private fun Main(
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
             val login = current?.login
-            AnimatedVisibility(login != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+            AnimatedVisibility(login != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 login?.let { LoginCard(it) { code -> agentd.send("send", "text" to code) } }
             }
             val prompt = current?.prompt
-            AnimatedVisibility(prompt != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+            AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
             }
             AnimatedVisibility(terminal) { KeysRow(term) }
-            AnimatedVisibility(!terminal && usage?.model != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-                usage?.let { ModelPill(it) { modelOpen = true } }
+            AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    usage?.takeIf { it.model != null }?.let { ModelPill(it) { modelOpen = true } }
+                    current?.mode?.let { m -> ModeButton(m) { agentd.send("mode", "mode" to nextMode(m)) } }
+                }
             }
             Composer(
                 draft = draft,
