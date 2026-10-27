@@ -19,10 +19,10 @@
 | Window | What runs | Account |
 | --- | --- | --- |
 | `claude` | Claude Code | The user's own Claude login |
-| `claude-go` | Claude Code with OpenCode Go as the model provider | OpenCode Go key |
+| `opencodeGO` | Claude Code with OpenCode Go as the model provider | OpenCode Go key |
 | `shell` | fish (the user can pick bash) | none |
 
-- `claude-go` uses its own `CLAUDE_CONFIG_DIR`. The Claude login and settings of the `claude` window stay separate.
+- `opencodeGO` uses its own `CLAUDE_CONFIG_DIR`. The Claude login and settings of the `claude` window stay separate.
 - Go serves Qwen 3.8, MiniMax M3 and Claude Haiku 5.5 on its Anthropic route. Claude Code uses these with no proxy.
 - DeepSeek V4.1 Flash is only on the OpenAI chat route. It needs a translating proxy, such as claude-code-router, in Termux.
 - DeepSeek Harness (`dsh`) has no TUI in its core package. A TUI exists only as a community plugin. Add a `dsh` window only if that plugin works well.
@@ -103,7 +103,7 @@ The logo is a black cat. It is not drawn yet. Keep a place for it in:
 
 ## Milestones
 
-1. **Step 0:** build the core bootstrap on the PC, check exec from the app with a recent targetSdk, node-pty in the core, the tmux paste path, the transcript path, and the Go setup for `claude-go`.
+1. **Step 0:** build the core bootstrap on the PC, check exec from the app with a recent targetSdk, node-pty in the core, the tmux paste path, the transcript path, and the Go setup for `opencodeGO`.
 2. **Prototype:** `agentd` with tmux, the byte stream, send, capture and upload. App with Term, keys row, composer, harness chips, copy screen, attach from the file picker, and an "open Termux" button.
 3. Files screen with the viewer.
 4. Reader and bars.

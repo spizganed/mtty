@@ -44,7 +44,7 @@ class Agentd(private val url: String) {
     val sessions = MutableStateFlow<List<Session>>(emptyList())
     val projects = MutableStateFlow<List<Project>>(emptyList())
     val repos = MutableStateFlow<List<Repo>?>(null)
-    val harness = MutableStateFlow(listOf("claude", "claude-go", "shell"))
+    val harness = MutableStateFlow(listOf("claude", "opencodeGO", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)

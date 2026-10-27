@@ -46,5 +46,5 @@ A session is `{ name, path, window, title, busy, attached }`.
 
 ## Harnesses
 
-`claude`, `claude-go` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
+`claude`, `opencodeGO` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
 agentd uses its own tmux server: `tmux -L purrminal attach` opens the same sessions in a shell.

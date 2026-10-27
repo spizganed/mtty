@@ -25,7 +25,7 @@ const clients = new Set(); // reply functions of the open connections
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
 const HARNESS = {
   claude: 'claude',
-  'claude-go': 'CLAUDE_CONFIG_DIR=$HOME/.claude-go claude',
+  opencodeGO: 'CLAUDE_CONFIG_DIR=$HOME/.claude-go claude', // Claude Code on OpenCode Go models
   shell: process.env.SHELL || 'bash',
   ...readJson(join(CONF, 'harness.json')),
 };

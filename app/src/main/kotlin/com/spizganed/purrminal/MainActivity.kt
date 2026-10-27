@@ -233,8 +233,10 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
         }
     }
 
+    // The menu button opens the drawer. No edge drag: it fights the terminal swipe.
     ModalNavigationDrawer(
         drawerState = drawer,
+        gesturesEnabled = drawer.isOpen,
         drawerContent = {
             SessionDrawer(sessions, wanted, onPick = {
                 agentd.attach(it)
