@@ -42,17 +42,24 @@ const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
 
 // Claude Code gets one more status line command: it saves the status JSON for agentd, then runs the user's own command.
 // The settings go in a file: Termux `grun` splits arguments at spaces, so inline JSON breaks.
-function harnessCommand(harness) {
+const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
+
+// `mode` is the permission mode for the new window. `bypass` puts bypass permissions in the Shift+Tab cycle.
+function harnessCommand(harness, { mode, bypass } = {}) {
   const cmd = HARNESS[harness];
   if (!isClaude(harness)) return cmd;
+  if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  const flags = [mode ? `--permission-mode ${mode}` : '', bypass ? '--allow-dangerously-skip-permissions' : ''].filter(Boolean).join(' ');
   const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
   const statusLine = { type: 'command', command: own ? `tee "$PURRMINAL_STATUS" | ${own}` : 'cat > "$PURRMINAL_STATUS"' };
   const file = join(CONF, 'claude-settings.json');
   mkdirSync(CONF, { recursive: true });
-  writeFileSync(file, JSON.stringify({ statusLine }));
+  // The Stop hook marks each finished turn, also one too short for the 1.5 s screen check to see.
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$PURRMINAL_STATUS.events"' }] }] };
+  writeFileSync(file, JSON.stringify({ statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
   writeFileSync(prompt, PROMPT);
-  return `${cmd} --settings ${file} --append-system-prompt-file ${prompt}`;
+  return `${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
 }
 
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
@@ -97,8 +104,70 @@ function tmuxInput(input, ...args) {
 // The title is no signal: it keeps ✳ while busy.
 const SPINNER = /^\S\s+\S[^\n]*…\s+\(\d+[smh]/mu;
 
-async function busy(session) {
-  try { return SPINNER.test(await tmux('capture-pane', '-p', '-t', session)); } catch { return false; }
+// The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
+const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
+const MODE_LINE = /(?:⏵⏵|⏸)\s+(manual mode|accept edits|plan mode|auto mode|bypass permissions) on/;
+const PROMPT_FOOT = /Enter to confirm|Esc to cancel/;
+
+const indent = line => line.search(/\S/);
+
+/**
+ * A Claude Code choice on the screen: a permission, the folder trust, a question from the agent.
+ * The options are the lines at one indent around the "❯" line, above a foot line such as "Esc to cancel".
+ * Returns { question, detail, options, selected } or null.
+ */
+function parsePrompt(text) {
+  const lines = text.split('\n').map(l => l.trimEnd());
+  let foot = -1;
+  for (let i = lines.length - 1; i >= 0 && foot < 0; i--) if (PROMPT_FOOT.test(lines[i])) foot = i;
+  if (foot < 0) return null;
+  let sel = -1;
+  for (let i = foot - 1; i >= Math.max(0, foot - 40) && sel < 0; i--) if (/^\s*❯\s+\S/.test(lines[i])) sel = i;
+  if (sel < 0) return null;
+  const col = lines[sel].indexOf('❯') + lines[sel].slice(lines[sel].indexOf('❯') + 1).search(/\S/) + 1;
+  const isOption = l => l.trim() && (indent(l) === col || (/^\s*❯/.test(l) && l.indexOf('❯') < col));
+  // The first option above the selected line, then every option and its wrapped lines down to the foot.
+  let top = sel;
+  for (let i = sel - 1; i >= 0; i--) {
+    if (isOption(lines[i])) top = i;
+    else if (!lines[i].trim() || indent(lines[i]) < col) break;
+  }
+  const options = [];
+  let selected = 0;
+  for (let i = top; i < foot; i++) {
+    const l = lines[i];
+    if (!l.trim()) continue;
+    if (isOption(l)) {
+      if (i === sel) selected = options.length;
+      options.push(l.replace(/^\s*❯?\s*/, '').replace(/^\d+\.\s+/, ''));
+    } else if (indent(l) > col && options.length) {
+      options[options.length - 1] += ' ' + l.trim();
+    } else break;
+  }
+  // The question is the text line above the options; the detail is the text above it, up to a rule line.
+  const above = [];
+  for (let i = top - 1; i >= 0 && above.length < 12; i--) {
+    const l = lines[i].trim().replace(/^│\s*|\s*│$/g, '');
+    if (/^─{8,}/.test(l)) break;
+    if (l && !/^╌{8,}/.test(l)) above.unshift(l);
+  }
+  if (!options.length) return null;
+  // Join the lines that the screen width cut: a line near the longest length goes on in the next one.
+  const width = Math.max(0, ...lines.map(l => l.length));
+  const para = [];
+  above.forEach((l, i) => (i && above[i - 1].length >= width - 14 ? (para[para.length - 1] += ' ' + l) : para.push(l)));
+  const q = para.findLastIndex(l => l.endsWith('?'));
+  const question = q >= 0 ? para.splice(q, 1)[0] : '';
+  return { question, detail: para.slice(-6).join('\n'), options, selected };
+}
+
+async function screen(session) {
+  try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
+}
+
+function screenState(text) {
+  const mode = text.match(MODE_LINE)?.[1];
+  return { busy: SPINNER.test(text), prompt: parsePrompt(text), mode: mode ? MODES[mode] : null };
 }
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}';
@@ -108,7 +177,7 @@ async function sessions() {
   try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
   return Promise.all(out.trim().split('\n').filter(Boolean).map(async line => {
     const [name, path, window, title, attached] = line.split('\t');
-    return { name, path, window, title, busy: await busy(name), attached: attached !== '0' };
+    return { name, path, window, title, ...screenState(await screen(name)), attached: attached !== '0' };
   }));
 }
 
@@ -119,21 +188,21 @@ async function setup() {
     'set', '-g', 'default-terminal', 'tmux-256color', ';', 'set', '-g', 'focus-events', 'on', ';', 'set', '-g', 'exit-empty', 'off').catch(() => {});
 }
 
-async function newSession({ name, cwd, harness = 'claude' }) {
+async function newSession({ name, cwd, harness = 'claude', mode, bypass }) {
   const cmd = HARNESS[harness];
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
   const id = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
-  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness), harnessCommand(harness));
+  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness), harnessCommand(harness, { mode, bypass }));
   return id;
 }
 
-async function selectWindow(session, harness) {
+async function selectWindow(session, harness, opts) {
   const names = (await tmux('list-windows', '-t', session, '-F', '#{window_name}')).split('\n');
   if (!names.includes(harness)) {
     if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
-    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), harnessCommand(harness));
+    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), harnessCommand(harness, opts));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
 }
@@ -454,6 +523,54 @@ async function image(src, images, session) {
   return { mime, data: readFileSync(file).toString('base64') };
 }
 
+// Picks option `index` of the choice on the screen: arrow keys from the selected option, then Enter.
+async function answer(session, index) {
+  const prompt = parsePrompt(await screen(session));
+  if (!prompt) throw new Error('no question on the screen');
+  if (!(index >= 0 && index < prompt.options.length)) throw new Error('no such option');
+  const moves = index - prompt.selected;
+  for (let i = 0; i < Math.abs(moves); i++) await tmux('send-keys', '-t', session, moves > 0 ? 'Down' : 'Up');
+  await tmux('send-keys', '-t', session, 'Enter');
+}
+
+// Presses Shift+Tab until the screen shows the wanted permission mode. The cycle has at most 5 modes.
+async function setMode(session, mode) {
+  if (!PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  for (let i = 0; i < 6; i++) {
+    if (screenState(await screen(session)).mode === mode) return;
+    await tmux('send-keys', '-t', session, 'BTab');
+    await new Promise(r => setTimeout(r, 300));
+  }
+  throw new Error(mode === 'bypassPermissions'
+    ? 'Bypass permissions is not in the cycle. Turn on "Allow bypass permissions" in Settings, then start a new window.'
+    : `The session has no ${mode} mode`);
+}
+
+// Alerts for the app notifications: a session that finished its work, or one that waits for an answer.
+// "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
+function watchSessions() {
+  const last = new Map(); // session name -> { events, prompt }
+  setInterval(async () => {
+    for (const s of await sessions()) {
+      const was = last.get(s.name) || { events: -1, prompt: '' };
+      let events = 0;
+      try { events = statSync(statusFile(s.name, s.window) + '.events').size; } catch {}
+      const prompt = s.prompt ? JSON.stringify([s.prompt.question, s.prompt.options]) : '';
+      if (was.events >= 0 && events > was.events && !s.prompt) {
+        alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}` });
+      }
+      if (prompt && prompt !== was.prompt) {
+        alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'A question', text: `${s.window} waits in ${basename(s.path)}` });
+      }
+      last.set(s.name, { events, prompt });
+    }
+  }, 1500);
+}
+
+function alert(a) {
+  for (const reply of clients) reply({ t: 'alert', ...a });
+}
+
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { maxBuffer: 8 * 1024 * 1024, ...opts }, (err, out, errOut) =>
@@ -553,7 +670,9 @@ function serve(key) {
         t.onExit(() => { if (term === t) { term = null; reply({ t: 'detached', session }); } });
       },
       resize: m => term?.resize(m.cols, m.rows),
-      window: m => selectWindow(m.session || session, m.harness),
+      window: m => selectWindow(m.session || session, m.harness, m),
+      answer: m => answer(m.session || session, m.index),
+      mode: m => setMode(m.session || session, m.mode),
       send: m => send(m.session || session, m.text),
       stop: m => tmux('send-keys', '-t', m.session || session, 'Escape'),
       capture: async m => reply({
@@ -619,4 +738,5 @@ function serve(key) {
 await setup();
 watchProjects();
 watchSkills();
+watchSessions();
 serve(token());

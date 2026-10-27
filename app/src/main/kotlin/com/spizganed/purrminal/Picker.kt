@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +75,16 @@ private fun selected(m: Model, id: String?) = id != null && (id == m.id || id.st
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModelSheet(models: Models?, hidden: Set<String>, usage: Usage, onModel: (String) -> Unit, onEffort: (String) -> Unit, onDismiss: () -> Unit) {
+fun ModelSheet(
+    models: Models?,
+    hidden: Set<String>,
+    usage: Usage,
+    mode: String?,
+    onModel: (String) -> Unit,
+    onEffort: (String) -> Unit,
+    onMode: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Text("Model", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -107,6 +117,10 @@ fun ModelSheet(models: Models?, hidden: Set<String>, usage: Usage, onModel: (Str
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     models.efforts.forEach { e -> Chip(e, e == usage.effort) { if (e != usage.effort) onEffort(e) } }
                 }
+            }
+            if (mode != null) {
+                Spacer(Modifier.height(20.dp))
+                ModeChips(mode, onMode)
             }
             Spacer(Modifier.height(16.dp))
             Text(
@@ -177,6 +191,7 @@ class HiddenModels(private val prefs: SharedPreferences) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
+    launch: LaunchPrefs,
     skills: Map<String, List<Skill>>,
     onSkill: (String, String, Boolean) -> Unit,
     models: Map<String, Models>,
@@ -187,6 +202,8 @@ fun SettingsSheet(
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
             Text("Settings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(16.dp))
+            PermissionSettings(launch)
             skills.filterValues { it.isNotEmpty() }.forEach { (harness, list) ->
                 Spacer(Modifier.height(20.dp))
                 Text("Skills · $harness", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -251,6 +268,116 @@ fun SlashHints(draft: String, commands: List<Command>, onPick: (String) -> Unit)
                 Spacer(Modifier.width(10.dp))
                 Text(c.description, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Claude Code permission modes, with the names the app shows. */
+val PERMISSION_MODES = listOf(
+    "manual" to "Manual",
+    "acceptEdits" to "Accept edits",
+    "plan" to "Plan",
+    "auto" to "Auto",
+    "bypassPermissions" to "Bypass",
+)
+
+/** How new Claude Code windows start: the permission mode, and if bypass permissions is in the Shift+Tab cycle. */
+class LaunchPrefs(private val prefs: SharedPreferences) {
+    /** Null: Claude Code uses its own default. */
+    val mode = MutableStateFlow(prefs.getString(MODE, null))
+    val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, false))
+
+    fun setMode(m: String?) {
+        mode.value = m
+        prefs.edit().putString(MODE, m).apply()
+    }
+
+    fun setBypass(on: Boolean) {
+        bypass.value = on
+        prefs.edit().putBoolean(BYPASS, on).apply()
+    }
+
+    /** The fields for the agentd `new` and `window` messages. */
+    fun fields(): Array<Pair<String, Any?>> = arrayOf("mode" to mode.value, "bypass" to bypass.value)
+
+    private companion object {
+        const val MODE = "launch.mode"
+        const val BYPASS = "launch.bypass"
+    }
+}
+
+/** The settings section for new windows: the permission mode, and the bypass switch with its risk. */
+@Composable
+fun PermissionSettings(launch: LaunchPrefs) {
+    val mode by launch.mode.collectAsState()
+    val bypass by launch.bypass.collectAsState()
+    Text("Permissions for new windows", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("Default", mode == null) { launch.setMode(null) }
+        PERMISSION_MODES.forEach { (id, name) -> Chip(name, mode == id) { launch.setMode(id) } }
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setBypass(!bypass) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Allow bypass permissions", color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "Puts Bypass in the Shift+Tab cycle and in the mode chips. In Bypass, the agent runs every command with no question.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+        }
+        Switch(bypass, { launch.setBypass(it) })
+    }
+}
+
+/** The permission mode of the running session. A tap cycles Shift+Tab until the mode shows. */
+@Composable
+fun ModeChips(current: String?, onMode: (String) -> Unit) {
+    Text("Permission mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PERMISSION_MODES.forEach { (id, name) -> Chip(name, current == id) { if (id != current) onMode(id) } }
+    }
+}
+
+/** A choice from the agent screen as native buttons: a permission, the folder trust, a question. */
+@Composable
+fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
+    val view = LocalView.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface).padding(12.dp),
+    ) {
+        if (prompt.detail.isNotBlank()) {
+            Text(
+                prompt.detail, Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        if (prompt.question.isNotBlank()) {
+            Text(prompt.question, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+        }
+        Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            prompt.options.forEachIndexed { i, option ->
+                Text(
+                    option,
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                            onAnswer(i)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                )
             }
         }
     }

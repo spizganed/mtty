@@ -2,6 +2,9 @@ package com.spizganed.purrminal
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -42,6 +45,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -89,9 +94,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -125,10 +132,9 @@ internal object Motion {
     fun <T> settle() = spring<T>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
 }
 
-private const val AGENTD_URL = "ws://127.0.0.1:8765"
-
 class MainActivity : ComponentActivity() {
-    private val agentd = Agentd(AGENTD_URL)
+    private val app get() = application as App
+    private val agentd get() = app.agentd
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,6 +142,8 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("purrminal", MODE_PRIVATE)
         val term = Term(this, agentd)
         val hidden = HiddenModels(prefs)
+        val launch = LaunchPrefs(prefs)
+        openFrom(intent)
         setContent {
             MaterialTheme(colorScheme = Colors) {
                 var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
@@ -146,8 +154,15 @@ class MainActivity : ComponentActivity() {
                             token = t
                         }
                     } else {
-                        LaunchedEffect(token) { agentd.open(token) }
-                        Main(agentd, term, hidden) {
+                        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                        LaunchedEffect(token) {
+                            agentd.open(token)
+                            startForegroundService(Intent(this@MainActivity, LinkService::class.java))
+                            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                        Main(agentd, term, hidden, launch) {
                             agentd.close()
                             prefs.edit().remove("token").apply()
                             token = ""
@@ -158,9 +173,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() {
-        agentd.close()
-        super.onDestroy()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFrom(intent)
+    }
+
+    /** A tap on an alert opens its session. */
+    private fun openFrom(intent: Intent?) {
+        intent?.getStringExtra(Notify.EXTRA_SESSION)?.let { agentd.attach(it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.foreground = true
+    }
+
+    override fun onPause() {
+        app.foreground = false
+        super.onPause()
     }
 }
 
@@ -208,7 +238,7 @@ internal fun LogoSpot(size: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForget: () -> Unit) {
+private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, onForget: () -> Unit) {
     val connected by agentd.connected.collectAsState()
     val sessions by agentd.sessions.collectAsState()
     val current by agentd.current.collectAsState()
@@ -259,6 +289,7 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
                 is Event.Failed -> snackbar.showSnackbar(e.error)
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
+                is Event.Alert -> {} // App posts the notification
             }
         }
     }
@@ -302,14 +333,21 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
                 usage?.context?.let { ContextBar(it) { usageOpen = true } }
             }
             HarnessChips(agentd, current?.window) { h ->
-                if (h == "opencodeGO" && models[h]?.ready == false) goKeyOpen = true else agentd.send("window", "harness" to h)
+                if (h == "opencodeGO" && models[h]?.ready == false) goKeyOpen = true else agentd.send("window", "harness" to h, *launch.fields())
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 if (wanted == null) {
                     EmptyState(connected) { newSession = true }
                 } else {
-                    // The terminal stays laid out under the chat, so the session stays attached at its size.
-                    AndroidView({ term.view }, Modifier.fillMaxSize().padding(horizontal = 4.dp))
+                    // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
+                    // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
+                    val screenHeight = LocalConfiguration.current.screenHeightDp
+                    AndroidView(
+                        { term.view },
+                        if (terminal) Modifier.fillMaxSize().padding(horizontal = 4.dp)
+                        else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
+                            .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = 4.dp),
+                    )
                     androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
                         Box(Modifier.fillMaxSize().background(Color.Black)) {
                             ChatView(agentd, chat, current?.busy == true, current?.path)
@@ -317,6 +355,10 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
                     }
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
+            val prompt = current?.prompt
+            AnimatedVisibility(prompt != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+                prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
             }
             AnimatedVisibility(terminal) { KeysRow(term) }
             AnimatedVisibility(!terminal && usage?.model != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
@@ -350,14 +392,17 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
             models[current?.window],
             hidden[current?.window].orEmpty(),
             u,
+            current?.mode,
             onModel = { agentd.send("model", "model" to it) },
             onEffort = { agentd.send("effort", "level" to it) },
+            onMode = { agentd.send("mode", "mode" to it) },
             onDismiss = { modelOpen = false },
         )
     }
     // Sections follow the order of the harness chips.
     val order = agentd.harness.collectAsState().value
     if (settingsOpen) SettingsSheet(
+        launch,
         order.mapNotNull { h -> skills[h]?.let { h to it } }.toMap(),
         onSkill = { h, name, on -> agentd.send("skill", "harness" to h, "name" to name, "on" to on) },
         order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
@@ -366,10 +411,10 @@ private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForge
     ) { settingsOpen = false }
     if (goKeyOpen) GoKeySheet(onSave = {
         agentd.send("go-key", "key" to it)
-        agentd.send("window", "harness" to "opencodeGO")
+        agentd.send("window", "harness" to "opencodeGO", *launch.fields())
         goKeyOpen = false
     }, onDismiss = { goKeyOpen = false })
-    if (newSession) NewSessionSheet(agentd) { newSession = false }
+    if (newSession) NewSessionSheet(agentd, launch) { newSession = false }
 }
 
 /** The userland home folder. The top bar shows it as "~". */
@@ -674,7 +719,7 @@ private fun CopySheet(text: String, onDismiss: () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
+private fun NewSessionSheet(agentd: Agentd, launch: LaunchPrefs, onDismiss: () -> Unit) {
     val harness by agentd.harness.collectAsState()
     val projects by agentd.projects.collectAsState()
     var pick by remember { mutableStateOf(harness.firstOrNull() ?: "claude") }
@@ -721,7 +766,7 @@ private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
                         Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable {
-                                agentd.send("new", "cwd" to p.path, "harness" to pick)
+                                agentd.send("new", "cwd" to p.path, "harness" to pick, *launch.fields())
                                 onDismiss()
                             }.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,

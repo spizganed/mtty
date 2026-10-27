@@ -17,13 +17,19 @@ import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 
+/** [mode] is the Claude Code permission mode. [prompt] is the choice on the screen, if any. */
 data class Session(
     val name: String,
     val path: String,
     val window: String,
     val title: String,
     val busy: Boolean,
+    val mode: String?,
+    val prompt: Prompt?,
 )
+
+/** A choice on the agent screen: a permission, the folder trust, a question. [selected] is the highlighted option. */
+data class Prompt(val question: String, val detail: String, val options: List<String>, val selected: Int)
 
 /** [branch] is null when the folder is not a git repo. */
 data class Project(val name: String, val path: String, val branch: String?, val changed: Int)
@@ -91,6 +97,9 @@ sealed interface Event {
     data class Failed(val error: String) : Event
     data class Trashed(val name: String, val to: String) : Event
     data class Cloned(val name: String) : Event
+
+    /** [kind] is "done" or "waiting". */
+    data class Alert(val session: String, val kind: String, val title: String, val text: String) : Event
 }
 
 /**
@@ -128,7 +137,9 @@ class Agentd(private val url: String) {
     private var token = ""
     private var closed = true
 
+    /** Connects, unless the link is open already with this token. */
     fun open(token: String) {
+        if (!closed && this.token == token) return
         this.token = token
         closed = false
         connect()
@@ -257,6 +268,7 @@ class Agentd(private val url: String) {
                 }
             }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
+            "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "capture" -> events.tryEmit(Event.Captured(m.getString("text")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
@@ -297,6 +309,11 @@ class Agentd(private val url: String) {
 
     private fun session(o: JSONObject) = Session(
         o.getString("name"), o.getString("path"), o.getString("window"), o.getString("title"), o.getBoolean("busy"),
+        o.text("mode"),
+        o.optJSONObject("prompt")?.let { p ->
+            val list = p.getJSONArray("options")
+            Prompt(p.optString("question"), p.optString("detail"), (0 until list.length()).map { list.getString(it) }, p.optInt("selected"))
+        },
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */

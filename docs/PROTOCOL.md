@@ -11,10 +11,12 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `t` | Fields | Does |
 | --- | --- | --- |
 | `list` | | Replies `sessions` |
-| `new` | `cwd`, `harness`, `name` (optional) | Starts a tmux session. Replies `created` |
+| `new` | `cwd`, `harness`, `name`, `mode`, `bypass` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions` |
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
-| `window` | `harness`, `session` (optional) | Opens or selects the harness window |
+| `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
+| `answer` | `index` | Picks an option of the choice on the screen: arrow keys from the selected option, then Enter |
+| `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
 | `send` | `text` | Pastes the text (bracketed paste), then Enter |
 | `stop` | | Sends Esc |
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
@@ -53,9 +55,12 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
 | `models` | `harness`; `list`: `{ id, name }`; `efforts`; `ready`: false while the harness has no login |
+| `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`: to every app |
 | `error` | `error`, `id` |
 
-A session is `{ name, path, window, title, busy, attached }`.
+A session is `{ name, path, window, title, busy, mode, prompt, attached }`.
+`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected }` while Claude Code shows a choice (a permission, the folder trust, a question), else null.
+A `done` alert comes from the Claude Code `Stop` hook: agentd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
 
 A chat item is one of:
