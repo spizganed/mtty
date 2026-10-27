@@ -93,7 +93,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -133,6 +135,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val prefs = getSharedPreferences("purrminal", MODE_PRIVATE)
         val term = Term(this, agentd)
+        val hidden = HiddenModels(prefs)
         setContent {
             MaterialTheme(colorScheme = Colors) {
                 var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
@@ -144,7 +147,7 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         LaunchedEffect(token) { agentd.open(token) }
-                        Main(agentd, term) {
+                        Main(agentd, term, hidden) {
                             agentd.close()
                             prefs.edit().remove("token").apply()
                             token = ""
@@ -205,7 +208,7 @@ internal fun LogoSpot(size: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
+private fun Main(agentd: Agentd, term: Term, hiddenModels: HiddenModels, onForget: () -> Unit) {
     val connected by agentd.connected.collectAsState()
     val sessions by agentd.sessions.collectAsState()
     val current by agentd.current.collectAsState()
@@ -218,6 +221,9 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
     val models by agentd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
     var goKeyOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    val hidden by hiddenModels.map.collectAsState()
+    val commands by agentd.commands.collectAsState()
     // A window with no transcript (the shell) has only the terminal.
     val terminal = terminalWanted || !chatAvailable
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -243,6 +249,7 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
         val w = current?.window
         if (connected && w != null && w !in models) agentd.send("models", "harness" to w)
     }
+    LaunchedEffect(current?.name, connected) { if (connected && current != null) agentd.send("commands") }
     LaunchedEffect(Unit) {
         agentd.events.collect { e ->
             when (e) {
@@ -266,7 +273,11 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
             }, onNew = {
                 newSession = true
                 scope.launch { drawer.close() }
-            }, onKill = { agentd.send("kill", "session" to it) }, onForget = onForget)
+            }, onKill = { agentd.send("kill", "session" to it) }, onSettings = {
+                agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
+                settingsOpen = true
+                scope.launch { drawer.close() }
+            }, onForget = onForget)
         },
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
@@ -297,7 +308,7 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
                     AndroidView({ term.view }, Modifier.fillMaxSize().padding(horizontal = 4.dp))
                     androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
                         Box(Modifier.fillMaxSize().background(Color.Black)) {
-                            ChatView(chat, current?.busy == true, current?.path)
+                            ChatView(agentd, chat, current?.busy == true, current?.path)
                         }
                     }
                 }
@@ -310,6 +321,7 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
             Composer(
                 draft = draft,
                 onDraft = { draft = it },
+                commands = commands,
                 attachments = attachments,
                 busy = current?.busy == true,
                 enabled = connected && wanted != null,
@@ -332,12 +344,14 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
     usage?.let { u ->
         if (modelOpen) ModelSheet(
             models[current?.window],
+            hidden[current?.window].orEmpty(),
             u,
             onModel = { agentd.send("model", "model" to it) },
             onEffort = { agentd.send("effort", "level" to it) },
             onDismiss = { modelOpen = false },
         )
     }
+    if (settingsOpen) SettingsSheet(models, hidden, hiddenModels::toggle) { settingsOpen = false }
     if (goKeyOpen) GoKeySheet(onSave = {
         agentd.send("go-key", "key" to it)
         agentd.send("window", "harness" to "opencodeGO")
@@ -481,6 +495,7 @@ private fun Key(label: String, latched: Boolean = false, onClick: () -> Unit) {
 private fun Composer(
     draft: String,
     onDraft: (String) -> Unit,
+    commands: List<Command>,
     attachments: MutableList<String>,
     busy: Boolean,
     enabled: Boolean,
@@ -497,6 +512,9 @@ private fun Composer(
         onUpload(name, bytes)
     }
     Column(Modifier.fillMaxWidth().padding(8.dp)) {
+        AnimatedVisibility(draft.startsWith("/") && ' ' !in draft) {
+            SlashHints(draft, commands, onDraft)
+        }
         AnimatedVisibility(attachments.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
@@ -520,9 +538,15 @@ private fun Composer(
             IconButton({ pick.launch(arrayOf("*/*")) }, enabled = enabled) {
                 Icon(Icons.Rounded.Add, "Attach a file", tint = MaterialTheme.colorScheme.onSurface)
             }
+            // A text set from outside (a slash hint, a cleared box) puts the cursor at its end.
+            var field by remember { mutableStateOf(TextFieldValue(draft)) }
+            if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
             BasicTextField(
-                draft,
-                onDraft,
+                field,
+                {
+                    field = it
+                    onDraft(it.text)
+                },
                 Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp).padding(vertical = 14.dp),
                 enabled = enabled,
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
@@ -572,6 +596,7 @@ private fun SessionDrawer(
     onPick: (String) -> Unit,
     onNew: () -> Unit,
     onKill: (String) -> Unit,
+    onSettings: () -> Unit,
     onForget: () -> Unit,
 ) {
     ModalDrawerSheet(drawerContainerColor = Color.Black) {
@@ -600,6 +625,7 @@ private fun SessionDrawer(
             }
         }
         TextButton(onNew, Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { Text("New session") }
+        TextButton(onSettings, Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { Text("Settings") }
         TextButton(onForget, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text("Forget token", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

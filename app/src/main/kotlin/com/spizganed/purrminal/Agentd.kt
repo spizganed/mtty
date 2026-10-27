@@ -1,7 +1,11 @@
 package com.spizganed.purrminal
 
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
@@ -33,6 +37,9 @@ sealed interface ChatItem {
     data class User(override val id: String, val text: String) : ChatItem
     data class Reply(override val id: String, val text: String) : ChatItem
 
+    /** An image the user sent. [src] is an image source for [Agentd.image]. */
+    data class Image(override val id: String, val src: String) : ChatItem
+
     /** [result] is null while the tool runs. [input] holds the tool arguments as text. */
     data class Tool(
         override val id: String,
@@ -40,6 +47,7 @@ sealed interface ChatItem {
         val input: Map<String, String>,
         val result: String? = null,
         val error: Boolean = false,
+        val images: List<String> = emptyList(),
     ) : ChatItem
 }
 
@@ -62,6 +70,16 @@ data class Model(val id: String, val name: String)
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean)
+
+/** A slash command for the chat box hints. */
+data class Command(val name: String, val description: String)
+
+/** An image from agentd: a transcript image ("tx:…") or an image file that a reply names. */
+sealed interface Pic {
+    data object Loading : Pic
+    data class Ready(val bitmap: ImageBitmap) : Pic
+    data class Failed(val error: String) : Pic
+}
 
 /** One message from agentd that the UI shows once: a capture, an upload path or an error. */
 sealed interface Event {
@@ -89,6 +107,10 @@ class Agentd(private val url: String) {
     /** False when the attached window has no transcript, for example the shell harness. */
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
+    val commands = MutableStateFlow<List<Command>>(emptyList())
+    /** Images by source. An entry exists once the UI asks for the image. */
+    val images = mutableStateMapOf<String, Pic>()
+
     /** Model lists by harness name. */
     val models = MutableStateFlow<Map<String, Models>>(emptyMap())
 
@@ -128,7 +150,14 @@ class Agentd(private val url: String) {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val m = JSONObject(text)
-                main.post { handle(m) }
+                // Decode images here, off the main thread.
+                if (m.optString("t") == "image") {
+                    val src = m.getString("src")
+                    val pic = if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
+                    main.post { images[src] = pic }
+                } else {
+                    main.post { handle(m) }
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket, reason)
@@ -210,6 +239,12 @@ class Agentd(private val url: String) {
                     m.getBoolean("ready"),
                 )
             }
+            "commands" -> {
+                val list = m.getJSONArray("list")
+                commands.value = (0 until list.length()).map {
+                    list.getJSONObject(it).let { o -> Command(o.getString("name"), o.optString("description")) }
+                }
+            }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "capture" -> events.tryEmit(Event.Captured(m.getString("text")))
@@ -227,6 +262,7 @@ class Agentd(private val url: String) {
     private fun merge(items: List<ChatItem>, o: JSONObject): List<ChatItem> = when (o.getString("kind")) {
         "user" -> items + ChatItem.User(o.getString("id"), o.getString("text"))
         "text" -> items + ChatItem.Reply(o.getString("id"), o.getString("text"))
+        "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"))
         "tool" -> {
             val input = o.optJSONObject("input")
             val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
@@ -235,7 +271,14 @@ class Agentd(private val url: String) {
         "result" -> {
             val tool = o.getString("tool")
             items.map {
-                if (it is ChatItem.Tool && it.id == tool) it.copy(result = o.getString("text"), error = o.optBoolean("error")) else it
+                if (it is ChatItem.Tool && it.id == tool) {
+                    val pics = o.optJSONArray("images")
+                    it.copy(
+                        result = o.getString("text"),
+                        error = o.optBoolean("error"),
+                        images = if (pics == null) emptyList() else (0 until pics.length()).map { i -> pics.getString(i) },
+                    )
+                } else it
             }
         }
         else -> items
@@ -256,6 +299,24 @@ class Agentd(private val url: String) {
         val o = JSONObject().put("t", type)
         for ((k, v) in fields) o.put(k, v)
         ws?.send(o.toString())
+    }
+
+    /** Asks agentd for an image once. The result lands in [images]. */
+    fun image(src: String) {
+        if (src in images) return
+        images[src] = Pic.Loading
+        send("image", "src" to src)
+    }
+
+    /** Decodes at most about 2048 px on the long side, to keep memory low. */
+    private fun decode(b64: String): Pic {
+        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        return if (bitmap == null) Pic.Failed("not a readable image") else Pic.Ready(bitmap.asImageBitmap())
     }
 
     fun keys(data: ByteArray) {

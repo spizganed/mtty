@@ -32,6 +32,12 @@ const HARNESS = {
 };
 
 // A harness whose command runs Claude Code writes a transcript and a status line.
+// Added to the Claude Code system prompt: the app renders Markdown images from local files.
+const PROMPT = `You run inside Purrminal, a phone app that shows your replies as a chat.
+To show an image file to the user, put Markdown on its own line: ![short description](path).
+The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
+`;
+
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
 
 // Claude Code gets one more status line command: it saves the status JSON for agentd, then runs the user's own command.
@@ -44,7 +50,9 @@ function harnessCommand(harness) {
   const file = join(CONF, 'claude-settings.json');
   mkdirSync(CONF, { recursive: true });
   writeFileSync(file, JSON.stringify({ statusLine }));
-  return `${cmd} --settings ${file}`;
+  const prompt = join(CONF, 'claude-prompt.md');
+  writeFileSync(prompt, PROMPT);
+  return `${cmd} --settings ${file} --append-system-prompt-file ${prompt}`;
 }
 
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
@@ -166,7 +174,17 @@ function userText(text) {
   return text;
 }
 
-function chatItems(line) {
+// Image blocks stay in agentd. A chat item names one as "tx:<id>"; the app asks for it with `image`.
+const MAX_IMAGES = 64;
+
+function keepImage(images, id, block) {
+  if (block.source?.type !== 'base64') return null;
+  images.set(id, { mime: block.source.media_type, data: block.source.data });
+  if (images.size > MAX_IMAGES) images.delete(images.keys().next().value);
+  return `tx:${id}`;
+}
+
+function chatItems(line, images) {
   let e;
   try { e = JSON.parse(line); } catch { return []; }
   if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
@@ -186,9 +204,12 @@ function chatItems(line) {
       items.push({ id: c.id, kind: 'tool', name: c.name, input: Object.fromEntries(
         Object.entries(c.input || {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : v])) });
     } else if (c.type === 'tool_result') {
-      items.push({ id, kind: 'result', tool: c.tool_use_id, error: !!c.is_error, text: cut(resultText(c.content)) });
+      const pics = Array.isArray(c.content)
+        ? c.content.map((b, j) => (b.type === 'image' ? keepImage(images, `${id}.${j}`, b) : null)).filter(Boolean) : [];
+      items.push({ id, kind: 'result', tool: c.tool_use_id, error: !!c.is_error, text: cut(resultText(c.content)), images: pics });
     } else if (c.type === 'image' && e.type === 'user') {
-      items.push({ id, kind: 'user', text: '[image]' });
+      const src = keepImage(images, id, c);
+      if (src) items.push({ id, kind: 'image', src });
     }
   });
   return items;
@@ -272,7 +293,7 @@ function switchModel(session, model) {
 }
 
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
-function reader(send) {
+function reader(send, images) {
   let key = '', file, offset = 0, rest = '', statusMtime = 0;
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   return function check(session, harness, cwd) {
@@ -327,8 +348,67 @@ function reader(send) {
     offset = size;
     const lines = (rest + buf.toString('utf8')).split('\n');
     rest = lines.pop();
-    return lines.flatMap(chatItems);
+    return lines.flatMap(line => chatItems(line, images));
   }
+}
+
+// Slash commands for the chat box hints: the Claude Code built-ins, then skills and command files.
+const BUILTIN = [
+  ['clear', 'Start a new conversation'], ['compact', 'Summarise the conversation to free context'],
+  ['context', 'Show the context use'], ['model', 'Change the model'], ['effort', 'Change the effort level'],
+  ['usage', 'Show the plan usage limits'], ['cost', 'Show the cost of this session'], ['resume', 'Open an earlier conversation'],
+  ['rewind', 'Go back to an earlier point'], ['init', 'Write a CLAUDE.md for this project'], ['review', 'Review a pull request'],
+  ['memory', 'Edit the memory files'], ['config', 'Open the settings'], ['status', 'Show the version, model and account'],
+  ['agents', 'Manage subagents'], ['mcp', 'Manage MCP servers'], ['permissions', 'Manage tool permissions'],
+  ['hooks', 'Manage hooks'], ['export', 'Export the conversation'], ['add-dir', 'Add a working folder'],
+  ['doctor', 'Check the installation'], ['login', 'Sign in'], ['logout', 'Sign out'], ['help', 'Show help'],
+].map(([name, description]) => ({ name, description }));
+
+// The description line from the frontmatter of a SKILL.md or command file.
+function described(path) {
+  try {
+    const m = readFileSync(path, 'utf8').match(/^---\n([\s\S]*?)\n---/);
+    return m?.[1].match(/^description:\s*(.*)$/m)?.[1].replace(/^["']|["']$/g, '') || '';
+  } catch { return ''; }
+}
+
+function commands(cwd) {
+  const list = [...BUILTIN];
+  const dirs = [join(HOME, '.claude'), ...(cwd ? [join(cwd, '.claude')] : [])];
+  for (const d of dirs) {
+    for (const name of safeList(join(d, 'skills'))) {
+      const f = join(d, 'skills', name, 'SKILL.md');
+      if (existsSync(f)) list.push({ name, description: described(f) });
+    }
+    for (const f of safeList(join(d, 'commands')).filter(f => f.endsWith('.md'))) {
+      list.push({ name: f.slice(0, -3), description: described(join(d, 'commands', f)) });
+    }
+  }
+  return list;
+}
+
+function safeList(dir) {
+  try { return readdirSync(dir); } catch { return []; }
+}
+
+const sessionPath = async s => (await tmux('display', '-p', '-t', s, '#{session_path}')).trim();
+
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+const MAX_IMAGE = 15 * 1024 * 1024;
+
+// An image from the transcript ("tx:<id>"), or an image file named in a reply, relative to the session folder.
+async function image(src, images, session) {
+  if (src?.startsWith('tx:')) {
+    const img = images.get(src.slice(3));
+    if (!img) throw new Error('image no longer in memory');
+    return img;
+  }
+  const mime = IMAGE_TYPES[(src || '').split('.').pop().toLowerCase()];
+  if (!mime) throw new Error('not an image file');
+  const path = src.startsWith('/') ? src : join(session ? await sessionPath(session) : HOME, src.replace(/^~\//, HOME + '/'));
+  const file = src.startsWith('~/') ? join(HOME, src.slice(2)) : path;
+  if (statSync(file).size > MAX_IMAGE) throw new Error('image larger than 15 MB');
+  return { mime, data: readFileSync(file).toString('base64') };
 }
 
 function run(cmd, args, opts = {}) {
@@ -410,7 +490,8 @@ function serve(key) {
     }, 1000);
 
     // The transcript changes fast while Claude works: check it more often than the session status.
-    const readChat = reader(reply);
+    const images = new Map(); // image blocks of this connection's transcript, by id
+    const readChat = reader(reply, images);
     const chatTick = setInterval(() => { if (session && window) readChat(session, window, cwd); }, 400);
 
     const handlers = {
@@ -458,6 +539,11 @@ function serve(key) {
       'project-trash': m => {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });
+      },
+      commands: async () => reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null) }),
+      image: async m => {
+        try { reply({ t: 'image', src: m.src, ...(await image(m.src, images, session)) }); }
+        catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
       },
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),

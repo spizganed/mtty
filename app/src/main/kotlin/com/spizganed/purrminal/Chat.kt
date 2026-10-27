@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.foundation.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -49,7 +50,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +67,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -92,9 +98,17 @@ private fun levelColor(percent: Float) = when {
 private val DiffAdd = Color(0xFF1E3A26)
 private val DiffRemove = Color(0xFF45201F)
 
+/** The link that loads images for the chat. */
+private val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
+
 /** The conversation as native UI. The newest item stays in view while the user is at the end. */
 @Composable
-fun ChatView(items: List<ChatItem>, busy: Boolean, cwd: String?) {
+fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?) {
+    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd) }
+}
+
+@Composable
+private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?) {
     val list = rememberLazyListState()
     var seen by remember { mutableIntStateOf(0) }
     LaunchedEffect(items.size) {
@@ -117,6 +131,9 @@ fun ChatView(items: List<ChatItem>, busy: Boolean, cwd: String?) {
             when (item) {
                 is ChatItem.User -> UserBubble(item.text)
                 is ChatItem.Reply -> Reply(item.text)
+                is ChatItem.Image -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
+                    ChatImage(item.src, "Image you sent")
+                }
                 is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
             }
         }
@@ -224,6 +241,10 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
                     Spacer(Modifier.height(8.dp))
                     Mono(r, if (tool.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                tool.images.forEach { src ->
+                    Spacer(Modifier.height(8.dp))
+                    ChatImage(src, "Image from ${tool.name}")
+                }
             }
         }
     }
@@ -288,10 +309,12 @@ private sealed interface Block {
     data class Quote(val text: String) : Block
     data class Table(val text: String) : Block
     data class Para(val text: String) : Block
+    data class Picture(val alt: String, val src: String) : Block
     data object Rule : Block
 }
 
 private val HEADING = Regex("^(#{1,6})\\s+(.*)")
+private val PICTURE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 
 private fun blocks(md: String): List<Block> {
@@ -316,6 +339,7 @@ private fun blocks(md: String): List<Block> {
                 out += Block.Code(code.toString().trimEnd('\n'), lang)
             }
             t.isEmpty() -> flush()
+            PICTURE.matches(t) -> { flush(); PICTURE.find(t)!!.let { out += Block.Picture(it.groupValues[1], it.groupValues[2]) } }
             HEADING.matches(t) -> { flush(); HEADING.find(t)!!.let { out += Block.Heading(it.groupValues[1].length, it.groupValues[2]) } }
             t == "---" || t == "***" -> { flush(); out += Block.Rule }
             ITEM.matches(line) -> {
@@ -365,6 +389,7 @@ private fun Markdown(md: String) {
                 )
                 is Block.Para -> Text(inline(b.text), color = color, fontSize = 15.sp, lineHeight = 22.sp)
                 Block.Rule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
             }
         }
     }
@@ -391,6 +416,43 @@ private fun inline(text: String): AnnotatedString {
                 at = m.range.last + 1
             }
             append(text, at, text.length)
+        }
+    }
+}
+
+/**
+ * An image in the chat, at most 320 dp high. A tap opens it full screen; a second tap closes it.
+ * While it loads, a box of the final height holds its place.
+ */
+@Composable
+private fun ChatImage(src: String, label: String) {
+    val agentd = LocalAgentd.current ?: return
+    LaunchedEffect(src) { agentd.image(src) }
+    var full by remember { mutableStateOf(false) }
+    when (val pic = agentd.images[src] ?: Pic.Loading) {
+        Pic.Loading -> Box(
+            Modifier.size(200.dp, 160.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+        is Pic.Failed -> Text(
+            "Cannot show $src: ${pic.error}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+        )
+        is Pic.Ready -> {
+            Image(
+                pic.bitmap,
+                label,
+                Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable { full = true },
+                contentScale = ContentScale.Fit,
+            )
+            if (full) {
+                Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+                    Box(Modifier.fillMaxSize().background(Color.Black).clickable { full = false }, contentAlignment = Alignment.Center) {
+                        Image(pic.bitmap, label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
+                }
+            }
         }
     }
 }

@@ -21,6 +21,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
+| `commands` | | Replies `commands`: the slash commands for the chat box hints |
+| `image` | `src` | Replies `image`. `src` is a transcript image (`tx:<id>`) or an image file, relative to the session folder |
 | `model` | `model` | Sends `/model <model>`. Claude Code also saves it as the default for new sessions |
 | `effort` | `level` | Sends `/effort <level>` |
 | `go-key` | `key` | Saves the OpenCode Go key in `~/.claude-go/settings.json`. Replies `models` for `opencodeGO` |
@@ -45,6 +47,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `trashed` | `name`, `to` |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort }` from the status line JSON, or null |
+| `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
+| `image` | `src`; `mime` and `data` (base64), or `error` |
 | `models` | `harness`; `list`: `{ id, name }`; `efforts`; `ready`: false while the harness has no login |
 | `error` | `error`, `id` |
 
@@ -55,7 +59,8 @@ A chat item is one of:
 - `{ id, kind: 'user', text }`
 - `{ id, kind: 'text', text }`: a reply in Markdown
 - `{ id, kind: 'tool', name, input }`: a tool call. Long input strings end after 4000 characters.
-- `{ id, kind: 'result', tool, error, text }`: the result of the tool call with the id `tool`
+- `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
+- `{ id, kind: 'image', src }`: an image the user sent
 
 agentd reads the Claude Code transcript JSONL of the attached window every 400 ms and sends only the new items.
 `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.
@@ -63,6 +68,7 @@ agentd reads the Claude Code transcript JSONL of the attached window every 400 m
 ## Status line
 
 agentd starts each Claude Code window with `--settings ~/.config/purrminal/claude-settings.json` and `PURRMINAL_STATUS` in its environment.
+Claude Code also gets `--append-system-prompt-file ~/.config/purrminal/claude-prompt.md`. It tells the agent to show an image file with `![alt](path)`.
 That status line command saves the status JSON to `~/.cache/purrminal/status/<session>.<harness>.json`, then runs the user's own status line command.
 The status JSON gives the transcript path. A window from before agentd set this uses the newest transcript of its folder.
 
