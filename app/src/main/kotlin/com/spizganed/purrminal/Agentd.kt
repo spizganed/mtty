@@ -21,7 +21,10 @@ data class Session(
     val busy: Boolean,
 )
 
-data class Project(val name: String, val path: String, val git: Boolean)
+/** [branch] is null when the folder is not a git repo. */
+data class Project(val name: String, val path: String, val branch: String?, val changed: Int)
+
+data class Repo(val name: String, val private: Boolean, val description: String)
 
 /** One message from agentd that the UI shows once: a capture, an upload path or an error. */
 sealed interface Event {
@@ -29,6 +32,7 @@ sealed interface Event {
     data class Uploaded(val path: String) : Event
     data class Failed(val error: String) : Event
     data class Trashed(val name: String, val to: String) : Event
+    data class Cloned(val name: String) : Event
 }
 
 /**
@@ -39,6 +43,7 @@ class Agentd(private val url: String) {
     val connected = MutableStateFlow(false)
     val sessions = MutableStateFlow<List<Session>>(emptyList())
     val projects = MutableStateFlow<List<Project>>(emptyList())
+    val repos = MutableStateFlow<List<Repo>?>(null)
     val harness = MutableStateFlow(listOf("claude", "claude-go", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
@@ -119,9 +124,18 @@ class Agentd(private val url: String) {
                 val list = m.getJSONArray("list")
                 projects.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
-                    Project(o.getString("name"), o.getString("path"), o.getBoolean("git"))
+                    val git = o.optJSONObject("git")
+                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0)
                 }
             }
+            "repos" -> {
+                val list = m.getJSONArray("list")
+                repos.value = (0 until list.length()).map {
+                    val o = list.getJSONObject(it)
+                    Repo(o.getString("nameWithOwner"), o.getBoolean("isPrivate"), o.optString("description"))
+                }
+            }
+            "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "capture" -> events.tryEmit(Event.Captured(m.getString("text")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))

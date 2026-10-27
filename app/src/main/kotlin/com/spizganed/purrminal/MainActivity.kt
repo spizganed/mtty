@@ -228,6 +228,7 @@ private fun Main(agentd: Agentd, term: Term, onForget: () -> Unit) {
                 is Event.Uploaded -> attachments.add(e.path)
                 is Event.Failed -> snackbar.showSnackbar(e.error)
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
+                is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
             }
         }
     }
@@ -565,6 +566,7 @@ private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var trash by remember { mutableStateOf<Project?>(null) }
+    var cloning by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { agentd.send("projects") }
 
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
@@ -579,14 +581,20 @@ private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
                 harness.forEach { h -> Chip(h, h == pick) { pick = h } }
             }
             AnimatedVisibility(creating) {
-                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("Project name") }, singleLine = true)
-                    Spacer(Modifier.width(8.dp))
-                    Button({
-                        agentd.send("project-new", "name" to name)
-                        name = ""
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("New project name") }, singleLine = true)
+                        Spacer(Modifier.width(8.dp))
+                        Button({
+                            agentd.send("project-new", "name" to name)
+                            name = ""
+                            creating = false
+                        }, enabled = name.isNotEmpty()) { Text("Create") }
+                    }
+                    TextButton({
                         creating = false
-                    }, enabled = name.isNotEmpty()) { Text("Create") }
+                        cloning = true
+                    }) { Text("Clone from GitHub") }
                 }
             }
             if (projects.isEmpty()) {
@@ -605,7 +613,15 @@ private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                            Text(if (p.git) "git" else "folder", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            Text(
+                                when {
+                                    p.branch == null -> "folder, no git"
+                                    p.changed == 0 -> p.branch
+                                    else -> "${p.branch} · ${p.changed} changed"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                            )
                         }
                         IconButton({ trash = p }) {
                             Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -615,6 +631,8 @@ private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
             }
         }
     }
+
+    if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
 
     trash?.let { p ->
         AlertDialog(
@@ -629,5 +647,52 @@ private fun NewSessionSheet(agentd: Agentd, onDismiss: () -> Unit) {
             },
             dismissButton = { TextButton({ trash = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** The user's GitHub repos from `gh repo list`. A tap clones the repo into ~/projects. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit) {
+    val repos by agentd.repos.collectAsState()
+    var filter by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { agentd.send("repos") }
+    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Clone from GitHub", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
+            val list = repos
+            if (list == null) {
+                Text("Loading repos…", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 8.dp)) {
+                    items(list.filter { it.name.contains(filter, ignoreCase = true) }, key = { it.name }) { r ->
+                        val short = r.name.substringAfter('/')
+                        val cloned = short in have
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable(enabled = !cloned) {
+                                    agentd.send("project-clone", "repo" to r.name)
+                                    onDismiss()
+                                }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Text(r.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                listOfNotNull(
+                                    if (r.private) "private" else "public",
+                                    if (cloned) "in ~/projects already" else null,
+                                    r.description.ifBlank { null },
+                                ).joinToString(" · "),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

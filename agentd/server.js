@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -19,6 +19,8 @@ const MAX_UPLOAD = 20 * 1024 * 1024;
 const PROJECTS = join(HOME, 'projects');
 const TRASH = join(HOME, '.local', 'share', 'purrminal', 'trash');
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+const clients = new Set(); // reply functions of the open connections
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
 const HARNESS = {
@@ -119,15 +121,44 @@ async function upload(session, name, b64) {
   return `.attach/${file}`;
 }
 
-function projects() {
+function run(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { maxBuffer: 8 * 1024 * 1024, ...opts }, (err, out, errOut) =>
+      err ? reject(new Error(errOut.trim() || err.message)) : resolve(out));
+  });
+}
+
+// Branch and the count of changed files, from one `git status` call.
+async function gitState(path) {
+  if (!existsSync(join(path, '.git'))) return null;
+  try {
+    const lines = (await run('git', ['-C', path, 'status', '--porcelain=v1', '-b'])).split('\n').filter(Boolean);
+    const branch = lines[0].replace(/^## /, '').split('...')[0].replace(/^No commits yet on /, '');
+    return { branch, changed: lines.length - 1 };
+  } catch { return null; }
+}
+
+async function projects() {
   mkdirSync(PROJECTS, { recursive: true });
-  return readdirSync(PROJECTS, { withFileTypes: true })
-    .filter(d => d.isDirectory() && !d.name.startsWith('.'))
-    .map(d => {
-      const path = join(PROJECTS, d.name);
-      return { name: d.name, path, git: existsSync(join(path, '.git')), modified: statSync(path).mtimeMs };
-    })
-    .sort((a, b) => b.modified - a.modified);
+  const dirs = readdirSync(PROJECTS, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.'));
+  const list = await Promise.all(dirs.map(async d => {
+    const path = join(PROJECTS, d.name);
+    return { name: d.name, path, git: await gitState(path), modified: statSync(path).mtimeMs };
+  }));
+  return list.sort((a, b) => b.modified - a.modified);
+}
+
+// A folder made or removed in ~/projects, by the app or by an agent, reaches every open app.
+function watchProjects() {
+  mkdirSync(PROJECTS, { recursive: true });
+  let timer = null;
+  watch(PROJECTS, () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const list = await projects();
+      for (const reply of clients) reply({ t: 'projects', list });
+    }, 300);
+  });
 }
 
 function projectPath(name) {
@@ -154,6 +185,7 @@ function serve(key) {
     let lastStatus = '';
 
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
+    clients.add(reply);
     const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } };
 
     const tick = setInterval(async () => {
@@ -186,17 +218,27 @@ function serve(key) {
         text: (await tmux('capture-pane', '-p', '-J', '-S', `-${m.lines || 2000}`, '-t', m.session || session)).trimEnd(),
       }),
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
-      projects: () => reply({ t: 'projects', list: projects() }),
-      'project-new': m => {
+      projects: async () => reply({ t: 'projects', list: await projects() }),
+      repos: async () => reply({
+        t: 'repos',
+        list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),
+      }),
+      'project-clone': async m => {
+        if (!REPO.test(m.repo || '')) throw new Error('A repo is owner/name');
+        const path = projectPath(m.repo.split('/')[1]);
+        if (existsSync(path)) throw new Error(`${basename(path)} exists already`);
+        await run('gh', ['repo', 'clone', m.repo, path]);
+        reply({ t: 'cloned', name: basename(path) });
+      },
+      'project-new': async m => {
         const path = projectPath(m.name);
         if (existsSync(path)) throw new Error(`${m.name} exists already`);
         mkdirSync(path);
-        reply({ t: 'projects', list: projects() });
+        await run('git', ['init', '-q', '-b', 'main', path]);
       },
       'project-trash': m => {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });
-        reply({ t: 'projects', list: projects() });
       },
       kill: async m => { await tmux('kill-session', '-t', m.session); reply({ t: 'killed', session: m.session }); },
     };
@@ -209,10 +251,11 @@ function serve(key) {
       if (!h) return reply({ t: 'error', id: m.id, error: `unknown message: ${m.t}` });
       try { await h(m); } catch (e) { reply({ t: 'error', id: m.id, error: e.message }); }
     });
-    ws.on('close', () => { clearInterval(tick); detach(); });
+    ws.on('close', () => { clients.delete(reply); clearInterval(tick); detach(); });
   });
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }
 
 await setup();
+watchProjects();
 serve(token());

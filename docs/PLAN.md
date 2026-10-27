@@ -5,7 +5,7 @@
 - One app. It holds its own Linux userland. It needs no other app and no bridge to Termux.
 - The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
 - Backend: a native userland with our own package name, plus proot for extra tools.
-  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, fish, tmux, nodejs, git, ripgrep, openssh, syncthing, glibc and glibc-runner.
+  - Native core: a bootstrap built from termux-packages for our package name. It holds bash, fish, tmux, nodejs, git, gh, ripgrep, openssh, syncthing, glibc and glibc-runner. The Cloudflare CLIs (`cf`, `wrangler`) come from npm.
   - The agents run in the native core, at native speed. Claude Code runs through glibc-runner, as in Termux now.
   - Termux packages have the `com.termux` path built in, so the core packages need our own small apt repo.
   - Optional: `proot` with a Debian arm64 rootfs, for tools that are not in the core. It uses normal `apt` and is slower.
@@ -37,6 +37,15 @@
 - **Reader:** clean Markdown from the Claude transcript JSONL, with a copy button on each reply and code block.
 - **Files:** explorer for `~/`, the project and `/sdcard`. Viewer with syntax colours (Sora Editor), Markdown render, copy all, copy path, attach, open Termux here.
 - **Bars:** top shows 5 h, 7 d and context use from the status line JSON. Bottom shows the skill chips.
+
+## Projects
+
+- Every project lives in `~/projects`. The app reads only that folder.
+- agentd watches `~/projects`. A folder that an agent or a shell makes shows in the app at once.
+- The project list shows the git branch and the count of changed files.
+- "+" makes a folder with `git init -b main`, or clones one of the user's repos with `gh repo clone`.
+- Trash moves a folder to `~/.local/share/purrminal/trash`. Nothing is deleted.
+- Logins stay in each CLI: `gh auth login`, `wrangler login`. The app never stores a token.
 
 ## Sessions and hosts
 
