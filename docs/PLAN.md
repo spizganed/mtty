@@ -104,6 +104,8 @@ The logo is a black cat. It is not drawn yet. Keep a place for it in:
 ## Milestones
 
 1. **Step 0:** build the core bootstrap on the PC, check exec from the app with a recent targetSdk, node-pty in the core, the tmux paste path, the transcript path, and the Go setup for `opencodeGO`.
+   - Exec result (2026-10-27, Android 16, targetSdk 37): direct exec of a file in app data fails with `EACCES`. `/system/bin/linker64 <file>` works. A file in the APK native lib dir works. So the core starts every bionic binary through `linker64`, as termux-exec does with system linker exec.
+   - glibc result (same day): `linker64` cannot load the glibc `ld-linux-aarch64.so.1` ("Could not find a PHDR"). The glibc loader runs when it is in the APK native lib dir (`libgld.so`, 240 KB). It then loads libc and the program from app data. Claude Code 2.1.308, downloaded into app data over loopback, prints its version this way. Decision: the APK ships the unchanged LGPL glibc loader as `libgld.so`, with a link to its source. All other core files come by download at first start.
 2. **Prototype:** `agentd` with tmux, the byte stream, send, capture and upload. App with Term, keys row, composer, harness chips, copy screen, attach from the file picker, and an "open Termux" button.
 3. Files screen with the viewer.
 4. Reader and bars.
