@@ -31,6 +31,7 @@
 
 - **Term:** Termux `terminal-view` fed by the `agentd` byte stream. Harness chips on top. A keys row: Esc, Ctrl-C, Tab, arrows, Shift-Tab, `/`.
 - **Composer:** a native text box under the terminal. It sends with `tmux load-buffer` and `tmux paste-buffer -p`.
+- **Stop:** while the agent runs a task, the send button turns into a stop button. Stop sends Esc. The busy state comes from the title the agent sets (the Claude spinner). When the task ends, the send button comes back.
 - **Attach:** photo picker, file picker, explorer, and share-to-app. The file goes to `<project>/.attach/`, and the box adds `@.attach/<name>`.
 - **Copy screen:** `tmux capture-pane -p -J`. The text opens in a sheet with normal selection.
 - **Reader:** clean Markdown from the Claude transcript JSONL, with a copy button on each reply and code block.
@@ -58,7 +59,9 @@ Was: the Termux extra-keys row, small and hard to hit. Is:
 - The cursor pad is one key: a drag moves the cursor in that direction and repeats while held.
 - A swipe up on a key gives its second key, for example `|` on `/` and Ctrl-C on Esc.
 - A swipe up on the bar opens a full PC panel: F1 to F12, Home, End, PgUp, PgDn, Ins, Del.
-- Large hit areas and a haptic tick. The user can edit the row.
+- Large hit areas and a haptic tick.
+- Edit mode: a long press on the bar opens it, with no settings page. Keys wiggle. A drag moves a key. A tap on the "x" removes it. A "+" opens a palette of all keys and macros. A tap on a key sets its swipe-up key. "Done" saves.
+- A macro key sends a text, for example `/compact` or `git status`.
 - The bar hides while the chat box has focus.
 
 ## Sync and SSH
