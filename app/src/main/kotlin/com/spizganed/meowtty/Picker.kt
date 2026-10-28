@@ -25,7 +25,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -82,7 +84,7 @@ fun ModelPill(usage: Usage, onClick: () -> Unit) {
 }
 
 /** True when [id] from the status line is the model [m]. Claude Code aliases ("opus") match their full id. */
-private fun selected(m: Model, id: String?) = id != null && (id == m.id || id.startsWith("claude-${m.id}-"))
+private fun selected(m: Model, id: String?) = id != null && (id == m.id || id.startsWith("claude-${m.id}-") || m.id.endsWith("/$id")) // pi lists "provider/model" and reports "model"
 
 /**
  * Model and effort for the running session. The change applies at once, through /model and /effort.
@@ -109,8 +111,18 @@ fun ModelSheet(
             if (models != null && usage != null) {
                 Text("Model", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
+                val choices = models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }
+                // A long list (pi lists every OpenRouter model) gets a search box. The model in use stays in the list.
+                var query by remember { mutableStateOf("") }
+                if (choices.size > 10) {
+                    OutlinedTextField(
+                        query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
+                        trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                    models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }.forEach { m ->
+                    choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }.forEach { m ->
                         OptionRow(m.name, m.id, selected(m, usage.modelId), brandOfModel(m.id + " " + m.name) ?: "") { onModel(m.id) }
                     }
                 }
