@@ -477,7 +477,7 @@ fun NewSessionScreen(
                         SectionTitle("Effort")
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Chip("Default", effort == null) { effort = null }
-                            models[picks.first { it.second.id == model }.first]?.efforts.orEmpty().forEach { e -> Chip(e, e == effort) { effort = e } }
+                            models[picks.firstOrNull { it.second.id == model }?.first ?: sources.first()]?.efforts.orEmpty().forEach { e -> Chip(e, e == effort) { effort = e } }
                         }
                     }
                 }

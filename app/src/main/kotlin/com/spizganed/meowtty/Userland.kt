@@ -327,7 +327,7 @@ class Userland(private val context: Context) {
         // /bin/sh is dash in both: scripts start 3 times faster than with bash.
         else -> """
             printf 'path-exclude /usr/share/doc/*\npath-exclude /usr/share/man/*\npath-exclude /usr/share/info/*\npath-exclude /usr/share/locale/*\npath-include /usr/share/locale/en*\npath-include /usr/share/locale/locale.alias\n' > /etc/dpkg/dpkg.cfg.d/01_nodoc
-            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates
+            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates procps
             rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
             find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name locale.alias -exec rm -rf {} +
             apt-get clean
@@ -350,8 +350,18 @@ class Userland(private val context: Context) {
         if (agentd?.isAlive != true) {
             try {
                 val dir = File(root(d), "opt/meowtty/agentd").apply { deleteRecursively(); mkdirs() }
+                val tarBytes = context.assets.open("agentd.tar").use { it.readBytes() }
+                // An agentd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
+                // old code and holds the port: when the packed agentd changed, stop the old one first.
+                val version = java.security.MessageDigest.getInstance("SHA-1").digest(tarBytes).joinToString("") { "%02x".format(it) }
+                val versionFile = File(files, "agentd.version")
+                if (versionFile.takeIf { it.exists() }?.readText() != version) {
+                    runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+                    Thread.sleep(500)
+                    versionFile.writeText(version)
+                }
                 val tar = File(context.cacheDir, "agentd.tar")
-                context.assets.open("agentd.tar").use { i -> tar.outputStream().use { i.copyTo(it) } }
+                tar.writeBytes(tarBytes)
                 ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).start().waitFor()
                 tar.delete()
                 agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/agentd && exec node server.js")))
