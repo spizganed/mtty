@@ -2,9 +2,11 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 
@@ -51,7 +53,7 @@ The projects are in ~/projects. The screen is small: keep answers short.
 `;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'local'];
+const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'pi', 'local'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -83,6 +85,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
   }
   if (harness === 'opencode') return opencodeCommand(model);
   if (harness === 'local' && model) return localCommand(model);
+  if (harness === 'pi' && model) return piCommand(model);
   if (!isClaude(harness)) return cmd;
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   const sandbox = process.getuid?.() === 0 && (mode === 'bypassPermissions' || bypass) ? 'IS_SANDBOX=1 ' : '';
@@ -113,6 +116,7 @@ function freshStatus(session, harness) {
   const f = statusFile(session, harness);
   writeFileSync(f, '{}');
   rmSync(`${f}.pi`, { recursive: true, force: true });
+  piUsage.delete(`${f}.pisock`);
   return `PURRMINAL_STATUS=${f}`;
 }
 
@@ -429,6 +433,34 @@ function piItems(line) {
   return items;
 }
 
+// The pi bridge extension (pi-bridge.ts) connects to a unix socket of the window and sends the agent events.
+// agentd keeps the newest usage of each window here; the reader sends it to the app.
+const piUsage = new Map(); // socket path -> usage message
+const piSockets = new Set();
+function piBridge(path) {
+  if (piSockets.has(path)) return;
+  piSockets.add(path);
+  rmSync(path, { force: true });
+  createServer(c => {
+    let rest = '';
+    c.on('data', d => {
+      const lines = (rest + d).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        let m;
+        try { m = JSON.parse(line); } catch { continue; }
+        if (!m.context || m.context.tokens == null) continue;
+        piUsage.set(path, {
+          fiveHour: null, sevenDay: null,
+          context: { used_percentage: m.context.percent, total_input_tokens: m.context.tokens, context_window_size: m.context.contextWindow },
+          model: m.model?.name || m.model?.id || null, modelId: m.model?.id || null, effort: null,
+        });
+      }
+    });
+    c.on('error', () => {});
+  }).listen(path);
+}
+
 // pi keeps the session of a window in the folder given by --session-dir: the newest .jsonl below it.
 function newestPiSession(dir) {
   let best = null;
@@ -546,15 +578,32 @@ const LOCAL_MODELS = {
     file: 'LFM2.5-1.2B-Instruct-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_0.gguf',
   },
+  'lfm2.5-8b': {
+    name: 'LFM2.5 8B A1B', port: 8083, gpu: false, size: '4.8 GB',
+    file: 'LFM2.5-8B-A1B-Q4_0.gguf',
+    url: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-Q4_0.gguf',
+  },
+  'qwen3.5-4b': {
+    name: 'Qwen3.5 4B', port: 8084, gpu: false, size: '2.6 GB',
+    file: 'Qwen3.5-4B-Q4_0.gguf',
+    url: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_0.gguf',
+  },
+  'gemma4-e2b': {
+    name: 'Gemma 4 E2B', port: 8085, gpu: false, size: '3.3 GB',
+    file: 'gemma-4-E2B_q4_0-it.gguf',
+    url: 'https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf',
+  },
 };
 const LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
 
 // The script builds llama.cpp, installs pi and loads the model on the first start, then starts the server if it does not run.
-// Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server.
+// Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server. The model `pi` installs only pi.
 const LOCAL_SCRIPT = `set -e
 D="$HOME/.local/share/purrminal/lfm3"
 mkdir -p "$D"
+ONLYPI=0
 case "$1" in
+  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; GPU=0; SIZE="" ;;
 ${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; GPU=${m.gpu ? 1 : 0}; SIZE="${m.size}" ;;`).join('\n')}
   *) echo "unknown model: $1"; exit 1 ;;
 esac
@@ -563,7 +612,7 @@ BIN="$BD/llama"
 GGUF="$D/$FILE"
 TERMUX=0
 case "$PREFIX" in */com.termux/*) TERMUX=1 ;; esac
-if [ ! -x "$BIN" ]; then
+if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   echo "First start: building llama.cpp. This takes several minutes."
   OPENCL=""
   if [ $TERMUX = 1 ]; then
@@ -593,6 +642,7 @@ if [ ! -d "$HOME/.local/share/purrminal/pi/node_modules/@mariozechner/pi-coding-
     exit 1
   }
 fi
+[ $ONLYPI = 1 ] && exit 0
 if [ ! -f "$GGUF" ]; then
   echo "Downloading the model ($SIZE)."
   curl -fL -C - -o "$GGUF.part" "$URL"
@@ -619,7 +669,7 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
   fi
   PIN=""; THREADS=4
   if [ $N -gt 1 ] && command -v taskset >/dev/null; then PIN="taskset -c \${CORES#,}"; THREADS=$((N - 1)); fi
-  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c 32768 -t $THREADS -fa on $GPUARGS --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
+  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c 32768 -t $THREADS -fa on --metrics $GPUARGS --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
   for i in $(seq 120); do curl -sf http://127.0.0.1:$PORT/health >/dev/null && break; sleep 1; done
 fi
 `;
@@ -629,13 +679,14 @@ const PI_CLI = '$HOME/.local/share/purrminal/pi/node_modules/@mariozechner/pi-co
 // The window command of the local harness for one model.
 function localCommand(model = 'lfm3') {
   if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} --provider local-${model} --model ${model} --thinking off --session-dir "$PURRMINAL_STATUS.pi"`;
+  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && PURRMINAL_PI_SOCK="$PURRMINAL_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$PURRMINAL_STATUS.pi"`;
 }
 
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
 function setupLocal() {
   mkdirSync(PI_DIR, { recursive: true });
   writeFileSync(join(CONF, 'local-lfm.sh'), LOCAL_SCRIPT);
+  copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
   writeFileSync(join(PI_DIR, 'models.json'), JSON.stringify({
     $schema: 'https://pi.dev/schemas/models.schema.json',
     providers: Object.fromEntries(LOCAL_ENTRIES.map(([id, m]) => [`local-${id}`, {
@@ -650,6 +701,7 @@ setupLocal();
 writeFileSync(join(CONF, 'opencode.sh'), OPENCODE_SCRIPT);
 HARNESS.opencode ??= opencodeCommand();
 HARNESS.local ??= localCommand(); // harness.json can override it
+HARNESS.pi ??= piCommand();
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
 const LOCAL_DIR = join(HOME, '.local', 'share', 'purrminal');
@@ -665,24 +717,101 @@ const localStatus = model => (localInstalls.has(model)
   : localMsg(model, localReady(model) ? 'ready' : 'none'));
 const tellLocal = msg => { for (const c of clients) c({ t: 'local', ...msg }); };
 
-function installLocal(model) {
-  if (!LOCAL_MODELS[model] || localInstalls.has(model)) return;
-  const job = { line: 'Starting' };
-  localInstalls.set(model, job);
+// The live stats of one model: the average speeds from the llama.cpp /metrics page and the memory of the server process.
+async function localStats(model) {
+  const serves = p => {
+    try { return readFileSync(`/proc/${p}/cmdline`, 'latin1').includes(`--alias\0${model}\0`); } catch { return false; }
+  };
+  const pid = readdirSync('/proc').find(p => /^\d+$/.test(p) && serves(p));
+  if (!pid) return { model, running: false };
+  const stats = { model, running: true, promptTps: 0, genTps: 0, busy: 0, rssMb: 0 };
+  try {
+    const rss = readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+) kB/);
+    stats.rssMb = rss ? Math.round(rss[1] / 1024) : 0;
+    const text = await (await fetch(`http://127.0.0.1:${LOCAL_MODELS[model].port}/metrics`, { signal: AbortSignal.timeout(1000) })).text();
+    const get = name => Number(text.match(new RegExp(`^llamacpp:${name}\\s+(\\S+)`, 'm'))?.[1]) || 0;
+    stats.promptTps = get('prompt_tokens_seconds');
+    stats.genTps = get('predicted_tokens_seconds');
+    stats.busy = get('requests_processing');
+  } catch {}
+  return stats;
+}
+
+// Runs the install script for [model] ("pi" installs only pi). [job.line] holds the last output line; [onLine] and [onDone] tell the app.
+function runInstall(model, job, onLine, onDone) {
   const p = spawn('sh', [join(CONF, 'local-lfm.sh'), model, 'install'], { stdio: ['ignore', 'pipe', 'pipe'] });
   const onData = d => {
     // Progress bars use carriage returns: the last non-empty piece is the current line.
     const line = d.toString().split(/[\r\n]+/).map(l => l.trim()).filter(Boolean).pop();
     if (!line) return;
     job.line = line.slice(0, 160);
-    tellLocal(localStatus(model));
+    onLine();
   };
   p.stdout.on('data', onData);
   p.stderr.on('data', onData);
-  p.on('close', code => {
+  p.on('close', onDone);
+}
+
+function installLocal(model) {
+  if (!LOCAL_MODELS[model] || localInstalls.has(model)) return;
+  const job = { line: 'Starting' };
+  localInstalls.set(model, job);
+  runInstall(model, job, () => tellLocal(localStatus(model)), code => {
     localInstalls.delete(model);
     tellLocal(code === 0 && localReady(model) ? localMsg(model, 'ready') : localMsg(model, 'failed', job.line));
   });
+}
+
+// The pi harness for cloud providers: pi, its keys and its model list. The keys are in the auth.json of the pi agent dir.
+const PI_PROVIDERS = [
+  { id: 'opencode-go', name: 'OpenCode Go' }, { id: 'deepseek', name: 'DeepSeek' }, { id: 'openrouter', name: 'OpenRouter' },
+  { id: 'anthropic', name: 'Anthropic (API key)' }, { id: 'openai', name: 'OpenAI' }, { id: 'google', name: 'Google Gemini' },
+];
+const piAuthPath = () => join(PI_DIR, 'auth.json');
+const piInstalled = () => existsSync(join(LOCAL_DIR, 'pi/node_modules/@mariozechner/pi-coding-agent'));
+let piInstall = null; // { line } of a running pi install
+
+function piStatus() {
+  const keys = readJson(piAuthPath());
+  return {
+    t: 'pi-providers', installed: piInstalled(), installing: !!piInstall, line: piInstall?.line || '',
+    list: PI_PROVIDERS.map(p => ({ id: p.id, name: p.name, hasKey: !!keys[p.id]?.key })),
+  };
+}
+const tellPi = () => { for (const c of clients) c(piStatus()); };
+
+function savePiKey(provider, key) {
+  if (!PI_PROVIDERS.some(p => p.id === provider)) throw new Error(`unknown provider: ${provider}`);
+  if (key && !/^\S{8,300}$/.test(key)) throw new Error('The key has no spaces and 8 to 300 characters');
+  mkdirSync(PI_DIR, { recursive: true });
+  const keys = readJson(piAuthPath());
+  if (key) keys[provider] = { type: 'api_key', key }; else delete keys[provider];
+  writeFileSync(piAuthPath(), JSON.stringify(keys, null, 2) + '\n', { mode: 0o600 });
+}
+
+function installPi() {
+  if (piInstall || piInstalled()) return;
+  piInstall = { line: 'Starting' };
+  runInstall('pi', piInstall, tellPi, () => { piInstall = null; tellPi(); });
+}
+
+// The models of the providers that have a key, from `pi --list-models`. A model id is "provider/model".
+function piModels() {
+  return new Promise(resolve => {
+    execFile('sh', ['-c', `PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} --list-models`], { timeout: 30000 }, (_err, out, errOut) => {
+      // pi prints the table on stderr.
+      const list = String(out || errOut || '').split('\n').slice(1).map(l => l.trim().split(/\s+/))
+        .filter(c => c.length >= 2 && !c[0].startsWith('local-'))
+        .map(c => ({ id: `${c[0]}/${c[1]}`, name: c[1], group: PI_PROVIDERS.find(p => p.id === c[0])?.name || c[0], note: c[2] ? `${c[2]} context` : '' }));
+      resolve(list);
+    });
+  });
+}
+
+// The window command of the pi harness. [model] is "provider/model".
+function piCommand(model) {
+  if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
+  return `PURRMINAL_PI_SOCK="$PURRMINAL_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''} --session-dir "$PURRMINAL_STATUS.pi"`;
 }
 
 const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
@@ -711,6 +840,10 @@ async function modelList(harness) {
     return { list, efforts: [], ready: goReady(), info: OPENCODE_INFO };
   }
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
+  if (harness === 'pi') {
+    const list = piInstalled() ? await piModels() : [];
+    return { list, efforts: [], ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
+  }
   if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: [], ready: readyModels().length > 0 };
   if (isClaude(harness)) return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: true };
   return { list: [], efforts: [], ready: true };
@@ -724,7 +857,7 @@ function switchModel(session, model) {
 
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(send, images) {
-  let key = '', file, offset = 0, rest = '', statusMtime = 0;
+  let key = '', file, offset = 0, rest = '', statusMtime = 0, sentUsage;
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   return function check(session, harness, cwd) {
     const pi = isPi(harness);
@@ -733,11 +866,16 @@ function reader(send, images) {
       return;
     }
     const k = `${session}.${harness}`;
-    if (k !== key) { key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; send({ t: 'usage', usage: null }); }
+    if (k !== key) { key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
 
     let status = null;
     const sf = statusFile(session, harness);
-    if (pi) return follow(newestPiSession(`${sf}.pi`), piItems);
+    if (pi) {
+      piBridge(`${sf}.pisock`);
+      const usage = piUsage.get(`${sf}.pisock`);
+      if (usage && usage !== sentUsage) { sentUsage = usage; send({ t: 'usage', usage }); }
+      return follow(newestPiSession(`${sf}.pi`), piItems);
+    }
     try {
       const m = statSync(sf).mtimeMs;
       if (m !== statusMtime) { statusMtime = m; status = readJson(sf); }
@@ -1065,6 +1203,10 @@ function serve(key, checkLimits) {
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
       },
       'local-status': () => LOCAL_ENTRIES.forEach(([id]) => reply({ t: 'local', ...localStatus(id) })),
+      'local-stats': async () => { for (const [id] of readyModels()) reply({ t: 'local-stats', ...(await localStats(id)) }); },
+      'pi-status': () => reply(piStatus()),
+      'pi-install': () => { installPi(); reply(piStatus()); },
+      'pi-key': m => { savePiKey(m.provider, m.key); tellPi(); },
       'local-install': m => { installLocal(m.model); reply({ t: 'local', ...localStatus(m.model) }); },
       shells: async () => reply({ t: 'shells', list: await shells() }),
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),

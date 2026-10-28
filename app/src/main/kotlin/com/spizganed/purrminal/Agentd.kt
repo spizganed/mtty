@@ -83,6 +83,13 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
 data class LocalAi(val name: String, val size: String, val gpu: Boolean, val state: String, val line: String = "")
 
+/** The pi harness for cloud providers: [installed], a running install ([installing], [line]) and the provider keys. */
+data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
+data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
+
+/** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
+data class LocalStats(val running: Boolean, val promptTps: Double = 0.0, val genTps: Double = 0.0, val busy: Boolean = false, val rssMb: Int = 0)
+
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
 /** A slash command for the chat box hints. */
@@ -100,6 +107,7 @@ fun harnessLabel(id: String) = when (id) {
     "claude" -> "Claude Code"
     "opencode" -> "OpenCode"
     "opencodeGO" -> "Claude Code · OpenCode Go"
+    "pi" -> "Pi · cloud"
     "local" -> "Pi · local LLM"
     "shell" -> "Shell"
     else -> id
@@ -110,6 +118,7 @@ fun harnessHint(id: String) = when (id) {
     "claude" -> "Anthropic's coding agent. Sign in with your Anthropic account."
     "opencode" -> "OpenCode with its own terminal screen. Free models need no account. Installs on the first start. No chat view yet."
     "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
+    "pi" -> "The pi agent with a provider you pick: OpenCode Go, DeepSeek, OpenRouter and more. Set a key in Settings."
     "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""
@@ -155,6 +164,12 @@ class Agentd(private val url: String) {
     /** The Local AI models by id, in the order agentd sends them. */
     val local = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
 
+    /** The state of the pi harness; null until agentd answers. */
+    val pi = MutableStateFlow<PiProviders?>(null)
+
+    /** The live stats by Local AI model id. */
+    val localStats = MutableStateFlow<Map<String, LocalStats>>(emptyMap())
+
     /** Model lists by harness name. */
     val models = MutableStateFlow<Map<String, Models>>(emptyMap())
 
@@ -188,6 +203,7 @@ class Agentd(private val url: String) {
                 connected.value = true
                 send("list")
                 send("local-status")
+                send("pi-status")
             }.let {}
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -283,6 +299,17 @@ class Agentd(private val url: String) {
                 )
                 if (m.getString("state") == "ready") send("models", "harness" to "local")
             }
+            "pi-providers" -> {
+                val l = m.getJSONArray("list")
+                pi.value = PiProviders(
+                    m.getBoolean("installed"), m.getBoolean("installing"), m.optString("line"),
+                    (0 until l.length()).map { l.getJSONObject(it).let { o -> PiProvider(o.getString("id"), o.getString("name"), o.getBoolean("hasKey")) } },
+                )
+                if (m.getBoolean("installed")) send("models", "harness" to "pi")
+            }
+            "local-stats" -> localStats.value += m.getString("model") to LocalStats(
+                m.getBoolean("running"), m.optDouble("promptTps"), m.optDouble("genTps"), m.optInt("busy") > 0, m.optInt("rssMb"),
+            )
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "limits" -> limits.value = m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit)
             "models" -> {

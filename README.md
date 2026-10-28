@@ -25,3 +25,11 @@ art/      the cat logo: sources, SVGs, and trace.py, which also makes the Androi
 
 - Now (dev): Termux with node, tmux and the harnesses; `setup/dev-agentd.sh` starts agentd.
 - Goal: nothing else. The app downloads its userland at first start.
+
+## Support
+
+Purrminal is free. You can support it on [Ko-fi](https://ko-fi.com/spizganed).
+
+## License
+
+AGPL-3.0-or-later. See `LICENSE`. Code under `com/termux/*` keeps its Apache License 2.0 (see `NOTICE`).

@@ -2,3 +2,6 @@ app/src/main/java/com/termux/terminal and app/src/main/java/com/termux/view come
 termux-app v0.118.3 (terminal-emulator, terminal-view), which are based on
 Terminal Emulator for Android (Apache License 2.0).
 Purrminal changes: TerminalSession is not final, and RemoteSession.java is new.
+
+The rest of the code is under the GNU Affero General Public License v3.0 or later (see LICENSE).
+The Apache License 2.0 code above is compatible with it.

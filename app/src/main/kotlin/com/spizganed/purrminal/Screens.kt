@@ -49,9 +49,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
 enum class Screen { Main, Settings, NewSession }
@@ -115,6 +117,11 @@ fun SettingsScreen(
     onToggle: (String, String) -> Unit,
     local: Map<String, LocalAi>,
     onLocalInstall: (String) -> Unit,
+    localStats: Map<String, LocalStats>,
+    onPollLocalStats: () -> Unit,
+    pi: PiProviders?,
+    onPiInstall: () -> Unit,
+    onPiKey: (String, String) -> Unit,
     inApp: Boolean,
     onForget: () -> Unit,
     onInApp: (() -> Unit)?,
@@ -158,7 +165,10 @@ fun SettingsScreen(
             }
 
             SectionTitle("Local AI")
-            LocalAiSettings(local, onLocalInstall)
+            LocalAiSettings(local, onLocalInstall, localStats, onPollLocalStats)
+
+            SectionTitle("Pi providers")
+            PiProvidersSettings(pi, onPiInstall, onPiKey)
 
             SectionTitle("Connection")
             Text(
@@ -177,10 +187,63 @@ fun SettingsScreen(
 /** True for a Claude model id or a Claude Code alias: only these take an effort level. */
 private fun takesEffort(model: String?) = model == null || model.startsWith("claude") || model in listOf("opus", "sonnet", "haiku", "fable")
 
+/** The pi harness for cloud providers: install pi once, then set a key for each provider. The key stays on the phone, in the pi settings. */
+@Composable
+private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: (String, String) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var keyFor by remember { mutableStateOf<PiProvider?>(null) }
+    Text(
+        "Use pi with a cloud provider. A key is an API key from the provider. Pi lists the models of each provider that has a key.",
+        color = muted, fontSize = 13.sp,
+    )
+    Spacer(Modifier.height(8.dp))
+    when {
+        pi == null -> Text("Waiting for agentd", color = muted)
+        pi.installing -> {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text(pi.line, color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        !pi.installed -> OutlinedButton(onInstall) { Text("Install pi") }
+        else -> pi.list.forEach { p ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (p.hasKey) "Key set" else "No key", color = muted, fontSize = 12.sp)
+                }
+                if (p.hasKey) TextButton({ onKey(p.id, "") }) { Text("Remove") }
+                OutlinedButton({ keyFor = p }) { Text(if (p.hasKey) "Change" else "Set key") }
+            }
+        }
+    }
+    keyFor?.let { p ->
+        var key by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { keyFor = null },
+            title = { Text("${p.name} key") },
+            text = {
+                OutlinedTextField(
+                    key, { key = it.trim() }, Modifier.fillMaxWidth(),
+                    label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                )
+            },
+            confirmButton = { TextButton({ onKey(p.id, key); keyFor = null }, enabled = key.length >= 8) { Text("Save") } },
+            dismissButton = { TextButton({ keyFor = null }) { Text("Cancel") } },
+        )
+    }
+}
+
 /** The optional Local AI models. Nothing is in the app: a button downloads the model and builds llama.cpp, once. */
 @Composable
-private fun LocalAiSettings(local: Map<String, LocalAi>, onInstall: (String) -> Unit) {
+private fun LocalAiSettings(
+    local: Map<String, LocalAi>,
+    onInstall: (String) -> Unit,
+    stats: Map<String, LocalStats>,
+    onPoll: () -> Unit,
+) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // Live stats: ask agentd every 2 s while Settings is open.
+    LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
     Text(
         "Runs a small model on this phone with the pi agent. No account, no network after the download. " +
             "The first install builds llama.cpp, which takes several minutes.",
@@ -192,7 +255,16 @@ private fun LocalAiSettings(local: Map<String, LocalAi>, onInstall: (String) -> 
         if (m.gpu) Text("Uses the phone GPU when agentd runs in Termux.", color = muted, fontSize = 12.sp)
         Spacer(Modifier.height(4.dp))
         when (m.state) {
-            "ready" -> Text("Installed", color = muted)
+            "ready" -> {
+                val s = stats[id]
+                Text(
+                    when {
+                        s == null || !s.running -> "Installed · stopped"
+                        else -> "Running · ${s.rssMb} MB" + if (s.genTps > 0) " · read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s" else ""
+                    },
+                    color = muted,
+                )
+            }
             "installing" -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
@@ -301,7 +373,7 @@ fun NewSessionScreen(
             Text(harnessHint(harness), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                harnesses.filter { it != "local" || models["local"]?.list.orEmpty().isNotEmpty() }.forEach { h ->
+                harnesses.filter { (it != "local" && it != "pi") || models[it]?.list.orEmpty().isNotEmpty() }.forEach { h ->
                     Chip(harnessLabel(h), h == harness) {
                         harness = h
                         model = null
