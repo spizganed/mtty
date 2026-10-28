@@ -98,6 +98,7 @@ sealed interface Pic {
 /** The name the app shows for a harness. */
 fun harnessLabel(id: String) = when (id) {
     "claude" -> "Claude Code"
+    "opencode" -> "OpenCode"
     "opencodeGO" -> "Claude Code · OpenCode Go"
     "local" -> "Pi · local LLM"
     "shell" -> "Shell"
@@ -107,6 +108,7 @@ fun harnessLabel(id: String) = when (id) {
 /** One line under the harness chips: what the harness is and what it needs. */
 fun harnessHint(id: String) = when (id) {
     "claude" -> "Anthropic's coding agent. Sign in with your Anthropic account."
+    "opencode" -> "OpenCode with its own terminal screen. Free models need no account. Installs on the first start. No chat view yet."
     "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
     "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings."
     "shell" -> "A plain terminal in the Linux system."
@@ -134,7 +136,7 @@ class Agentd(private val url: String) {
     val sessions = MutableStateFlow<List<Session>>(emptyList())
     val projects = MutableStateFlow<List<Project>>(emptyList())
     val repos = MutableStateFlow<List<Repo>?>(null)
-    val harness = MutableStateFlow(listOf("claude", "opencodeGO", "local", "shell"))
+    val harness = MutableStateFlow(listOf("claude", "opencode", "opencodeGO", "local", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)

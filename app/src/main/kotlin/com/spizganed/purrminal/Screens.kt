@@ -84,6 +84,25 @@ private fun SectionTitle(text: String) {
     )
 }
 
+/** The keyboard option for the terminal tab. */
+@Composable
+private fun SuggestionSettings(launch: LaunchPrefs) {
+    val on by launch.suggestions.collectAsState()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setSuggestions(!on) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Suggestions in the terminal", color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "The keyboard suggests and corrects words in the terminal tab. A corrected word replaces the typed one on the screen.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+            )
+        }
+        Switch(on, { launch.setSuggestions(it) })
+    }
+}
+
 /**
  * Settings: new windows (permission mode, shell), the models of each harness, the Local AI models, and the connection.
  */
@@ -107,6 +126,8 @@ fun SettingsScreen(
             PermissionSettings(launch)
             Spacer(Modifier.height(16.dp))
             ShellSettings(launch, shells)
+            Spacer(Modifier.height(16.dp))
+            SuggestionSettings(launch)
 
             models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
                 SectionTitle("Models · ${harnessLabel(harness)}")

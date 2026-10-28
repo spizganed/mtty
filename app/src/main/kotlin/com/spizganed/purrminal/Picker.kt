@@ -28,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,12 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** The order of the permission mode button. Bypass is left out: Claude Code refuses it as root (the userland). */
-private val MODE_CYCLE = listOf("manual", "acceptEdits", "plan", "auto")
-
-fun nextMode(current: String) = MODE_CYCLE[(MODE_CYCLE.indexOf(current) + 1) % MODE_CYCLE.size]
-
-/** The permission mode of the session as a button: a tap goes to the next mode, like Shift+Tab in the terminal. */
+/** The permission mode of the session as a button: a tap opens the session sheet, where the modes are listed. */
 @Composable
 fun ModeButton(mode: String, onClick: () -> Unit) {
     val view = LocalView.current
@@ -98,57 +94,79 @@ private fun selected(m: Model, id: String?) = id != null && (id == m.id || id.st
 fun ModelSheet(
     models: Models?,
     hidden: Set<String>,
-    usage: Usage,
+    usage: Usage?,
     mode: String?,
+    bypassAllowed: Boolean,
     onModel: (String) -> Unit,
     onEffort: (String) -> Unit,
     onMode: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
-            Text("Model", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
-            if (models == null) {
-                Text("Loading models…", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                return@Column
-            }
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }.forEach { m ->
-                    val on = selected(m, usage.modelId)
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
-                            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
-                            .clickable { if (!on) onModel(m.id) }.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                            Text(m.id, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                        if (on) Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
+            if (models != null && usage != null) {
+                Text("Model", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }.forEach { m ->
+                        OptionRow(m.name, m.id, selected(m, usage.modelId)) { onModel(m.id) }
                     }
                 }
-            }
-            if (usage.modelId?.startsWith("claude-") == true && models.efforts.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
-                Text("Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    models.efforts.forEach { e -> Chip(e, e == usage.effort) { if (e != usage.effort) onEffort(e) } }
+                if (usage.modelId?.startsWith("claude-") == true && models.efforts.isNotEmpty()) {
+                    Spacer(Modifier.height(20.dp))
+                    Text("Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        models.efforts.forEach { e -> Chip(e, e == usage.effort) { if (e != usage.effort) onEffort(e) } }
+                    }
                 }
+                Spacer(Modifier.height(20.dp))
             }
             if (mode != null) {
-                Spacer(Modifier.height(20.dp))
-                ModeChips(mode, onMode)
+                Text("Permission mode", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(8.dp))
+                PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
+                    OptionRow(name, MODE_HELP[id].orEmpty(), id == mode) { onMode(id) }
+                }
+                if (!bypassAllowed) {
+                    Text(
+                        "Bypass is off. Turn on \"Allow bypass permissions\" in Settings and start a new session to use it.",
+                        color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Claude Code also saves the model as the default for new sessions.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-            )
+            if (models != null && usage != null) {
+                Spacer(Modifier.height(16.dp))
+                Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = 13.sp)
+            }
         }
+    }
+}
+
+/** What each permission mode does, in one line. */
+private val MODE_HELP = mapOf(
+    "manual" to "Asks before each edit and each command.",
+    "acceptEdits" to "Edits files with no question. Asks before commands.",
+    "plan" to "Plans first. Changes nothing until you approve the plan.",
+    "auto" to "Runs what is safe and asks about the rest.",
+    "bypassPermissions" to "Runs every command with no question.",
+)
+
+/** One choice in a sheet: a name, a line of help, and a check on the choice in use. */
+@Composable
+private fun OptionRow(title: String, help: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+            .clickable { if (!on) onClick() }.padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            if (help.isNotEmpty()) Text(help, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+        if (on) Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -163,7 +181,7 @@ fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
             Text("OpenCode Go key", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(8.dp))
             Text(
-                "opencodeGO needs the API key of an OpenCode workspace with a Go subscription. Find it on opencode.ai, in the workspace.",
+                "The OpenCode Go models need the API key of an OpenCode workspace with a Go subscription ($10 a month). Find it on opencode.ai, in the workspace.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(16.dp))
@@ -245,6 +263,13 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, false))
     /** The program of the shell harness. Null: agentd uses its own default. */
     val shell = MutableStateFlow(prefs.getString(SHELL, null))
+    /** The keyboard suggests and corrects words in the terminal. Off by default: the keyboard then sends each key at once. */
+    val suggestions = MutableStateFlow(prefs.getBoolean(SUGGESTIONS, false))
+
+    fun setSuggestions(on: Boolean) {
+        suggestions.value = on
+        prefs.edit().putBoolean(SUGGESTIONS, on).apply()
+    }
 
     fun setShell(s: String) {
         shell.value = s
@@ -268,6 +293,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val MODE = "launch.mode"
         const val BYPASS = "launch.bypass"
         const val SHELL = "launch.shell"
+        const val SUGGESTIONS = "term.suggestions"
     }
 }
 
@@ -308,16 +334,6 @@ fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
     Spacer(Modifier.height(8.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shells.forEach { s -> Chip(s, s == (shell ?: shells.first())) { launch.setShell(s) } }
-    }
-}
-
-/** The permission mode of the running session. A tap cycles Shift+Tab until the mode shows. */
-@Composable
-fun ModeChips(current: String?, onMode: (String) -> Unit) {
-    Text("Permission mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PERMISSION_MODES.forEach { (id, name) -> Chip(name, current == id) { if (id != current) onMode(id) } }
     }
 }
 

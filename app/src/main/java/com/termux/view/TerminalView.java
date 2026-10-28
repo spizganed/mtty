@@ -314,14 +314,10 @@ public final class TerminalView extends View {
                 // https://cs.android.com/android/platform/superproject/+/android-11.0.0_r40:packages/inputmethods/LatinIME/java/src/com/android/inputmethod/latin/InputAttributes.java;l=79
                 outAttrs.inputType = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             } else {
-                // Using InputType.NULL is the most correct input type and avoids issues with other hacks.
-                //
-                // Previous keyboard issues:
-                // https://github.com/termux/termux-packages/issues/25
-                // https://github.com/termux/termux-app/issues/87.
-                // https://github.com/termux/termux-app/issues/126.
-                // https://github.com/termux/termux-app/issues/137 (japanese chars and TYPE_NULL).
-                outAttrs.inputType = InputType.TYPE_NULL;
+                // Purrminal: a text input type, so the keyboard shows suggestions and corrects words.
+                // The input connection echoes the composing word at once and replaces it when the keyboard corrects it.
+                // MULTI_LINE makes the Enter key send a newline, which the connection turns into Enter.
+                outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
             }
         } else {
             // Corresponds to android:inputType="text"
@@ -333,12 +329,41 @@ public final class TerminalView extends View {
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
 
         return new BaseInputConnection(this, true) {
+            // Purrminal, suggestions mode: the composing word that the terminal shows already.
+            private String mComposing = "";
+
+            private boolean suggestions() {
+                return !mClient.shouldEnforceCharBasedInput();
+            }
+
+            // Shows [now] in place of the composing word: delete what differs, then type the rest.
+            private void echoComposing(String now) {
+                int common = 0;
+                int max = Math.min(mComposing.length(), now.length());
+                while (common < max && mComposing.charAt(common) == now.charAt(common)) common++;
+                KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
+                for (int i = mComposing.length(); i > common; i--) sendKeyEvent(deleteKey);
+                sendTextToTerminal(now.substring(common));
+                mComposing = now;
+            }
+
+            @Override
+            public boolean setComposingText(CharSequence text, int newCursorPosition) {
+                super.setComposingText(text, newCursorPosition);
+                if (suggestions() && mEmulator != null) echoComposing(text.toString());
+                return true;
+            }
 
             @Override
             public boolean finishComposingText() {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "IME: finishComposingText()");
                 super.finishComposingText();
 
+                if (suggestions()) {
+                    mComposing = "";
+                    getEditable().clear();
+                    return true;
+                }
                 sendTextToTerminal(getEditable());
                 getEditable().clear();
                 return true;
@@ -354,6 +379,13 @@ public final class TerminalView extends View {
                 if (mEmulator == null) return true;
 
                 Editable content = getEditable();
+                if (suggestions()) {
+                    // The committed text replaces the composing word, also when the keyboard corrected it.
+                    echoComposing(text.toString());
+                    mComposing = "";
+                    content.clear();
+                    return true;
+                }
                 sendTextToTerminal(content);
                 content.clear();
                 return true;
@@ -367,6 +399,7 @@ public final class TerminalView extends View {
                 // The stock Samsung keyboard with 'Auto check spelling' enabled sends leftLength > 1.
                 KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
                 for (int i = 0; i < leftLength; i++) sendKeyEvent(deleteKey);
+                if (suggestions()) mComposing = mComposing.substring(0, Math.max(0, mComposing.length() - leftLength));
                 return super.deleteSurroundingText(leftLength, rightLength);
             }
 

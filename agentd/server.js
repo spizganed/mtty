@@ -51,7 +51,11 @@ The projects are in ~/projects. The screen is small: keep answers short.
 `;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const harnessList = () => Object.keys(HARNESS).sort((a, b) => (a === 'shell') - (b === 'shell'));
+const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'local'];
+const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
+  const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
+  return rank(a) - rank(b);
+});
 
 const isPi = harness => /pi-coding-agent/.test(HARNESS[harness] || '');
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
@@ -77,6 +81,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
     if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
     return shell;
   }
+  if (harness === 'opencode') return opencodeCommand(model);
   if (harness === 'local' && model) return localCommand(model);
   if (!isClaude(harness)) return cmd;
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
@@ -473,6 +478,8 @@ const GO_MODELS = [
 const GO_INFO = 'OpenCode Go costs $10 a month (Go Plus: $40). Each 5 hours the plan allows 20 % of the monthly use, each week 50 %. '
   + 'Free models need no plan and have their own limits. Prices are for one million tokens, from models.dev. '
   + 'Claude Code reads only the models on the Anthropic route. The other models need the OpenCode harness, which Purrminal does not have yet.';
+const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Go plan models need an OpenCode Go key: Purrminal asks for it when you start a session with one. '
+  + 'OpenCode has no chat view yet: use the terminal tab.';
 let goCache = { at: 0, list: null };
 
 // The live catalog from models.dev, the source OpenCode itself uses. Kept for 1 h.
@@ -490,15 +497,38 @@ async function goModels() {
     const isFree = m => m.cost?.input === 0 && m.cost?.output === 0;
     const all = new Map();
     for (const [id, m] of Object.entries(api['opencode-go']?.models || {})) {
-      all.set(id, { id, name: m.name, group: isFree(m) ? 'Free' : 'Go plan', note: note(m), usable: m.provider?.npm === '@ai-sdk/anthropic' });
+      all.set(id, { id, name: m.name, group: isFree(m) ? 'Free' : 'Go plan', note: note(m), usable: m.provider?.npm === '@ai-sdk/anthropic', provider: 'opencode-go' });
     }
     for (const [id, m] of Object.entries(api.opencode?.models || {})) {
-      if (isFree(m) && !all.has(id)) all.set(id, { id, name: m.name, group: 'Free', note: note(m), usable: false });
+      if (isFree(m) && !all.has(id)) all.set(id, { id, name: m.name, group: 'Free', note: note(m), usable: false, provider: 'opencode' });
     }
     const list = [...all.values()].sort((a, b) => (a.group === b.group ? 0 : a.group === 'Go plan' ? -1 : 1) || b.usable - a.usable);
     if (list.length) goCache = { at: Date.now(), list };
   } catch {}
   return goCache.list || GO_MODELS;
+}
+
+// The OpenCode harness: OpenCode with its own terminal screen. The script installs it on the first start (official script),
+// loads the Go key from the key file, and sets the model through a config file. Free models need no key.
+const OPENCODE_ENV = join(CONF, 'opencode.env');
+const OPENCODE_SCRIPT = `set -e
+export PATH="$HOME/.opencode/bin:$PATH"
+if ! command -v opencode >/dev/null; then
+  echo "Installing OpenCode."
+  curl -fsSL https://opencode.ai/install | bash
+fi
+C="$HOME/.config/purrminal"
+[ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
+if [ -n "$OPENCODE_MODEL" ]; then
+  printf '{"$schema":"https://opencode.ai/config.json","model":"%s"}\\n' "$OPENCODE_MODEL" > "$C/opencode-run.json"
+  export OPENCODE_CONFIG="$C/opencode-run.json"
+fi
+exec opencode
+`;
+
+function opencodeCommand(model) {
+  if (model && !/^[\w./-]{1,80}$/.test(model)) throw new Error('bad model name');
+  return `${model ? `OPENCODE_MODEL=${model} ` : ''}sh ${join(CONF, 'opencode.sh')}`;
 }
 
 // The local harness: llama.cpp serves one model on its own port and pi runs against it.
@@ -617,6 +647,8 @@ function setupLocal() {
   }, null, 2) + '\n');
 }
 setupLocal();
+writeFileSync(join(CONF, 'opencode.sh'), OPENCODE_SCRIPT);
+HARNESS.opencode ??= opencodeCommand();
 HARNESS.local ??= localCommand(); // harness.json can override it
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
@@ -674,6 +706,10 @@ function saveGoKey(key) {
 }
 
 async function modelList(harness) {
+  if (harness === 'opencode') {
+    const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
+    return { list, efforts: [], ready: goReady(), info: OPENCODE_INFO };
+  }
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
   if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: [], ready: readyModels().length > 0 };
   if (isClaude(harness)) return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: true };
@@ -1039,7 +1075,7 @@ function serve(key, checkLimits) {
       },
       'go-key': async m => {
         saveGoKey(m.key);
-        reply({ t: 'models', harness: 'opencodeGO', ...(await modelList('opencodeGO')) });
+        for (const h of ['opencodeGO', 'opencode']) reply({ t: 'models', harness: h, ...(await modelList(h)) });
       },
       kill: async m => { await tmux('kill-session', '-t', m.session); reply({ t: 'killed', session: m.session }); },
     };

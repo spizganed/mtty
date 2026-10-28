@@ -25,6 +25,14 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
     val ctrl = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
 
+    /** True: the keyboard shows suggestions and corrects words (the user's choice in Settings). */
+    var suggestions = false
+        set(on) {
+            field = on
+            // The keyboard reads the input type again.
+            view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).restartInput(view)
+        }
+
     private var session: RemoteSession? = null
     private var attached: String? = null
     private var textSize = sp(context, 13f)
@@ -84,7 +92,7 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
     }
 
     override fun shouldBackButtonBeMappedToEscape() = false
-    override fun shouldEnforceCharBasedInput() = true
+    override fun shouldEnforceCharBasedInput() = !suggestions
     override fun shouldUseCtrlSpaceWorkaround() = false
     override fun isTerminalViewSelected() = true
     override fun copyModeChanged(copyMode: Boolean) {}

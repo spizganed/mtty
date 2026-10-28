@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -155,6 +156,7 @@ class MainActivity : ComponentActivity() {
         val term = Term(this, agentd)
         val hidden = HiddenModels(prefs)
         val launch = LaunchPrefs(prefs)
+        term.suggestions = launch.suggestions.value
         openFrom(intent)
         setContent {
             MaterialTheme(colorScheme = Colors) {
@@ -317,7 +319,9 @@ private fun Main(
     val models by agentd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
     /** The new session that waits for the OpenCode Go key: opencodeGO needs it before its first window. */
+    val bypassAllowed by launch.bypass.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
+    LaunchedEffect(Unit) { launch.suggestions.collect { term.suggestions = it } }
     var screen by remember { mutableStateOf(Screen.Main) }
     BackHandler(screen != Screen.Main) { screen = Screen.Main }
     val hidden by hiddenModels.map.collectAsState()
@@ -433,7 +437,7 @@ private fun Main(
             AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     usage?.takeIf { it.model != null }?.let { ModelPill(it) { modelOpen = true } }
-                    current?.mode?.let { m -> ModeButton(m) { agentd.send("mode", "mode" to nextMode(m)) } }
+                    current?.mode?.let { m -> ModeButton(m) { modelOpen = true } }
                 }
             }
             Composer(
@@ -459,12 +463,13 @@ private fun Main(
 
     capture?.let { text -> CopySheet(text) { capture = null } }
     usage?.let { u -> if (usageOpen) UsageSheet(u) { usageOpen = false } }
-    usage?.let { u ->
+    run {
         if (modelOpen) ModelSheet(
             models[current?.window],
             hidden[current?.window].orEmpty(),
-            u,
+            usage,
             current?.mode,
+            bypassAllowed,
             onModel = { agentd.send("model", "model" to it) },
             onEffort = { agentd.send("effort", "level" to it) },
             onMode = { agentd.send("mode", "mode" to it) },
@@ -511,8 +516,14 @@ private fun Main(
                 onBack = { screen = Screen.Main },
             )
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
-                // opencodeGO needs the Go key before its first session.
-                if (fields.toMap()["harness"] == "opencodeGO" && models["opencodeGO"]?.ready == false) goKeyFor = fields
+                // The Go plan models need the Go key before the first session: all of opencodeGO, and the Go plan models of opencode.
+                val f = fields.toMap()
+                val needsKey = when (f["harness"]) {
+                    "opencodeGO" -> models["opencodeGO"]?.ready == false
+                    "opencode" -> models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == f["model"] }?.group == "Go plan" } == true
+                    else -> false
+                }
+                if (needsKey) goKeyFor = fields
                 else agentd.send("new", *fields)
                 screen = Screen.Main
             }, onBack = { screen = Screen.Main })
@@ -593,39 +604,55 @@ internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** The keys a phone keyboard lacks. Ctrl and Alt latch for the next typed key. */
+/**
+ * The keys a phone keyboard lacks, in two rows like a PC keyboard: Esc at the top left, the arrows as an inverted T.
+ * No scrolling: every key is always in reach. Ctrl and Alt latch for the next typed key.
+ */
 @Composable
 private fun KeysRow(term: Term) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Key("Esc") { term.type(byteArrayOf(27)) }
-        Key("←") { term.type("\u001b[D".toByteArray()) }
-        Key("↓") { term.type("\u001b[B".toByteArray()) }
-        Key("↑") { term.type("\u001b[A".toByteArray()) }
-        Key("→") { term.type("\u001b[C".toByteArray()) }
-        Key("⏎") { term.type(byteArrayOf(13)) }
-        Key("Tab") { term.type(byteArrayOf(9)) }
-        Key("⇧Tab") { term.type("\u001b[Z".toByteArray()) }
-        Key("Ctrl", latched = ctrl) { term.ctrl.value = !ctrl }
-        Key("Alt", latched = alt) { term.alt.value = !alt }
-        Key("/") { term.type("/".toByteArray()) }
-        Key("@") { term.type("@".toByteArray()) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Key("Esc") { term.type(byteArrayOf(27)) }
+            Key("Tab") { term.type(byteArrayOf(9)) }
+            Key("⇧Tab") { term.type("\u001b[Z".toByteArray()) }
+            Key("Ctrl", latched = ctrl) { term.ctrl.value = !ctrl }
+            Key("Alt", latched = alt) { term.alt.value = !alt }
+            Key("^C") { term.type(byteArrayOf(3)) }
+            Key("↑") { term.type("\u001b[A".toByteArray()) }
+            Key("⏎") { term.type(byteArrayOf(13)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Key("/") { term.type("/".toByteArray()) }
+            Key("@") { term.type("@".toByteArray()) }
+            Key("|") { term.type("|".toByteArray()) }
+            Key("~") { term.type("~".toByteArray()) }
+            Key("-") { term.type("-".toByteArray()) }
+            Key("←") { term.type("\u001b[D".toByteArray()) }
+            Key("↓") { term.type("\u001b[B".toByteArray()) }
+            Key("→") { term.type("\u001b[C".toByteArray()) }
+        }
     }
 }
 
+/** One key: a rounded cap that darkens while pressed. A latched key (Ctrl, Alt) takes the accent colour. */
 @Composable
-private fun Key(label: String, latched: Boolean = false, onClick: () -> Unit) {
+private fun RowScope.Key(label: String, latched: Boolean = false, onClick: () -> Unit) {
     val view = LocalView.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) 0.9f else 1f, tween(Motion.PRESS), label = "press")
+    val s by animateFloatAsState(if (pressed) 0.94f else 1f, tween(Motion.PRESS), label = "press")
+    val cap = MaterialTheme.colorScheme.surfaceVariant
     Box(
-        Modifier.height(48.dp).width(52.dp).scale(s).clip(RoundedCornerShape(10.dp))
-            .background(if (latched) MaterialTheme.colorScheme.primary else Color.Transparent)
+        Modifier.weight(1f).height(42.dp).scale(s).clip(RoundedCornerShape(10.dp))
+            .background(
+                when {
+                    latched -> MaterialTheme.colorScheme.primary
+                    pressed -> cap.copy(alpha = 1f)
+                    else -> cap.copy(alpha = 0.55f)
+                },
+            )
             .clickable(source, null) {
                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()
@@ -637,6 +664,7 @@ private fun Key(label: String, latched: Boolean = false, onClick: () -> Unit) {
             color = if (latched) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
             fontFamily = FontFamily.Monospace,
+            maxLines = 1,
         )
     }
 }
