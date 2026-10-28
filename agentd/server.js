@@ -415,7 +415,9 @@ function chatItems(line, images) {
   content.forEach((c, i) => {
     const id = `${e.uuid}.${i}`;
     if (c.type === 'text' && c.text.trim()) {
-      if (e.type === 'assistant') items.push({ id, kind: 'text', text: c.text });
+      // A failed API call is an assistant message that Claude Code marks (isApiErrorMessage) and writes as "API Error: ...".
+      const failed = e.type === 'assistant' && (e.isApiErrorMessage || (e.message?.model === '<synthetic>' && /^API Error/.test(c.text)));
+      if (e.type === 'assistant') items.push({ id, kind: failed ? 'error' : 'text', text: failed ? cut(c.text) : c.text });
       else { const text = userText(c.text); if (text) items.push({ id, kind: 'user', text }); }
     } else if (c.type === 'tool_use') {
       items.push({ id: c.id, kind: 'tool', name: c.name, input: Object.fromEntries(
