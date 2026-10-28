@@ -444,7 +444,8 @@ private fun Main(
                     current?.mode?.let { m -> ModeButton(m) { modelOpen = true } }
                 }
             }
-            Composer(
+            // The terminal tab has no chat box: keys and typing go straight to the terminal.
+            if (!terminal) Composer(
                 draft = draft,
                 onDraft = { draft = it },
                 commands = commands,
