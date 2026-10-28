@@ -153,6 +153,10 @@ fun SettingsScreen(
                         .clickable(enabled = long) { open = if (harness in open) open - harness else open + harness },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    brandOfHarness(harness)?.let { b ->
+                        BrandIcon(b, MaterialTheme.colorScheme.primary, 18.dp)
+                        Spacer(Modifier.width(10.dp))
+                    }
                     Text(
                         "Models · ${harnessLabel(harness)}", Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
@@ -181,6 +185,10 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
+                                brandOfModel(model.id + " " + model.name).let { b ->
+                                    if (b != null) BrandIcon(b, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Column(Modifier.weight(1f).alpha(dim)) {
                                     Text(model.name, color = MaterialTheme.colorScheme.onSurface)
                                     Text(
@@ -276,6 +284,10 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
         !pi.installed -> OutlinedButton(onInstall) { Text("Install pi") }
         else -> pi.list.forEach { p ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                brandOfProvider(p.id).let { b ->
+                    if (b != null) BrandIcon(b, muted, 18.dp) else Spacer(Modifier.width(18.dp))
+                    Spacer(Modifier.width(12.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(p.name, color = MaterialTheme.colorScheme.onSurface)
                     Text(if (p.hasKey) "Key set" else "No key", color = muted, fontSize = 12.sp)

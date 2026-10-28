@@ -111,7 +111,7 @@ fun ModelSheet(
                 Spacer(Modifier.height(8.dp))
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                     models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }.forEach { m ->
-                        OptionRow(m.name, m.id, selected(m, usage.modelId)) { onModel(m.id) }
+                        OptionRow(m.name, m.id, selected(m, usage.modelId), brandOfModel(m.id + " " + m.name) ?: "") { onModel(m.id) }
                     }
                 }
                 // Claude has effort levels, pi has thinking levels (agentd sets them through the pi bridge). OpenCode cycles its own with Ctrl+T.
@@ -158,13 +158,18 @@ private val MODE_HELP = mapOf(
 
 /** One choice in a sheet: a name, a line of help, and a check on the choice in use. */
 @Composable
-private fun OptionRow(title: String, help: String, on: Boolean, onClick: () -> Unit) {
+private fun OptionRow(title: String, help: String, on: Boolean, brand: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
             .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
             .clickable { if (!on) onClick() }.padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A list with icons keeps the slot of a row that has none: the titles stay in line. Brand null: a list with no icons.
+        if (brand != null) {
+            if (hasBrandIcon(brand)) BrandIcon(brand, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) else Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             if (help.isNotEmpty()) Text(help, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
