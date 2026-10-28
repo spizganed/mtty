@@ -69,14 +69,20 @@ const HARNESS = {
 };
 
 // A harness whose command runs Claude Code writes a transcript and a status line.
+// What every agent must know about where it runs. Claude Code gets it in its system prompt; pi and OpenCode read it as AGENTS.md.
+const ENV_NOTES = `Your environment: an Android phone (ARM64) that is also the device of the user. You run in a Linux userland (proot) inside the MeowTTY app.
+- You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 PCs do not run.
+- If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone, and "adb shell" runs on it.
+- The projects are in ~/projects. Work inside the project folder.
+- File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths.
+- The screen is small: keep answers short.
+`;
+
 // Added to the Claude Code system prompt: the app renders Markdown images from local files.
 const PROMPT = `You run inside MeowTTY, a phone app that shows your replies as a chat.
 To show an image file to the user, put Markdown on its own line: ![short description](path).
 The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
-Your environment: an Android phone with an ARM64 CPU. You run in a Linux userland (proot), as a user with no real root access.
-The phone is the same device that runs the app. If adb is installed, it sees this phone as emulator-5554: that is not an emulator.
-The projects are in ~/projects. The screen is small: keep answers short.
-`;
+${ENV_NOTES}`;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
 const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'pi', 'local'];
@@ -742,6 +748,9 @@ function setupLocal() {
   const piHome = join(HOME, '.local', 'share', 'meowtty', 'pi');
   mkdirSync(piHome, { recursive: true });
   copyFileSync(fileURLToPath(new URL('./meowtty-web.ts', import.meta.url)), join(piHome, 'meowtty-web.ts'));
+  writeFileSync(join(PI_DIR, 'AGENTS.md'), ENV_NOTES); // pi reads AGENTS.md in its agent folder for every session
+  mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });
+  writeFileSync(join(HOME, '.config', 'opencode', 'AGENTS.md'), ENV_NOTES);
   writeFileSync(join(PI_DIR, 'models.json'), JSON.stringify({
     $schema: 'https://pi.dev/schemas/models.schema.json',
     providers: Object.fromEntries(LOCAL_ENTRIES.map(([id, m]) => [`local-${id}`, {
