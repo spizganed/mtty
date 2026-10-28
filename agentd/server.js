@@ -14,13 +14,13 @@ const require = createRequire(import.meta.url);
 const pty = require('node-pty');
 
 const HOME = homedir();
-const CONF = join(HOME, '.config', 'purrminal');
-const PORT = Number(process.env.PURRMINAL_PORT || 8765);
-const SOCK = 'purrminal'; // own tmux server: `tmux -L purrminal attach` from a shell
+const CONF = join(HOME, '.config', 'meowtty');
+const PORT = Number(process.env.MEOWTTY_PORT || 8765);
+const SOCK = 'meowtty'; // own tmux server: `tmux -L meowtty attach` from a shell
 const MAX_UPLOAD = 20 * 1024 * 1024;
 const PROJECTS = join(HOME, 'projects');
-const TRASH = join(HOME, '.local', 'share', 'purrminal', 'trash');
-const STATUS = join(HOME, '.cache', 'purrminal', 'status'); // status line JSON of each Claude Code window
+const TRASH = join(HOME, '.local', 'share', 'meowtty', 'trash');
+const STATUS = join(HOME, '.cache', 'meowtty', 'status'); // status line JSON of each Claude Code window
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const clients = new Set(); // reply functions of the open connections
@@ -44,7 +44,7 @@ const HARNESS = {
 
 // A harness whose command runs Claude Code writes a transcript and a status line.
 // Added to the Claude Code system prompt: the app renders Markdown images from local files.
-const PROMPT = `You run inside Purrminal, a phone app that shows your replies as a chat.
+const PROMPT = `You run inside MeowTTY, a phone app that shows your replies as a chat.
 To show an image file to the user, put Markdown on its own line: ![short description](path).
 The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
 Your environment: an Android phone with an ARM64 CPU. You run in a Linux userland (proot), as a user with no real root access.
@@ -97,11 +97,11 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
     model ? `--model ${model}` : '', effort ? `--effort ${effort}` : '',
   ].filter(Boolean).join(' ');
   const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
-  const statusLine = { type: 'command', command: own ? `tee "$PURRMINAL_STATUS" | ${own}` : 'cat > "$PURRMINAL_STATUS"' };
+  const statusLine = { type: 'command', command: own ? `tee "$MEOWTTY_STATUS" | ${own}` : 'cat > "$MEOWTTY_STATUS"' };
   const file = join(CONF, 'claude-settings.json');
   mkdirSync(CONF, { recursive: true });
   // The Stop hook marks each finished turn, also one too short for the 1.5 s screen check to see.
-  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$PURRMINAL_STATUS.events"' }] }] };
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$MEOWTTY_STATUS.events"' }] }] };
   writeFileSync(file, JSON.stringify({ statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
   writeFileSync(prompt, PROMPT);
@@ -117,7 +117,7 @@ function freshStatus(session, harness) {
   writeFileSync(f, '{}');
   rmSync(`${f}.pi`, { recursive: true, force: true });
   piUsage.delete(`${f}.pisock`);
-  return `PURRMINAL_STATUS=${f}`;
+  return `MEOWTTY_STATUS=${f}`;
 }
 
 function readJson(path) {
@@ -509,8 +509,8 @@ const GO_MODELS = [
 // Source: opencode.ai/go. Shown above the model list in Settings.
 const GO_INFO = 'OpenCode Go costs $10 a month (Go Plus: $40). Each 5 hours the plan allows 20 % of the monthly use, each week 50 %. '
   + 'Free models need no plan and have their own limits. Prices are for one million tokens, from models.dev. '
-  + 'Claude Code reads only the models on the Anthropic route. The other models need the OpenCode harness, which Purrminal does not have yet.';
-const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Go plan models need an OpenCode Go key: Purrminal asks for it when you start a session with one. '
+  + 'Claude Code reads only the models on the Anthropic route. The other models need the OpenCode harness, which MeowTTY does not have yet.';
+const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Go plan models need an OpenCode Go key: MeowTTY asks for it when you start a session with one. '
   + 'OpenCode has no chat view yet: use the terminal tab.';
 let goCache = { at: 0, list: null };
 
@@ -549,7 +549,7 @@ if ! command -v opencode >/dev/null; then
   echo "Installing OpenCode."
   curl -fsSL https://opencode.ai/install | bash
 fi
-C="$HOME/.config/purrminal"
+C="$HOME/.config/meowtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 if [ -n "$OPENCODE_MODEL" ]; then
   printf '{"$schema":"https://opencode.ai/config.json","model":"%s"}\\n' "$OPENCODE_MODEL" > "$C/opencode-run.json"
@@ -599,7 +599,7 @@ const LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
 // The script builds llama.cpp, installs pi and loads the model on the first start, then starts the server if it does not run.
 // Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server. The model `pi` installs only pi.
 const LOCAL_SCRIPT = `set -e
-D="$HOME/.local/share/purrminal/lfm3"
+D="$HOME/.local/share/meowtty/lfm3"
 mkdir -p "$D"
 ONLYPI=0
 case "$1" in
@@ -624,7 +624,7 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF $OPENCL
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
-if [ ! -d "$HOME/.local/share/purrminal/pi/node_modules/@mariozechner/pi-coding-agent" ]; then
+if [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent" ]; then
   echo "Installing pi."
   if [ $TERMUX = 0 ]; then
     # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
@@ -636,8 +636,8 @@ if [ ! -d "$HOME/.local/share/purrminal/pi/node_modules/@mariozechner/pi-coding-
     fi
     export PATH="$D/node/bin:$PATH"
   fi
-  mkdir -p "$HOME/.local/share/purrminal/pi"
-  npm install --prefix "$HOME/.local/share/purrminal/pi" @mariozechner/pi-coding-agent >"$D/npm.log" 2>&1 || {
+  mkdir -p "$HOME/.local/share/meowtty/pi"
+  npm install --prefix "$HOME/.local/share/meowtty/pi" @mariozechner/pi-coding-agent >"$D/npm.log" 2>&1 || {
     echo "pi install failed: $(grep 'npm ERR!' "$D/npm.log" | grep -v 'ERR! *$' | head -3 | cut -c9- | tr '\\n' ' ')"
     exit 1
   }
@@ -674,12 +674,12 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
 fi
 `;
 
-const PI_CLI = '$HOME/.local/share/purrminal/pi/node_modules/@mariozechner/pi-coding-agent/dist/cli.js';
+const PI_CLI = '$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent/dist/cli.js';
 
 // The window command of the local harness for one model.
 function localCommand(model = 'lfm3') {
   if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && PURRMINAL_PI_SOCK="$PURRMINAL_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$PURRMINAL_STATUS.pi"`;
+  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
@@ -704,7 +704,7 @@ HARNESS.local ??= localCommand(); // harness.json can override it
 HARNESS.pi ??= piCommand();
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
-const LOCAL_DIR = join(HOME, '.local', 'share', 'purrminal');
+const LOCAL_DIR = join(HOME, '.local', 'share', 'meowtty');
 const localReady = model => ['lfm3/llama.cpp/build/bin/llama', 'pi/node_modules/@mariozechner/pi-coding-agent', `lfm3/${LOCAL_MODELS[model].file}`]
   .every(f => existsSync(join(LOCAL_DIR, f)));
 const readyModels = () => LOCAL_ENTRIES.filter(([id]) => localReady(id));
@@ -811,7 +811,7 @@ function piModels() {
 // The window command of the pi harness. [model] is "provider/model".
 function piCommand(model) {
   if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
-  return `PURRMINAL_PI_SOCK="$PURRMINAL_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''} --session-dir "$PURRMINAL_STATUS.pi"`;
+  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''} --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
@@ -1038,7 +1038,7 @@ async function planLimits() {
   const oauth = readJson(join(HOME, '.claude', '.credentials.json')).claudeAiOauth;
   if (!oauth?.accessToken || oauth.expiresAt < Date.now()) return null; // Claude Code renews it while it runs
   const r = await fetch(USAGE_URL, {
-    headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'purrminal-agentd' },
+    headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'meowtty-agentd' },
     signal: AbortSignal.timeout(10_000),
   });
   if (!r.ok) return null;

@@ -314,7 +314,7 @@ public final class TerminalView extends View {
                 // https://cs.android.com/android/platform/superproject/+/android-11.0.0_r40:packages/inputmethods/LatinIME/java/src/com/android/inputmethod/latin/InputAttributes.java;l=79
                 outAttrs.inputType = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             } else {
-                // Purrminal: a text input type, so the keyboard shows suggestions and corrects words.
+                // MeowTTY: a text input type, so the keyboard shows suggestions and corrects words.
                 // The input connection echoes the composing word at once and replaces it when the keyboard corrects it.
                 // MULTI_LINE makes the Enter key send a newline, which the connection turns into Enter.
                 outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
@@ -329,7 +329,7 @@ public final class TerminalView extends View {
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
 
         return new BaseInputConnection(this, true) {
-            // Purrminal, suggestions mode: the composing word that the terminal shows already.
+            // MeowTTY, suggestions mode: the composing word that the terminal shows already.
             private String mComposing = "";
 
             private boolean suggestions() {

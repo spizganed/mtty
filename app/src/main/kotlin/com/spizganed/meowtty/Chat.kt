@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -533,7 +533,7 @@ private fun ChatImage(src: String, label: String) {
 
 /**
  * All images of the chat, full screen. A swipe or the arrow buttons go to the next image.
- * Top right: Save (to Pictures/Purrminal) and Close.
+ * Top right: Save (to Pictures/MeowTTY) and Close.
  */
 @Composable
 private fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) {
@@ -595,20 +595,20 @@ private fun ViewerButton(icon: ImageVector, label: String, enabled: Boolean = tr
     }
 }
 
-/** Saves the image as PNG in Pictures/Purrminal. No permission is needed for the app's own files. */
+/** Saves the image as PNG in Pictures/MeowTTY. No permission is needed for the app's own files. */
 private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src: String) {
     val name = src.substringAfterLast('/').substringBeforeLast('.').ifBlank { "image" }
         .replace(Regex("[^\\w.-]"), "_").take(40) + "-" + System.currentTimeMillis() / 1000 + ".png"
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, name)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Purrminal")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MeowTTY")
     }
     val saved = runCatching {
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
         context.contentResolver.openOutputStream(uri)!!.use { bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }.isSuccess
-    Toast.makeText(context, if (saved) "Saved to Pictures/Purrminal" else "Could not save the image", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, if (saved) "Saved to Pictures/MeowTTY" else "Could not save the image", Toast.LENGTH_SHORT).show()
 }
 
 @Composable

@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import android.Manifest
 import android.app.Application

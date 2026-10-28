@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import android.app.Notification
 import android.app.PendingIntent
@@ -29,7 +29,7 @@ class LinkService : Service() {
         )
         val n = Notification.Builder(this, Notify.LINK)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Purrminal runs")
+            .setContentTitle("MeowTTY runs")
             .setContentText("Agents work on with the screen off")
             .setContentIntent(Notify.open(this, null))
             .addAction(Notification.Action.Builder(null, "Exit", exit).build())
@@ -37,7 +37,7 @@ class LinkService : Service() {
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID, n)
-        if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "purrminal:agents").apply {
+        if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "meowtty:agents").apply {
             setReferenceCounted(false)
             acquire()
         }

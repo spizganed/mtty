@@ -1,5 +1,5 @@
 <resources>
-  <string name="app_name">Purrminal</string>
+  <string name="app_name">MeowTTY</string>
   <!-- Used by the terminal view text selection. -->
   <string name="paste_text">Paste</string>
   <string name="copy_text">Copy</string>

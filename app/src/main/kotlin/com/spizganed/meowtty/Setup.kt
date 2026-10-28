@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import android.Manifest
 import android.content.Context
@@ -139,8 +139,8 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
     SetupFrame("Continue", enabled = free >= needMb(distro), onAction = onNext) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoCat(140) }
         Spacer(Modifier.height(16.dp))
-        Title("Welcome to Purrminal")
-        Body("Purrminal runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")
+        Title("Welcome to MeowTTY")
+        Body("MeowTTY runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")
         Spacer(Modifier.height(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Distro.entries.forEach { d ->
@@ -197,7 +197,7 @@ private fun KeepAlive(onNext: () -> Unit) {
                 ask.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        Permission("No battery limit", "Android does not stop Purrminal to save power.", battery, "Allow") {
+        Permission("No battery limit", "Android does not stop MeowTTY to save power.", battery, "Allow") {
             context.startActivity(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
             )

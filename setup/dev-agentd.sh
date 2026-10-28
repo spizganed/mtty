@@ -12,4 +12,4 @@ if pgrep -f '^node server.js' >/dev/null; then echo "agentd runs already"; else
   sleep 1
   echo "agentd started, log in ${TMPDIR:-/tmp}/agentd.log"
 fi
-termux-clipboard-set < ~/.config/purrminal/token 2>/dev/null && echo "token is on the clipboard" || true
+termux-clipboard-set < ~/.config/meowtty/token 2>/dev/null && echo "token is on the clipboard" || true

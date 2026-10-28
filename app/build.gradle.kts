@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.spizganed.purrminal"
+    namespace = "com.spizganed.meowtty"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.spizganed.purrminal"
+        applicationId = "com.spizganed.meowtty"
         minSdk = 28
         targetSdk = 37
         versionCode = 1
@@ -51,7 +51,7 @@ kotlin {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("purrminal-${variant.name}.apk")
+            output.outputFileName.set("meowtty-${variant.name}.apk")
         }
     }
 }

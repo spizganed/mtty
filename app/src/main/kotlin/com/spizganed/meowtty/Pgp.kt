@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import java.io.File
 import java.math.BigInteger

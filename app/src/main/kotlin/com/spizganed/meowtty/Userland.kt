@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +30,7 @@ data class Step(val name: String, val state: State = State.Waiting, val progress
 class Userland(private val context: Context) {
     private val files = context.filesDir
     private val nld = context.applicationInfo.nativeLibraryDir
-    private val prefs = context.getSharedPreferences("purrminal", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
 
     /** The installed distro, or null before the install ends. */
     val installed = MutableStateFlow(prefs.getString("distro", null)?.let { Distro.valueOf(it) })
@@ -338,15 +338,15 @@ class Userland(private val context: Context) {
     suspend fun startAgentd(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
-        val tokenFile = File(root(d), "root/.config/purrminal/token")
+        val tokenFile = File(root(d), "root/.config/meowtty/token")
         if (agentd?.isAlive != true) {
             try {
-                val dir = File(root(d), "opt/purrminal/agentd").apply { deleteRecursively(); mkdirs() }
+                val dir = File(root(d), "opt/meowtty/agentd").apply { deleteRecursively(); mkdirs() }
                 val tar = File(context.cacheDir, "agentd.tar")
                 context.assets.open("agentd.tar").use { i -> tar.outputStream().use { i.copyTo(it) } }
                 ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).start().waitFor()
                 tar.delete()
-                agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/purrminal/agentd && exec node server.js")))
+                agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/agentd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "agentd.log")).start()
             } catch (e: Exception) {
                 File(files, "agentd.log").writeText("agentd did not start: $e\n")

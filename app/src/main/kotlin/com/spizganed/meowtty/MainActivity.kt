@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         fastestDisplayMode()
-        val prefs = getSharedPreferences("purrminal", MODE_PRIVATE)
+        val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val term = Term(this, agentd)
         val hidden = HiddenModels(prefs)
         val launch = LaunchPrefs(prefs)
@@ -263,7 +263,7 @@ private fun TokenScreen(onDone: (String) -> Unit) {
         Text("Connect to agentd", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
         Text(
-            "In Termux, run agentd, then copy its token:\ntermux-clipboard-set < ~/.config/purrminal/token",
+            "In Termux, run agentd, then copy its token:\ntermux-clipboard-set < ~/.config/meowtty/token",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontFamily = FontFamily.Monospace,
             fontSize = 13.sp,
@@ -387,7 +387,7 @@ private fun Main(
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
             TopBar(
-                title = current?.title?.ifBlank { null } ?: wanted ?: "Purrminal",
+                title = current?.title?.ifBlank { null } ?: wanted ?: "MeowTTY",
                 folder = current?.path,
                 busy = current?.busy == true,
                 connected = connected,
@@ -515,11 +515,13 @@ private fun Main(
                 onPiKey = { provider, key -> agentd.send("pi-key", "provider" to provider, "key" to key) },
                 localStats = agentd.localStats.collectAsState().value,
                 onPollLocalStats = { agentd.send("local-stats") },
+                onAbout = { screen = Screen.About },
                 inApp = inApp,
                 onForget = onForget,
                 onInApp = onInApp,
                 onBack = { screen = Screen.Main },
             )
+            Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
                 // The Go plan models need the Go key before the first session: all of opencodeGO, and the Go plan models of opencode.
                 val f = fields.toMap()

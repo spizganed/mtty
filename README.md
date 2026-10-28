@@ -1,6 +1,6 @@
-<p align="center"><img src="art/cat.svg" width="200" alt="Purrminal, a black cat with a terminal tag"></p>
+<p align="center"><img src="art/cat.svg" width="200" alt="MeowTTY, a black cat with a terminal tag"></p>
 
-# Purrminal
+# MeowTTY
 
 One Android app: a GUI for terminal coding agents (Claude Code, OpenCode) on its own Linux userland.
 The agent's conversation shows as a native chat: Markdown, code with copy, tool cards, diffs, images.
@@ -28,7 +28,7 @@ art/      the cat logo: sources, SVGs, and trace.py, which also makes the Androi
 
 ## Support
 
-Purrminal is free. You can support it on [Ko-fi](https://ko-fi.com/spizganed).
+MeowTTY is free. You can support it on [Ko-fi](https://ko-fi.com/spizganed).
 
 ## License
 

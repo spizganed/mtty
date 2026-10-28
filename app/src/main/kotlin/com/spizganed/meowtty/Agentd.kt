@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import android.graphics.BitmapFactory
 import android.os.Handler

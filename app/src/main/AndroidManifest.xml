@@ -12,7 +12,7 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher"
       android:label="@string/app_name"
-      android:theme="@style/Theme.Purrminal"
+      android:theme="@style/Theme.MeowTTY"
       android:networkSecurityConfig="@xml/network"
       android:extractNativeLibs="true">
     <activity

@@ -1,4 +1,4 @@
-package com.spizganed.purrminal
+package com.spizganed.meowtty
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -48,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
-enum class Screen { Main, Settings, NewSession }
+enum class Screen { Main, Settings, NewSession, About }
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit) {
@@ -122,6 +124,7 @@ fun SettingsScreen(
     pi: PiProviders?,
     onPiInstall: () -> Unit,
     onPiKey: (String, String) -> Unit,
+    onAbout: () -> Unit,
     inApp: Boolean,
     onForget: () -> Unit,
     onInApp: (() -> Unit)?,
@@ -180,6 +183,42 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onForget) { Text(if (inApp) "Use agentd in Termux" else "Forget token", color = MaterialTheme.colorScheme.error) }
             onInApp?.let { OutlinedButton(it) { Text("Use the app's Linux system") } }
+
+            SectionTitle("About")
+            OutlinedButton(onAbout) { Text("About") }
+        }
+    }
+}
+
+/** The app name, the version, the support link and the license. */
+@Composable
+fun AboutScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val links = LocalUriHandler.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
+    ScreenFrame("About", onBack) {
+        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            Spacer(Modifier.height(16.dp))
+            Text("MeowTTY", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text("Version $version", color = muted)
+            Spacer(Modifier.height(16.dp))
+            Text("A terminal and chat app for coding agents on your phone. It is free and open source.", color = MaterialTheme.colorScheme.onSurface)
+
+            SectionTitle("Support")
+            Text("MeowTTY is free. If you like it, you can support the work.", color = muted, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Button({ links.openUri("https://ko-fi.com/spizganed") }) { Text("Support on Ko-fi") }
+
+            SectionTitle("Source")
+            OutlinedButton({ links.openUri("https://github.com/spizganed/Purrminal") }) { Text("GitHub") }
+
+            SectionTitle("License")
+            Text(
+                "GNU Affero General Public License v3.0 or later. Anyone can use and change the app. " +
+                    "A changed version must stay open under the same license. The terminal code comes from Termux (Apache License 2.0).",
+                color = muted, fontSize = 13.sp,
+            )
         }
     }
 }
@@ -414,7 +453,7 @@ fun NewSessionScreen(
         AlertDialog(
             onDismissRequest = { trash = null },
             title = { Text("Move ${p.name} to trash?") },
-            text = { Text("The folder moves to ~/.local/share/purrminal/trash. Nothing is deleted. You can move it back from there.") },
+            text = { Text("The folder moves to ~/.local/share/meowtty/trash. Nothing is deleted. You can move it back from there.") },
             confirmButton = {
                 TextButton({
                     agentd.send("project-trash", "name" to p.name)

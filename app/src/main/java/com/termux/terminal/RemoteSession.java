@@ -3,7 +3,7 @@ package com.termux.terminal;
 import java.util.Arrays;
 
 /**
- * Purrminal addition: a session whose process runs elsewhere (agentd).
+ * MeowTTY addition: a session whose process runs elsewhere (agentd).
  * Terminal bytes come in through {@link #feed(byte[])}. Keys and size changes go out through the {@link Sink}.
  */
 public class RemoteSession extends TerminalSession {

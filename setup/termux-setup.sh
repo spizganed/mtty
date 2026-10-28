@@ -1,11 +1,11 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Sets up Termux as the host of Purrminal. Run it in Termux. Nothing here is in the APK.
+# Sets up Termux as the host of MeowTTY. Run it in Termux. Nothing here is in the APK.
 # Usage: termux-setup.sh [agentd] [local-ai]     (no argument: agentd)
 #   agentd    installs node, tmux and git, and runs `npm install` for agentd.
 #   local-ai  builds llama.cpp with the Adreno GPU backend and downloads LFM3 (about 1 GB).
 set -euo pipefail
 steps=("$@"); [ ${#steps[@]} -gt 0 ] || steps=(agentd)
-D="$HOME/.local/share/purrminal"
+D="$HOME/.local/share/meowtty"
 mkdir -p "$D"
 
 agentd() {
