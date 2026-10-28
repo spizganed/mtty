@@ -73,7 +73,8 @@ fun ModelPill(usage: Usage, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            listOfNotNull(usage.model, usage.effort).joinToString(" · "),
+            // Effort applies to Claude models only: other models ignore it.
+            listOfNotNull(usage.model, usage.effort.takeIf { usage.modelId?.startsWith("claude-") == true }).joinToString(" · "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
         )

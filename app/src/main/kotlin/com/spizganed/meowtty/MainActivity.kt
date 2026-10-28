@@ -475,9 +475,15 @@ private fun Main(
             usage,
             current?.mode,
             bypassAllowed,
-            onModel = { agentd.send("model", "model" to it) },
+            onModel = {
+                agentd.send("model", "model" to it)
+                modelOpen = false
+            },
             onEffort = { agentd.send("effort", "level" to it) },
-            onMode = { agentd.send("mode", "mode" to it) },
+            onMode = {
+                agentd.send("mode", "mode" to it)
+                modelOpen = false
+            },
             onDismiss = { modelOpen = false },
         )
     }
