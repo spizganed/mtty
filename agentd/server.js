@@ -567,19 +567,20 @@ function opencodeCommand(model) {
 // pi is light: its prompt is about 1,300 tokens. OpenCode sends 7,900 and Claude Code more, too much for a model of this size.
 // `gpu` models use the Adreno GPU through OpenCL, only when agentd runs in Termux: the Linux userland cannot load the phone's GPU libraries.
 // LFM3 is slower on the GPU than on the fast CPU cores; LFM2.5 is 3.7 times faster at reading the prompt.
+// `sampling` holds the settings from the model card of the vendor (Liquid AI). Qwen3.5 and Gemma 4 have none yet: the server defaults apply.
 const LOCAL_MODELS = {
   lfm3: {
-    name: 'LFM3 1.7B', port: 8081, gpu: false, size: '1 GB',
+    name: 'LFM3 1.7B', port: 8081, gpu: false, size: '1 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.1',
     file: 'LFM3-1.7B-QAD-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf',
   },
   'lfm2.5': {
-    name: 'LFM2.5 1.2B', port: 8082, gpu: true, size: '0.7 GB',
+    name: 'LFM2.5 1.2B', port: 8082, gpu: true, size: '0.7 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.05',
     file: 'LFM2.5-1.2B-Instruct-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_0.gguf',
   },
   'lfm2.5-8b': {
-    name: 'LFM2.5 8B A1B', port: 8083, gpu: false, size: '4.8 GB',
+    name: 'LFM2.5 8B A1B', port: 8083, gpu: false, size: '4.8 GB', sampling: '--temp 0.2 --top-k 80 --repeat-penalty 1.05',
     file: 'LFM2.5-8B-A1B-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-Q4_0.gguf',
   },
@@ -603,8 +604,8 @@ D="$HOME/.local/share/meowtty/lfm3"
 mkdir -p "$D"
 ONLYPI=0
 case "$1" in
-  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; GPU=0; SIZE="" ;;
-${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; GPU=${m.gpu ? 1 : 0}; SIZE="${m.size}" ;;`).join('\n')}
+  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; GPU=0; SIZE=""; SAMPLING="" ;;
+${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; GPU=${m.gpu ? 1 : 0}; SIZE="${m.size}"; SAMPLING="${m.sampling || ''}" ;;`).join('\n')}
   *) echo "unknown model: $1"; exit 1 ;;
 esac
 BD="$D/llama.cpp/build/bin"
@@ -659,7 +660,7 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
     export LD_LIBRARY_PATH="$BD:/vendor/lib64:/system/lib64"
     GPUARGS="-ngl 99"
   fi
-  # Pin to the fast cores (clock at least 80% of the top clock) and leave one free: the slow cores halve the speed.
+  # Pin to the fast cores (clock at least 80% of the top clock) and use all of them: the slow cores halve the speed, and 4 threads read the prompt 30% faster than 3.
   TOP=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq 2>/dev/null | sort -n | tail -1)
   CORES=""; N=0
   if [ -n "$TOP" ]; then
@@ -668,8 +669,8 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
     done
   fi
   PIN=""; THREADS=4
-  if [ $N -gt 1 ] && command -v taskset >/dev/null; then PIN="taskset -c \${CORES#,}"; THREADS=$((N - 1)); fi
-  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c 32768 -t $THREADS -fa on --metrics $GPUARGS --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
+  if [ $N -gt 1 ] && command -v taskset >/dev/null; then PIN="taskset -c \${CORES#,}"; THREADS=$N; fi
+  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c 32768 -t $THREADS -fa on --metrics $SAMPLING $GPUARGS --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
   for i in $(seq 120); do curl -sf http://127.0.0.1:$PORT/health >/dev/null && break; sleep 1; done
 fi
 `;

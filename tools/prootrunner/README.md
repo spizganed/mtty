@@ -1,6 +1,6 @@
 # prootrunner
 
-Test app for the userland under proot (PLAN "Shape"). Not part of Purrminal.
+Test app for the userland under proot (PLAN "Shape"). Not part of MeowTTY.
 
 A foreground service gets `fetch.txt` ("url[|url...] name [sig-url key-asset]" lines) and `run.sh` from Termux on `127.0.0.1:8899`,
 downloads the missing files (fastest mirror, resume, signature check with the keys in `app/src/main/assets`), runs `run.sh` with `sh`, and sends each output line to `127.0.0.1:9999`.

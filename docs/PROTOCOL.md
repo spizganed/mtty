@@ -1,6 +1,6 @@
 # agentd protocol
 
-The app connects to `ws://127.0.0.1:8765/?token=<token>`. The token is in `~/.config/purrminal/token`.
+The app connects to `ws://127.0.0.1:8765/?token=<token>`. The token is in `~/.config/meowtty/token`.
 A wrong token closes the socket with code 4001.
 
 Binary frames carry terminal bytes. From agentd: the output of `tmux attach`. To agentd: keys for that terminal.
@@ -35,7 +35,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
-| `project-trash` | `name` | Moves the folder to `~/.local/share/purrminal/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
+| `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
 
@@ -82,9 +82,9 @@ The status line limits change only when a reply comes back. `limits` comes from 
 
 ## Status line
 
-agentd starts each Claude Code window with `--settings ~/.config/purrminal/claude-settings.json` and `PURRMINAL_STATUS` in its environment.
-Claude Code also gets `--append-system-prompt-file ~/.config/purrminal/claude-prompt.md`. It tells the agent to show an image file with `![alt](path)`.
-That status line command saves the status JSON to `~/.cache/purrminal/status/<session>.<harness>.json`, then runs the user's own status line command.
+agentd starts each Claude Code window with `--settings ~/.config/meowtty/claude-settings.json` and `MEOWTTY_STATUS` in its environment.
+Claude Code also gets `--append-system-prompt-file ~/.config/meowtty/claude-prompt.md`. It tells the agent to show an image file with `![alt](path)`.
+That status line command saves the status JSON to `~/.cache/meowtty/status/<session>.<harness>.json`, then runs the user's own status line command.
 The status JSON gives the transcript path. A window from before agentd set this uses the newest transcript of its folder.
 
 ## Models
@@ -96,6 +96,6 @@ The status JSON gives the transcript path. A window from before agentd set this 
 ## Harnesses
 
 `local` lists the installed models: LFM3 1.7B (`lfm3`, port 8081, CPU on the fast cores) and LFM2.5 1.2B (`lfm2.5`, port 8082). `lfm2.5` runs on the Adreno GPU through OpenCL when agentd runs in Termux. The linux userland has no GPU access, so it runs on the CPU there. Each runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone. The first install builds llama.cpp, installs pi and downloads the model (0.7 to 1 GB). pi writes no Claude transcript: agentd reads the pi session files for the chat view.
-`claude`, `opencodeGO`, `local` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
-agentd uses its own tmux server: `tmux -L purrminal attach` opens the same sessions in a shell.
+`claude`, `opencodeGO`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
+agentd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
 A window starts clean, as a new Termux session does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.

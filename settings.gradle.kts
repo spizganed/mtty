@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Purrminal"
+rootProject.name = "MeowTTY"
 include(":app")

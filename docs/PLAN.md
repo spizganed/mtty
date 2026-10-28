@@ -12,7 +12,7 @@
   - Was: our own Termux build (never: the user does not want our own package builds). Was: Termux's bootstrap as the core. Is: a normal distro under proot.
 - Optional extras:
   - Termux userland: the official Termux bootstrap under proot, with `/data/data/com.termux/files` bound to the app folder. It gives the Termux packages.
-  - Termux host: agentd runs in the real Termux app, at native speed. Purrminal is then only the GUI (the dev setup now).
+  - Termux host: agentd runs in the real Termux app, at native speed. MeowTTY is then only the GUI (the dev setup now).
 - `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
 - The UI talks to `agentd` over a loopback socket inside the app.
 - Android tools come from the app, not from Termux: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
@@ -130,7 +130,7 @@ Done:
 - **Terminal view:** the Termux `terminal-view`, fed by the agentd byte stream, with the keys row. Copy screen (`tmux capture-pane -p -J`) opens the text with normal selection.
 - **Chat box:** sends with bracketed paste. Slash command hints. Attach from the file picker (the file goes to `<project>/.attach/`, the box adds `@.attach/<name>`). The send button turns into Stop (Esc) while the agent works.
 - **Prompt card:** a Claude Code choice (permission, folder trust, question) as one button for each option.
-- **Image viewer:** all images of the chat; swipe and arrow buttons, Save (Pictures/Purrminal), Close.
+- **Image viewer:** all images of the chat; swipe and arrow buttons, Save (Pictures/MeowTTY), Close.
 - **Sheets for short pickers:** model, effort and permission mode; usage (5 h, 7 d, context); OpenCode Go key.
 - **Settings screen:** permission mode and bypass switch for new windows, the shell, model checkmarks, the Local AI models, Forget token.
 - **New session screen:** project (with create, clone from GitHub, trash), harness, model, effort.
@@ -138,7 +138,7 @@ Done:
 Planned:
 - **First start** (see above), **Guides** (see above).
 - **Files:** explorer for `~/`, the project and `/sdcard`. Viewer with syntax colours (Sora Editor), Markdown render, copy all, copy path, attach.
-- **Share to Purrminal:** share an image or text from any app into the current session.
+- **Share to MeowTTY:** share an image or text from any app into the current session.
 
 ## Projects
 
@@ -146,7 +146,7 @@ Planned:
 - agentd watches `~/projects`. A folder that an agent or a shell makes shows in the app at once.
 - The project list shows the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones one of the user's repos with `gh repo clone`.
-- Trash moves a folder to `~/.local/share/purrminal/trash`. Nothing is deleted.
+- Trash moves a folder to `~/.local/share/meowtty/trash`. Nothing is deleted.
 
 ## Sessions and hosts
 
@@ -156,7 +156,7 @@ Planned:
 - A host is a machine that runs `agentd`. The phone userland is the first host.
 - Planned: a remote host is a PC on Tailscale. The app opens an SSH tunnel to the `agentd` on that PC; the protocol is the same, so every screen works the same. linuxPC runs `agentd` with Node and tmux; windowsPC needs WSL.
 - Planned: a swipe on the terminal goes to the next session; a long press on a card renames it.
-- Claude Remote Control in the official Claude app is a separate path. Purrminal does not use its private protocol.
+- Claude Remote Control in the official Claude app is a separate path. MeowTTY does not use its private protocol.
 
 ## Keys bar
 

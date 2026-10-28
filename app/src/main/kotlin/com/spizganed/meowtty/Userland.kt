@@ -323,7 +323,15 @@ class Userland(private val context: Context) {
 
     private fun packagesScript(d: Distro) = when (d) {
         Distro.Arch -> "pacman -Syu --noconfirm --needed bash tmux nodejs git curl ca-certificates"
-        else -> "apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates"
+        // Debian and Ubuntu: skip docs, man pages, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
+        // /bin/sh is dash in both: scripts start 3 times faster than with bash.
+        else -> """
+            printf 'path-exclude /usr/share/doc/*\npath-exclude /usr/share/man/*\npath-exclude /usr/share/info/*\npath-exclude /usr/share/locale/*\npath-include /usr/share/locale/en*\npath-include /usr/share/locale/locale.alias\n' > /etc/dpkg/dpkg.cfg.d/01_nodoc
+            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates
+            rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
+            find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name locale.alias -exec rm -rf {} +
+            apt-get clean
+        """.trimIndent()
     }
 
     // agentd ----------------------------------------------------------------------------------------------------
