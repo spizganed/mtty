@@ -464,9 +464,10 @@ fun NewSessionScreen(
             if (harness != "shell") {
                 // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
                 val sources = when (harness) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
+                // The same id in two sources (Claude Haiku 5.5 is a Claude model and an OpenCode Go model) shows once, for the first source.
                 val picks = sources.flatMap { h ->
                     models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it }
-                }
+                }.distinctBy { it.second.id }
                 if (picks.isNotEmpty()) {
                     SectionTitle("Model")
                     val bySource = picks.groupBy { (h, m) -> sourceLabel(h, m) }
@@ -477,11 +478,14 @@ fun NewSessionScreen(
                             rows.forEach { (_, m) -> Chip(m.name, m.id == model) { model = m.id } }
                         }
                     }
-                    if (takesEffort(model)) {
-                        SectionTitle("Effort")
+                    // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants.
+                    val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
+                    val levels = effortsFor(owner, model, models)
+                    if (levels.isNotEmpty()) {
+                        SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode") "Reasoning" else "Effort")
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Chip("Default", effort == null) { effort = null }
-                            models[picks.firstOrNull { it.second.id == model }?.first ?: sources.first()]?.efforts.orEmpty().forEach { e -> Chip(e, e == effort) { effort = e } }
+                            levels.forEach { e -> Chip(e, e == effort) { effort = e } }
                         }
                     }
                 }
@@ -492,7 +496,9 @@ fun NewSessionScreen(
             {
                 launch.saveLast(project, harness, model, effort)
                 val real = realHarness(harness, model, models)
-                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to effort, *launch.fields()))
+                // A level kept from another harness is not valid here: agentd would refuse it.
+                val level = effort?.takeIf { it in effortsFor(real, model, models) }
+                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields()))
             },
             Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
             enabled = project != null,
@@ -567,4 +573,11 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
             dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
+private fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (harness) {
+    "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
+    "pi", "opencode" -> models[harness]?.efforts.orEmpty()
+    else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
 }

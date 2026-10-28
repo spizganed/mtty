@@ -116,9 +116,9 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
     if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
     return shell;
   }
-  if (harness === 'opencode') return opencodeCommand(model);
+  if (harness === 'opencode') return opencodeCommand(model, effort);
   if (harness === 'local' && model) return localCommand(model);
-  if (harness === 'pi' && model) return piCommand(model);
+  if (harness === 'pi' && model) return piCommand(model, effort);
   if (!isClaude(harness)) return cmd;
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   const sandbox = process.getuid?.() === 0 && (mode === 'bypassPermissions' || bypass) ? 'IS_SANDBOX=1 ' : '';
@@ -593,16 +593,29 @@ if ! command -v opencode >/dev/null; then
 fi
 C="$HOME/.config/meowtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
-if [ -n "$OPENCODE_MODEL" ]; then
-  printf '{"$schema":"https://opencode.ai/config.json","model":"%s"}\\n' "$OPENCODE_MODEL" > "$C/opencode-run.json"
-  export OPENCODE_CONFIG="$C/opencode-run.json"
-fi
 exec opencode
 `;
 
-function opencodeCommand(model) {
+// The reasoning levels of OpenCode ("variants"): `reasoningEffort` in the model options, or a thinking budget for Claude models.
+const OC_EFFORTS = ['low', 'medium', 'high'];
+const OC_BUDGET = { low: 2000, medium: 8000, high: 16000 };
+
+// agentd writes the OpenCode config of the window: the model, and the effort as the model options.
+function opencodeCommand(model, effort) {
   if (model && !/^[\w./-]{1,80}$/.test(model)) throw new Error('bad model name');
-  return `${model ? `OPENCODE_MODEL=${model} ` : ''}sh ${join(CONF, 'opencode.sh')}`;
+  if (effort && !OC_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  if (!model) return `sh ${join(CONF, 'opencode.sh')}`;
+  const config = { $schema: 'https://opencode.ai/config.json', model };
+  if (effort) {
+    const [provider, ...rest] = model.split('/');
+    const id = rest.join('/');
+    const options = id.startsWith('claude-') ? { thinking: { type: 'enabled', budgetTokens: OC_BUDGET[effort] } } : { reasoningEffort: effort };
+    config.provider = { [provider]: { models: { [id]: { options } } } };
+  }
+  const file = join(CONF, 'opencode-run.json');
+  mkdirSync(CONF, { recursive: true });
+  writeFileSync(file, JSON.stringify(config) + '\n');
+  return `OPENCODE_CONFIG=${file} sh ${join(CONF, 'opencode.sh')}`;
 }
 
 // The local harness: llama.cpp serves one model on its own port and pi runs against it.
@@ -883,9 +896,13 @@ function piModels() {
 }
 
 // The window command of the pi harness. [model] is "provider/model".
-function piCommand(model) {
+// pi thinking levels. The level applies to models that can reason; pi ignores it for the others.
+const PI_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+
+function piCommand(model, effort) {
   if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
-  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB}${model ? ` --model ${model}` : ''} --session-dir "$MEOWTTY_STATUS.pi"`;
+  if (effort && !PI_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
@@ -960,13 +977,13 @@ async function orModels() {
 async function modelList(harness) {
   if (harness === 'opencode') {
     const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
-    return { list, efforts: [], ready: goReady(), info: OPENCODE_INFO };
+    return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
   }
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
   if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
   if (harness === 'pi') {
     const list = piInstalled() ? await piModels() : [];
-    return { list, efforts: [], ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
+    return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
   }
   if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: [], ready: readyModels().length > 0 };
   if (isClaude(harness)) return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: true };
