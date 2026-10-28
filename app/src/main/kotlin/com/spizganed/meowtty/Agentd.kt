@@ -116,18 +116,18 @@ fun harnessLabel(id: String) = when (id) {
     "claude" -> "Claude Code"
     "opencode" -> "OpenCode"
     "opencodeGO" -> "Claude Code · OpenCode Go"
-    "pi" -> "Pi · cloud"
-    "local" -> "Pi · local LLM"
+    "pi" -> "Pi"
+    "local" -> "Pi · on this phone"
     "shell" -> "Shell"
     else -> id
 }
 
 /** One line under the harness chips: what the harness is and what it needs. */
 fun harnessHint(id: String) = when (id) {
-    "claude" -> "Anthropic's coding agent. Sign in with your Anthropic account."
+    "claude" -> "Anthropic's coding agent. Claude models need your Anthropic sign-in. OpenCode Go models need an OpenCode Go key."
     "opencode" -> "OpenCode with its own terminal screen. Free models need no account. Installs on the first start. No chat view yet."
     "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
-    "pi" -> "The pi agent with a provider you pick: OpenCode Go, DeepSeek, OpenRouter and more. Set a key in Settings."
+    "pi" -> "The pi agent. Use a cloud provider with a key (OpenCode Go, DeepSeek, OpenRouter and more) or a small model on this phone. Set them in Settings."
     "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""

@@ -527,8 +527,11 @@ const CONFIG_DIR = harness => {
 const MAX_HISTORY = 400; // items sent on a reset
 
 // Models: Claude Code aliases for `claude`, the OpenCode Go models on its Anthropic route for `opencodeGO`.
+// The aliases follow the newest model. The pinned versions stay on one model until the id changes.
 const CLAUDE_MODELS = [
   { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }, { id: 'fable', name: 'Fable' },
+  { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+  { id: 'claude-haiku-5-5', name: 'Haiku 5.5' }, { id: 'claude-fable-5-1', name: 'Fable 5.1' },
 ];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const GO_URL = 'https://opencode.ai/inference/go/anthropic';

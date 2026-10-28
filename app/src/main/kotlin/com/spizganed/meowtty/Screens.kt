@@ -360,10 +360,19 @@ fun NewSessionScreen(
     val harnesses by agentd.harness.collectAsState()
     val projects by agentd.projects.collectAsState()
     val models by agentd.models.collectAsState()
-    var project by remember { mutableStateOf<String?>(null) }
-    var harness by remember { mutableStateOf(harnesses.firstOrNull() ?: "claude") }
-    var model by remember { mutableStateOf<String?>(null) }
-    var effort by remember { mutableStateOf<String?>(null) }
+    // The screen opens with the choices of the last session.
+    var project by remember { mutableStateOf(launch.lastProject) }
+    // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
+    val chips = listOf("claude", "opencode", "pi", "shell").filter { c ->
+        when (c) {
+            "pi" -> listOf("pi", "local").any { models[it]?.list.orEmpty().isNotEmpty() }
+            else -> c in harnesses
+        }
+    }
+    var harness by remember { mutableStateOf(launch.lastHarness ?: "claude") }
+    LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
+    var model by remember { mutableStateOf(launch.lastModel) }
+    var effort by remember { mutableStateOf(launch.lastEffort) }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var trash by remember { mutableStateOf<Project?>(null) }
@@ -372,8 +381,10 @@ fun NewSessionScreen(
         agentd.send("projects")
         harnesses.forEach { agentd.send("models", "harness" to it) }
     }
-    // The newest project is the first choice.
-    LaunchedEffect(projects) { if (project == null || projects.none { it.path == project }) project = projects.firstOrNull()?.path }
+    // The last project stays picked while it exists. Else the newest project is the first choice.
+    LaunchedEffect(projects) {
+        if (projects.isNotEmpty() && (project == null || projects.none { it.path == project })) project = projects.first().path
+    }
 
     ScreenFrame("New session", onBack) {
         Column(Modifier.weight(1f).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
@@ -437,7 +448,7 @@ fun NewSessionScreen(
             Text(harnessHint(harness), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                harnesses.filter { (it != "local" && it != "pi") || models[it]?.list.orEmpty().isNotEmpty() }.forEach { h ->
+                chips.forEach { h ->
                     Chip(harnessLabel(h), h == harness) {
                         harness = h
                         model = null
@@ -446,18 +457,28 @@ fun NewSessionScreen(
                 }
             }
 
-            val list = models[harness]?.list.orEmpty().filter { it.usable && it.id !in hidden[harness].orEmpty() }
-            if (list.isNotEmpty()) {
-                SectionTitle("Model")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Default", model == null) { model = null }
-                    list.forEach { m -> Chip(m.name, m.id == model) { model = m.id } }
+            if (harness != "shell") {
+                // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
+                val sources = when (harness) { "claude" -> listOf("claude", "opencodeGO"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
+                val picks = sources.flatMap { h ->
+                    models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it }
                 }
-                if (takesEffort(model)) {
-                    SectionTitle("Effort")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip("Default", effort == null) { effort = null }
-                        models[harness]?.efforts.orEmpty().forEach { e -> Chip(e, e == effort) { effort = e } }
+                if (picks.isNotEmpty()) {
+                    SectionTitle("Model")
+                    val bySource = picks.groupBy { (h, m) -> sourceLabel(h, m) }
+                    bySource.entries.forEachIndexed { i, (label, rows) ->
+                        if (bySource.size > 1) Text(label, Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (i == 0) Chip("Default", model == null) { model = null }
+                            rows.forEach { (_, m) -> Chip(m.name, m.id == model) { model = m.id } }
+                        }
+                    }
+                    if (takesEffort(model)) {
+                        SectionTitle("Effort")
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Chip("Default", effort == null) { effort = null }
+                            models[picks.first { it.second.id == model }.first]?.efforts.orEmpty().forEach { e -> Chip(e, e == effort) { effort = e } }
+                        }
                     }
                 }
             }
@@ -465,7 +486,9 @@ fun NewSessionScreen(
         }
         Button(
             {
-                onStart(arrayOf("cwd" to project, "harness" to harness, "model" to model, "effort" to effort, *launch.fields()))
+                launch.saveLast(project, harness, model, effort)
+                val real = realHarness(harness, model, models)
+                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to effort, *launch.fields()))
             },
             Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
             enabled = project != null,
@@ -488,4 +511,19 @@ fun NewSessionScreen(
             dismissButton = { TextButton({ trash = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** The group caption of a model in the New session list: where the model runs. */
+private fun sourceLabel(harness: String, m: Model) = when (harness) {
+    "claude" -> "Claude"
+    "opencodeGO" -> "OpenCode Go"
+    "pi" -> "Cloud providers"
+    "local" -> "On this phone"
+    else -> m.group.ifEmpty { harnessLabel(harness) }
+}
+
+/** The harness that agentd starts: the chip names the agent, the model says which source runs it. */
+private fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
+    val sources = when (chip) { "claude" -> listOf("claude", "opencodeGO"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
+    return sources.firstOrNull { h -> models[h]?.list.orEmpty().any { it.id == model } } ?: chip
 }

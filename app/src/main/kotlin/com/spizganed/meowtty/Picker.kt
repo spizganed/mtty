@@ -266,6 +266,16 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keyboard suggests and corrects words in the terminal. Off by default: the keyboard then sends each key at once. */
     val suggestions = MutableStateFlow(prefs.getBoolean(SUGGESTIONS, false))
 
+    /** The choices of the last session started: the New session screen opens with them. Null: no choice yet. */
+    val lastProject: String? get() = prefs.getString(LAST_PROJECT, null)
+    val lastHarness: String? get() = prefs.getString(LAST_HARNESS, null)
+    val lastModel: String? get() = prefs.getString(LAST_MODEL, null)
+    val lastEffort: String? get() = prefs.getString(LAST_EFFORT, null)
+
+    fun saveLast(project: String?, harness: String, model: String?, effort: String?) {
+        prefs.edit().putString(LAST_PROJECT, project).putString(LAST_HARNESS, harness).putString(LAST_MODEL, model).putString(LAST_EFFORT, effort).apply()
+    }
+
     fun setSuggestions(on: Boolean) {
         suggestions.value = on
         prefs.edit().putBoolean(SUGGESTIONS, on).apply()
@@ -294,6 +304,10 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val BYPASS = "launch.bypass"
         const val SHELL = "launch.shell"
         const val SUGGESTIONS = "term.suggestions"
+        const val LAST_PROJECT = "last.project"
+        const val LAST_HARNESS = "last.harness"
+        const val LAST_MODEL = "last.model"
+        const val LAST_EFFORT = "last.effort"
     }
 }
 
