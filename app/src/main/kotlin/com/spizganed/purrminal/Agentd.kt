@@ -76,16 +76,14 @@ data class Usage(
     val effort: String?,
 )
 
-data class Model(val id: String, val name: String)
+/** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
+data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true)
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
-/** The optional Local AI download. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
-data class LocalAi(val state: String = "none", val line: String = "")
+/** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
+data class LocalAi(val name: String, val size: String, val gpu: Boolean, val state: String, val line: String = "")
 
-data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean)
-
-/** A skill of one harness. [on] is false when the harness settings switch it off. */
-data class Skill(val name: String, val description: String, val on: Boolean)
+data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
 /** A slash command for the chat box hints. */
 data class Command(val name: String, val description: String)
@@ -95,6 +93,24 @@ sealed interface Pic {
     data object Loading : Pic
     data class Ready(val bitmap: ImageBitmap) : Pic
     data class Failed(val error: String) : Pic
+}
+
+/** The name the app shows for a harness. */
+fun harnessLabel(id: String) = when (id) {
+    "claude" -> "Claude Code"
+    "opencodeGO" -> "Claude Code · OpenCode Go"
+    "local" -> "Pi · local LLM"
+    "shell" -> "Shell"
+    else -> id
+}
+
+/** One line under the harness chips: what the harness is and what it needs. */
+fun harnessHint(id: String) = when (id) {
+    "claude" -> "Anthropic's coding agent. Sign in with your Anthropic account."
+    "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
+    "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings."
+    "shell" -> "A plain terminal in the Linux system."
+    else -> ""
 }
 
 /** One message from agentd that the UI shows once: a capture, an upload path or an error. */
@@ -131,12 +147,11 @@ class Agentd(private val url: String) {
     val commands = MutableStateFlow<List<Command>>(emptyList())
     /** The shells installed in the userland, for the shell setting. */
     val shells = MutableStateFlow<List<String>>(emptyList())
-    /** Skills by harness name. agentd sends a new list when a skill folder or setting changes. */
-    val skills = MutableStateFlow<Map<String, List<Skill>>>(emptyMap())
     /** Images by source. An entry exists once the UI asks for the image. */
     val images = mutableStateMapOf<String, Pic>()
 
-    val local = MutableStateFlow(LocalAi())
+    /** The Local AI models by id, in the order agentd sends them. */
+    val local = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
 
     /** Model lists by harness name. */
     val models = MutableStateFlow<Map<String, Models>>(emptyMap())
@@ -261,7 +276,9 @@ class Agentd(private val url: String) {
                 )
             }
             "local" -> {
-                local.value = LocalAi(m.getString("state"), m.optString("line"))
+                local.value += m.getString("model") to LocalAi(
+                    m.getString("name"), m.getString("size"), m.getBoolean("gpu"), m.getString("state"), m.optString("line"),
+                )
                 if (m.getString("state") == "ready") send("models", "harness" to "local")
             }
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
@@ -270,21 +287,16 @@ class Agentd(private val url: String) {
                 val list = m.getJSONArray("list")
                 val efforts = m.getJSONArray("efforts")
                 models.value += m.getString("harness") to Models(
-                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name")) } },
+                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true)) } },
                     (0 until efforts.length()).map { efforts.getString(it) },
                     m.getBoolean("ready"),
+                    m.optString("info"),
                 )
             }
             "commands" -> {
                 val list = m.getJSONArray("list")
                 commands.value = (0 until list.length()).map {
                     list.getJSONObject(it).let { o -> Command(o.getString("name"), o.optString("description")) }
-                }
-            }
-            "skills" -> {
-                val list = m.getJSONArray("list")
-                skills.value += m.getString("harness") to (0 until list.length()).map {
-                    list.getJSONObject(it).let { o -> Skill(o.getString("name"), o.optString("description"), o.getBoolean("on")) }
                 }
             }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))

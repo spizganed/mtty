@@ -114,7 +114,7 @@ fun ModelSheet(
                 return@Column
             }
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                models.list.filter { it.id !in hidden || selected(it, usage.modelId) }.forEach { m ->
+                models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }.forEach { m ->
                     val on = selected(m, usage.modelId)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))

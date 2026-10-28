@@ -132,7 +132,7 @@ Done:
 - **Prompt card:** a Claude Code choice (permission, folder trust, question) as one button for each option.
 - **Image viewer:** all images of the chat; swipe and arrow buttons, Save (Pictures/Purrminal), Close.
 - **Sheets for short pickers:** model, effort and permission mode; usage (5 h, 7 d, context); OpenCode Go key.
-- **Settings screen:** permission mode and bypass switch for new windows, the shell, the skills of each harness, model checkmarks, Forget token.
+- **Settings screen:** permission mode and bypass switch for new windows, the shell, model checkmarks, the Local AI models, Forget token.
 - **New session screen:** project (with create, clone from GitHub, trash), harness, model, effort.
 
 Planned:

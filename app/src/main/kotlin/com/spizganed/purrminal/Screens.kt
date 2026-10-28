@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -84,20 +85,17 @@ private fun SectionTitle(text: String) {
 }
 
 /**
- * Settings: new windows (permission mode, shell), the skills and the models of each harness, and the connection.
- * A skill switch writes the harness settings; Claude Code reads them for the next prompt.
+ * Settings: new windows (permission mode, shell), the models of each harness, the Local AI models, and the connection.
  */
 @Composable
 fun SettingsScreen(
     launch: LaunchPrefs,
     shells: List<String>,
-    skills: Map<String, List<Skill>>,
-    onSkill: (String, String, Boolean) -> Unit,
     models: Map<String, Models>,
     hidden: Map<String, Set<String>>,
     onToggle: (String, String) -> Unit,
-    local: LocalAi,
-    onLocalInstall: () -> Unit,
+    local: Map<String, LocalAi>,
+    onLocalInstall: (String) -> Unit,
     inApp: Boolean,
     onForget: () -> Unit,
     onInApp: (() -> Unit)?,
@@ -110,38 +108,29 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             ShellSettings(launch, shells)
 
-            skills.filterValues { it.isNotEmpty() }.forEach { (harness, list) ->
-                SectionTitle("Skills · $harness")
-                list.forEach { skill ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable { onSkill(harness, skill.name, !skill.on) }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(skill.name, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                skill.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Switch(skill.on, { onSkill(harness, skill.name, it) })
-                    }
-                }
-            }
-
             models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
-                SectionTitle("Models · $harness")
+                SectionTitle("Models · ${harnessLabel(harness)}")
+                if (m.info.isNotEmpty()) Text(m.info, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                m.list.forEach { model ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
-                        Column(Modifier.weight(1f)) {
-                            Text(model.name, color = MaterialTheme.colorScheme.onSurface)
-                            Text(model.id, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                m.list.groupBy { it.group }.forEach { (group, models) ->
+                    if (group.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("$group · ${models.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                    models.forEach { model ->
+                        val dim = if (model.usable) 1f else 0.5f
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
+                            Column(Modifier.weight(1f).alpha(dim)) {
+                                Text(model.name, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    listOf(model.id, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                                )
+                            }
                         }
                     }
                 }
@@ -167,29 +156,34 @@ fun SettingsScreen(
 /** True for a Claude model id or a Claude Code alias: only these take an effort level. */
 private fun takesEffort(model: String?) = model == null || model.startsWith("claude") || model in listOf("opus", "sonnet", "haiku", "fable")
 
-/** The optional Local AI download. Nothing is in the app: the button downloads about 1 GB and builds llama.cpp, once. */
+/** The optional Local AI models. Nothing is in the app: a button downloads the model and builds llama.cpp, once. */
 @Composable
-private fun LocalAiSettings(local: LocalAi, onInstall: () -> Unit) {
+private fun LocalAiSettings(local: Map<String, LocalAi>, onInstall: (String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Text(
-        "Runs the LFM3 model on this phone with the pi agent. No account, no network after the download. " +
-            "The download is about 1 GB and the build takes several minutes.",
+        "Runs a small model on this phone with the pi agent. No account, no network after the download. " +
+            "The first install builds llama.cpp, which takes several minutes.",
         color = muted, fontSize = 13.sp,
     )
-    Spacer(Modifier.height(8.dp))
-    when (local.state) {
-        "ready" -> Text("Installed. Pick the harness \"local\" in a new session.", color = MaterialTheme.colorScheme.onSurface)
-        "installing" -> {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Text(local.line, color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        else -> {
-            if (local.state == "failed") {
-                Text("The install failed: ${local.line}", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+    local.forEach { (id, m) ->
+        Spacer(Modifier.height(12.dp))
+        Text(m.name, color = MaterialTheme.colorScheme.onSurface)
+        if (m.gpu) Text("Uses the phone GPU when agentd runs in Termux.", color = muted, fontSize = 12.sp)
+        Spacer(Modifier.height(4.dp))
+        when (m.state) {
+            "ready" -> Text("Installed", color = muted)
+            "installing" -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
+                Text(m.line, color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(onInstall) { Text(if (local.state == "failed") "Try again" else "Install Local AI") }
+            else -> {
+                if (m.state == "failed") {
+                    Text("The install failed: ${m.line}", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
+                OutlinedButton({ onInstall(id) }) { Text(if (m.state == "failed") "Try again" else "Install (${m.size})") }
+            }
         }
     }
 }
@@ -283,9 +277,11 @@ fun NewSessionScreen(
             }
 
             SectionTitle("Harness")
+            Text(harnessHint(harness), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                harnesses.filter { it != "local" || models["local"]?.ready == true }.forEach { h ->
-                    Chip(h, h == harness) {
+                harnesses.filter { it != "local" || models["local"]?.list.orEmpty().isNotEmpty() }.forEach { h ->
+                    Chip(harnessLabel(h), h == harness) {
                         harness = h
                         model = null
                         effort = null
@@ -293,7 +289,7 @@ fun NewSessionScreen(
                 }
             }
 
-            val list = models[harness]?.list.orEmpty().filter { it.id !in hidden[harness].orEmpty() }
+            val list = models[harness]?.list.orEmpty().filter { it.usable && it.id !in hidden[harness].orEmpty() }
             if (list.isNotEmpty()) {
                 SectionTitle("Model")
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

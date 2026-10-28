@@ -479,7 +479,7 @@ private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?:
 
 @Composable
 private fun inline(text: String): AnnotatedString {
-    val codeBg = MaterialTheme.colorScheme.surfaceVariant
+    val code = MaterialTheme.colorScheme.primary
     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
     return remember(text) {
         buildAnnotatedString {
@@ -488,7 +488,7 @@ private fun inline(text: String): AnnotatedString {
                 append(text, at, m.range.first)
                 val g = m.groupValues
                 when {
-                    g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, fontSize = 13.sp)) { append(g[1]) }
+                    g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = 13.sp)) { append(g[1]) }
                     g[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(g[2]) }
                     g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[4], link)) { append(g[3]) }
                     g[7].isNotEmpty() -> withLink(LinkAnnotation.Url(g[7], link)) { append(g[7]) }

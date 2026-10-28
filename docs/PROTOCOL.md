@@ -24,14 +24,12 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
 | `shells` | | Replies `shells`: `list` of the installed shells |
-| `skills` | `harness` | Replies `skills` |
-| `skill` | `harness`, `name`, `on` | Sets `skillOverrides.<name>` to `off`, or removes it, in the harness settings.json. Every app gets the new `skills` |
 | `commands` | | Replies `commands`: the slash commands for the chat box hints |
 | `image` | `src` | Replies `image`. `src` is a transcript image (`tx:<id>`) or an image file, relative to the session folder |
 | `model` | `model` | Sends `/model <model>`. Claude Code also saves it as the default for new sessions |
 | `effort` | `level` | Sends `/effort <level>` |
-| `local-status` | | Replies `local` |
-| `local-install` | | Starts the Local AI download (llama.cpp, pi, the model). Replies `local`, then sends `local` on each output line |
+| `local-status` | | Replies one `local` for each model |
+| `local-install` | `model` | Starts the download of one Local AI model (llama.cpp, pi, the model). Replies `local`, then sends `local` on each output line |
 | `go-key` | `key` | Saves the OpenCode Go key in `~/.claude-go/settings.json`. Replies `models` for `opencodeGO` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
@@ -59,10 +57,10 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `limits` | `fiveHour`, `sevenDay`: `{ used_percentage, resets_at }`. Every 30 s while an app is connected, and at once on connect |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort }` from the status line JSON, or null |
-| `skills` | `harness`; `list`: `{ name, description, on }`, from `<config dir>/skills`. Sent again when a skill folder or the settings change |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
-| `models` | `harness`; `list`: `{ id, name }`; `efforts`; `ready`: false while the harness has no login |
+| `local` | `model`, `name`, `size`, `gpu`; `state`: `none`, `installing`, `ready` or `failed`; `line`: the last output line of the install |
+| `models` | `harness`; `list`: `{ id, name, group, note, usable }`; `efforts`; `ready`: false while the harness has no login; `info`: text for the top of the Settings list |
 | `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`: to every app |
 | `error` | `error`, `id` |
 
@@ -92,12 +90,12 @@ The status JSON gives the transcript path. A window from before agentd set this 
 ## Models
 
 `claude` lists the Claude Code aliases: opus, sonnet, haiku, fable.
-`opencodeGO` lists the OpenCode Go models on its Anthropic route, from `https://models.dev/api.json` (kept for 1 h).
+`opencodeGO` lists the whole OpenCode catalog from `https://models.dev/api.json` (kept for 1 h): the Go plan models and the free models. Each has a price note. `usable` is true for the models on the Anthropic route, the only route Claude Code speaks. The app shows only usable models in the model sheet and lists all in Settings, where each has a checkmark.
 `go-key` sets `ANTHROPIC_BASE_URL` to `https://opencode.ai/inference/go/anthropic`, the key as `ANTHROPIC_AUTH_TOKEN`, `qwen3.8-max` as the first model, and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`.
 
 ## Harnesses
 
-`local` lists LFM3 1.7B. It runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone (port 8081, CPU on the fast cores). The first start builds llama.cpp, installs pi and downloads about 1 GB. pi writes no Claude transcript: the chat view has nothing to show, use the terminal tab.
+`local` lists the installed models: LFM3 1.7B (`lfm3`, port 8081, CPU on the fast cores) and LFM2.5 1.2B (`lfm2.5`, port 8082). `lfm2.5` runs on the Adreno GPU through OpenCL when agentd runs in Termux. The linux userland has no GPU access, so it runs on the CPU there. Each runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone. The first install builds llama.cpp, installs pi and downloads the model (0.7 to 1 GB). pi writes no Claude transcript: agentd reads the pi session files for the chat view.
 `claude`, `opencodeGO`, `local` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
 agentd uses its own tmux server: `tmux -L purrminal attach` opens the same sessions in a shell.
 A window starts clean, as a new Termux session does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.

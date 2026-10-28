@@ -322,7 +322,6 @@ private fun Main(
     BackHandler(screen != Screen.Main) { screen = Screen.Main }
     val hidden by hiddenModels.map.collectAsState()
     val commands by agentd.commands.collectAsState()
-    val skills by agentd.skills.collectAsState()
     // A window with no transcript (the shell) has only the terminal.
     val terminal = terminalWanted || !chatAvailable
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -376,7 +375,6 @@ private fun Main(
                 agentd.send("shells")
                 agentd.harness.value.forEach { h ->
                     agentd.send("models", "harness" to h)
-                    agentd.send("skills", "harness" to h)
                 }
                 screen = Screen.Settings
                 scope.launch { drawer.close() }
@@ -502,13 +500,11 @@ private fun Main(
             Screen.Settings -> SettingsScreen(
                 launch,
                 shells,
-                order.mapNotNull { h -> skills[h]?.let { h to it } }.toMap(),
-                onSkill = { h, name, on -> agentd.send("skill", "harness" to h, "name" to name, "on" to on) },
                 order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
                 hidden,
                 hiddenModels::toggle,
                 local = agentd.local.collectAsState().value,
-                onLocalInstall = { agentd.send("local-install") },
+                onLocalInstall = { agentd.send("local-install", "model" to it) },
                 inApp = inApp,
                 onForget = onForget,
                 onInApp = onInApp,
