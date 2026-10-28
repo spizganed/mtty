@@ -79,6 +79,9 @@ data class Usage(
 data class Model(val id: String, val name: String)
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
+/** The optional Local AI download. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
+data class LocalAi(val state: String = "none", val line: String = "")
+
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean)
 
 /** A skill of one harness. [on] is false when the harness settings switch it off. */
@@ -115,7 +118,7 @@ class Agentd(private val url: String) {
     val sessions = MutableStateFlow<List<Session>>(emptyList())
     val projects = MutableStateFlow<List<Project>>(emptyList())
     val repos = MutableStateFlow<List<Repo>?>(null)
-    val harness = MutableStateFlow(listOf("claude", "opencodeGO", "shell"))
+    val harness = MutableStateFlow(listOf("claude", "opencodeGO", "local", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
@@ -132,6 +135,8 @@ class Agentd(private val url: String) {
     val skills = MutableStateFlow<Map<String, List<Skill>>>(emptyMap())
     /** Images by source. An entry exists once the UI asks for the image. */
     val images = mutableStateMapOf<String, Pic>()
+
+    val local = MutableStateFlow(LocalAi())
 
     /** Model lists by harness name. */
     val models = MutableStateFlow<Map<String, Models>>(emptyMap())
@@ -165,6 +170,7 @@ class Agentd(private val url: String) {
             override fun onOpen(webSocket: WebSocket, response: Response) = main.post {
                 connected.value = true
                 send("list")
+                send("local-status")
             }.let {}
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -253,6 +259,10 @@ class Agentd(private val url: String) {
                     u.text("modelId"),
                     u.text("effort"),
                 )
+            }
+            "local" -> {
+                local.value = LocalAi(m.getString("state"), m.optString("line"))
+                if (m.getString("state") == "ready") send("models", "harness" to "local")
             }
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "limits" -> limits.value = m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit)

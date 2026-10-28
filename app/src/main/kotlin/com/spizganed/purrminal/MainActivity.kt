@@ -507,6 +507,8 @@ private fun Main(
                 order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
                 hidden,
                 hiddenModels::toggle,
+                local = agentd.local.collectAsState().value,
+                onLocalInstall = { agentd.send("local-install") },
                 inApp = inApp,
                 onForget = onForget,
                 onInApp = onInApp,

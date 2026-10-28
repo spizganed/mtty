@@ -1,8 +1,8 @@
 // agentd: runs agent harnesses in tmux and serves them to the app over a loopback WebSocket.
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -31,9 +31,12 @@ for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.
 const SHELLS = ['bash', 'fish', 'zsh', 'dash', 'sh'];
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
+const PI_DIR = join(CONF, 'pi-agent'); // agent dir of the pi harness: its model config
+
 const HARNESS = {
   claude: 'claude',
   opencodeGO: 'CLAUDE_CONFIG_DIR=$HOME/.claude-go claude', // Claude Code on OpenCode Go models
+  local: `sh ${join(CONF, 'local-lfm.sh')} && PI_CODING_AGENT_DIR=${PI_DIR} node $HOME/.local/share/purrminal/pi/node_modules/@mariozechner/pi-coding-agent/dist/cli.js --provider local --model lfm3 --thinking off --session-dir "$PURRMINAL_STATUS.pi"`, // pi on LFM3, run on the phone
   shell: process.env.SHELL || 'bash',
   ...readJson(join(CONF, 'harness.json')),
 };
@@ -45,6 +48,7 @@ To show an image file to the user, put Markdown on its own line: ![short descrip
 The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
 `;
 
+const isPi = harness => /pi-coding-agent/.test(HARNESS[harness] || '');
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
 
 // Claude Code gets one more status line command: it saves the status JSON for agentd, then runs the user's own command.
@@ -94,6 +98,7 @@ function freshStatus(session, harness) {
   mkdirSync(STATUS, { recursive: true });
   const f = statusFile(session, harness);
   writeFileSync(f, '{}');
+  rmSync(`${f}.pi`, { recursive: true, force: true });
   return `PURRMINAL_STATUS=${f}`;
 }
 
@@ -370,6 +375,62 @@ function chatItems(line, images) {
   return items;
 }
 
+// Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: the app knows the Claude Code names.
+const PI_TOOLS = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', find: 'Glob', grep: 'Grep', ls: 'LS' };
+
+function piToolInput(name, a = {}) {
+  const short = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : v]));
+  if (name === 'read' || name === 'write') {
+    const { path, ...rest } = a;
+    return short({ file_path: path, ...rest });
+  }
+  return short(a);
+}
+
+function piItems(line) {
+  let e;
+  try { e = JSON.parse(line); } catch { return []; }
+  const m = e.type === 'message' ? e.message : null;
+  if (!m) return [];
+  const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content || []);
+  if (m.role === 'user') {
+    return blocks.filter(c => c.type === 'text' && c.text.trim()).map((c, i) => ({ id: `${e.id}.${i}`, kind: 'user', text: c.text }));
+  }
+  if (m.role === 'toolResult') {
+    const text = blocks.map(c => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
+    return [{ id: e.id, kind: 'result', tool: m.toolCallId, error: !!m.isError, text: cut(text), images: [] }];
+  }
+  if (m.role !== 'assistant') return [];
+  const items = [];
+  blocks.forEach((c, i) => {
+    if (c.type === 'text' && c.text.trim()) items.push({ id: `${e.id}.${i}`, kind: 'text', text: c.text });
+    else if (c.type === 'toolCall' && c.name === 'edit' && Array.isArray(c.arguments?.edits)) {
+      // One diff for each edit. The result belongs to the first one.
+      c.arguments.edits.forEach((x, k) => items.push({ id: k ? `${c.id}.${k}` : c.id, kind: 'tool', name: 'Edit',
+        input: { file_path: c.arguments.path, old_string: cut(x.oldText ?? ''), new_string: cut(x.newText ?? '') } }));
+    } else if (c.type === 'toolCall') {
+      items.push({ id: c.id, kind: 'tool', name: PI_TOOLS[c.name] || c.name, input: piToolInput(c.name, c.arguments) });
+    }
+  });
+  return items;
+}
+
+// pi keeps the session of a window in the folder given by --session-dir: the newest .jsonl below it.
+function newestPiSession(dir) {
+  let best = null;
+  const walk = (d, depth) => {
+    for (const f of safeList(d)) {
+      const path = join(d, f);
+      let st;
+      try { st = statSync(path); } catch { continue; }
+      if (st.isDirectory() && depth < 2) walk(path, depth + 1);
+      else if (f.endsWith('.jsonl') && (!best || st.mtimeMs > best.m)) best = { path, m: st.mtimeMs };
+    }
+  };
+  walk(dir, 0);
+  return best?.path || null;
+}
+
 // Without a status file (a session from before agentd set one), the newest transcript of the folder.
 function newestTranscript(cwd, configDir) {
   const dir = join(configDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -415,6 +476,116 @@ async function goModels() {
   return goCache.list || GO_MODELS;
 }
 
+// The local harness: llama.cpp serves LFM3 on this port (CPU on the fast cores: the slow cores, 8 threads and the Adreno GPU are slower for LFM3).
+// pi runs against it: its prompt is about 1,300 tokens. OpenCode sends 7,900 and Claude Code more, too much for a model of this size.
+// The script builds llama.cpp, installs pi and loads the model on the first start, then starts the server if it does not run.
+const LOCAL_PORT = 8081;
+const LOCAL_SCRIPT = `set -e
+D="$HOME/.local/share/purrminal/lfm3"
+mkdir -p "$D"
+BD="$D/llama.cpp/build/bin"
+BIN="$BD/llama"
+GGUF="$D/LFM3-1.7B-QAD-Q4_0.gguf"
+if [ ! -x "$BIN" ]; then
+  echo "First start: building llama.cpp. This takes several minutes."
+  case "$PREFIX" in
+    */com.termux/*) pkg install -y cmake clang make git ;;
+    *) if command -v apt-get >/dev/null; then apt-get -y install --no-install-recommends cmake g++ make git
+       else pacman -S --noconfirm --needed cmake gcc make git; fi ;;
+  esac
+  [ -d "$D/llama.cpp" ] || git clone --depth 1 https://github.com/ggml-org/llama.cpp "$D/llama.cpp"
+  cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+  cmake --build "$D/llama.cpp/build" --target llama-app -j 4
+fi
+if [ ! -d "$HOME/.local/share/purrminal/pi/node_modules/@mariozechner/pi-coding-agent" ]; then
+  echo "Installing pi."
+  case "$PREFIX" in
+    */com.termux/*) ;;
+    *)
+      # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
+      if [ ! -x "$D/node/bin/npm" ]; then
+        echo "Downloading Node.js."
+        NODE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -o 'node-v22[0-9.]*-linux-arm64.tar.gz' | head -1)
+        mkdir -p "$D/node"
+        curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE" | tar -xz -C "$D/node" --strip-components=1
+      fi
+      export PATH="$D/node/bin:$PATH" ;;
+  esac
+  mkdir -p "$HOME/.local/share/purrminal/pi"
+  npm install --prefix "$HOME/.local/share/purrminal/pi" @mariozechner/pi-coding-agent >"$D/npm.log" 2>&1 || {
+    echo "pi install failed: $(grep 'npm ERR!' "$D/npm.log" | grep -v 'ERR! *$' | head -3 | cut -c9- | tr '\\n' ' ')"
+    exit 1
+  }
+fi
+if [ ! -f "$GGUF" ]; then
+  echo "Downloading LFM3 (about 1 GB)."
+  curl -fL -C - -o "$GGUF.part" https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf
+  mv "$GGUF.part" "$GGUF"
+fi
+if ! curl -sf http://127.0.0.1:${LOCAL_PORT}/health >/dev/null; then
+  # The build's own libraries must come first: an older llama.cpp in the system library path crashes the server.
+  # Pin to the fast cores (clock at least 80% of the top clock) and leave one free: the slow cores halve the speed.
+  TOP=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq 2>/dev/null | sort -n | tail -1)
+  CORES=""; N=0
+  if [ -n "$TOP" ]; then
+    for c in /sys/devices/system/cpu/cpu[0-9]*; do
+      [ "$(cat $c/cpufreq/cpuinfo_max_freq 2>/dev/null || echo 0)" -ge $((TOP * 8 / 10)) ] && { CORES="$CORES,\${c##*cpu}"; N=$((N + 1)); }
+    done
+  fi
+  PIN=""; THREADS=4
+  if [ $N -gt 1 ] && command -v taskset >/dev/null; then PIN="taskset -c \${CORES#,}"; THREADS=$((N - 1)); fi
+  LD_LIBRARY_PATH="$BD" nohup $PIN "$BIN" serve -m "$GGUF" --alias lfm3 --jinja -c 32768 -t $THREADS -fa on --host 127.0.0.1 --port ${LOCAL_PORT} >"$D/server.log" 2>&1 &
+  for i in $(seq 120); do curl -sf http://127.0.0.1:${LOCAL_PORT}/health >/dev/null && break; sleep 1; done
+fi
+`;
+
+// The pi config of the local harness: one OpenAI-compatible provider, the llama.cpp server.
+function setupLocal() {
+  mkdirSync(PI_DIR, { recursive: true });
+  writeFileSync(join(CONF, 'local-lfm.sh'), LOCAL_SCRIPT);
+  writeFileSync(join(PI_DIR, 'models.json'), JSON.stringify({
+    $schema: 'https://pi.dev/schemas/models.schema.json',
+    providers: {
+      local: {
+        baseUrl: `http://127.0.0.1:${LOCAL_PORT}/v1`,
+        api: 'openai-completions',
+        apiKey: 'local',
+        models: [{ id: 'lfm3', name: 'LFM3 1.7B', contextWindow: 32768, maxTokens: 4096 }],
+      },
+    },
+  }, null, 2) + '\n');
+}
+setupLocal();
+
+// The optional Local AI download: llama.cpp, pi and the model. The app starts it from Settings and shows the last output line.
+const LOCAL_DIR = join(HOME, '.local', 'share', 'purrminal');
+const localReady = () => ['lfm3/llama.cpp/build/bin/llama', 'pi/node_modules/@mariozechner/pi-coding-agent', 'lfm3/LFM3-1.7B-QAD-Q4_0.gguf']
+  .every(f => existsSync(join(LOCAL_DIR, f)));
+let localInstall = null; // the running install: { line }
+
+const localStatus = () => (localInstall ? { state: 'installing', line: localInstall.line } : { state: localReady() ? 'ready' : 'none' });
+const tellLocal = msg => { for (const c of clients) c({ t: 'local', ...msg }); };
+
+function installLocal() {
+  if (localInstall) return;
+  localInstall = { line: 'Starting' };
+  const p = spawn('sh', [join(CONF, 'local-lfm.sh'), 'install'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const onData = d => {
+    // Progress bars use carriage returns: the last non-empty piece is the current line.
+    const line = d.toString().split(/[\r\n]+/).map(l => l.trim()).filter(Boolean).pop();
+    if (!line) return;
+    localInstall.line = line.slice(0, 160);
+    tellLocal(localStatus());
+  };
+  p.stdout.on('data', onData);
+  p.stderr.on('data', onData);
+  p.on('close', code => {
+    const line = localInstall.line;
+    localInstall = null;
+    tellLocal(code === 0 && localReady() ? { state: 'ready' } : { state: 'failed', line });
+  });
+}
+
 const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
 const goReady = () => !!readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN;
 
@@ -437,6 +608,7 @@ function saveGoKey(key) {
 
 async function modelList(harness) {
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady() };
+  if (harness === 'local') return { list: [{ id: 'lfm3', name: 'LFM3 1.7B (on this phone)' }], efforts: [], ready: localReady() };
   if (isClaude(harness)) return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: true };
   return { list: [], efforts: [], ready: true };
 }
@@ -452,7 +624,8 @@ function reader(send, images) {
   let key = '', file, offset = 0, rest = '', statusMtime = 0;
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   return function check(session, harness, cwd) {
-    if (!session || !isClaude(harness)) {
+    const pi = isPi(harness);
+    if (!session || !(pi || isClaude(harness))) {
       if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
       return;
     }
@@ -461,6 +634,7 @@ function reader(send, images) {
 
     let status = null;
     const sf = statusFile(session, harness);
+    if (pi) return follow(newestPiSession(`${sf}.pi`), piItems);
     try {
       const m = statSync(sf).mtimeMs;
       if (m !== statusMtime) { statusMtime = m; status = readJson(sf); }
@@ -477,22 +651,26 @@ function reader(send, images) {
       } });
     }
 
-    const want = statusTranscript !== undefined
+    return follow(statusTranscript !== undefined
       ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
-      : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness)));
+      : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images));
+  };
+
+  // Sends the new items of [want], or all of them after a change of file.
+  function follow(want, parse) {
     if (want !== file) {
       file = want; offset = 0; rest = '';
-      const items = file ? readNew() : [];
+      const items = file ? readNew(parse) : [];
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
       return;
     }
     if (!file) return;
-    const items = readNew();
+    const items = readNew(parse);
     if (items.length) send({ t: 'chat', items });
-  };
+  }
 
   // Reads the bytes after offset. A part line waits for the next check.
-  function readNew() {
+  function readNew(parse) {
     let size;
     try { size = statSync(file).size; } catch { return []; }
     if (size < offset) { offset = 0; rest = ''; }
@@ -503,7 +681,7 @@ function reader(send, images) {
     offset = size;
     const lines = (rest + buf.toString('utf8')).split('\n');
     rest = lines.pop();
-    return lines.flatMap(line => chatItems(line, images));
+    return lines.flatMap(parse);
   }
 }
 
@@ -828,6 +1006,8 @@ function serve(key, checkLimits) {
       },
       skills: m => reply({ t: 'skills', harness: m.harness, list: skills(m.harness) }),
       skill: m => setSkill(m.harness, m.name, !!m.on), // the folder watch sends the new list
+      'local-status': () => reply({ t: 'local', ...localStatus() }),
+      'local-install': () => { installLocal(); reply({ t: 'local', ...localStatus() }); },
       shells: async () => reply({ t: 'shells', list: await shells() }),
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),

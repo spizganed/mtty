@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -95,6 +96,8 @@ fun SettingsScreen(
     models: Map<String, Models>,
     hidden: Map<String, Set<String>>,
     onToggle: (String, String) -> Unit,
+    local: LocalAi,
+    onLocalInstall: () -> Unit,
     inApp: Boolean,
     onForget: () -> Unit,
     onInApp: (() -> Unit)?,
@@ -144,6 +147,9 @@ fun SettingsScreen(
                 }
             }
 
+            SectionTitle("Local AI")
+            LocalAiSettings(local, onLocalInstall)
+
             SectionTitle("Connection")
             Text(
                 if (inApp) "agentd runs in the app's Linux system. Developers can use agentd in Termux instead."
@@ -160,6 +166,33 @@ fun SettingsScreen(
 
 /** True for a Claude model id or a Claude Code alias: only these take an effort level. */
 private fun takesEffort(model: String?) = model == null || model.startsWith("claude") || model in listOf("opus", "sonnet", "haiku", "fable")
+
+/** The optional Local AI download. Nothing is in the app: the button downloads about 1 GB and builds llama.cpp, once. */
+@Composable
+private fun LocalAiSettings(local: LocalAi, onInstall: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(
+        "Runs the LFM3 model on this phone with the pi agent. No account, no network after the download. " +
+            "The download is about 1 GB and the build takes several minutes.",
+        color = muted, fontSize = 13.sp,
+    )
+    Spacer(Modifier.height(8.dp))
+    when (local.state) {
+        "ready" -> Text("Installed. Pick the harness \"local\" in a new session.", color = MaterialTheme.colorScheme.onSurface)
+        "installing" -> {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text(local.line, color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        else -> {
+            if (local.state == "failed") {
+                Text("The install failed: ${local.line}", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+            }
+            OutlinedButton(onInstall) { Text(if (local.state == "failed") "Try again" else "Install Local AI") }
+        }
+    }
+}
 
 /**
  * New session: the project folder, the harness, the model and the effort. "Start" makes the session.
@@ -251,7 +284,7 @@ fun NewSessionScreen(
 
             SectionTitle("Harness")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                harnesses.forEach { h ->
+                harnesses.filter { it != "local" || models["local"]?.ready == true }.forEach { h ->
                     Chip(h, h == harness) {
                         harness = h
                         model = null

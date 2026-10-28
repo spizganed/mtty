@@ -30,6 +30,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `image` | `src` | Replies `image`. `src` is a transcript image (`tx:<id>`) or an image file, relative to the session folder |
 | `model` | `model` | Sends `/model <model>`. Claude Code also saves it as the default for new sessions |
 | `effort` | `level` | Sends `/effort <level>` |
+| `local-status` | | Replies `local` |
+| `local-install` | | Starts the Local AI download (llama.cpp, pi, the model). Replies `local`, then sends `local` on each output line |
 | `go-key` | `key` | Saves the OpenCode Go key in `~/.claude-go/settings.json`. Replies `models` for `opencodeGO` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
@@ -95,6 +97,7 @@ The status JSON gives the transcript path. A window from before agentd set this 
 
 ## Harnesses
 
-`claude`, `opencodeGO` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
+`local` lists LFM3 1.7B. It runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone (port 8081, CPU on the fast cores). The first start builds llama.cpp, installs pi and downloads about 1 GB. pi writes no Claude transcript: the chat view has nothing to show, use the terminal tab.
+`claude`, `opencodeGO`, `local` and `shell` are the defaults. `~/.config/purrminal/harness.json` maps more names to commands.
 agentd uses its own tmux server: `tmux -L purrminal attach` opens the same sessions in a shell.
 A window starts clean, as a new Termux session does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.
