@@ -72,6 +72,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -375,7 +376,10 @@ private fun Main(
             }, onNew = {
                 screen = Screen.NewSession
                 scope.launch { drawer.close() }
-            }, onKill = { agentd.send("kill", "session" to it) }, onSettings = {
+            }, onKill = { agentd.send("kill", "session" to it) }, onFiles = {
+                screen = Screen.Files
+                scope.launch { drawer.close() }
+            }, onSettings = {
                 agentd.send("shells")
                 agentd.harness.value.forEach { h ->
                     agentd.send("models", "harness" to h)
@@ -522,6 +526,7 @@ private fun Main(
                 onBack = { screen = Screen.Main },
             )
             Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
+            Screen.Files -> FilesScreen(agentd, current?.path, onBack = { screen = Screen.Main })
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
                 // The Go plan models need the Go key before the first session: all of opencodeGO, and the Go plan models of opencode.
                 val f = fields.toMap()
@@ -781,6 +786,7 @@ private fun SessionDrawer(
     onPick: (String) -> Unit,
     onNew: () -> Unit,
     onKill: (String) -> Unit,
+    onFiles: () -> Unit,
     onSettings: () -> Unit,
 ) {
     ModalDrawerSheet(drawerContainerColor = Color.Black) {
@@ -819,6 +825,15 @@ private fun SessionDrawer(
                     Icon(Icons.Rounded.Add, "New session", tint = MaterialTheme.colorScheme.primary)
                 }
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onFiles).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(16.dp))
+            Text("Files", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         }
         Row(
             Modifier.fillMaxWidth().padding(12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))

@@ -217,7 +217,7 @@ private fun Reply(text: String) {
 }
 
 @Composable
-private fun CopyButton(text: String, label: String) {
+internal fun CopyButton(text: String, label: String) {
     val view = LocalView.current
     IconButton({
         view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))

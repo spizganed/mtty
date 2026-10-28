@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
-enum class Screen { Main, Settings, NewSession, About }
+enum class Screen { Main, Settings, NewSession, About, Files }
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit) {
@@ -71,7 +71,7 @@ private fun ScreenBar(title: String, onBack: () -> Unit) {
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
-private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         ScreenBar(title, onBack)
         content()

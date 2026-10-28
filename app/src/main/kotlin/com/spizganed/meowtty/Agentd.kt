@@ -38,6 +38,15 @@ data class Prompt(val question: String, val detail: String, val options: List<St
 /** [branch] is null when the folder is not a git repo. */
 data class Project(val name: String, val path: String, val branch: String?, val changed: Int)
 
+/** One row of a folder listing in the Files screen. */
+data class FileEntry(val name: String, val dir: Boolean, val size: Long)
+
+/** A folder as agentd lists it. [parent] is null at the root. */
+data class DirListing(val path: String, val parent: String?, val entries: List<FileEntry>)
+
+/** A text file for the viewer. [text] is empty for a binary file; [truncated] means agentd cut it at 256 KB. */
+data class FileView(val path: String, val size: Long, val binary: Boolean, val truncated: Boolean, val text: String)
+
 data class Repo(val name: String, val private: Boolean, val description: String)
 
 /** One entry of the chat view, from the Claude Code transcript (the Reader in docs/PLAN.md). */
@@ -145,6 +154,8 @@ class Agentd(private val url: String) {
     val sessions = MutableStateFlow<List<Session>>(emptyList())
     val projects = MutableStateFlow<List<Project>>(emptyList())
     val repos = MutableStateFlow<List<Repo>?>(null)
+    val dir = MutableStateFlow<DirListing?>(null)
+    val file = MutableStateFlow<FileView?>(null)
     val harness = MutableStateFlow(listOf("claude", "opencode", "opencodeGO", "local", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
@@ -263,6 +274,19 @@ class Agentd(private val url: String) {
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0)
                 }
             }
+            "dir" -> {
+                val list = m.getJSONArray("entries")
+                dir.value = DirListing(
+                    m.getString("path"), m.optString("parent").ifEmpty { null },
+                    (0 until list.length()).map {
+                        val o = list.getJSONObject(it)
+                        FileEntry(o.getString("name"), o.getBoolean("dir"), o.getLong("size"))
+                    },
+                )
+            }
+            "file" -> file.value = FileView(
+                m.getString("path"), m.getLong("size"), m.getBoolean("binary"), m.optBoolean("truncated"), m.getString("text"),
+            )
             "repos" -> {
                 val list = m.getJSONArray("list")
                 repos.value = (0 until list.length()).map {

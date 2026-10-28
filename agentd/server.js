@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
@@ -20,6 +20,32 @@ const SOCK = 'meowtty'; // own tmux server: `tmux -L meowtty attach` from a shel
 const MAX_UPLOAD = 20 * 1024 * 1024;
 const PROJECTS = join(HOME, 'projects');
 const TRASH = join(HOME, '.local', 'share', 'meowtty', 'trash');
+
+const MAX_FILE = 256 * 1024; // the Files viewer shows up to this much text
+
+// Files screen: a folder listing (folders first) and a text file. A path starts at HOME unless it is absolute.
+function listDir(path) {
+  const dir = resolve(HOME, path || '.');
+  const entries = readdirSync(dir, { withFileTypes: true }).map(e => {
+    let size = 0;
+    try { size = statSync(join(dir, e.name)).size; } catch {} // a dangling link has no size
+    return { name: e.name, dir: e.isDirectory() || (e.isSymbolicLink() && isDir(join(dir, e.name))), size };
+  });
+  entries.sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
+  return { path: dir, parent: dir === '/' ? null : dirname(dir), entries };
+}
+
+function isDir(p) { try { return statSync(p).isDirectory(); } catch { return false; } }
+
+function readTextFile(path) {
+  const file = resolve(HOME, path);
+  const size = statSync(file).size;
+  const fd = openSync(file, 'r');
+  const buf = Buffer.alloc(Math.min(size, MAX_FILE));
+  try { readSync(fd, buf, 0, buf.length, 0); } finally { closeSync(fd); }
+  if (buf.includes(0)) return { path: file, size, binary: true, text: '' };
+  return { path: file, size, binary: false, truncated: size > MAX_FILE, text: buf.toString('utf8') };
+}
 const STATUS = join(HOME, '.cache', 'meowtty', 'status'); // status line JSON of each Claude Code window
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
@@ -585,12 +611,12 @@ const LOCAL_MODELS = {
     url: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-Q4_0.gguf',
   },
   'granite4.2-3b': {
-    name: 'Granite 4.2 3B', port: 8086, gpu: false, size: '2.1 GB', sampling: '--temp 1.0 --top-p 0.95',
+    name: 'Granite 4.2 3B', port: 8086, gpu: false, size: '2.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
     file: 'granite-4.2-3b-Q4_0.gguf',
     url: 'https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_0.gguf',
   },
   'granite4.2-8b': {
-    name: 'Granite 4.2 8B (slow)', port: 8087, gpu: false, size: '5.1 GB', sampling: '--temp 1.0 --top-p 0.95',
+    name: 'Granite 4.2 8B (slow)', port: 8087, gpu: false, size: '5.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
     file: 'granite-4.2-8b-Q4_0.gguf',
     url: 'https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF/resolve/main/granite-4.2-8b-Q4_0.gguf',
   },
@@ -598,6 +624,19 @@ const LOCAL_MODELS = {
     name: 'Qwen3.5 4B', port: 8084, gpu: false, size: '2.6 GB',
     file: 'Qwen3.5-4B-Q4_0.gguf',
     url: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_0.gguf',
+  },
+  // Uncensored Qwen3.5 (HauhauCS, refusals removed; the card claims no capability loss, with no numbers). Qwen3.5 mixes linear and full attention layers: its KV cache is small, so a 64K window is cheap. Thinking is off. NOT tested on the phone: speed and memory at 64K.
+  'qwen3.5-2b-unc': {
+    name: 'Qwen3.5 2B uncensored', port: 8088, gpu: false, size: '1.3 GB', ctx: 65536,
+    sampling: '--temp 0.7 --top-p 0.8 --top-k 20 --chat-template-kwargs {"enable_thinking":false}',
+    file: 'Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
+    url: 'https://huggingface.co/HauhauCS/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
+  },
+  'qwen3.5-4b-unc': {
+    name: 'Qwen3.5 4B uncensored', port: 8089, gpu: false, size: '2.7 GB', ctx: 65536,
+    sampling: '--temp 0.7 --top-p 0.8 --top-k 20 --chat-template-kwargs {"enable_thinking":false}',
+    file: 'Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
+    url: 'https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
   },
   'gemma4-e2b': {
     name: 'Gemma 4 E2B', port: 8085, gpu: false, size: '3.3 GB',
@@ -614,8 +653,8 @@ D="$HOME/.local/share/meowtty/lfm3"
 mkdir -p "$D"
 ONLYPI=0
 case "$1" in
-  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; GPU=0; SIZE=""; SAMPLING="" ;;
-${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; GPU=${m.gpu ? 1 : 0}; SIZE="${m.size}"; SAMPLING="${m.sampling || ''}" ;;`).join('\n')}
+  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; GPU=0; SIZE=""; CTX=32768; SAMPLING="" ;;
+${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; GPU=${m.gpu ? 1 : 0}; SIZE="${m.size}"; CTX=${m.ctx || 32768}; SAMPLING="${(m.sampling || '').replace(/"/g, '\\"')}" ;;`).join('\n')}
   *) echo "unknown model: $1"; exit 1 ;;
 esac
 BD="$D/llama.cpp/build/bin"
@@ -680,7 +719,7 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
   fi
   PIN=""; THREADS=4
   if [ $N -gt 1 ] && command -v taskset >/dev/null; then PIN="taskset -c \${CORES#,}"; THREADS=$N; fi
-  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c 32768 -t $THREADS -fa on --metrics $SAMPLING $GPUARGS --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
+  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c $CTX -t $THREADS -fa on --metrics $SAMPLING $GPUARGS --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
   for i in $(seq 120); do curl -sf http://127.0.0.1:$PORT/health >/dev/null && break; sleep 1; done
 fi
 `;
@@ -709,7 +748,7 @@ function setupLocal() {
       baseUrl: `http://127.0.0.1:${m.port}/v1`,
       api: 'openai-completions',
       apiKey: 'local',
-      models: [{ id, name: m.name, contextWindow: 32768, maxTokens: 4096 }],
+      models: [{ id, name: m.name, contextWindow: m.ctx || 32768, maxTokens: 4096 }],
     }])),
   }, null, 2) + '\n');
 }
@@ -1209,6 +1248,8 @@ function serve(key, checkLimits) {
         mkdirSync(path);
         await run('git', ['init', '-q', '-b', 'main', path]);
       },
+      ls: m => reply({ t: 'dir', ...listDir(m.path) }),
+      cat: m => reply({ t: 'file', ...readTextFile(m.path) }),
       'project-trash': m => {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });

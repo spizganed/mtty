@@ -35,6 +35,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
+| `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
+| `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
@@ -51,6 +53,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `detached` | `session` |
 | `killed` | `session` |
 | `projects` | `list`: `{ name, path, git, modified }` |
+| `dir` | `path` (absolute), `parent` (null at `/`), `entries`: `{ name, dir, size }`, folders first |
+| `file` | `path`, `size`, `binary`; `truncated` and `text` (empty for a binary file) |
 | `trashed` | `name`, `to` |
 | `repos` | `list`: `{ nameWithOwner, isPrivate, description, updatedAt }` |
 | `cloned` | `name` |
