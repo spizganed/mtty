@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -64,6 +64,7 @@ const PI_DIR = join(CONF, 'pi-agent'); // agent dir of the pi harness: its model
 const HARNESS = {
   claude: 'claude',
   opencodeGO: 'CLAUDE_CONFIG_DIR=$HOME/.claude-go claude', // Claude Code on OpenCode Go models
+  openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: process.env.SHELL || 'bash',
   ...readJson(join(CONF, 'harness.json')),
 };
@@ -85,7 +86,7 @@ The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP 
 ${ENV_NOTES}`;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'pi', 'local'];
+const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'openrouter', 'pi', 'local'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -199,6 +200,13 @@ const indent = line => line.search(/\S/);
  * The options are the lines at one indent around the "❯" line, above a foot line such as "Esc to cancel".
  * Returns { question, detail, options, selected } or null.
  */
+/** Joins the lines that the screen width cut: a line near the longest length goes on in the next one. */
+function joinWrapped(list, width) {
+  const out = [];
+  list.forEach((l, i) => (i && list[i - 1].length >= width - 14 ? (out[out.length - 1] += ' ' + l) : out.push(l)));
+  return out;
+}
+
 function parsePrompt(text) {
   const lines = text.split('\n').map(l => l.trimEnd());
   let foot = -1;
@@ -245,10 +253,7 @@ function parsePrompt(text) {
     if (l && !/^╌{8,}/.test(l) && !ART.test(l)) above.unshift(l);
   }
   if (!options.length) return null;
-  // Join the lines that the screen width cut: a line near the longest length goes on in the next one.
-  const width = Math.max(0, ...lines.map(l => l.length));
-  const para = [];
-  above.forEach((l, i) => (i && above[i - 1].length >= width - 14 ? (para[para.length - 1] += ' ' + l) : para.push(l)));
+  const para = joinWrapped(above, Math.max(0, ...lines.map(l => l.length)));
   const q = para.findLastIndex(l => /[?:]$/.test(l) || /^(Choose|Select|Pick)\b/.test(l));
   const question = q >= 0 ? para.splice(q, 1)[0] : '';
   return { question, detail: para.slice(-6).join('\n'), options, selected };
@@ -257,12 +262,13 @@ function parsePrompt(text) {
 /** A screen that waits for Enter ("Press Enter to continue"): the text above it, and one Continue button. */
 function continuePrompt(lines, c) {
   const own = lines[c].replace(/\s*Press Enter to continue.*$/i, '').trim();
-  const text = [];
-  for (let i = c - 1; i >= 0 && text.length < 12; i--) {
+  const raw = [];
+  for (let i = c - 1; i >= 0 && raw.length < 24; i--) {
     const l = lines[i].trim();
     if (ART.test(l)) break;
-    if (l) text.unshift(l);
+    if (l) raw.unshift(l);
   }
+  const text = joinWrapped(raw, Math.max(0, ...lines.map(l => l.length)));
   const head = own ? -1 : text.findIndex(l => /:$/.test(l));
   const question = own || (head >= 0 ? text[head] : '');
   const detail = (head >= 0 ? text.slice(head + 1) : text).join('\n');
@@ -312,7 +318,8 @@ async function sessions() {
   return Promise.all(out.trim().split('\n').filter(Boolean).map(async line => {
     const [name, path, window, title, attached] = line.split('\t');
     const text = await screen(name);
-    return { name, path, window, title, ...screenState(text), login: await loginState(name, text), attached: attached !== '0' };
+    // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
+    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...screenState(text), login: await loginState(name, text), attached: attached !== '0' };
   }));
 }
 
@@ -901,12 +908,52 @@ function saveGoKey(key) {
   writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
 }
 
+// OpenRouter: Claude Code talks to its Anthropic-compatible API. One key serves this and the pi provider `openrouter`.
+const OR_URL = 'https://openrouter.ai/api';
+const orSettingsPath = () => join(CONFIG_DIR('openrouter'), 'settings.json');
+const orReady = () => !!readJson(orSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN;
+
+function saveOrKey(key) {
+  if (key && !/^\S{10,300}$/.test(key)) throw new Error('The key has no spaces and 10 to 300 characters');
+  mkdirSync(CONFIG_DIR('openrouter'), { recursive: true });
+  const settings = readJson(orSettingsPath());
+  if (key) {
+    settings.env = {
+      ...settings.env,
+      ANTHROPIC_BASE_URL: OR_URL,
+      ANTHROPIC_AUTH_TOKEN: key,
+      ANTHROPIC_API_KEY: '', // OpenRouter asks for an empty API key next to the token
+      CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1', // other models refuse the Claude beta options
+    };
+  } else delete settings.env;
+  writeFileSync(orSettingsPath(), JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+  savePiKey('openrouter', key);
+}
+
+// The free models that can call tools, biggest context first. Claude Code needs tool calls. Cached for an hour.
+let orCache = { at: 0, list: [] };
+async function orModels() {
+  if (Date.now() - orCache.at < 3600e3 && orCache.list.length) return orCache.list;
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(15000) });
+    const data = (await res.json()).data || [];
+    const list = data
+      .filter(m => (m.supported_parameters || []).includes('tools') && Number(m.pricing?.prompt) === 0 && Number(m.pricing?.completion) === 0)
+      .sort((a, b) => (b.context_length || 0) - (a.context_length || 0))
+      .slice(0, 40)
+      .map(m => ({ id: m.id, name: m.name.replace(/\s*\(free\)$/i, ''), group: 'Free', note: m.context_length ? `${Math.round(m.context_length / 1000)}K context` : '', usable: true }));
+    orCache = { at: Date.now(), list };
+  } catch {}
+  return orCache.list;
+}
+
 async function modelList(harness) {
   if (harness === 'opencode') {
     const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
     return { list, efforts: [], ready: goReady(), info: OPENCODE_INFO };
   }
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
+  if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
   if (harness === 'pi') {
     const list = piInstalled() ? await piModels() : [];
     return { list, efforts: [], ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
@@ -1283,6 +1330,11 @@ function serve(key, checkLimits) {
       effort: m => {
         if (!EFFORTS.includes(m.level)) throw new Error(`unknown effort: ${m.level}`);
         return send(m.session || session, `/effort ${m.level}`);
+      },
+      'openrouter-key': async m => {
+        saveOrKey(m.key || '');
+        reply({ t: 'models', harness: 'openrouter', ...(await modelList('openrouter')) });
+        tellPi();
       },
       'go-key': async m => {
         saveGoKey(m.key);

@@ -362,7 +362,7 @@ fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
     ) {
         if (prompt.detail.isNotBlank()) {
             Text(
-                prompt.detail, Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
+                prompt.detail, Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
             )
             Spacer(Modifier.height(6.dp))

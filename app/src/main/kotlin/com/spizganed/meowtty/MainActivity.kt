@@ -518,6 +518,7 @@ private fun Main(
                 pi = agentd.pi.collectAsState().value,
                 onPiInstall = { agentd.send("pi-install") },
                 onPiKey = { provider, key -> agentd.send("pi-key", "provider" to provider, "key" to key) },
+                onOpenRouterKey = { agentd.send("openrouter-key", "key" to it) },
                 localStats = agentd.localStats.collectAsState().value,
                 onPollLocalStats = { agentd.send("local-stats") },
                 onAbout = { screen = Screen.About },

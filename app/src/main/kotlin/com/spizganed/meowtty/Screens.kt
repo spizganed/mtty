@@ -126,6 +126,7 @@ fun SettingsScreen(
     pi: PiProviders?,
     onPiInstall: () -> Unit,
     onPiKey: (String, String) -> Unit,
+    onOpenRouterKey: (String) -> Unit,
     onAbout: () -> Unit,
     inApp: Boolean,
     onForget: () -> Unit,
@@ -194,6 +195,9 @@ fun SettingsScreen(
 
             SectionTitle("Local AI")
             LocalAiSettings(local, onLocalInstall, localStats, onPollLocalStats)
+
+            SectionTitle("OpenRouter")
+            OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
 
             SectionTitle("Pi providers")
             PiProvidersSettings(pi, onPiInstall, onPiKey)
@@ -459,7 +463,7 @@ fun NewSessionScreen(
 
             if (harness != "shell") {
                 // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
-                val sources = when (harness) { "claude" -> listOf("claude", "opencodeGO"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
+                val sources = when (harness) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
                 val picks = sources.flatMap { h ->
                     models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it }
                 }
@@ -517,6 +521,7 @@ fun NewSessionScreen(
 private fun sourceLabel(harness: String, m: Model) = when (harness) {
     "claude" -> "Claude"
     "opencodeGO" -> "OpenCode Go"
+    "openrouter" -> "OpenRouter (free models)"
     "pi" -> "Cloud providers"
     "local" -> "On this phone"
     else -> m.group.ifEmpty { harnessLabel(harness) }
@@ -524,6 +529,42 @@ private fun sourceLabel(harness: String, m: Model) = when (harness) {
 
 /** The harness that agentd starts: the chip names the agent, the model says which source runs it. */
 private fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
-    val sources = when (chip) { "claude" -> listOf("claude", "opencodeGO"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
+    val sources = when (chip) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
     return sources.firstOrNull { h -> models[h]?.list.orEmpty().any { it.id == model } } ?: chip
+}
+
+/** One box for the OpenRouter key. It unlocks the free OpenRouter models in Claude Code and the OpenRouter provider in pi. */
+@Composable
+private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var asking by remember { mutableStateOf(false) }
+    Text(
+        "One key for many models, with free ones. Get a key at openrouter.ai. The free models that can call tools show in the Claude Code model list.",
+        color = muted, fontSize = 13.sp,
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (hasKey) "Key set" else "No key", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+        if (hasKey) TextButton({ onKey("") }) { Text("Remove") }
+        OutlinedButton({ asking = true }) { Text(if (hasKey) "Change" else "Add key") }
+    }
+    if (asking) {
+        var key by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("OpenRouter key") },
+            text = {
+                val clipboard = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+                Column {
+                    OutlinedTextField(
+                        key, { key = it.trim() }, Modifier.fillMaxWidth(),
+                        label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    )
+                    TextButton({ key = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty() }) { Text("Paste") }
+                }
+            },
+            confirmButton = { TextButton({ onKey(key); asking = false }, enabled = key.length >= 10) { Text("Save") } },
+            dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
+        )
+    }
 }
