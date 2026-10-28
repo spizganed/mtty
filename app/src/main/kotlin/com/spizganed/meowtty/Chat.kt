@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -133,7 +134,7 @@ private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
         is ChatItem.Image -> listOf(item.src)
         is ChatItem.Tool -> item.images
         is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { it.src }
-        is ChatItem.User -> emptyList()
+        is ChatItem.User, is ChatItem.Failure -> emptyList()
     }
 }.distinct()
 
@@ -179,6 +180,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?) {
                     ChatImage(item.src, "Image you sent")
                 }
                 is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
+                is ChatItem.Failure -> FailureCard(item.text)
             }
         }
         item(key = "working") {
@@ -189,6 +191,22 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?) {
                     Text("Working…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
             }
+        }
+    }
+}
+
+/** A failed turn. The text is the error of the provider. The red edge and the label say it is an error. */
+@Composable
+private fun FailureCard(text: String) {
+    val red = MaterialTheme.colorScheme.error
+    SelectionContainer {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, red.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(14.dp),
+        ) {
+            Text("The model returned an error", color = red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(text, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
         }
     }
 }

@@ -469,6 +469,8 @@ function piItems(line) {
       items.push({ id: c.id, kind: 'tool', name: PI_TOOLS[c.name] || c.name, input: piToolInput(c.name, c.arguments) });
     }
   });
+  // A turn that failed (a model that OpenRouter no longer serves, a bad key, a rate limit) has no text: show the error.
+  if (m.stopReason === 'error' && m.errorMessage) items.push({ id: `${e.id}.error`, kind: 'error', text: cut(m.errorMessage) });
   return items;
 }
 

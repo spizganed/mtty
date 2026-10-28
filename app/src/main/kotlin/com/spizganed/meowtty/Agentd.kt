@@ -56,6 +56,9 @@ sealed interface ChatItem {
     data class User(override val id: String, val text: String) : ChatItem
     data class Reply(override val id: String, val text: String) : ChatItem
 
+    /** A turn that failed: the error text of the provider, for example a model that is no longer served. */
+    data class Failure(override val id: String, val text: String) : ChatItem
+
     /** An image the user sent. [src] is an image source for [Agentd.image]. */
     data class Image(override val id: String, val src: String) : ChatItem
 
@@ -371,6 +374,7 @@ class Agentd(private val url: String) {
     private fun merge(items: List<ChatItem>, o: JSONObject): List<ChatItem> = when (o.getString("kind")) {
         "user" -> items + ChatItem.User(o.getString("id"), o.getString("text"))
         "text" -> items + ChatItem.Reply(o.getString("id"), o.getString("text"))
+        "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"))
         "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"))
         "tool" -> {
             val input = o.optJSONObject("input")
