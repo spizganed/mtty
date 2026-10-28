@@ -445,7 +445,7 @@ private fun Main(
                 }
             }
             // The terminal tab has no chat box: keys and typing go straight to the terminal.
-            if (!terminal) Composer(
+            if (!terminal && wanted != null) Composer(
                 draft = draft,
                 onDraft = { draft = it },
                 commands = commands,
@@ -565,10 +565,11 @@ private fun TopBar(
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
         LogoSpot(28)
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
-            Text(
-                if (!connected) "Not connected" else folder?.replace(HOME, "~") ?: "",
+            val sub = if (!connected) "Not connected" else folder?.replace(HOME, "~") ?: ""
+            if (sub.isNotEmpty()) Text(
+                sub,
                 color = if (connected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 maxLines = 1,
                 fontSize = 12.sp,

@@ -24,6 +24,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -139,28 +141,51 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             SuggestionSettings(launch)
 
+            var open by remember { mutableStateOf(emptySet<String>()) }
             models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
-                SectionTitle("Models · ${harnessLabel(harness)}")
-                if (m.info.isNotEmpty()) Text(m.info, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                m.list.groupBy { it.group }.forEach { (group, models) ->
-                    if (group.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text("$group · ${models.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    }
-                    models.forEach { model ->
-                        val dim = if (model.usable) 1f else 0.5f
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
-                            Column(Modifier.weight(1f).alpha(dim)) {
-                                Text(model.name, color = MaterialTheme.colorScheme.onSurface)
-                                Text(
-                                    listOf(model.id, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
-                                )
+                // A long catalog (OpenCode lists 78 models) starts collapsed: the sections below it stay in reach.
+                val long = m.list.size > 8
+                val shown = !long || harness in open
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = long) { open = if (harness in open) open - harness else open + harness },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Models · ${harnessLabel(harness)}", Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (long) Icon(
+                        if (shown) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        if (shown) "Collapse the ${harnessLabel(harness)} models" else "Show the ${harnessLabel(harness)} models",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (!shown) {
+                    val on = m.list.count { it.id !in hidden[harness].orEmpty() }
+                    Text("$on of ${m.list.size} models in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                } else {
+                    if (m.info.isNotEmpty()) Text(m.info, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    m.list.groupBy { it.group }.forEach { (group, models) ->
+                        if (group.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("$group · ${models.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                        models.forEach { model ->
+                            val dim = if (model.usable) 1f else 0.5f
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
+                                Column(Modifier.weight(1f).alpha(dim)) {
+                                    Text(model.name, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        listOf(model.id, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                                    )
+                                }
                             }
                         }
                     }
@@ -184,8 +209,8 @@ fun SettingsScreen(
             OutlinedButton(onForget) { Text(if (inApp) "Use agentd in Termux" else "Forget token", color = MaterialTheme.colorScheme.error) }
             onInApp?.let { OutlinedButton(it) { Text("Use the app's Linux system") } }
 
-            SectionTitle("About")
-            OutlinedButton(onAbout) { Text("About") }
+            SectionTitle("MeowTTY")
+            OutlinedButton(onAbout) { Text("Version, support and license") }
         }
     }
 }

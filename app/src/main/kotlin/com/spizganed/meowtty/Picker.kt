@@ -308,6 +308,7 @@ fun PermissionSettings(launch: LaunchPrefs) {
         Chip("Default", mode == null) { launch.setMode(null) }
         PERMISSION_MODES.forEach { (id, name) -> Chip(name, mode == id) { launch.setMode(id) } }
     }
+    Spacer(Modifier.height(12.dp))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setBypass(!bypass) }
             .padding(vertical = 8.dp),
