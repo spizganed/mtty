@@ -470,6 +470,7 @@ private fun Main(
     usage?.let { u -> if (usageOpen) UsageSheet(u) { usageOpen = false } }
     run {
         if (modelOpen) ModelSheet(
+            current?.window,
             models[current?.window],
             hidden[current?.window].orEmpty(),
             usage,

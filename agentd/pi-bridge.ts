@@ -1,5 +1,5 @@
 // A pi extension of MeowTTY. It runs inside the pi TUI process, so the terminal tab and the chat view share one session.
-// It sends the agent events to agentd as JSON lines on a unix socket and takes prompts and abort requests back.
+// It sends the agent events to agentd as JSON lines on a unix socket and takes prompts, abort requests and thinking levels back.
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { connect } from "node:net";
 
@@ -13,9 +13,11 @@ export default function (pi: ExtensionAPI) {
   const send = (o: unknown) => { if (!socket.destroyed) socket.write(JSON.stringify(o) + "\n"); };
 
   let ctx: { abort(): void; getContextUsage(): unknown } | undefined;
-  pi.on("session_start", async (_e, c) => { ctx = c; send({ t: "start" }); });
+  // The thinking level goes to agentd on each change and with each event, so the app can show it.
+  pi.on("thinking_level_select", async event => { send({ t: "thinking", level: event.level }); });
+  pi.on("session_start", async (_e, c) => { ctx = c; send({ t: "start" }); send({ t: "thinking", level: pi.getThinkingLevel() }); });
   for (const name of ["agent_start", "agent_end", "message_end", "tool_execution_start", "tool_execution_end"] as const) {
-    pi.on(name, async (event, c) => { ctx = c; send({ t: name, event, context: c.getContextUsage(), model: c.model && { id: c.model.id, name: c.model.name } }); });
+    pi.on(name, async (event, c) => { ctx = c; send({ t: name, event, context: c.getContextUsage(), model: c.model && { id: c.model.id, name: c.model.name }, thinking: pi.getThinkingLevel() }); });
   }
 
   let buffer = "";
@@ -28,6 +30,7 @@ export default function (pi: ExtensionAPI) {
         const m = JSON.parse(line);
         if (m.t === "prompt") pi.sendUserMessage(m.text, { deliverAs: "followUp" });
         if (m.t === "abort") ctx?.abort();
+        if (m.t === "thinking") pi.setThinkingLevel(m.level);
       } catch {}
     }
   });

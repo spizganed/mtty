@@ -475,12 +475,14 @@ function piItems(line) {
 // The pi bridge extension (pi-bridge.ts) connects to a unix socket of the window and sends the agent events.
 // agentd keeps the newest usage of each window here; the reader sends it to the app.
 const piUsage = new Map(); // socket path -> usage message
+const piConns = new Map(); // socket path -> the connection of the pi extension, to send it requests
 const piSockets = new Set();
 function piBridge(path) {
   if (piSockets.has(path)) return;
   piSockets.add(path);
   rmSync(path, { force: true });
   createServer(c => {
+    piConns.set(path, c);
     let rest = '';
     c.on('data', d => {
       const lines = (rest + d).split('\n');
@@ -488,16 +490,28 @@ function piBridge(path) {
       for (const line of lines) {
         let m;
         try { m = JSON.parse(line); } catch { continue; }
+        const old = piUsage.get(path);
+        const level = m.t === 'thinking' ? m.level : m.thinking;
+        if (level && old?.effort !== level) piUsage.set(path, { ...(old || EMPTY_USAGE), effort: level });
         if (!m.context || m.context.tokens == null) continue;
         piUsage.set(path, {
           fiveHour: null, sevenDay: null,
           context: { used_percentage: m.context.percent, total_input_tokens: m.context.tokens, context_window_size: m.context.contextWindow },
-          model: m.model?.name || m.model?.id || null, modelId: m.model?.id || null, effort: null,
+          model: m.model?.name || m.model?.id || null, modelId: m.model?.id || null, effort: level || piUsage.get(path)?.effort || null,
         });
       }
     });
     c.on('error', () => {});
+    c.on('close', () => { if (piConns.get(path) === c) piConns.delete(path); });
   }).listen(path);
+}
+const EMPTY_USAGE = { fiveHour: null, sevenDay: null, context: null, model: null, modelId: null, effort: null };
+
+// A request to the pi extension of a window: { t: 'thinking', level }.
+function piSend(path, message) {
+  const c = piConns.get(path);
+  if (!c || c.destroyed) throw new Error('pi is not ready: try again in a moment');
+  c.write(JSON.stringify(message) + '\n');
 }
 
 // pi keeps the session of a window in the folder given by --session-dir: the newest .jsonl below it.
@@ -985,7 +999,7 @@ async function modelList(harness) {
     const list = piInstalled() ? await piModels() : [];
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
   }
-  if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: [], ready: readyModels().length > 0 };
+  if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
   if (isClaude(harness)) return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: true };
   return { list: [], efforts: [], ready: true };
 }
@@ -1029,7 +1043,7 @@ function reader(send, images) {
         context: status.context_window || null,
         model: status.model?.display_name || null,
         modelId: status.model?.id || null,
-        effort: status.effort?.level || null,
+        effort: status.model?.id?.startsWith('claude-') ? status.effort?.level || null : null, // other models ignore it
       } });
     }
 
@@ -1355,6 +1369,10 @@ function serve(key, checkLimits) {
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),
       effort: m => {
+        if (isPi(window)) {
+          if (!PI_EFFORTS.includes(m.level)) throw new Error(`unknown thinking level: ${m.level}`);
+          return piSend(`${statusFile(m.session || session, window)}.pisock`, { t: 'thinking', level: m.level });
+        }
         if (!EFFORTS.includes(m.level)) throw new Error(`unknown effort: ${m.level}`);
         return send(m.session || session, `/effort ${m.level}`);
       },

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -377,6 +378,7 @@ fun NewSessionScreen(
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
     var model by remember { mutableStateOf(launch.lastModel) }
     var effort by remember { mutableStateOf(launch.lastEffort) }
+    var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var trash by remember { mutableStateOf<Project?>(null) }
@@ -470,7 +472,17 @@ fun NewSessionScreen(
                 }.distinctBy { it.second.id }
                 if (picks.isNotEmpty()) {
                     SectionTitle("Model")
-                    val bySource = picks.groupBy { (h, m) -> sourceLabel(h, m) }
+                    // A long list (pi lists every OpenRouter model) gets a search box. The picked model stays in the list.
+                    if (picks.size > 10) {
+                        OutlinedTextField(
+                            query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
+                            trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
+                    if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
                     bySource.entries.forEachIndexed { i, (label, rows) ->
                         if (bySource.size > 1) Text(label, Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -73,8 +73,7 @@ fun ModelPill(usage: Usage, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            // Effort applies to Claude models only: other models ignore it.
-            listOfNotNull(usage.model, usage.effort.takeIf { usage.modelId?.startsWith("claude-") == true }).joinToString(" · "),
+            listOfNotNull(usage.model, usage.effort).joinToString(" · "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
         )
@@ -93,6 +92,7 @@ private fun selected(m: Model, id: String?) = id != null && (id == m.id || id.st
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelSheet(
+    harness: String?,
     models: Models?,
     hidden: Set<String>,
     usage: Usage?,
@@ -114,9 +114,11 @@ fun ModelSheet(
                         OptionRow(m.name, m.id, selected(m, usage.modelId)) { onModel(m.id) }
                     }
                 }
-                if (usage.modelId?.startsWith("claude-") == true && models.efforts.isNotEmpty()) {
+                // Claude has effort levels, pi has thinking levels (agentd sets them through the pi bridge). OpenCode cycles its own with Ctrl+T.
+                val pi = harness == "pi" || harness == "local"
+                if ((pi || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
                     Spacer(Modifier.height(20.dp))
-                    Text("Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text(if (pi) "Thinking" else "Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         models.efforts.forEach { e -> Chip(e, e == usage.effort) { if (e != usage.effort) onEffort(e) } }
@@ -137,7 +139,7 @@ fun ModelSheet(
                     )
                 }
             }
-            if (models != null && usage != null) {
+            if (models != null && usage != null && harness != "pi" && harness != "local") {
                 Spacer(Modifier.height(16.dp))
                 Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = 13.sp)
             }
