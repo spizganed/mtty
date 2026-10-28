@@ -584,6 +584,16 @@ const LOCAL_MODELS = {
     file: 'LFM2.5-8B-A1B-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-Q4_0.gguf',
   },
+  'granite4.2-3b': {
+    name: 'Granite 4.2 3B', port: 8086, gpu: false, size: '2.1 GB', sampling: '--temp 1.0 --top-p 0.95',
+    file: 'granite-4.2-3b-Q4_0.gguf',
+    url: 'https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_0.gguf',
+  },
+  'granite4.2-8b': {
+    name: 'Granite 4.2 8B (slow)', port: 8087, gpu: false, size: '5.1 GB', sampling: '--temp 1.0 --top-p 0.95',
+    file: 'granite-4.2-8b-Q4_0.gguf',
+    url: 'https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF/resolve/main/granite-4.2-8b-Q4_0.gguf',
+  },
   'qwen3.5-4b': {
     name: 'Qwen3.5 4B', port: 8084, gpu: false, size: '2.6 GB',
     file: 'Qwen3.5-4B-Q4_0.gguf',
