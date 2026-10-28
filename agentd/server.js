@@ -123,7 +123,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   const sandbox = process.getuid?.() === 0 && (mode === 'bypassPermissions' || bypass) ? 'IS_SANDBOX=1 ' : '';
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
-  if (model && !/^[\w.-]{1,64}$/.test(model)) throw new Error('bad model name');
+  if (model && !/^[\w./:-]{1,100}$/.test(model)) throw new Error('bad model name');
   if (effort && !EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
   const flags = [
     mode ? `--permission-mode ${mode}` : '', bypass ? '--allow-dangerously-skip-permissions' : '',
@@ -975,7 +975,7 @@ async function modelList(harness) {
 
 // `/model` also saves the model as the default for new sessions, as in the terminal.
 function switchModel(session, model) {
-  if (!/^[\w.-]{1,64}$/.test(model || '')) throw new Error('bad model name');
+  if (!/^[\w./:-]{1,100}$/.test(model || '')) throw new Error('bad model name');
   return send(session, `/model ${model}`);
 }
 
