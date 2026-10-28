@@ -930,18 +930,28 @@ function saveOrKey(key) {
   savePiKey('openrouter', key);
 }
 
-// The free models that can call tools, biggest context first. Claude Code needs tool calls. Cached for an hour.
+// The free models that can call tools (Claude Code needs tool calls), without NVIDIA (the user rates them low), plus the
+// cheap Liquid 24B. The coding models come first, then the biggest context. Cached for an hour.
+const OR_SKIP = /^nvidia\//;
+const OR_FIRST = ['poolside/laguna-s-2.1:free', 'cohere/north-mini-code:free', 'poolside/laguna-xs-2.1:free', 'liquid/lfm-2.5-2.6b:free', 'google/gemma-4-31b-it:free'];
+const OR_CHEAP = ['liquid/lfm-2.5-24b-a2b'];
 let orCache = { at: 0, list: [] };
 async function orModels() {
   if (Date.now() - orCache.at < 3600e3 && orCache.list.length) return orCache.list;
   try {
     const res = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(15000) });
     const data = (await res.json()).data || [];
-    const list = data
-      .filter(m => (m.supported_parameters || []).includes('tools') && Number(m.pricing?.prompt) === 0 && Number(m.pricing?.completion) === 0)
-      .sort((a, b) => (b.context_length || 0) - (a.context_length || 0))
-      .slice(0, 40)
-      .map(m => ({ id: m.id, name: m.name.replace(/\s*\(free\)$/i, ''), group: 'Free', note: m.context_length ? `${Math.round(m.context_length / 1000)}K context` : '', usable: true }));
+    const rank = id => { const r = OR_FIRST.indexOf(id); return r < 0 ? OR_FIRST.length : r; };
+    const ok = m => (m.supported_parameters || []).includes('tools') && !OR_SKIP.test(m.id);
+    const free = m => Number(m.pricing?.prompt) === 0 && Number(m.pricing?.completion) === 0;
+    const row = (m, group, note) => ({ id: m.id, name: m.name.replace(/\s*\(free\)$/i, ''), group, note, usable: true });
+    const ctx = m => (m.context_length ? `${Math.round(m.context_length / 1000)}K context` : '');
+    const list = [
+      ...data.filter(m => ok(m) && free(m)).sort((a, b) => rank(a.id) - rank(b.id) || (b.context_length || 0) - (a.context_length || 0))
+        .slice(0, 30).map(m => row(m, 'Free', ctx(m))),
+      ...data.filter(m => ok(m) && !free(m) && OR_CHEAP.includes(m.id))
+        .map(m => ({ ...row(m, 'Cheap', `$${(Number(m.pricing.prompt) * 1e6).toFixed(2)} per million tokens in · ${ctx(m)}`), name: `${m.name} (paid)` })),
+    ];
     orCache = { at: Date.now(), list };
   } catch {}
   return orCache.list;
