@@ -211,7 +211,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Button({ links.openUri("https://ko-fi.com/spizganed") }) { Text("Support on Ko-fi") }
 
             SectionTitle("Source")
-            OutlinedButton({ links.openUri("https://github.com/spizganed/Purrminal") }) { Text("GitHub") }
+            OutlinedButton({ links.openUri("https://github.com/spizganed/MeowTTY") }) { Text("GitHub") }
 
             SectionTitle("License")
             Text(

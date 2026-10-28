@@ -624,7 +624,7 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF $OPENCL
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
-if [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent" ]; then
+if [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent" ] || [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/turndown" ]; then
   echo "Installing pi."
   if [ $TERMUX = 0 ]; then
     # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
@@ -637,7 +637,7 @@ if [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-ag
     export PATH="$D/node/bin:$PATH"
   fi
   mkdir -p "$HOME/.local/share/meowtty/pi"
-  npm install --prefix "$HOME/.local/share/meowtty/pi" @mariozechner/pi-coding-agent >"$D/npm.log" 2>&1 || {
+  npm install --prefix "$HOME/.local/share/meowtty/pi" @mariozechner/pi-coding-agent @mozilla/readability linkedom turndown >"$D/npm.log" 2>&1 || {
     echo "pi install failed: $(grep 'npm ERR!' "$D/npm.log" | grep -v 'ERR! *$' | head -3 | cut -c9- | tr '\\n' ' ')"
     exit 1
   }
@@ -674,12 +674,14 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
 fi
 `;
 
+// The web tools extension: it lives in the pi folder so that it finds the packages installed there.
+const PI_WEB = '$HOME/.local/share/meowtty/pi/meowtty-web.ts';
 const PI_CLI = '$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent/dist/cli.js';
 
 // The window command of the local harness for one model.
 function localCommand(model = 'lfm3') {
   if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
+  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
@@ -687,6 +689,9 @@ function setupLocal() {
   mkdirSync(PI_DIR, { recursive: true });
   writeFileSync(join(CONF, 'local-lfm.sh'), LOCAL_SCRIPT);
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
+  const piHome = join(HOME, '.local', 'share', 'meowtty', 'pi');
+  mkdirSync(piHome, { recursive: true });
+  copyFileSync(fileURLToPath(new URL('./meowtty-web.ts', import.meta.url)), join(piHome, 'meowtty-web.ts'));
   writeFileSync(join(PI_DIR, 'models.json'), JSON.stringify({
     $schema: 'https://pi.dev/schemas/models.schema.json',
     providers: Object.fromEntries(LOCAL_ENTRIES.map(([id, m]) => [`local-${id}`, {
@@ -811,7 +816,7 @@ function piModels() {
 // The window command of the pi harness. [model] is "provider/model".
 function piCommand(model) {
   if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
-  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''} --session-dir "$MEOWTTY_STATUS.pi"`;
+  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB}${model ? ` --model ${model}` : ''} --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');

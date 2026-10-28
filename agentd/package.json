@@ -1,5 +1,5 @@
 {
-  "name": "purrminal-agentd",
+  "name": "meowtty-agentd",
   "private": true,
   "type": "module",
   "main": "server.js",

@@ -1,9 +1,9 @@
-// A pi extension of Purrminal. It runs inside the pi TUI process, so the terminal tab and the chat view share one session.
+// A pi extension of MeowTTY. It runs inside the pi TUI process, so the terminal tab and the chat view share one session.
 // It sends the agent events to agentd as JSON lines on a unix socket and takes prompts and abort requests back.
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { connect } from "node:net";
 
-const SOCKET = process.env.PURRMINAL_PI_SOCK;
+const SOCKET = process.env.MEOWTTY_PI_SOCK;
 
 export default function (pi: ExtensionAPI) {
   if (!SOCKET) return;
