@@ -612,18 +612,22 @@ private fun BusyDot(busy: Boolean) {
 }
 
 @Composable
-internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun Chip(label: String, selected: Boolean, brand: String? = null, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
         tween(Motion.SMALL), label = "chip",
     )
-    Text(
-        label,
-        Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        fontSize = 13.sp,
-    )
+    val ink = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hasBrandIcon(brand)) {
+            BrandIcon(brand!!, ink, 15.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, color = ink, fontSize = 13.sp)
+    }
 }
 
 /**

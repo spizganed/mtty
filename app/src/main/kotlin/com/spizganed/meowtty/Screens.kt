@@ -455,7 +455,7 @@ fun NewSessionScreen(
             Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 chips.forEach { h ->
-                    Chip(harnessLabel(h), h == harness) {
+                    Chip(harnessLabel(h), h == harness, brandOfHarness(h)) {
                         harness = h
                         model = null
                         effort = null
@@ -484,10 +484,17 @@ fun NewSessionScreen(
                     if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
                     bySource.entries.forEachIndexed { i, (label, rows) ->
-                        if (bySource.size > 1) Text(label, Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        if (bySource.size > 1) Row(Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val brand = rows.firstOrNull()?.first?.let { brandOfHarness(it) }
+                            if (hasBrandIcon(brand)) {
+                                BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (i == 0) Chip("Default", model == null) { model = null }
-                            rows.forEach { (_, m) -> Chip(m.name, m.id == model) { model = m.id } }
+                            rows.forEach { (_, m) -> Chip(m.name, m.id == model, brandOfModel(m.id + " " + m.name)) { model = m.id } }
                         }
                     }
                     // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants.
