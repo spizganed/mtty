@@ -38,7 +38,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - Your message shows the moment you send it.
 - Slash command hints that match the agent in front (Claude Code, pi, OpenCode).
 - Attach files and images.
-- A usage ring: your Claude plan limits (Claude Code only) or the context window (other agents).
+- A usage ring and sheet: your Claude plan limits, the Codex limits, the cost of an OpenCode or pi chat, and the context window.
 
 **Agents and models**
 - Claude Code, OpenCode, pi, Codex and a plain shell. A new app installs none: you choose your agents and install or remove them in Settings.
@@ -51,8 +51,9 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 **Sessions**
 - Many sessions. The drawer lists all that still run. The app reopens the one you used last.
 - Close a session with the X button. You tap it twice, so a slip cannot end your work.
-- **History:** reopen an old Claude Code or pi chat and continue it.
-- Notifications when an agent finishes or waits for your answer.
+- **History:** reopen an old Claude Code, Codex, OpenCode or pi chat and continue it.
+- Notifications when an agent finishes or waits for your answer, with a Reply button and answer buttons.
+- A session list with search, folding groups and swipe to close.
 
 **Terminal**
 - The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more.
@@ -92,7 +93,7 @@ Be aware of what proot cannot do:
 Tested on a Nothing Phone 3a with Claude Code, pi (a cloud model and a local model) and the Debian userland:
 chat, live replies, History, the session list, the keys row editor, Guides, rendered Markdown and syntax colours, slash hints for pi.
 
-Built but not yet tested on a phone with a real account: the GitHub and GitLab sign-in. Not done yet: a chat view that streams for Claude Code and OpenCode, resume for OpenCode, a desktop (see [docs/PLAN.md](docs/PLAN.md)).
+Built but not yet tested on a phone with a real account: the GitHub and GitLab sign-in. Not done yet: a chat view that streams for Claude Code and OpenCode, resume for local-model chats, a desktop (see [docs/PLAN.md](docs/PLAN.md)).
 
 ## Parts
 

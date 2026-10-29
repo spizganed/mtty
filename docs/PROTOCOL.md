@@ -37,8 +37,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
 | `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
 | `open` | `path` (relative to `cwd`, `~/` or absolute; a `:line` suffix is ignored), `cwd` (the session folder) | Replies `opened`: `{ path, dir }`, or an error when the path does not exist. The app opens it in the Files screen |
-| `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified }`, the earlier chats of Claude Code and pi, newest first |
-| `new` with `resume` | `resume`: a Claude Code session id, or for pi the name of a kept session file | Starts the window with that chat. Claude Code gets `--resume`, pi gets `-c` |
+| `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified }`, the earlier chats of Claude Code, pi, Codex (`~/.codex/sessions`) and OpenCode (`opencode session list`), newest first |
+| `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat. Claude Code gets `--resume`, pi gets `-c`, Codex runs `codex resume <id>`, OpenCode runs `opencode mini --session <id>`. The chat reader follows the resumed chat |
 | `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
 
@@ -63,11 +63,11 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `cloned` | `name` |
 | `limits` | `fiveHour`, `sevenDay`: `{ used_percentage, resets_at }`. Every 30 s while an app is connected, and at once on connect |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
-| `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort }` from the status line JSON, or null |
+| `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON. Codex: limits from the rollout `rate_limits` (a window of 300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other is in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. Each connection gets the usage again when it attaches |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
 | `local` | `model`, `name`, `size`, `gpu`; `state`: `none`, `installing`, `ready` or `failed`; `line`: the last output line of the install |
-| `models` | `harness`; `list`: `{ id, name, group, note, usable }`; `efforts`; `ready`: false while the harness has no login; `info`: text for the top of the Settings list |
+| `models` | `harness`; `list`: `{ id, name, group, note, usable, efforts }` (`efforts` only for Codex: the levels of that model, read from `~/.codex/models_cache.json`); `efforts`; `ready`: false while the harness has no login; `info`: text for the top of the Settings list |
 | `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`: to every app |
 | `error` | `error`, `id` |
 
