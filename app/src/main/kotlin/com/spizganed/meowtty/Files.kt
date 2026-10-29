@@ -204,10 +204,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
 
 /** A text button that copies [text] to the clipboard. */
 @Composable
-internal fun CopyText(label: String, text: String) {
+internal fun CopyText(label: String, text: String, wide: Boolean = false) {
     val view = LocalView.current
-    TextButton({
+    val copy: () -> Unit = {
         view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-    }) { Text(label) }
+    }
+    if (wide) androidx.compose.material3.OutlinedButton(copy, androidx.compose.ui.Modifier.fillMaxWidth()) { Text(label) }
+    else TextButton(copy) { Text(label) }
 }

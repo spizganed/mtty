@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The splash icon: the cat disc whole, inside the 192 dp circle the system shows. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:width="192dp" android:height="192dp" android:gravity="center" android:drawable="@drawable/logo_head" />
+</layer-list>

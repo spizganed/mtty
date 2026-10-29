@@ -97,7 +97,7 @@ fun GuidesScreen(onBack: () -> Unit) {
                         Text("${i + 1}. $step", Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
                     }
                     Spacer(Modifier.height(4.dp))
-                    CopyText("Copy prompt", g.prompt)
+                    CopyText("Copy prompt", g.prompt, wide = true)
                 }
             }
         }

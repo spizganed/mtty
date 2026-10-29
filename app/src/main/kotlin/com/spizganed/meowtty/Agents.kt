@@ -75,7 +75,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
                 Text(system.line, color = muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         } else {
-            OutlinedButton({ agentd.send("system-update") }) { Text("Update the Linux system and the agents") }
+            OutlinedButton({ agentd.send("system-update") }, Modifier.fillMaxWidth()) { Text("Update the Linux system and the agents") }
             system.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
     }

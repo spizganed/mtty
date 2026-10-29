@@ -86,8 +86,11 @@ def trace(mask):
     return m.group(1), " ".join(paths)
 
 
-def to_svg(name, rgb, fg, skip=()):
-    labels = nearest(rgb, skip)
+def to_svg(name, rgb, fg, edge=None):
+    """Traces `rgb` inside `fg`. White pixels in the mask `edge` come out grey: the light checkerboard bleeds there."""
+    labels = nearest(rgb)
+    if edge is not None:
+        labels[edge & (labels == list(PALETTE).index("white"))] = list(PALETTE).index("grey")
     # A mode filter removes single stray pixels, so potrace makes fewer tiny shapes.
     labels = np.asarray(Image.fromarray(labels.astype(np.uint8)).filter(ImageFilter.ModeFilter(7))).astype(int)
     labels[~fg] = -1
@@ -101,7 +104,7 @@ def to_svg(name, rgb, fg, skip=()):
             continue
         transform, d = trace(mask)
         layers.append(f'  <path fill="#%02x%02x%02x" transform="{transform}" d="{d}"/>' % colors[i])
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}">\n' + "\n".join(layers) + "\n</svg>\n"
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {rgb.shape[0]}">\n' + "\n".join(layers) + "\n</svg>\n"
     (ART / f"{name}.svg").write_text(svg)
     print(name, len(layers), "layers", len(svg) // 1024, "KB")
 
@@ -141,10 +144,12 @@ def vector(name, paths, size_dp, viewport, scale, shift, fill=None):
 
 def drawables():
     head, cat, mono = svg_paths("head"), svg_paths("cat"), svg_paths("head-mono")
+    head_fg = svg_paths("head-fg")
     orange = "#%02x%02x%02x" % PALETTE["orange"]
     # Adaptive icon, 108 dp: the disc of 1024 px goes into the 72 dp middle. The orange disc is the
     # background layer, so the foreground leaves it out; the eyes are holes that show the same orange.
-    vector("ic_launcher_foreground", [p for p in head if p[0] != orange], 108, 108, 72 / SIZE, 18)
+    # The foreground is the cat alone (no rim of the disc) and its chest runs on past the disc.
+    vector("ic_launcher_foreground", [p for p in head_fg if p[0] != orange], 108, 108, 72 / SIZE, 18)
     vector("ic_launcher_monochrome", mono, 108, 108, 72 / SIZE, 18, "#FFFFFFFF")
     vector("ic_notify", mono, 24, 24, 24 / SIZE, 0, "#FFFFFFFF")
     vector("logo_head", head, 96, SIZE, 1, 0)
@@ -155,13 +160,35 @@ def drawables():
         + "</resources>\n")
 
 
+def chest_runs_on(head, disc, extra=256):
+    """The cat of the head picture with eye holes filled, and the chest run on `extra` px below the disc.
+
+    The disc cuts the chest flat. The adaptive icon mask is wider than the disc, so the cut shows.
+    """
+    orange = (head[..., 0] > 150) & (head[..., 1] > 90) & (head[..., 2] < 80) & (head[..., 0] - head[..., 2] > 100)
+    cat = component(disc & ~orange, SIZE // 2, SIZE // 2)
+    cat = ~component(~cat, 0, 0)  # fills the eyes, which are enclosed orange
+    rgb = np.concatenate([head, np.zeros((extra, SIZE, 3), int)])
+    fg = np.concatenate([cat, np.zeros((extra, SIZE), bool)])
+    for x in range(SIZE):
+        ys = np.nonzero(cat[:, x])[0]
+        if len(ys) and ys.max() > SIZE * 0.85:
+            rgb[ys.max() + 1 :, x] = tuple(PALETTE["black"])
+            fg[ys.max() + 1 :, x] = True
+    return rgb, fg
+
+
 def main():
     head = np.asarray(Image.open(ART / "source/head.webp").convert("RGB")).astype(int)
     cat = np.asarray(Image.open(ART / "source/cat.webp").convert("RGB")).astype(int)
     head_fg = ~circle_background(head) & ~checker_background(head)
     to_svg("head", head, head_fg)
+    to_svg("head-fg", *chest_runs_on(head, head_fg))
     # On the light checkerboard the whiskers have light edges: with no white, they trace grey.
-    to_svg("cat", cat, ~checker_background(cat), skip=("white",))
+    # Whiskers away from the checkerboard stay white, so they show on a black screen.
+    cat_bg = checker_background(cat)
+    near_bg = np.asarray(Image.fromarray(cat_bg.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(15))) > 0
+    to_svg("cat", cat, ~cat_bg, edge=near_bg)
     # The head alone, without the disc: the cat pixels inside the disc, for the monochrome icon.
     disc = head_fg
     orange = (head[..., 0] > 150) & (head[..., 1] > 90) & (head[..., 2] < 80) & (head[..., 0] - head[..., 2] > 100)

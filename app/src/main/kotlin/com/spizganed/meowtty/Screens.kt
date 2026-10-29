@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +61,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
@@ -230,11 +238,11 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
             .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -283,12 +291,12 @@ fun SettingsScreen(
                     val have = agents.filter { it.installed }.map { it.name }
                     SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
                     SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
-                    SettingsRow(Icons.Rounded.Person, "OpenCode accounts", "Sign in or paste a key for OpenCode") { page = SettingsPage.OpenCode }
+                    SettingsRow(Icons.Rounded.Key, "OpenCode accounts", "Sign in or paste a key for OpenCode") { page = SettingsPage.OpenCode }
                     SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
                     SettingsRow(Icons.Rounded.Notifications, "Notifications", "Alerts and chat bubbles") { page = SettingsPage.Notifications }
                     SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
                     SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
-                    SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "OpenRouter, OpenCode Go, DeepSeek, OpenAI and more") { page = SettingsPage.Providers }
+                    SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "Keys for cloud models") { page = SettingsPage.Providers }
                     SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                     SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
@@ -500,10 +508,10 @@ private fun LocalAiSettings(
         color = muted, fontSize = 13.sp,
     )
     local.forEach { (id, m) ->
-        Spacer(Modifier.height(12.dp))
-        Text(m.name, color = MaterialTheme.colorScheme.onSurface)
+      Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+        Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         if (m.gpu) Text("Uses the phone GPU when agentd runs in Termux.", color = muted, fontSize = 12.sp)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(8.dp))
         when (m.state) {
             "ready" -> {
                 val s = stats[id]
@@ -525,9 +533,10 @@ private fun LocalAiSettings(
                     Text("The install failed: ${m.line}", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                 }
-                OutlinedButton({ onInstall(id) }) { Text(if (m.state == "failed") "Try again" else "Install (${m.size})") }
+                OutlinedButton({ onInstall(id) }, Modifier.fillMaxWidth()) { Text(if (m.state == "failed") "Try again" else "Install (${m.size})") }
             }
         }
+      }
     }
 }
 
@@ -636,9 +645,9 @@ fun NewSessionScreen(
             }
 
             SectionTitle("Harness")
-            Text(harnessHint(harness), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The chips come first, so they stay put when the hint under them changes length.
+            val harnessScroll = rememberScrollState()
+            Row(Modifier.fadeEdges(harnessScroll, true).horizontalScroll(harnessScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 chips.forEach { h ->
                     Chip(harnessLabel(h), h == harness, brandOfHarness(h)) {
                         harness = h
@@ -647,6 +656,7 @@ fun NewSessionScreen(
                     }
                 }
             }
+            Text(harnessHint(harness), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
 
             if (harness != "shell") {
                 // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
@@ -680,13 +690,19 @@ fun NewSessionScreen(
                             if (picks.size > 10) {
                                 OutlinedTextField(
                                     query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedBorderColor = Color.Transparent,
+                                    ),
                                     trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
                                 )
                                 Spacer(Modifier.height(8.dp))
                             }
                             val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
                             if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                            val listScroll = rememberScrollState()
+                            Column(Modifier.heightIn(max = 360.dp).fadeEdges(listScroll, false).verticalScroll(listScroll)) {
                                 ModelRow("Default", null, model == null) { model = null; open = false }
                                 val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
                                 bySource.entries.forEach { (label, rows) ->
@@ -708,7 +724,8 @@ fun NewSessionScreen(
                     val levels = effortsFor(owner, model, models)
                     if (levels.isNotEmpty()) {
                         SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode") "Reasoning" else "Effort")
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val effortScroll = rememberScrollState()
+                        Row(Modifier.fadeEdges(effortScroll, true).horizontalScroll(effortScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Chip("Default", effort == null) { effort = null }
                             levels.forEach { e -> Chip(e, e == effort) { effort = e } }
                         }
@@ -727,7 +744,7 @@ fun NewSessionScreen(
             },
             Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
             enabled = project != null,
-        ) { Text("Start session") }
+        ) { Text(if (project == null) "Pick a project to start" else "Start session") }
     }
 
     if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
@@ -823,3 +840,20 @@ private fun effortsFor(harness: String, model: String?, models: Map<String, Mode
     "pi", "opencode" -> models[harness]?.efforts.orEmpty()
     else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
 }
+
+/** Fades the edge of a scroll area that has more content behind it, so no row ends in a hard cut. */
+internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, horizontal: Boolean, fade: androidx.compose.ui.unit.Dp = 24.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val px = fade.toPx()
+        val len = if (horizontal) size.width else size.height
+        fun ramp(from: Float, to: Float, opaqueAtTo: Boolean) {
+            val colors = listOf(Color.Transparent, Color.Black).let { if (opaqueAtTo) it else it.reversed() }
+            val brush = if (horizontal) Brush.horizontalGradient(colors, from, to) else Brush.verticalGradient(colors, from, to)
+            val lo = minOf(from, to)
+            drawRect(brush, if (horizontal) Offset(lo, 0f) else Offset(0f, lo), if (horizontal) Size(px, size.height) else Size(size.width, px), blendMode = BlendMode.DstIn)
+        }
+        if (state.value > 0) ramp(0f, px, true)
+        if (state.value < state.maxValue) ramp(len - px, len, false)
+    }
