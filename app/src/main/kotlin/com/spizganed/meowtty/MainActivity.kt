@@ -133,7 +133,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 
 /** OLED black, the cat's greys, and its orange as the one accent (art/trace.py PALETTE). */
-private val Colors = darkColorScheme(
+internal val Colors = darkColorScheme(
     background = Color.Black,
     surface = Color(0xFF111312),
     surfaceVariant = Color(0xFF232627),
@@ -935,17 +935,25 @@ private fun SessionDrawer(
     onSettings: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val groups = remember(sessions) { sessions.groupBy { harnessLabel(it.window) } }
+    // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
+    val order = listOf("claude", "codex", "opencode", "pi", "shell")
+    val groups = remember(sessions) {
+        sessions.groupBy { brandOfHarness(it.window) ?: it.window }
+            .toSortedMap(compareBy { order.indexOf(it).let { i -> if (i < 0) order.size else i } })
+            .mapValues { (_, l) -> l.sortedBy { it.prompt == null } }
+    }
     ModalDrawerSheet(drawerContainerColor = Color.Black) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             LogoSpot(40)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = cs.onSurface, fontWeight = FontWeight.Bold)
-                val working = sessions.count { it.busy }
+                val working = sessions.count { it.busy && it.prompt == null }
+                val waiting = sessions.count { it.prompt != null }
                 Text(
-                    if (sessions.isEmpty()) "No sessions yet" else "${sessions.size} open" + if (working > 0) " · $working working" else "",
-                    color = if (working > 0) cs.primary else cs.onSurfaceVariant, fontSize = 13.sp,
+                    if (sessions.isEmpty()) "No sessions yet" else "${sessions.size} open" +
+                        (if (waiting > 0) " · $waiting waiting for you" else "") + (if (working > 0) " · $working working" else ""),
+                    color = if (waiting > 0 || working > 0) cs.primary else cs.onSurfaceVariant, fontSize = 13.sp,
                 )
             }
         }
@@ -957,8 +965,9 @@ private fun SessionDrawer(
                 Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             }
         } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
-            groups.forEach { (label, list) ->
-                item(key = "h-$label") {
+            groups.forEach { (brand, list) ->
+                val label = if (brand == "pi") "Pi" else harnessLabel(list.first().window)
+                item(key = "h-$brand") {
                     Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(8.dp)) }
                         Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
@@ -971,23 +980,25 @@ private fun SessionDrawer(
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(shape)
                             .background(if (on) cs.surfaceVariant else cs.surface)
-                            .border(1.dp, if (on) cs.primary else Color.Transparent, shape)
-                            .clickable { onPick(s.name) }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+                            .border(1.dp, if (on) cs.primary else if (s.prompt != null) cs.primary.copy(alpha = 0.5f) else Color.Transparent, shape)
+                            .clickable { onPick(s.name) }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
-                            brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 20.dp) }
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                            brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 18.dp) }
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(s.name, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(
-                                if (s.busy) "Working" else "Idle",
-                                color = if (s.busy) cs.primary else cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 1,
+                                (if (s.prompt != null) "Waiting for you" else if (s.busy) "Working" else "Idle") +
+                                    (if (s.window == "local") " · on this phone" else ""),
+                                color = if (s.prompt != null || s.busy) cs.primary else cs.onSurfaceVariant, fontSize = 12.sp,
+                                fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                             )
-                            Text(s.path.replace(HOME, "~"), color = cs.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
+                            Text(s.path.substringAfterLast('/'), color = cs.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
                         }
-                        BusyDot(s.busy)
+                        BusyDot(s.busy || s.prompt != null)
                         // A first tap asks, a second tap within 3 s closes: a slip of the finger cannot end a session.
                         var sure by remember(s.name) { mutableStateOf(false) }
                         LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(3000); sure = false } }

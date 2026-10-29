@@ -3,6 +3,7 @@ package com.spizganed.meowtty
 import android.Manifest
 import android.app.Application
 import android.app.Notification
+import android.os.Build
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -45,14 +46,22 @@ class App : Application() {
 
 object Notify {
     const val ALERTS = "alerts"
-    const val LINK = "link"
+    const val LINK = "link_quiet"
+    const val BUBBLES = "bubbles"
     const val EXTRA_SESSION = "session"
 
     fun channels(context: Context) {
-        context.getSystemService(NotificationManager::class.java).createNotificationChannels(
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel("link") // Was: a visible channel. Is: a silent one, hidden on the lock screen.
+        nm.createNotificationChannels(
             listOf(
                 NotificationChannel(ALERTS, "Agent finished or waits", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(LINK, "Connection to agentd", NotificationManager.IMPORTANCE_MIN),
+                NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
+                    setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
+                    setSound(null, null)
+                    enableVibration(false)
+                },
             ),
         )
     }
@@ -68,14 +77,36 @@ object Notify {
     /** One notification for each session: a new alert replaces the last one. */
     fun alert(context: Context, a: Event.Alert) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val n = Notification.Builder(context, ALERTS)
+        val title = a.title.ifBlank { a.session }
+        val b = Notification.Builder(context, ALERTS)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(a.title.ifBlank { a.session })
+            .setContentTitle(if (a.kind == "waiting") "$title waits for you" else "$title finished")
             .setContentText(a.text)
             .setCategory(if (a.kind == "waiting") Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setContentIntent(open(context, a.session))
             .setAutoCancel(true)
-            .build()
+        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) bubble(context, b, a.session, title)
+        val n = b.build()
         context.getSystemService(NotificationManager::class.java).notify(a.session.hashCode(), n)
+    }
+
+    /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
+    @androidx.annotation.RequiresApi(30)
+    private fun bubble(context: Context, b: Notification.Builder, session: String, title: String) {
+        val shortcut = android.content.pm.ShortcutInfo.Builder(context, session)
+            .setShortLabel(title).setLongLived(true)
+            .setIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_notify))
+            .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
+            .setPerson(android.app.Person.Builder().setName(title).build())
+            .build()
+        context.getSystemService(android.content.pm.ShortcutManager::class.java).pushDynamicShortcut(shortcut)
+        val intent = PendingIntent.getActivity(
+            context, session.hashCode(), Intent(context, BubbleActivity::class.java).putExtra(EXTRA_SESSION, session),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        b.setShortcutId(session).setBubbleMetadata(
+            Notification.BubbleMetadata.Builder(intent, android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_notify))
+                .setDesiredHeight(600).setAutoExpandBubble(false).setSuppressNotification(false).build(),
+        )
     }
 }

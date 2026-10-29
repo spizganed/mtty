@@ -134,6 +134,25 @@ private fun SuggestionSettings(launch: LaunchPrefs) {
     }
 }
 
+/** The bubble option: an alert opens as a floating chat over other apps. */
+@Composable
+private fun BubbleSettings(launch: LaunchPrefs) {
+    val on by launch.bubbles.collectAsState()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setBubbles(!on) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Chat bubbles", color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "An alert shows as a floating bubble. A tap opens the chat over any app, and you can answer in it.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+            )
+        }
+        Switch(on, { launch.setBubbles(it) })
+    }
+}
+
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
     Agents("Agents"), Accounts("Accounts"), Windows("Terminal and windows"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
@@ -217,6 +236,7 @@ fun SettingsScreen(
                     ShellSettings(launch, shells)
                     Spacer(Modifier.height(16.dp))
                     SuggestionSettings(launch)
+                    BubbleSettings(launch)
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onKeys) { Text("Keys row") }
                 }

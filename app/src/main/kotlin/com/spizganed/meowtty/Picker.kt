@@ -289,6 +289,14 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keyboard suggests and corrects words in the terminal. Off by default: the keyboard then sends each key at once. */
     val suggestions = MutableStateFlow(prefs.getBoolean(SUGGESTIONS, false))
 
+    /** An alert opens as a floating bubble. Off by default. */
+    val bubbles = MutableStateFlow(prefs.getBoolean(Notify.BUBBLES, false))
+
+    fun setBubbles(on: Boolean) {
+        bubbles.value = on
+        prefs.edit().putBoolean(Notify.BUBBLES, on).apply()
+    }
+
     /** True until the person has seen the "Connect your accounts" card and answered it. */
     val accountsHint = MutableStateFlow(!prefs.getBoolean(ACCOUNTS_HINT_DONE, false))
 

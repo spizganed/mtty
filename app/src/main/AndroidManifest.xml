@@ -26,6 +26,13 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <activity
+        android:name=".BubbleActivity"
+        android:exported="false"
+        android:allowEmbedded="true"
+        android:resizeableActivity="true"
+        android:documentLaunchMode="always"
+        android:windowSoftInputMode="adjustResize" />
     <service
         android:name=".LinkService"
         android:exported="false"

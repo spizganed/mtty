@@ -197,6 +197,16 @@ private fun KeepAlive(onNext: () -> Unit) {
                 ask.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        // Optional: the answer is saved in the same place as the switch in Settings.
+        val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
+        var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, false)) }
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Chat bubbles (optional)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                Text("An alert shows as a floating bubble. You can answer an agent from any app. Change it later in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+            androidx.compose.material3.Switch(bubbles, { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() })
+        }
         Permission("No battery limit", "Android does not stop MeowTTY to save power.", battery, "Allow") {
             context.startActivity(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
