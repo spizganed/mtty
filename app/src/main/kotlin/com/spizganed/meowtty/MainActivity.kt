@@ -338,10 +338,11 @@ private fun Main(
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     LaunchedEffect(Unit) { launch.suggestions.collect { term.suggestions = it } }
     var screen by remember { mutableStateOf(Screen.Main) }
-    var openAccounts by remember { mutableStateOf(false) } // Settings opens on the Accounts page
+    var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
+    val agentList by agentd.agents.collectAsState()
     val accounts by agentd.accounts.collectAsState()
     val accountsHint by launch.accountsHint.collectAsState()
-    LaunchedEffect(connected) { if (connected) agentd.send("accounts") }
+    LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents") } }
     // A connected account ends the card for good.
     LaunchedEffect(accounts) { if (accounts.any { it.user != null }) launch.accountsHintDone() }
     BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides) Screen.Settings else Screen.Main }
@@ -408,7 +409,7 @@ private fun Main(
                 agentd.harness.value.forEach { h ->
                     agentd.send("models", "harness" to h)
                 }
-                openAccounts = false
+                settingsStart = null
                 screen = Screen.Settings
                 scope.launch { drawer.close() }
             })
@@ -437,7 +438,9 @@ private fun Main(
                     EmptyState(
                         connected,
                         showAccounts = connected && accountsHint && accounts.isNotEmpty() && accounts.none { it.user != null },
-                        onAccounts = { openAccounts = true; screen = Screen.Settings },
+                        showAgents = connected && agentList.isNotEmpty() && agentList.none { it.installed },
+                        onAgents = { settingsStart = "agents"; screen = Screen.Settings },
+                        onAccounts = { settingsStart = "accounts"; screen = Screen.Settings },
                         onLater = { launch.accountsHintDone() },
                     ) { screen = Screen.NewSession }
                 } else {
@@ -550,7 +553,7 @@ private fun Main(
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Settings -> SettingsScreen(
                 agentd = agentd,
-                openAccounts = openAccounts,
+                startPage = settingsStart,
                 launch,
                 shells,
                 order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
@@ -623,28 +626,20 @@ private fun TopBar(
                 if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 12.sp)
             }
         } else {
-            // The project is an orange pill; the harness and the model sit under it in a quieter orange one.
+            // One orange pill: the icon of the harness, then the project name.
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(horizontal = 10.dp, vertical = 3.dp),
+                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (hasBrandIcon(brand)) {
-                        BrandIcon(brand!!, MaterialTheme.colorScheme.onPrimary, 14.dp)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                    // An agent with no brand mark gets the terminal symbol.
+                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onPrimary, 16.dp)
+                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
                 }
-                Spacer(Modifier.height(3.dp))
-                val sub = if (!connected) "Not connected" else listOfNotNull(harnessLabel(harness), usage?.model).joinToString(" · ")
-                Text(
-                    sub,
-                    Modifier.clip(RoundedCornerShape(50)).background((if (connected) accent else MaterialTheme.colorScheme.error).copy(alpha = 0.16f))
-                        .padding(horizontal = 8.dp, vertical = 1.dp),
-                    color = if (connected) accent else MaterialTheme.colorScheme.error,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp,
-                )
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }
         }
         BusyDot(busy)
@@ -843,14 +838,30 @@ private fun Composer(
 }
 
 @Composable
-private fun EmptyState(connected: Boolean, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit, onNew: () -> Unit) {
+private fun EmptyState(connected: Boolean, showAgents: Boolean, onAgents: () -> Unit, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit, onNew: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         LogoCat(160)
         Spacer(Modifier.height(16.dp))
         Text(if (connected) "No session yet" else "Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         Button(onNew, enabled = connected) { Text("New session") }
-        // A first-run card: the tools for open source work are ready, and one tap connects the accounts.
+        // First-run cards. A new app has no agent: one tap opens the list. Then the accounts card follows.
+        AnimatedVisibility(showAgents, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
+            Column(
+                Modifier.padding(top = 32.dp, start = 24.dp, end = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface).padding(16.dp),
+            ) {
+                Text("Choose your agents", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "No agent is installed yet. Pick the ones you want: Claude Code, pi, OpenCode or Codex. You can add or remove them later in Settings.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onAgents) { Text("Choose agents") }
+            }
+        }
+        // The tools for open source work are ready, and one tap connects the accounts.
         AnimatedVisibility(showAccounts, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
             Column(
                 Modifier.padding(top = 32.dp, start = 24.dp, end = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))

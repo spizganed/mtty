@@ -51,6 +51,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Memory
@@ -132,7 +133,7 @@ private fun SuggestionSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Accounts("Accounts"), Windows("Terminal and windows"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
+    Agents("Agents"), Accounts("Accounts"), Windows("Terminal and windows"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -160,7 +161,7 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
 @Composable
 fun SettingsScreen(
     agentd: Agentd,
-    openAccounts: Boolean,
+    startPage: String?,
     launch: LaunchPrefs,
     shells: List<String>,
     models: Map<String, Models>,
@@ -182,16 +183,19 @@ fun SettingsScreen(
     onInApp: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    var page by rememberSaveable { mutableStateOf(if (openAccounts) SettingsPage.Accounts else null) }
+    var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts" -> SettingsPage.Accounts; "agents" -> SettingsPage.Agents; else -> null }) }
     BackHandler(page != null) { page = null }
     val accounts by agentd.accounts.collectAsState()
-    LaunchedEffect(Unit) { agentd.send("accounts") }
+    val agents by agentd.agents.collectAsState()
+    LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents") }
     ScreenFrame(page?.title ?: "Settings", { if (page != null) page = null else onBack() }) {
         Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             when (page) {
                 null -> {
                     Spacer(Modifier.height(8.dp))
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
+                    val have = agents.filter { it.installed }.map { it.name }
+                    SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
                     SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
                     SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
                     SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
@@ -201,6 +205,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                     SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
                 }
+                SettingsPage.Agents -> AgentsPanel(agentd, agents)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
                 SettingsPage.Windows -> {
                     Spacer(Modifier.height(8.dp))
@@ -450,10 +455,14 @@ fun NewSessionScreen(
     val projects by agentd.projects.collectAsState()
     val models by agentd.models.collectAsState()
     // The screen opens with the choices of the last session.
+    LaunchedEffect(Unit) { agentd.send("agents") }
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
+    val agents by agentd.agents.collectAsState()
     val chips = listOf("claude", "opencode", "pi", "codex", "shell").filter { c ->
-        when (c) {
+        // A chip shows only for an agent that is installed (the shell is always there). Before agentd answers, all show.
+        val installed = c == "shell" || agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
+        installed && when (c) {
             "pi" -> listOf("pi", "local").any { models[it]?.list.orEmpty().isNotEmpty() }
             else -> c in harnesses
         }

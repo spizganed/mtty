@@ -101,6 +101,12 @@ data class LocalAi(val name: String, val size: String, val gpu: Boolean, val sta
 data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
 data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
 
+/** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
+data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?)
+
+/** The state of the "update everything" run. */
+data class SystemUpdate(val running: Boolean = false, val line: String = "", val error: String? = null)
+
 /** A git host account (GitHub or GitLab). [user] is the signed-in name, or null. [state]: idle, waiting (for the code at [url]), working, installing. */
 data class Account(
     val id: String, val name: String, val host: String, val installed: Boolean, val user: String?,
@@ -176,6 +182,8 @@ class Agentd(private val url: String) {
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
     val accounts = MutableStateFlow<List<Account>>(emptyList())
+    val agents = MutableStateFlow<List<Agent>>(emptyList())
+    val system = MutableStateFlow(SystemUpdate())
     val dir = MutableStateFlow<DirListing?>(null)
     val file = MutableStateFlow<FileView?>(null)
     val harness = MutableStateFlow(listOf("claude", "opencode", "opencodeGO", "local", "shell"))
@@ -294,6 +302,14 @@ class Agentd(private val url: String) {
                     val o = list.getJSONObject(it)
                     val git = o.optJSONObject("git")
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0)
+                }
+            }
+            "system" -> system.value = SystemUpdate(m.getBoolean("running"), m.optString("line"), m.text("error"))
+            "agents" -> {
+                val list = m.getJSONArray("list")
+                agents.value = (0 until list.length()).map {
+                    val o = list.getJSONObject(it)
+                    Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"))
                 }
             }
             "accounts" -> {

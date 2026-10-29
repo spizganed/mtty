@@ -801,14 +801,130 @@ C="$HOME/.config/meowtty"
 exec opencode mini
 `;
 
-// The Codex harness: OpenAI's Codex CLI with its own terminal screen. The script installs it on the first start (npm, in our own folder).
+// The agents (harnesses) a person can install or remove. A fresh app ships none: the first-run card and Settings, Agents do it.
+// pi uses its own install job (it is also the base of the Local AI models); the others run one shell script.
+const NODE_DIR = '$HOME/.local/share/meowtty/lfm3';
+// Debian and Ubuntu have no npm that works with new packages: use the official Node.js, shared with the pi install.
+const NODE_SETUP = `if [ ! -x "${NODE_DIR}/node/bin/npm" ]; then
+  echo "Downloading Node.js."
+  NODE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -o 'node-v22[0-9.]*-linux-arm64.tar.gz' | head -1)
+  mkdir -p "${NODE_DIR}/node"
+  curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE" | tar -xz -C "${NODE_DIR}/node" --strip-components=1
+fi
+export PATH="${NODE_DIR}/node/bin:$PATH"`;
+const CODEX_DIR = '$HOME/.local/share/meowtty/codex';
+const AGENTS = {
+  claude: {
+    name: 'Claude Code', about: "Anthropic's coding agent. Needs a Claude plan or an API key.",
+    check: 'test -x "$HOME/.local/bin/claude" || command -v claude',
+    install: 'curl -fsSL https://claude.ai/install.sh | bash',
+    remove: 'rm -rf "$HOME/.local/bin/claude" "$HOME/.local/share/claude"',
+  },
+  pi: {
+    name: 'Pi', about: 'A light agent. The best fit for models on this phone and for cheap cloud models.',
+    remove: 'rm -rf "$HOME/.local/share/meowtty/pi"',
+  },
+  opencode: {
+    name: 'OpenCode', about: 'An open source agent. Free models need no account.',
+    check: 'test -x "$HOME/.opencode/bin/opencode" || command -v opencode',
+    install: 'curl -fsSL https://opencode.ai/install | bash',
+    remove: 'rm -rf "$HOME/.opencode"',
+  },
+  codex: {
+    name: 'Codex', about: "OpenAI's coding agent. Needs a ChatGPT plan or an API key.",
+    check: `test -x "${CODEX_DIR}/bin/codex"`,
+    install: `${NODE_SETUP}\nnpm install -g --prefix "${CODEX_DIR}" @openai/codex`,
+    remove: `rm -rf "${CODEX_DIR}"`,
+  },
+};
+const agentJob = {}; // id -> { what: 'install' | 'remove', line }
+const agentError = {}; // id -> the last error line
+
+async function agentList() {
+  return Promise.all(Object.entries(AGENTS).map(async ([id, a]) => {
+    const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
+    const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
+    return { id, name: a.name, about: a.about, installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null };
+  }));
+}
+const tellAgents = async () => { const list = await agentList(); for (const c of clients) c({ t: 'agents', list }); };
+
+function agentRun(id, what) {
+  const a = AGENTS[id];
+  if (!a) throw new Error(`unknown agent: ${id}`);
+  if (agentJob[id] || (id === 'pi' && piInstall)) return;
+  delete agentError[id];
+  if (id === 'pi' && what === 'install') { installPi(); const t = setInterval(() => { tellAgents(); if (!piInstall) clearInterval(t); }, 2000); return tellAgents(); }
+  agentJob[id] = { what, line: 'Starting' };
+  const p = spawn('sh', ['-c', `set -e\nexport PATH="$HOME/.local/bin:$PATH"\n${what === 'install' ? a.install : a.remove}`], { env: { ...process.env, NO_COLOR: '1' } });
+  let last = '';
+  const read = d => {
+    const line = String(d).split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).pop();
+    if (line) { last = line; agentJob[id].line = line.slice(0, 120); tellAgents(); }
+  };
+  p.stdout.on('data', read);
+  p.stderr.on('data', read);
+  p.on('error', e => { delete agentJob[id]; agentError[id] = e.message; tellAgents(); });
+  p.on('close', code => {
+    delete agentJob[id];
+    if (code !== 0) agentError[id] = last || `${what} failed`;
+    tellAgents();
+  });
+  return tellAgents();
+}
+
+// Update everything in the Linux system: the distro packages, then each installed agent.
+let sysUpdate = null; // { line } while a run is on
+let sysError = null;
+const tellSystem = () => { for (const c of clients) c({ t: 'system', running: !!sysUpdate, line: sysUpdate?.line || '', error: sysError }); };
+
+async function systemUpdate() {
+  if (sysUpdate) return;
+  sysError = null;
+  sysUpdate = { line: 'Starting' };
+  tellSystem();
+  const have = (await agentList()).filter(a => a.installed).map(a => a.id);
+  const step = (label, cmd) => `echo "${label}"\n${cmd} || FAILED="$FAILED ${label}"`;
+  const parts = [
+    'export DEBIAN_FRONTEND=noninteractive PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"',
+    'if command -v pacman >/dev/null; then',
+    step('Updating the packages', 'pacman -Syu --noconfirm'),
+    'else',
+    step('Updating the package list', 'apt-get update'),
+    step('Upgrading the packages', 'apt-get -y -o Dpkg::Options::=--force-confold full-upgrade'),
+    'apt-get clean',
+    'fi',
+    have.includes('claude') ? step('Updating Claude Code', 'claude update') : '',
+    have.includes('opencode') ? step('Updating OpenCode', 'opencode upgrade') : '',
+    have.includes('pi') ? step('Updating pi', `PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} update`) : '',
+    have.includes('codex') ? step('Updating Codex', `PATH="${NODE_DIR}/node/bin:$PATH" npm update -g --prefix "${CODEX_DIR}"`) : '',
+    '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
+  ].filter(Boolean).join('\n');
+  const p = spawn('sh', ['-c', parts], { env: { ...process.env, NO_COLOR: '1' } });
+  let last = '';
+  const read = d => {
+    const line = String(d).split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).pop();
+    if (line) { last = line; sysUpdate.line = line.slice(0, 120); tellSystem(); }
+  };
+  p.stdout.on('data', read);
+  p.stderr.on('data', read);
+  p.on('error', e => { sysError = e.message; sysUpdate = null; tellSystem(); });
+  p.on('close', code => {
+    sysUpdate = null;
+    sysError = code === 0 ? null : last || 'The update failed';
+    tellSystem();
+    tellAgents();
+  });
+}
+
+// The Codex harness: OpenAI's Codex CLI with its own terminal screen. Settings, Agents installs it (npm, in our own folder); the script only starts it.
 // Sign in with `codex login` in the terminal tab, or set OPENAI_API_KEY. No chat view yet.
 const CODEX_SCRIPT = `set -e
 D="$HOME/.local/share/meowtty/codex"
-export PATH="$D/bin:$PATH"
+export PATH="$D/bin:$HOME/.local/share/meowtty/lfm3/node/bin:$PATH"
 if ! command -v codex >/dev/null; then
-  echo "Installing Codex."
-  npm install -g --prefix "$D" @openai/codex
+  echo "Codex is not installed. Install it in Settings, Agents."
+  exec "\${SHELL:-bash}"
 fi
 exec codex
 `;
@@ -1738,6 +1854,11 @@ function serve(key, checkLimits) {
       },
       'local-status': () => LOCAL_ENTRIES.forEach(([id]) => reply({ t: 'local', ...localStatus(id) })),
       'local-stats': async () => { for (const [id] of readyModels()) { const st = await localStats(id); localStatsCache.set(id, st); reply({ t: 'local-stats', ...st }); } },
+      agents: async () => reply({ t: 'agents', list: await agentList() }),
+      system: () => reply({ t: 'system', running: !!sysUpdate, line: sysUpdate?.line || '', error: sysError }),
+      'system-update': () => { systemUpdate(); },
+      'agent-install': m => agentRun(m.id, 'install'),
+      'agent-remove': m => agentRun(m.id, 'remove'),
       accounts: async () => reply({ t: 'accounts', list: await accountList() }),
       'account-login': m => { if (m.id !== 'github') throw new Error('Only GitHub has a browser code'); githubLogin(); },
       'account-token': m => tokenLogin(m.id, m.token),
