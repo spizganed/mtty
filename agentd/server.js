@@ -79,6 +79,7 @@ const ENV_NOTES = `Your environment: an Android phone (ARM64) that is also the d
 - The projects are in ~/projects. Work inside the project folder.
 - File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths.
 - The screen is small: keep answers short.
+- You can start other agents from the shell, for example "claude -p task", "pi -p task", "opencode run task" or "codex exec task", if that agent is installed and signed in. Use this to hand a part of the work to another model. Say in your reply what you started.
 - You have network access. Use the web_search and web_fetch tools (pi) or Bash with curl to reach the internet. Do not say you are sandboxed or offline.
 `;
 
@@ -89,7 +90,7 @@ The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP 
 ${ENV_NOTES}`;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'openrouter', 'pi', 'local'];
+const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'openrouter', 'pi', 'local', 'codex'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -800,6 +801,18 @@ C="$HOME/.config/meowtty"
 exec opencode mini
 `;
 
+// The Codex harness: OpenAI's Codex CLI with its own terminal screen. The script installs it on the first start (npm, in our own folder).
+// Sign in with `codex login` in the terminal tab, or set OPENAI_API_KEY. No chat view yet.
+const CODEX_SCRIPT = `set -e
+D="$HOME/.local/share/meowtty/codex"
+export PATH="$D/bin:$PATH"
+if ! command -v codex >/dev/null; then
+  echo "Installing Codex."
+  npm install -g --prefix "$D" @openai/codex
+fi
+exec codex
+`;
+
 // The reasoning levels of OpenCode ("variants"): `reasoningEffort` in the model options, or a thinking budget for Claude models.
 const OC_EFFORTS = ['low', 'medium', 'high'];
 const OC_BUDGET = { low: 2000, medium: 8000, high: 16000 };
@@ -990,7 +1003,9 @@ function setupLocal() {
 }
 setupLocal();
 writeFileSync(join(CONF, 'opencode.sh'), OPENCODE_SCRIPT);
+writeFileSync(join(CONF, 'codex.sh'), CODEX_SCRIPT);
 HARNESS.opencode ??= opencodeCommand();
+HARNESS.codex ??= `sh ${join(CONF, 'codex.sh')}`;
 HARNESS.local ??= localCommand(); // harness.json can override it
 HARNESS.pi ??= piCommand();
 
@@ -1461,7 +1476,7 @@ const OPENCODE_COMMANDS = [
 function commands(cwd, harness) {
   if (isPi(harness)) return PI_COMMANDS;
   if (harness === 'opencode') return OPENCODE_COMMANDS;
-  if (harness === 'shell') return [];
+  if (harness === 'shell' || harness === 'codex') return [];
   const list = [...BUILTIN];
   const dirs = [join(HOME, '.claude'), ...(cwd ? [join(cwd, '.claude')] : [])];
   for (const d of dirs) {

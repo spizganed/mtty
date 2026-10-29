@@ -120,6 +120,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
@@ -613,19 +614,38 @@ private fun TopBar(
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
         val brand = harness?.let(::brandOfHarness)
-        if (hasBrandIcon(brand)) Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
-        } else LogoSpot(28)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
-            val sub = if (!connected) "Not connected" else harness?.let(::harnessLabel) ?: ""
-            if (sub.isNotEmpty()) Text(
-                sub,
-                color = if (connected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-                maxLines = 1,
-                fontSize = 12.sp,
-            )
+        val accent = MaterialTheme.colorScheme.primary
+        if (harness == null) {
+            LogoSpot(28)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 12.sp)
+            }
+        } else {
+            // The project is an orange pill; the harness and the model sit under it in a quieter orange one.
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(horizontal = 10.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasBrandIcon(brand)) {
+                        BrandIcon(brand!!, MaterialTheme.colorScheme.onPrimary, 14.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(3.dp))
+                val sub = if (!connected) "Not connected" else listOfNotNull(harnessLabel(harness), usage?.model).joinToString(" · ")
+                Text(
+                    sub,
+                    Modifier.clip(RoundedCornerShape(50)).background((if (connected) accent else MaterialTheme.colorScheme.error).copy(alpha = 0.16f))
+                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                    color = if (connected) accent else MaterialTheme.colorScheme.error,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp,
+                )
+            }
         }
         BusyDot(busy)
         AnimatedVisibility(terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {

@@ -217,3 +217,22 @@ Plan, in order:
 4. A "Desktop" entry in the drawer, off by default. Nothing big goes in the APK: the desktop packages are a download on request.
 
 Open questions: the size of the X server libraries in the APK; whether Android lets the app run the X server as a child process; the battery use.
+
+## Subagents across harnesses (idea, 2026-10-29)
+
+Goal: an agent can hand a part of its work to an agent in another harness (for example Claude Code starts a Codex or pi run). The person sees every running subagent in the app and can open it.
+
+Now (done): the environment note for every agent says it can start other agents from the shell (`claude -p`, `pi -p`, `opencode run`, `codex exec`) and must say what it started. Such a run is invisible to the app: it is a plain child process of the parent's shell.
+
+Plan:
+1. A small `meowtty` command in the userland that talks to agentd over its socket: `meowtty spawn <harness> "<task>"` starts a new tmux window for that harness in the same project, with the task as the first message, and prints the window id. `meowtty list` shows the child windows and their state. `meowtty read <id>` prints the last reply of a child. `meowtty send <id> "<text>"` sends it a message.
+2. agentd records the parent of each child (session and window). The drawer shows children under their parent, with the busy dot, and a count on the parent card.
+3. The agent note then names `meowtty spawn` instead of the raw CLIs, so every subagent is visible. A guide in the app explains the feature to the person.
+4. Open: how a child returns its result to the parent (the parent polls `meowtty read`, or the child writes a file); limits on how many children run at once on a phone with little memory; cost warnings when a child uses a paid model.
+
+Codex is a harness now (terminal view only). A chat view for Codex needs a reader for its session files in `~/.codex/sessions`.
+
+## Local models in other harnesses (2026-10-29)
+
+Pi is the recommended harness for models on the phone: its prompt is about 1,300 tokens. OpenCode sends about 7,900 and Claude Code more. At the measured read speed of LFM3 (about 100 to 150 tokens/s) that is about 10 s of reading for pi and over a minute for OpenCode before the first word. llama.cpp keeps the prompt in its cache, so the next turns are faster.
+Done: the app says so (harness hints, Local AI page). Idea, not built: offer local models in OpenCode as a "slow" option through its OpenAI-compatible provider settings pointing at the llama.cpp server. Claude Code with a local model needs a translation layer (its system prompt breaks some chat templates; see the 2026-10-28 notes).

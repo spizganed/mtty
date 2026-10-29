@@ -398,7 +398,8 @@ private fun LocalAiSettings(
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
     Text(
         "Runs a small model on this phone with the pi agent. No account, no network after the download. " +
-            "The first install builds llama.cpp, which takes several minutes.",
+            "The first install builds llama.cpp, which takes several minutes. Pi is the best agent for these models: it sends a short prompt (about 1,300 tokens). " +
+            "OpenCode sends about 7,900 and Claude Code more, so they are slow on a phone.",
         color = muted, fontSize = 13.sp,
     )
     local.forEach { (id, m) ->
@@ -451,7 +452,7 @@ fun NewSessionScreen(
     // The screen opens with the choices of the last session.
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
-    val chips = listOf("claude", "opencode", "pi", "shell").filter { c ->
+    val chips = listOf("claude", "opencode", "pi", "codex", "shell").filter { c ->
         when (c) {
             "pi" -> listOf("pi", "local").any { models[it]?.list.orEmpty().isNotEmpty() }
             else -> c in harnesses

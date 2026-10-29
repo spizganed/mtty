@@ -136,16 +136,18 @@ fun harnessLabel(id: String) = when (id) {
     "openrouter" -> "Claude Code · OpenRouter"
     "pi" -> "Pi"
     "local" -> "Pi · on this phone"
+    "codex" -> "Codex"
     "shell" -> "Shell"
     else -> id
 }
 
 /** One line under the harness chips: what the harness is and what it needs. */
 fun harnessHint(id: String) = when (id) {
-    "claude" -> "Anthropic's coding agent. Claude models need your Anthropic sign-in. OpenCode Go models need an OpenCode Go key. Free OpenRouter models need an OpenRouter key (Settings)."
-    "opencode" -> "OpenCode with its own terminal screen (the mini view). Free models need no account. Installs on the first start. No chat view yet."
+    "codex" -> "OpenAI's Codex CLI with its own terminal screen. Installs on the first start. Sign in with codex login in the terminal tab. No chat view yet."
+    "claude" -> "Anthropic's coding agent. Claude models need your Anthropic sign-in. OpenCode Go models need an OpenCode Go key. Free OpenRouter models need an OpenRouter key (Settings). Claude Code is heavy: it is slow with the small models on this phone."
+    "opencode" -> "OpenCode with its own terminal screen (the mini view). Free models need no account. Installs on the first start. No chat view yet. It sends a long prompt (about 7,900 tokens): with a model on this phone the first reply can take over a minute."
     "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
-    "pi" -> "The pi agent. Use a cloud provider with a key (OpenCode Go, DeepSeek, OpenRouter and more) or a small model on this phone. Set them in Settings."
+    "pi" -> "The pi agent. Use a cloud provider with a key (OpenCode Go, DeepSeek, OpenRouter and more) or a small model on this phone. Set them in Settings. Recommended: pi is light (about 1,300 tokens of prompt), so it is the best fit for models on this phone."
     "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings. Small models may not install packages or run multi-step tasks: use a cloud model for that."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""
