@@ -152,3 +152,29 @@ fun brandOfProvider(id: String): String? = when (id) {
     "zai" -> "zhipu"
     else -> null
 }
+
+/** The bubble icon of a harness: its mark in its own colour on a dark disc. */
+fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = 0xFF111111.toInt()
+    canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+    paint.color = (BRAND_COLORS[brand] ?: 0xFFE8E8E8).toInt()
+    val d = BRAND_PATHS[brand]
+    if (d != null) {
+        val path = androidx.core.graphics.PathParser.createPathFromPathData(d)
+        path.fillType = if (brand in EVEN_ODD) android.graphics.Path.FillType.EVEN_ODD else android.graphics.Path.FillType.WINDING
+        canvas.save()
+        canvas.translate(size * 0.22f, size * 0.22f)
+        canvas.scale(size * 0.56f / 24f, size * 0.56f / 24f)
+        canvas.drawPath(path, paint)
+        canvas.restore()
+    } else {
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        paint.textSize = size * 0.5f
+        canvas.drawText(if (brand == "shell") ">_" else "\u03c0", size / 2f, size / 2f + size * 0.17f, paint)
+    }
+    return bmp
+}

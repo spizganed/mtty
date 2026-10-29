@@ -1,0 +1,125 @@
+package com.spizganed.meowtty
+
+import android.util.Base64
+import android.view.View
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+
+/**
+ * The body of one session: the terminal or the chat, the login and question cards, the model pill and the message box.
+ * The main screen and the bubble show the same body.
+ */
+@Composable
+internal fun ColumnScope.SessionPane(
+    agentd: Agentd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
+    usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
+) {
+    val commands by agentd.commands.collectAsState()
+    var draft by remember { mutableStateOf("") }
+    val attachments = remember { mutableStateListOf<String>() }
+    val voice by launch.voice.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // The speech service of the phone shows its own sheet and returns the text.
+    val speak = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (said != null) draft = if (draft.isBlank()) said else "$draft $said"
+    }
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+        if (wanted == null) {
+            empty()
+        } else {
+            // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
+            // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
+            val screenHeight = LocalConfiguration.current.screenHeightDp
+            // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat covers it.
+            AndroidView(
+                { term.view },
+                update = { it.visibility = if (terminal) View.VISIBLE else View.INVISIBLE },
+                modifier = if (terminal) Modifier.fillMaxSize().padding(horizontal = 4.dp)
+                else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
+                    .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = 4.dp),
+            )
+            androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    ChatView(agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value, current?.ready == true)
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+    val login = current?.login
+    AnimatedVisibility(login != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+        login?.let { LoginCard(it, { agentd.send("back") }) { code -> agentd.send("send", "text" to code) } }
+    }
+    val prompt = current?.prompt
+    AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+        prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
+    }
+    AnimatedVisibility(terminal) { KeysRow(term, launch.keys.keys.collectAsState().value) }
+    AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            usage?.takeIf { it.model != null }?.let { ModelPill(it) { onModel() } }
+            current?.mode?.let { m -> ModeButton(m) { onModel() } }
+        }
+    }
+    // The terminal tab has no chat box: keys and typing go straight to the terminal.
+    if (!terminal && wanted != null) Composer(
+        draft = draft,
+        onDraft = { draft = it },
+        commands = commands,
+        attachments = attachments,
+        busy = current?.busy == true || current?.ready != true,
+        enabled = connected && wanted != null && (current?.ready == true),
+        onUpload = { name, bytes ->
+            agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
+        },
+        onSend = {
+            val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
+            if (text.isNotBlank()) {
+                agentd.echo(text)
+                agentd.send("send", "text" to text)
+            }
+            draft = ""
+            attachments.clear()
+        },
+        onStop = { agentd.send("stop") },
+        onVoice = if (voice) {
+            {
+                val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                runCatching { speak.launch(intent) }.onFailure {
+                    android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else null,
+    )
+}

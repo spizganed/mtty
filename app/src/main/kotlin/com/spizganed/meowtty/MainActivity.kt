@@ -69,6 +69,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
@@ -451,8 +452,10 @@ private fun Main(
             AnimatedVisibility(usage?.context != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 usage?.context?.let { ContextBar(it) { usageOpen = true } }
             }
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                if (wanted == null) {
+            SessionPane(
+                agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
+                onModel = { modelOpen = true },
+                empty = {
                     EmptyState(
                         connected,
                         showAccounts = connected && accountsHint && accounts.isNotEmpty() && accounts.none { it.user != null },
@@ -464,62 +467,7 @@ private fun Main(
                         onResume = { e -> agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id) },
                         onHistory = { screen = Screen.History },
                     ) { screen = Screen.NewSession }
-                } else {
-                    // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
-                    // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
-                    val screenHeight = LocalConfiguration.current.screenHeightDp
-                    // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat covers it.
-                    AndroidView(
-                        { term.view },
-                        update = { it.visibility = if (terminal) View.VISIBLE else View.INVISIBLE },
-                        modifier = if (terminal) Modifier.fillMaxSize().padding(horizontal = 4.dp)
-                        else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                            .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = 4.dp),
-                    )
-                    androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
-                        Box(Modifier.fillMaxSize().background(Color.Black)) {
-                            ChatView(agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value, current?.ready == true)
-                        }
-                    }
-                }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-            }
-            val login = current?.login
-            AnimatedVisibility(login != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-                login?.let { LoginCard(it, { agentd.send("back") }) { code -> agentd.send("send", "text" to code) } }
-            }
-            val prompt = current?.prompt
-            AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-                prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
-            }
-            AnimatedVisibility(terminal) { KeysRow(term, launch.keys.keys.collectAsState().value) }
-            AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    usage?.takeIf { it.model != null }?.let { ModelPill(it) { modelOpen = true } }
-                    current?.mode?.let { m -> ModeButton(m) { modelOpen = true } }
-                }
-            }
-            // The terminal tab has no chat box: keys and typing go straight to the terminal.
-            if (!terminal && wanted != null) Composer(
-                draft = draft,
-                onDraft = { draft = it },
-                commands = commands,
-                attachments = attachments,
-                busy = current?.busy == true || current?.ready != true,
-                enabled = connected && wanted != null && (current?.ready == true),
-                onUpload = { name, bytes ->
-                    agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
                 },
-                onSend = {
-                    val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
-                    if (text.isNotBlank()) {
-                        agentd.echo(text)
-                        agentd.send("send", "text" to text)
-                    }
-                    draft = ""
-                    attachments.clear()
-                },
-                onStop = { agentd.send("stop") },
             )
         }
     }
@@ -719,7 +667,7 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
  * No scrolling: every key is always in reach. Ctrl and Alt latch for the next typed key.
  */
 @Composable
-private fun KeysRow(term: Term, keys: List<KeyDef>) {
+internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -775,7 +723,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, onClick: () ->
 }
 
 @Composable
-private fun Composer(
+internal fun Composer(
     draft: String,
     onDraft: (String) -> Unit,
     commands: List<Command>,
@@ -785,6 +733,7 @@ private fun Composer(
     onUpload: (String, ByteArray) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onVoice: (() -> Unit)? = null,
 ) {
     val context = LocalView.current.context
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -839,6 +788,9 @@ private fun Composer(
                     inner()
                 },
             )
+            if (onVoice != null) IconButton(onVoice, enabled = enabled) {
+                Icon(Icons.Rounded.Mic, "Speak a message", tint = MaterialTheme.colorScheme.onSurface)
+            }
             AnimatedContent(
                 busy,
                 transitionSpec = {

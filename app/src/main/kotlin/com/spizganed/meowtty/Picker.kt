@@ -290,6 +290,14 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keyboard suggests and corrects words in the terminal. Off by default: the keyboard then sends each key at once. */
     val suggestions = MutableStateFlow(prefs.getBoolean(SUGGESTIONS, false))
 
+    /** A microphone button in the message box: the speech comes back as text. Off by default. */
+    val voice = MutableStateFlow(prefs.getBoolean(VOICE, false))
+
+    fun setVoice(on: Boolean) {
+        voice.value = on
+        prefs.edit().putBoolean(VOICE, on).apply()
+    }
+
     /** An alert opens as a floating bubble. Off by default. */
     val bubbles = MutableStateFlow(prefs.getBoolean(Notify.BUBBLES, false))
 
@@ -349,6 +357,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val BYPASS = "launch.bypass"
         const val SHELL = "launch.shell"
         const val SUGGESTIONS = "term.suggestions"
+        const val VOICE = "voice"
         const val LAST_PROJECT = "last.project"
         const val LAST_HARNESS = "last.harness"
         const val LAST_MODEL = "last.model"

@@ -153,6 +153,25 @@ private fun BubbleSettings(launch: LaunchPrefs) {
     }
 }
 
+/** The voice option: a microphone button in the message box, in the app and in the bubble. */
+@Composable
+private fun VoiceSettings(launch: LaunchPrefs) {
+    val on by launch.voice.collectAsState()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setVoice(!on) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Voice input", color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "A microphone button in the message box. Speak, and the text comes into the box. The speech service of the phone does the work.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+            )
+        }
+        Switch(on, { launch.setVoice(it) })
+    }
+}
+
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
     Agents("Agents"), Accounts("Accounts"), Windows("Terminal and windows"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
@@ -237,6 +256,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(16.dp))
                     SuggestionSettings(launch)
                     BubbleSettings(launch)
+                    VoiceSettings(launch)
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onKeys) { Text("Keys row") }
                 }
