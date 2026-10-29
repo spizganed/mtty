@@ -15,7 +15,7 @@ from collections import deque
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 ART = Path(__file__).parent
 SIZE = 1024
@@ -74,6 +74,42 @@ def component(mask, y, x):
     return out
 
 
+def morph(mask, op, k):
+    """A Min or Max filter of size k on a boolean mask."""
+    f = ImageFilter.MinFilter if op == "min" else ImageFilter.MaxFilter
+    return np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).filter(f(k))) > 0
+
+
+def whiskers(shape, tips, face_x=SIZE // 2, root=75, width=4):
+    """The mask of all whiskers, white. `tips` marks the part beyond the face.
+
+    Each tip cluster gets a line fitted to it. The line runs on to `root` px from the face centre line (the whisker pad), because the part over the fur is
+    too dark to find. The tip pixels stay as they are: they keep the taper.
+    """
+    out = tips.copy()
+    seen = np.zeros_like(tips)
+    canvas = Image.new("L", (shape[1], shape[0]), 0)
+    draw = ImageDraw.Draw(canvas)
+    for y, x in zip(*np.nonzero(tips)):
+        if seen[y, x]:
+            continue
+        part = component(tips, y, x)
+        seen |= part
+        ys, xs = np.nonzero(part)
+        if len(ys) < 150:
+            continue
+        pts = np.stack([xs, ys], 1).astype(float)
+        mid = pts.mean(0)
+        axis = np.linalg.svd(pts - mid)[2][0]
+        if axis[0] * (face_x - mid[0]) < 0:
+            axis = -axis  # points toward the face
+        t = (pts - mid) @ axis
+        inner = mid + axis * t.max()
+        reach = max(0.0, (abs(inner[0] - face_x) - root) / abs(axis[0]))
+        draw.line([tuple(inner - axis * 10), tuple(inner + axis * reach)], fill=255, width=width)
+    return out | (np.asarray(canvas) > 0)
+
+
 def trace(mask):
     """One potrace path ("d" attribute) for a boolean mask, in picture pixels."""
     with tempfile.TemporaryDirectory() as d:
@@ -86,13 +122,14 @@ def trace(mask):
     return m.group(1), " ".join(paths)
 
 
-def to_svg(name, rgb, fg, edge=None):
-    """Traces `rgb` inside `fg`. White pixels in the mask `edge` come out grey: the light checkerboard bleeds there."""
+def to_svg(name, rgb, fg, white=None):
+    """Traces `rgb` inside `fg`. The mask `white` (the whiskers) is white, whatever the picture holds."""
     labels = nearest(rgb)
-    if edge is not None:
-        labels[edge & (labels == list(PALETTE).index("white"))] = list(PALETTE).index("grey")
     # A mode filter removes single stray pixels, so potrace makes fewer tiny shapes.
     labels = np.asarray(Image.fromarray(labels.astype(np.uint8)).filter(ImageFilter.ModeFilter(7))).astype(int)
+    if white is not None:
+        fg = fg | white
+        labels[white] = list(PALETTE).index("white")
     labels[~fg] = -1
     colors = list(PALETTE.values())
     # Biggest colour first: it is the base layer and covers the whole shape.
@@ -182,18 +219,28 @@ def main():
     head = np.asarray(Image.open(ART / "source/head.webp").convert("RGB")).astype(int)
     cat = np.asarray(Image.open(ART / "source/cat.webp").convert("RGB")).astype(int)
     head_fg = ~circle_background(head) & ~checker_background(head)
-    to_svg("head", head, head_fg)
-    to_svg("head-fg", *chest_runs_on(head, head_fg))
-    # On the light checkerboard the whiskers have light edges: with no white, they trace grey.
-    # Whiskers away from the checkerboard stay white, so they show on a black screen.
-    cat_bg = checker_background(cat)
-    near_bg = np.asarray(Image.fromarray(cat_bg.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(15))) > 0
-    to_svg("cat", cat, ~cat_bg, edge=near_bg)
-    # The head alone, without the disc: the cat pixels inside the disc, for the monochrome icon.
-    disc = head_fg
     orange = (head[..., 0] > 150) & (head[..., 1] > 90) & (head[..., 2] < 80) & (head[..., 0] - head[..., 2] > 100)
-    # Only the shape joined to the middle of the head: the thin rim of the disc drops out.
-    silhouette("head-mono", component(disc & ~orange, SIZE // 2, SIZE // 2))
+    band = np.zeros(head_fg.shape, bool)
+    band[500:700] = True
+    # Whiskers of the head: the dark lines on the orange. The rim of the disc is not a whisker.
+    yy, xx = np.mgrid[:SIZE, :SIZE]
+    inner = (yy - 489) ** 2 + (xx - 511) ** 2 < (0.92 * 458) ** 2
+    shape = component(head_fg & ~orange, SIZE // 2, SIZE // 2)
+    head_tips = shape & ~morph(morph(shape, "min", 25), "max", 31) & band & inner
+    head_white = whiskers(head_fg.shape, head_tips)
+    to_svg("head", head, head_fg, head_white)
+    rgb_fg, fg_fg = chest_runs_on(head, head_fg)
+    to_svg("head-fg", rgb_fg, fg_fg, np.concatenate([head_white, np.zeros((len(fg_fg) - SIZE, SIZE), bool)]))
+    # The cat picture: the whiskers beyond the face are the pixels outside the body that are not checkerboard.
+    cat_bg = checker_background(cat)
+    cat_fg = ~cat_bg
+    body = morph(morph(cat_fg, "min", 25), "max", 31)
+    cat_band = np.zeros(cat_fg.shape, bool)
+    cat_band[260:450] = True
+    cat_white = whiskers(cat_fg.shape, cat_fg & ~body & cat_band)
+    to_svg("cat", cat, cat_fg, cat_white)
+    # The head alone, without the disc: the cat pixels inside the disc, for the monochrome icon.
+    silhouette("head-mono", shape | head_white)
     drawables()
 
 

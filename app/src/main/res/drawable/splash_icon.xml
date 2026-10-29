@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The splash icon: the cat disc whole, inside the 192 dp circle the system shows. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-  <item android:width="192dp" android:height="192dp" android:gravity="center" android:drawable="@drawable/logo_head" />
-</layer-list>
+<!-- The splash icon: the whole cat. The system masks the icon to a circle (2/3 of the area), so the cat sits inside an inset that scales with the area. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/logo_cat"
+    android:insetLeft="19%"
+    android:insetRight="19%"
+    android:insetTop="19%"
+    android:insetBottom="19%" />

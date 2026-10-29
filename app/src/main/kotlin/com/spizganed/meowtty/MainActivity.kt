@@ -283,7 +283,7 @@ private fun TokenScreen(onDone: (String) -> Unit) {
         Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        LogoCat(120)
+        LogoCat(200)
         Spacer(Modifier.height(24.dp))
         Text("Connect to agentd", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
@@ -833,7 +833,7 @@ private fun EmptyState(
             Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-        LogoCat(240)
+        LogoCat(320)
         Spacer(Modifier.height(20.dp))
         if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

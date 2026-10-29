@@ -196,7 +196,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     if (empty) {
         if (!ready) { StartingUp(); return@Crossfade }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            LogoCat(240)
+            LogoCat(260)
             Spacer(Modifier.height(16.dp))
             Text("No messages yet. Write one below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) {
@@ -293,7 +293,7 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
 @Composable
 private fun StartingUp() {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        LogoCat(240)
+        LogoCat(300)
         Spacer(Modifier.height(20.dp))
         Text("Waking up the agent", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         Spacer(Modifier.height(4.dp))
