@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
-enum class Screen { Main, Settings, NewSession, About, Files, History }
+enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Guides }
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit) {
@@ -137,6 +137,8 @@ fun SettingsScreen(
     onPiKey: (String, String) -> Unit,
     onOpenRouterKey: (String) -> Unit,
     onAbout: () -> Unit,
+    onKeys: () -> Unit,
+    onGuides: () -> Unit,
     inApp: Boolean,
     onForget: () -> Unit,
     onInApp: (() -> Unit)?,
@@ -150,6 +152,8 @@ fun SettingsScreen(
             ShellSettings(launch, shells)
             Spacer(Modifier.height(16.dp))
             SuggestionSettings(launch)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onKeys) { Text("Keys row") }
 
             var open by remember { mutableStateOf(emptySet<String>()) }
             models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
@@ -231,6 +235,8 @@ fun SettingsScreen(
             onInApp?.let { OutlinedButton(it) { Text("Use the app's Linux system") } }
 
             SectionTitle("MeowTTY")
+            OutlinedButton(onGuides) { Text("Guides: ADB, Tailscale, SSH") }
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(onAbout) { Text("Version, support and license") }
         }
     }

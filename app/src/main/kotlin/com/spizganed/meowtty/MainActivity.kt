@@ -337,7 +337,7 @@ private fun Main(
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     LaunchedEffect(Unit) { launch.suggestions.collect { term.suggestions = it } }
     var screen by remember { mutableStateOf(Screen.Main) }
-    BackHandler(screen != Screen.Main) { screen = Screen.Main }
+    BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides) Screen.Settings else Screen.Main }
     val hidden by hiddenModels.map.collectAsState()
     val commands by agentd.commands.collectAsState()
     // A window with no transcript (the shell) has only the terminal.
@@ -455,7 +455,7 @@ private fun Main(
             AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
             }
-            AnimatedVisibility(terminal) { KeysRow(term) }
+            AnimatedVisibility(terminal) { KeysRow(term, launch.keys.keys.collectAsState().value) }
             AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     usage?.takeIf { it.model != null }?.let { ModelPill(it) { modelOpen = true } }
@@ -550,12 +550,16 @@ private fun Main(
                 localStats = agentd.localStats.collectAsState().value,
                 onPollLocalStats = { agentd.send("local-stats") },
                 onAbout = { screen = Screen.About },
+                onKeys = { screen = Screen.Keys },
+                onGuides = { screen = Screen.Guides },
                 inApp = inApp,
                 onForget = onForget,
                 onInApp = onInApp,
                 onBack = { screen = Screen.Main },
             )
             Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
+            Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
+            Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })
             Screen.History -> HistoryScreen(agentd, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
             Screen.Files -> FilesScreen(agentd, current?.path, onBack = { screen = Screen.Main })
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
@@ -662,29 +666,24 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
  * No scrolling: every key is always in reach. Ctrl and Alt latch for the next typed key.
  */
 @Composable
-private fun KeysRow(term: Term) {
+private fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Key("Esc") { term.type(byteArrayOf(27)) }
-            Key("Tab") { term.type(byteArrayOf(9)) }
-            Key("⇧Tab") { term.type("\u001b[Z".toByteArray()) }
-            Key("Ctrl", latched = ctrl) { term.ctrl.value = !ctrl }
-            Key("Alt", latched = alt) { term.alt.value = !alt }
-            Key("^C") { term.type(byteArrayOf(3)) }
-            Key("↑") { term.type("\u001b[A".toByteArray()) }
-            Key("⏎") { term.type(byteArrayOf(13)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Key("/") { term.type("/".toByteArray()) }
-            Key("@") { term.type("@".toByteArray()) }
-            Key("|") { term.type("|".toByteArray()) }
-            Key("~") { term.type("~".toByteArray()) }
-            Key("-") { term.type("-".toByteArray()) }
-            Key("←") { term.type("\u001b[D".toByteArray()) }
-            Key("↓") { term.type("\u001b[B".toByteArray()) }
-            Key("→") { term.type("\u001b[C".toByteArray()) }
+        keys.chunked(KEYS_PER_ROW).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { k ->
+                    Key(k.label, latched = (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt)) {
+                        when (k.latch) {
+                            "ctrl" -> term.ctrl.value = !ctrl
+                            "alt" -> term.alt.value = !alt
+                            else -> term.type(keyBytes(k.send))
+                        }
+                    }
+                }
+                // A short last line keeps the width of its keys.
+                repeat(KEYS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }

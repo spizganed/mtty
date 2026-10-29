@@ -278,6 +278,9 @@ val PERMISSION_MODES = listOf(
 
 /** How new Claude Code windows start: the permission mode, and if bypass permissions is in the Shift+Tab cycle. */
 class LaunchPrefs(private val prefs: SharedPreferences) {
+    /** The keys row of the terminal tab. */
+    val keys = KeysPrefs(prefs)
+
     /** Null: Claude Code uses its own default. */
     val mode = MutableStateFlow(prefs.getString(MODE, null))
     val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, false))

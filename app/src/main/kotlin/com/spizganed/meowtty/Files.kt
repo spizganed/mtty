@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -135,19 +137,35 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
     }
     when {
         f.binary -> Text("Binary file, ${sizeText(f.size)}.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> SelectionContainer(Modifier.weight(1f)) {
-            Text(
-                f.text + if (f.truncated) "\n\n[Cut at 256 KB of ${sizeText(f.size)}]" else "",
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(16.dp),
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, softWrap = false,
-            )
+        else -> {
+            val markdown = f.path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown")
+            // A Markdown file opens rendered. A tap on the chip shows the source.
+            var source by remember(f.path) { mutableStateOf(!markdown) }
+            if (markdown) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Rendered", !source) { source = false }
+                Chip("Source", source) { source = true }
+            }
+            if (source) {
+                val colors = syntaxColors()
+                val text = f.text + if (f.truncated) "\n\n[Cut at 256 KB of ${sizeText(f.size)}]" else ""
+                val styled = remember(text, f.path, colors) { highlight(text, f.path.substringAfterLast('.', "").lowercase(), colors) }
+                SelectionContainer(Modifier.weight(1f)) {
+                    Text(
+                        styled,
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, softWrap = false,
+                    )
+                }
+            } else {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) { Markdown(f.text) }
+            }
         }
     }
 }
 
 /** A text button that copies [text] to the clipboard. */
 @Composable
-private fun CopyText(label: String, text: String) {
+internal fun CopyText(label: String, text: String) {
     val view = LocalView.current
     TextButton({
         view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))

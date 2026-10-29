@@ -524,7 +524,7 @@ private fun blocks(md: String): List<Block> {
 }
 
 @Composable
-private fun Markdown(md: String, live: Boolean = false) {
+internal fun Markdown(md: String, live: Boolean = false) {
     val color = MaterialTheme.colorScheme.onSurface
     val parts = blocks(md)
     SelectionContainer {
