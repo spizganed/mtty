@@ -137,8 +137,8 @@ async function opencodeRead(send, session, cwd) {
   try {
     if (!st.sessionId) {
       const out = await run('opencode', ['session', 'list'], { cwd, env: ocEnv() });
-      const line = (out || '').trim().split('\n')[0] || '';
-      st.sessionId = line.split(/\s+/)[0] || null;
+      // New versions print a header and a rule before the sessions: take the first session id.
+      st.sessionId = (out || '').match(/\bses_[A-Za-z0-9]+/)?.[0] || null;
     }
     if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); return; }
     const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
@@ -934,18 +934,20 @@ async function goModels() {
   return goCache.list || GO_MODELS;
 }
 
-// The OpenCode harness: OpenCode with its own terminal screen. The script installs it on the first start (official script),
+// OpenCode 2 installs from the dev branch of the project (it adds an `opencode2` shim). opencode.ai/install is the v1 branch.
+const OPENCODE_INSTALL = 'curl -fsSL https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install | bash';
+// The OpenCode harness: OpenCode with its terminal screen (the mini view; version 1 has no `mini` command and starts the full screen). The script installs it on the first start (official script),
 // loads the Go key from the key file, and sets the model through a config file. Free models need no key.
 const OPENCODE_ENV = join(CONF, 'opencode.env');
 const OPENCODE_SCRIPT = `set -e
 export PATH="$HOME/.opencode/bin:$PATH"
 if ! command -v opencode >/dev/null; then
   echo "Installing OpenCode."
-  curl -fsSL https://opencode.ai/install | bash
+  ${OPENCODE_INSTALL}
 fi
 C="$HOME/.config/meowtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
-exec opencode mini
+case "$(opencode --version 2>/dev/null)" in 2.*) exec opencode mini ;; *) exec opencode ;; esac
 `;
 
 // The agents (harnesses) a person can install or remove. A fresh app ships none: the first-run card and Settings, Agents do it.
@@ -974,7 +976,7 @@ const AGENTS = {
   opencode: {
     name: 'OpenCode', about: 'An open source agent. Free models need no account.',
     check: 'test -x "$HOME/.opencode/bin/opencode" || command -v opencode',
-    install: 'curl -fsSL https://opencode.ai/install | bash',
+    install: OPENCODE_INSTALL,
     remove: 'rm -rf "$HOME/.opencode"',
   },
   codex: {
@@ -1042,8 +1044,8 @@ async function systemUpdate() {
     'apt-get clean',
     'fi',
     have.includes('claude') ? step('Updating Claude Code', 'claude update') : '',
-    have.includes('opencode') ? step('Updating OpenCode', 'opencode upgrade') : '',
-    have.includes('pi') ? step('Updating pi', `PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} update`) : '',
+    have.includes('opencode') ? step('Updating OpenCode', OPENCODE_INSTALL) : '',
+    have.includes('pi') ? step('Updating pi', `PATH="${NODE_DIR}/node/bin:$PATH" npm install --prefix "$HOME/.local/share/meowtty/pi" @mariozechner/pi-coding-agent@latest @mozilla/readability linkedom turndown`) : '',
     have.includes('codex') ? step('Updating Codex', `PATH="${NODE_DIR}/node/bin:$PATH" npm update -g --prefix "${CODEX_DIR}"`) : '',
     '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
   ].filter(Boolean).join('\n');
