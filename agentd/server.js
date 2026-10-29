@@ -72,22 +72,30 @@ const HARNESS = {
 };
 
 // A harness whose command runs Claude Code writes a transcript and a status line.
-// What every agent must know about where it runs. Claude Code gets it in its system prompt; pi and OpenCode read it as AGENTS.md.
-const ENV_NOTES = `Your environment: an Android phone (ARM64) that is also the device of the user. You run in a Linux userland (proot) inside the MeowTTY app.
-- You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 PCs do not run.
-- If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone, and "adb shell" runs on it.
-- The projects are in ~/projects. Work inside the project folder.
+// What every agent must know about where it runs. Claude Code gets it in its system prompt; pi, OpenCode and Codex read it as AGENTS.md.
+const ENV_NOTES = `You run inside MeowTTY, an Android app. The user is on their phone and reads your replies in a chat view on a small screen. They can also open your terminal.
+
+Where you run
+- You run on the phone of the user (Android, ARM64), in a Debian 13 userland under proot, inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
+- You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.
+- Installed: git, gh, curl, node, npm, tmux and apt. Not installed: python3, a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
+- The projects are in ~/projects. Each session starts in one project folder: work there.
+- The phone is the device under test too. If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone and "adb shell" runs on it.
 - File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths.
-- The screen is small: keep answers short.
+- You have network access. Use the web_search and web_fetch tools (pi) or curl to reach the internet. Do not say that you are sandboxed or offline.
+
+How the user sees you
+- Your replies show as Markdown in the chat. Keep them short. Use fenced code blocks for code and commands. Avoid wide tables.
+- To show an image file, put Markdown on its own line: ![short description](path). The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
+- The user may be away from the phone. Say what you did, and say what you need from them.
+- If the user asks where you are or what you can do, answer from this text.
+
+Other agents
 - You can start other agents from the shell, for example "claude -p task", "pi -p task", "opencode run task" or "codex exec task", if that agent is installed and signed in. Use this to hand a part of the work to another model. Say in your reply what you started.
-- You have network access. Use the web_search and web_fetch tools (pi) or Bash with curl to reach the internet. Do not say you are sandboxed or offline.
 `;
 
-// Added to the Claude Code system prompt: the app renders Markdown images from local files.
-const PROMPT = `You run inside MeowTTY, a phone app that shows your replies as a chat.
-To show an image file to the user, put Markdown on its own line: ![short description](path).
-The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
-${ENV_NOTES}`;
+// Added to the Claude Code system prompt.
+const PROMPT = ENV_NOTES;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
 const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'openrouter', 'pi', 'local', 'codex'];
@@ -1491,6 +1499,8 @@ function setupLocal() {
   writeFileSync(join(PI_DIR, 'AGENTS.md'), ENV_NOTES); // pi reads AGENTS.md in its agent folder for every session
   mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });
   writeFileSync(join(HOME, '.config', 'opencode', 'AGENTS.md'), ENV_NOTES);
+  mkdirSync(join(HOME, '.codex'), { recursive: true });
+  writeFileSync(join(HOME, '.codex', 'AGENTS.md'), ENV_NOTES); // Codex reads ~/.codex/AGENTS.md as its global instructions
   writeFileSync(join(PI_DIR, 'models.json'), JSON.stringify({
     $schema: 'https://pi.dev/schemas/models.schema.json',
     providers: Object.fromEntries(LOCAL_ENTRIES.map(([id, m]) => [`local-${id}`, {

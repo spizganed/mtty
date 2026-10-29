@@ -191,8 +191,10 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         seen = items.size
     }
-    if (items.isEmpty()) {
-        if (!ready) { StartingUp(); return }
+    // The empty screen and the list cross-fade, so the first message does not snap.
+    androidx.compose.animation.Crossfade(items.isEmpty(), animationSpec = tween(Motion.SCREEN), label = "chat-empty") { empty ->
+    if (empty) {
+        if (!ready) { StartingUp(); return@Crossfade }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             LogoCat(240)
             Spacer(Modifier.height(16.dp))
@@ -202,10 +204,12 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                 TypingDots()
             }
         }
-        return
+        return@Crossfade
     }
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        items(items, key = { it.id }) { item ->
+        items(items, key = { it.key }) { item ->
+            // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
+            Box(Modifier.animateItem(fadeInSpec = tween(Motion.SMALL), fadeOutSpec = null, placementSpec = Motion.settle())) {
             when (item) {
                 is ChatItem.User -> UserBubble(item.text, item.ts)
                 is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live", typing = busy && item === items.last())
@@ -216,10 +220,11 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
                 is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
             }
+            }
         }
         item(key = "working") {
             // A reply at the end shows its own dots, so the row only shows when the newest item is not a reply.
-            AnimatedVisibility(busy && items.lastOrNull() !is ChatItem.Reply && !(items.lastOrNull() is ChatItem.Thinking && items.last().id == "live-think")) {
+            AnimatedVisibility(busy && items.lastOrNull() !is ChatItem.Reply && !(items.lastOrNull() is ChatItem.Thinking && items.last().id == "live-think"), exit = fadeOut(tween(Motion.PRESS))) {
                 Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     TypingDots()
                     val speed = localStats.values.firstOrNull { it.running }
@@ -232,6 +237,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                 }
             }
         }
+    }
     }
 }
 
@@ -391,9 +397,11 @@ private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: B
         ) {
             Markdown(text, live)
             // The dots stay at the end of the newest reply while the agent is busy.
-            if (live || typing) {
-                Spacer(Modifier.height(8.dp))
-                TypingDots()
+            AnimatedVisibility(live || typing, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    TypingDots()
+                }
             }
         }
         if (!live) Row(verticalAlignment = Alignment.CenterVertically) {

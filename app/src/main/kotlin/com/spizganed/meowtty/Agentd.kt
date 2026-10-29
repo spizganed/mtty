@@ -65,8 +65,11 @@ data class Repo(val name: String, val private: Boolean, val description: String)
 sealed interface ChatItem {
     val id: String
 
-    data class User(override val id: String, val text: String, val ts: Long? = null) : ChatItem
-    data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null) : ChatItem
+    /** The key of the list row. It stays the same when a bubble gets its final id, so the row does not flash. */
+    val key: String get() = id
+
+    data class User(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
+    data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null, override val key: String = id) : ChatItem
 
     /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it. */
     data class Thinking(override val id: String, val text: String, val ts: Long? = null) : ChatItem
@@ -132,6 +135,7 @@ data class HistoryEntry(val id: String, val harness: String, val cwd: String, va
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
 private const val PENDING = "pending-"
+private var liveSeq = 0
 
 /** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
 data class LocalStats(val running: Boolean, val promptTps: Double = 0.0, val genTps: Double = 0.0, val busy: Boolean = false, val rssMb: Int = 0)
@@ -376,7 +380,8 @@ class Agentd(private val url: String) {
             }
             "chat" -> {
                 val list = m.getJSONArray("items")
-                var items = if (m.optBoolean("reset")) emptyList() else chat.value
+                // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
+                var items = if (m.optBoolean("reset")) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
                 chat.value = items
                 if (m.has("available")) chatAvailable.value = m.getBoolean("available")
@@ -458,13 +463,15 @@ class Agentd(private val url: String) {
             // The transcript line replaces the bubble shown at send time: the one with the same text, else the oldest.
             val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) }
             val sent = pending.firstOrNull { (it as ChatItem.User).text.trim() == user.text.trim() } ?: pending.firstOrNull()
-            if (sent != null) items.map { if (it === sent) user else it } else items + user
+            if (sent != null) items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key) else it } else items + user
         }
         "text" -> {
             val id = o.getString("id")
             val ts = o.optLong("ts").takeIf { it > 0 }
             val speed = o.optDouble("speed", -1.0).takeIf { it >= 0 }
-            val reply = ChatItem.Reply(id, o.getString("text"), ts, speed)
+            // The final reply takes the row key of the live bubble. Each live bubble has its own key.
+            val live = items.firstOrNull { it is ChatItem.Reply && it.id == "live" } as ChatItem.Reply?
+            val reply = ChatItem.Reply(id, o.getString("text"), ts, speed, live?.key ?: if (id == "live") "live-${liveSeq++}" else id)
             // The final reply replaces the live bubble.
             val base = if (id == "live") items else items.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
             val idx = base.indexOfLast { it is ChatItem.Reply && it.id == id }
