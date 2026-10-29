@@ -563,10 +563,7 @@ fun NewSessionScreen(
     val chips = listOf("claude", "opencode", "pi", "codex", "shell").filter { c ->
         // A chip shows only for an agent that is installed (the shell is always there). Before agentd answers, all show.
         val installed = c == "shell" || agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
-        installed && when (c) {
-            "pi" -> listOf("pi", "local").any { models[it]?.list.orEmpty().isNotEmpty() }
-            else -> c in harnesses
-        }
+        installed && c in harnesses
     }
     var harness by remember { mutableStateOf(launch.lastHarness ?: "claude") }
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
@@ -658,6 +655,10 @@ fun NewSessionScreen(
             }
             Text(harnessHint(harness), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
 
+            if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
+                // Pi starts without a model: it lists no model until a provider has a key or a Local AI model is installed.
+                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Pi also has /login.", Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
             if (harness != "shell") {
                 // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
                 val sources = when (harness) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }

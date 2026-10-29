@@ -88,6 +88,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -882,6 +886,7 @@ private fun EmptyState(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SessionDrawer(
     sessions: List<Session>,
@@ -898,8 +903,14 @@ private fun SessionDrawer(
     val cs = MaterialTheme.colorScheme
     // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
     val order = listOf("claude", "codex", "opencode", "pi", "shell")
-    val groups = remember(sessions) {
-        sessions.groupBy { brandOfHarness(it.window) ?: it.window }
+    // A search box shows from 5 sessions on. It matches the name and the project folder.
+    var query by remember { mutableStateOf("") }
+    val folded = remember { mutableStateMapOf<String, Boolean>() }
+    val shown = remember(sessions, query) {
+        if (query.isBlank()) sessions else sessions.filter { it.name.contains(query, true) || it.path.substringAfterLast('/').contains(query, true) }
+    }
+    val groups = remember(shown) {
+        shown.groupBy { brandOfHarness(it.window) ?: it.window }
             .toSortedMap(compareBy { order.indexOf(it).let { i -> if (i < 0) order.size else i } })
             .mapValues { (_, l) -> l.sortedBy { it.prompt == null } }
     }
@@ -925,17 +936,49 @@ private fun SessionDrawer(
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             }
-        } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+        } else Column(Modifier.weight(1f)) {
+        if (sessions.size >= 5) OutlinedTextField(
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text("Search sessions") },
+            shape = RoundedCornerShape(16.dp),
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = cs.surface, unfocusedContainerColor = cs.surface, unfocusedBorderColor = Color.Transparent,
+            ),
+        )
+        if (shown.isEmpty()) Text("No session matches.", Modifier.padding(24.dp), color = cs.onSurfaceVariant)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
             groups.forEach { (brand, list) ->
                 val label = if (brand == "pi") "Pi" else harnessLabel(list.first().window)
+                // A tap on the group name folds the group. A search shows every match.
+                val open = query.isNotBlank() || folded[brand] != true
                 item(key = "h-$brand") {
-                    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { folded[brand] = open }.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(8.dp)) }
                         Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                        // A folded group still shows that a session in it waits for you.
+                        if (!open && list.any { it.prompt != null }) { BusyDot(true); Spacer(Modifier.width(8.dp)) }
                         Text("${list.size}", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                        val turn by animateFloatAsState(if (open) 0f else -90f, tween(Motion.SMALL), label = "fold")
+                        Icon(Icons.Rounded.ExpandMore, if (open) "Fold $label" else "Unfold $label", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
                     }
                 }
-                items(list, key = { it.name }) { s ->
+                if (open) items(list, key = { it.name }) { s ->
+                  // A swipe to the left closes the session. The row slides away and a red "Close" shows under it.
+                  val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = {
+                      if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { onKill(s.name); true } else false
+                  })
+                  androidx.compose.material3.SwipeToDismissBox(
+                    state = dismiss, modifier = Modifier.animateItem(), enableDismissFromStartToEnd = false,
+                    backgroundContent = {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(cs.error.copy(alpha = 0.85f)), contentAlignment = Alignment.CenterEnd) {
+                            Text("Close", Modifier.padding(end = 20.dp), color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                  ) {
                     val on = s.name == selected
                     val shape = RoundedCornerShape(16.dp)
                     Row(
@@ -975,8 +1018,10 @@ private fun SessionDrawer(
                             Icon(Icons.Rounded.Close, if (sure) "Tap again to close ${s.name}" else "Close ${s.name}", tint = tint)
                         }
                     }
+                  }
                 }
             }
+        }
         }
         // The main action stays in reach at the bottom, above the small tools.
         Button(
