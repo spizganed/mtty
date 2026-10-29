@@ -117,7 +117,10 @@ object Notify {
             .setCategory(if (a.kind == "waiting") Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setContentIntent(open(context, a.session))
             .setAutoCancel(true)
-        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) bubble(context, b, a.session, title, a.text, harness)
+        // A bubble that fails must not lose the alert: the plain notification still goes out.
+        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) {
+            runCatching { bubble(context, b, a.session, title, a.text, harness) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }
+        }
         val n = b.build()
         context.getSystemService(NotificationManager::class.java).notify(a.session.hashCode(), n)
     }

@@ -83,6 +83,8 @@ class BubbleActivity : ComponentActivity() {
                     }
                     if (sessions.isNotEmpty() || connected) known = names
                 }
+                // The terminal view attaches the session once the link is up, and again after a reconnect.
+                LaunchedEffect(connected) { if (connected) term.show(session) }
                 val terminal = terminalWanted || !chatAvailable
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
                 LaunchedEffect(linkColor) { term.view.mLinkColor = linkColor; term.view.invalidate() }

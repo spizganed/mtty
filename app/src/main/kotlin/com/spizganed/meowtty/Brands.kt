@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
@@ -163,7 +164,8 @@ fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
     paint.color = (BRAND_COLORS[brand] ?: 0xFFE8E8E8).toInt()
     val d = BRAND_PATHS[brand]
     if (d != null) {
-        val path = androidx.core.graphics.PathParser.createPathFromPathData(d)
+        // Compose's parser reads the compact arc flags of these paths ("0 00-1.4"); the Android one does not.
+        val path = PathParser().parsePathString(d).toPath().asAndroidPath()
         path.fillType = if (brand in EVEN_ODD) android.graphics.Path.FillType.EVEN_ODD else android.graphics.Path.FillType.WINDING
         canvas.save()
         canvas.translate(size * 0.22f, size * 0.22f)
