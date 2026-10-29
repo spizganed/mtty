@@ -123,6 +123,8 @@ function opencodeItems(data) {
   return items;
 }
 
+// agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
+const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
 const ocState = new Map();
 async function opencodeRead(send, session, cwd) {
   const key = `${session}.opencode`;
@@ -134,12 +136,12 @@ async function opencodeRead(send, session, cwd) {
   st.last = Date.now();
   try {
     if (!st.sessionId) {
-      const out = await run('opencode', ['session', 'list'], { cwd });
+      const out = await run('opencode', ['session', 'list'], { cwd, env: ocEnv() });
       const line = (out || '').trim().split('\n')[0] || '';
       st.sessionId = line.split(/\s+/)[0] || null;
     }
     if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); return; }
-    const out = await run('opencode', ['session', 'export', st.sessionId], { cwd });
+    const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
     const data = JSON.parse(out);
     const items = opencodeItems(data);
     send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
@@ -1526,6 +1528,8 @@ function reader(send, images) {
       return;
     }
     if (oc) {
+      // A new OpenCode window shows no usage or model of the window before it.
+      if (key !== `${session}.${harness}`) { key = `${session}.${harness}`; send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true }); }
       opencodeRead(send, session, cwd);
       return;
     }
