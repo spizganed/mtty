@@ -1298,7 +1298,30 @@ function described(path) {
   } catch { return ''; }
 }
 
-function commands(cwd) {
+// pi built-ins (from the pi README) and OpenCode built-ins. Their windows take these, not the Claude Code ones.
+const PI_COMMANDS = [
+  ['model', 'Switch models'], ['settings', 'Thinking level, theme, message delivery'], ['resume', 'Pick from previous sessions'],
+  ['new', 'Start a new session'], ['name', 'Set the session name'], ['session', 'Show session info'],
+  ['tree', 'Jump to any point and continue from there'], ['fork', 'New session from an earlier message'],
+  ['clone', 'Copy the current branch into a new session'], ['compact', 'Summarise the context to free space'],
+  ['copy', 'Copy the last reply'], ['export', 'Export the session to HTML'], ['share', 'Upload as a private gist'],
+  ['reload', 'Reload extensions, skills and prompts'], ['hotkeys', 'Show the keyboard shortcuts'],
+  ['login', 'Sign in'], ['logout', 'Sign out'], ['quit', 'Quit pi'],
+].map(([name, description]) => ({ name, description }));
+const OPENCODE_COMMANDS = [
+  ['models', 'Change the model'], ['new', 'Start a new session'], ['sessions', 'Open an earlier session'],
+  ['compact', 'Summarise the session to free context'], ['undo', 'Undo the last message and file changes'],
+  ['redo', 'Redo an undone message'], ['share', 'Share the session'], ['unshare', 'Stop sharing'],
+  ['export', 'Export the session'], ['init', 'Write an AGENTS.md for this project'], ['details', 'Show or hide tool details'],
+  ['thinking', 'Show or hide the thinking'], ['themes', 'Change the theme'], ['connect', 'Add a provider'],
+  ['editor', 'Write the message in an editor'], ['help', 'Show help'], ['exit', 'Quit OpenCode'],
+].map(([name, description]) => ({ name, description }));
+
+// The slash commands of the window in front. A shell has none.
+function commands(cwd, harness) {
+  if (isPi(harness)) return PI_COMMANDS;
+  if (harness === 'opencode') return OPENCODE_COMMANDS;
+  if (harness === 'shell') return [];
   const list = [...BUILTIN];
   const dirs = [join(HOME, '.claude'), ...(cwd ? [join(cwd, '.claude')] : [])];
   for (const d of dirs) {
@@ -1553,7 +1576,7 @@ function serve(key, checkLimits) {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });
       },
-      commands: async () => reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null) }),
+      commands: async () => reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null, window) }),
       image: async m => {
         try { reply({ t: 'image', src: m.src, ...(await image(m.src, images, session)) }); }
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }

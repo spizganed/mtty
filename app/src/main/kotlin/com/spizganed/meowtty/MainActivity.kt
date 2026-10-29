@@ -321,7 +321,9 @@ private fun Main(
     val status by agentd.usage.collectAsState()
     val limits by agentd.limits.collectAsState()
     // The live limits win over the status line ones, which change only when a reply comes back.
+    // They are the limits of the Claude plan: only the Claude Code window shows them.
     val usage = when {
+        current?.window != "claude" -> status
         limits == null -> status
         status == null -> Usage(limits?.first, limits?.second, null, null, null, null)
         else -> status!!.copy(fiveHour = limits?.first ?: status!!.fiveHour, sevenDay = limits?.second ?: status!!.sevenDay)
@@ -363,7 +365,7 @@ private fun Main(
         val w = current?.window
         if (connected && w != null && w !in models) agentd.send("models", "harness" to w)
     }
-    LaunchedEffect(current?.name, connected) { if (connected && current != null) agentd.send("commands") }
+    LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) agentd.send("commands") }
     LaunchedEffect(Unit) {
         agentd.events.collect { e ->
             when (e) {
