@@ -7,7 +7,7 @@
 - Userland: a normal Linux distro under `proot`. The user picks it at first start.
   - The APK ships `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
   - proot starts the distro's own glibc loader, so glibc programs run with no glibc-runner.
-  - Distros: Arch Linux ARM, Debian, Ubuntu (Alpine later). Each comes as the official rootfs tarball of its project. proot-distro keeps a list of these sources.
+  - Distros: Debian (default), Ubuntu, Arch Linux ARM (Alpine later). Each comes as the official rootfs tarball of its project. proot-distro keeps a list of these sources.
   - Packages come from the distro's official repositories. Harnesses install with their official install scripts.
   - Was: our own Termux build (never: the user does not want our own package builds). Was: Termux's bootstrap as the core. Is: a normal distro under proot.
 - Optional extras:
@@ -20,20 +20,20 @@
 
 ## Proot test (2026-10-27, Nothing Phone 3a, Android 16, targetSdk 37)
 
-Test app: `tools/prootrunner`. Results:
+Test app (deleted on 2026-10-29; it is in the git history before that date). Results:
 - proot, its loader, libtalloc and libandroid-shmem start from the APK native lib folder. No root is needed.
 - The official Arch Linux ARM tarball: 790 MB over plain HTTP (the HTTPS certificate of the mirror fails), MD5 good. The redirect sent the phone to a North American mirror: 3.2 MB/s. Unpack with Android's toybox `tar` under `proot --link2symlink` (Android forbids hard links): 340 s, 2.1 GB. Some CA files in `etc/ca-certificates/extracted/cadir` fail; `update-ca-trust` repairs them.
 - `/etc/resolv.conf` is a link to systemd's resolver: remove it, then write the file.
 - pacman needs `DisableSandbox`, no `DownloadUser`, no `CheckSpace`.
 - `pacman-key` and signatures work with the proot options of proot-distro: `--kill-on-exit --link2symlink --sysvipc -L`, and binds for `/dev/random` (to `/dev/urandom`), `/dev/fd`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` and `/dev/shm`. Was: `pacman-key` hung. Cause: `pacman-key` starts `gpg-agent` as a daemon, and proot without `--kill-on-exit` waits for it. `--kill-on-exit` alone fixes the hang; `--sysvipc` alone does not.
-- A fresh run with `SigLevel = Required DatabaseOptional` (`rt/run5.sh`): unpack 306 s; `pacman-key --init` and `--populate archlinuxarm` 6 s; `pacman -Syu` with nodejs, npm and git 330 s, return code 0. No `gpg-agent` stays after the run.
+- A fresh run with `SigLevel = Required DatabaseOptional`: unpack 306 s; `pacman-key --init` and `--populate archlinuxarm` 6 s; `pacman -Syu` with nodejs, npm and git 330 s, return code 0. No `gpg-agent` stays after the run.
 - The tarball has read-only folders: `chmod -R u+w` before `rm -rf` of an old userland.
 - Harmless messages in the pacman hooks: systemd-tmpfiles and the initcpio hook skip their work, because the root is not booted.
 - Installed: node v26.12.1, npm 12.2.1, git 2.56.0, curl 8.23.0.
 - Claude Code 2.1.311 installs with `curl -fsSL https://claude.ai/install.sh | bash` in 34 s and runs with Arch's glibc, with no glibc-runner.
 - Speed, proot (Arch) against native Termux: 200 process starts 8165 against 7404 ms (1.1x); node start ×5 719 against 1202 ms (faster); 2 s compute equal; `git status` ×3 1838 against 170 ms (10.8x); `find` 572 against 81 ms (7.1x); `claude --version` ×2 241 against 343 ms (faster). Only file-heavy work is slow.
 - HTTPS inside Arch after the update: `cadir` has 354 CA files, `curl https://github.com` returns 200, `git ls-remote` to GitHub works.
-- Speed with the proot options (`rt/run6.sh`, mean of 2 rounds, ms):
+- Speed with the proot options (mean of 2 rounds, ms):
 
   | Task | `-L`, seccomp | no `-L`, seccomp | `-L`, no seccomp | no `-L`, no seccomp | Termux |
   | --- | --- | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ Test app: `tools/prootrunner`. Results:
   `-L` costs about 6% on file work. Keep it for Debian and Ubuntu (proot-distro uses it for dpkg). Arch can run without it.
   No option fixes the file-heavy slowdown: `git status` stays 10 times slower. Each path system call stops in proot. Next try: fewer `lstat` calls in git (`core.untrackedCache`, `core.fsmonitor`).
 
-Downloads and images (`rt/run7.sh`, `rt/fetch7.txt`, `Run.kt`, `Pgp.kt`):
+Downloads and images (now `Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Mirror choice: a 1 MB Range request to each Arch Linux ARM mirror; the fastest wins. From the phone, `de4` won (3.3 MB/s in the test) and then gave about 12 MB/s: 790 MB in about 60 s. The 1 MB test shows less than the real speed (TCP slow start), but the order is right. `os.archlinuxarm.org` sent the phone to Florida (0.5 to 0.9 MB/s in the test). Some mirrors in the old `mirrorlist` give 404 or no answer.
 - Resume: the download goes to `name.part`; a restart sends `Range: bytes=N-` and appends on 206. Test: app stopped at 339 MB, the download went on from there.
 - Signatures: `Pgp.kt` checks a detached OpenPGP v4 RSA signature (SHA-256 or SHA-512, binary or ASCII armor) with `java.security`, with no gpg and no library. The app ships the signing keys in assets: Arch Linux ARM Build System `68B3537F39A313B3E574D06777193F152BDBE6A6`, Ubuntu CD Image Automatic Signing Key (2012) `843938DF228D22F7B3742BC0D94AA3F0EFE21092`. Both keys come from keyserver.ubuntu.com, not from the images. Arch tarball: good in 1.8 s. A `SHA256SUMS` with 1 changed byte: BAD, and the run stops.
@@ -61,34 +61,18 @@ Downloads and images (`rt/run7.sh`, `rt/fetch7.txt`, `Run.kt`, `Pgp.kt`):
 
 ## First start
 
-One screen with steps. Each download and install has a progress bar. The user can leave the screen; the work goes on in the foreground service.
+One screen with steps and a progress bar for each download and install. The work goes on in the foreground service when the user leaves the screen.
 
-1. Welcome: the full cat, one sentence on what the app does.
-2. Keep alive, before anything runs:
-   - The app needs a foreground service and a wakelock (on by default) to keep agents running with the screen off.
-   - Android 12 and later kill child processes (the phantom process killer). The screen shows how to switch it off: Developer options, "Disable child process restrictions" on Android 14 and later, or one `adb` command on 12 and 13.
-   - The battery optimisation exemption, with one button.
-3. Distro: Arch Linux ARM, Debian or Ubuntu. One line on each.
-4. Packages, with checkmarks. Recommended items have the checkmark set:
-   - Base (always): bash, tmux, nodejs, git, curl, ca-certificates.
-   - Shells: bash (the default), fish, zsh. The default shell setting lists only the installed ones.
-   - GitHub: gh. Archives: zip, unzip, p7zip. Search: ripgrep, fd. Editors: nano, micro, vim. Build: make, gcc or clang, python.
-   - Network: openssh (sshd for the PC, ssh for the PC), tailscale (tailscaled), syncthing.
-   - Termux userland (extra): the Termux packages next to the distro, under proot.
-   Each item has one line on why the user wants it.
-5. Harnesses, with checkmarks: Claude Code, OpenCode, dsh (DeepSeek Harness). Each installs with its official script. More harnesses come from user requests.
-6. Providers and logins, in the same screen, after the installs:
-   - Claude Code: the Claude login (the link flow, inside the app), or an API key.
-   - OpenCode Go: the Go key. OpenCode itself: its own login.
-   - GitHub: `gh auth login` with the device code flow.
-   - Tailscale: the login link of tailscaled.
-   The app never stores a key: it goes into each tool's own config.
-7. Optional now or later in Settings: SSH (switch), Syncthing (switch), LAN access (switch).
-8. Done: the New session screen.
+Now: the user picks a distro (Debian, Ubuntu or Arch). The app downloads it, unpacks it, sets up the package manager, runs a full system upgrade and installs bash, tmux, node, git, curl, gh and glab. agentd starts. Nothing else is installed.
 
-Notes on the setup screen:
-- ARM: every distro package is arm64. Programs only for x86 do not run: for example Google's `aapt2` (Android builds need the arm64 aapt2) and some npm packages with x86 prebuilt binaries. `box64` can emulate x86, slowly. The screen says this in one line.
-- Debug: a temporary import button loads a config archive (for example `~/.claude`) from a file, so a test install does not need a full login each time. The clean app has no settings or skills of the developer.
+After the first connect, the empty main screen shows cards: **Choose your agents** (Settings, Agents: Claude Code, pi, OpenCode, Codex, each on its own) and **Connect GitHub and GitLab** (Settings, Accounts).
+
+Planned (not built):
+- Keep alive before anything runs: Android 12 and later kill child processes (the phantom process killer). Show how to switch it off (Developer options, "Disable child process restrictions" on Android 14 and later, or ADB). Ask for the battery optimisation exemption with one button.
+- Optional packages with checkmarks and one line on each: shells (fish, zsh), archives (zip, unzip, p7zip), search (ripgrep, fd), editors (nano, micro, vim), build (make, gcc, python), network (openssh, tailscale, syncthing).
+- Move the agent and account cards into the setup flow itself, so the first start ends with a working agent.
+- Every distro package is arm64. Programs only for x86 do not run (for example Google's `aapt2`; Android builds need the arm64 one). `box64` can run some of them.
+- A temporary import button for a config archive helps debugging; the clean app has none of the developer's own settings.
 
 ## Network
 
@@ -109,36 +93,33 @@ A Guides screen. Each guide has a "Copy prompt" button: a prompt for a coding ag
 
 ## Harnesses
 
-A session runs one harness in a tmux window. The New session screen picks it.
+A session runs one harness in a tmux window. New session picks it; a model of the chosen harness picks the real command.
 
 | Harness | What runs | Account |
 | --- | --- | --- |
-| `claude` | Claude Code | The user's own Claude login |
-| `opencodeGO` | Claude Code with OpenCode Go as the model provider (`CLAUDE_CONFIG_DIR=~/.claude-go`) | OpenCode Go key |
-| `shell` | The shell from Settings (bash by default) | none |
+| `claude` | Claude Code | Claude login or API key |
+| `opencodeGO`, `openrouter` | Claude Code on OpenCode Go or OpenRouter models (own config folders `~/.claude-go`, `~/.claude-or`) | OpenCode Go or OpenRouter key |
+| `pi`, `local` | pi: cloud providers, or a llama.cpp model on the phone | provider key, or none |
+| `opencode` | OpenCode (mini view); free models need no account | none or Go key |
+| `codex` | Codex CLI; optionally on OpenCode Go models | ChatGPT login (the free plan works), or a Go key |
+| `shell` | the shell from Settings | none |
 
-- Planned: OpenCode with its own TUI, and `dsh` (DeepSeek Harness). `dsh` has no TUI in its core package; add it only if its community TUI plugin works well.
-- `opencodeGO` keeps its own config dir, so the Claude login and settings of `claude` stay separate.
-- Go serves Qwen 3.8, MiniMax M3 and Claude Haiku 5.5 on its Anthropic route. Claude Code uses these with no proxy.
-- DeepSeek V4.1 Flash is only on Go's OpenAI chat route. It needs a translating proxy, such as claude-code-router.
+- Agents are installed on request (Settings, Agents), not shipped.
+- Go serves Qwen 3.8, MiniMax M3 and Claude Haiku 5.5 on its Anthropic route, so Claude Code uses them with no proxy. Models on Go's OpenAI chat route need a translating proxy for Claude Code (for example claude-code-router). Codex speaks the Responses API, which Go provides for every model.
+- Pi is the recommended harness for models on the phone (a prompt of about 1,300 tokens, against 7,900 for OpenCode).
+- `dsh` (DeepSeek Harness) was dropped: DeepSeek is a pi provider.
 
 ## Screens
 
 Done:
-- **Main:** the top bar (sessions menu, logo, title and folder, busy dot, chat or terminal switch, usage ring), the context bar, the chat view or the terminal view, the prompt card, the model pill, and the chat box.
-- **Chat view:** the Claude Code transcript as native UI: Markdown, code blocks with copy, tool cards that fold, Edit diffs, images. A copy button on each reply.
-- **Terminal view:** the Termux `terminal-view`, fed by the agentd byte stream, with the keys row. Copy screen (`tmux capture-pane -p -J`) opens the text with normal selection.
-- **Chat box:** sends with bracketed paste. Slash command hints. Attach from the file picker (the file goes to `<project>/.attach/`, the box adds `@.attach/<name>`). The send button turns into Stop (Esc) while the agent works.
-- **Prompt card:** a Claude Code choice (permission, folder trust, question) as one button for each option.
-- **Image viewer:** all images of the chat; swipe and arrow buttons, Save (Pictures/MeowTTY), Close.
-- **Sheets for short pickers:** model, effort and permission mode; usage (5 h, 7 d, context); OpenCode Go key.
-- **Settings screen:** permission mode and bypass switch for new windows, the shell, model checkmarks, the Local AI models, Forget token.
-- **New session screen:** project (with create, clone from GitHub, trash), harness, model, effort.
+- **Main:** the top bar (menu, one orange pill with the agent icon and the project, busy dot, terminal or chat switch, a shell button, usage ring), the chat or terminal, the prompt card, the model pill, the composer. The empty screen has two buttons and the newest chats.
+- **Chat:** orange and grey bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
+- **Terminal:** the keys row (editable), orange links.
+- **Image viewer**, **Files** (Projects and System tabs, viewer with colours and line numbers), **History**, **Guides**, **Settings** (a list of pages: Agents, Accounts, Terminal and windows, Models, Local AI, Cloud providers, Connection), **New session** (project, agent, model list, effort).
+- Sheets only for short pickers: model, effort and mode; usage; keys.
 
 Planned:
-- **First start** (see above), **Guides** (see above).
-- **Files:** explorer for `~/`, the project and `/sdcard`. Viewer with syntax colours (Sora Editor), Markdown render, copy all, copy path, attach.
-- **Share to MeowTTY:** share an image or text from any app into the current session.
+- A diff viewer for the changes of a project (`git diff`), a first-run setup, share into MeowTTY from other apps, a Files explorer for `/sdcard`, a tree of subagents.
 
 ## Projects
 
@@ -160,17 +141,9 @@ Planned:
 
 ## Keys bar
 
-Was: the Termux extra-keys row, small and hard to hit. Is:
+Done: a two-row keys bar (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`), Ctrl and Alt latch for one key, and **Settings, Terminal and windows, Keys row** lets the user reorder, remove and add keys (a label and the text to send: `\e` Escape, `\t` Tab, `^D` Ctrl+D).
 
-- One row by default: Esc, Tab, Shift-Tab, Ctrl, Alt, `/`, `@`, and a cursor pad.
-- Ctrl and Alt latch for one key. A double tap locks them. The key shows the state.
-- The cursor pad is one key: a drag moves the cursor in that direction and repeats while held.
-- A swipe up on a key gives its second key, for example `|` on `/` and Ctrl-C on Esc.
-- A swipe up on the bar opens a full PC panel: F1 to F12, Home, End, PgUp, PgDn, Ins, Del.
-- Large hit areas and a haptic tick.
-- Edit mode: a long press on the bar opens it, with no settings page. Keys wiggle. A drag moves a key. A tap on the "x" removes it. A "+" opens a palette of all keys and macros. A tap on a key sets its swipe-up key. "Done" saves.
-- A macro key sends a text, for example `/compact` or `git status`.
-- The bar hides while the chat box has focus.
+Ideas, not built: a cursor pad key, a swipe up for a second key, a full PC panel (F1 to F12, Home, End, PgUp, PgDn), macros.
 
 ## Sync and SSH
 
@@ -236,3 +209,7 @@ Codex is a harness now (terminal view only). A chat view for Codex needs a reade
 
 Pi is the recommended harness for models on the phone: its prompt is about 1,300 tokens. OpenCode sends about 7,900 and Claude Code more. At the measured read speed of LFM3 (about 100 to 150 tokens/s) that is about 10 s of reading for pi and over a minute for OpenCode before the first word. llama.cpp keeps the prompt in its cache, so the next turns are faster.
 Done: the app says so (harness hints, Local AI page). Idea, not built: offer local models in OpenCode as a "slow" option through its OpenAI-compatible provider settings pointing at the llama.cpp server. Claude Code with a local model needs a translation layer (its system prompt breaks some chat templates; see the 2026-10-28 notes).
+
+## Icons (2026-10-29)
+
+`Brands.kt` draws one-colour brand marks from Simple Icons (CC0 paths) for the harnesses, models and providers. The user wants each mark in the real colour of the brand, not the accent orange. Missing marks (OpenAI, Codex, Cohere, Liquid, Poolside and more) can come from Lobe Icons (MIT, github.com/lobehub/lobe-icons). Before the public release: check the logo rules and the trademark of each brand (Anthropic, OpenAI, OpenRouter, OpenCode and the rest).

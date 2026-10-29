@@ -100,7 +100,7 @@ Built but not yet tested on a phone with a real account: the GitHub and GitLab s
 app/      Android app, Kotlin + Compose, OLED black
 agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
 setup/    developer scripts: pack agentd, start agentd in Termux
-tools/    prootrunner (the proot test app) and benchmark scripts
+tools/    fetch-proot.sh (gets proot for the APK) and build-node-pty.sh (how the prebuilt node-pty was made)
 docs/     the plan, the protocol, the handoff notes
 art/      the cat logo: sources, SVGs, and trace.py, which also makes the Android icons
 ```
@@ -112,7 +112,7 @@ Read [docs/PLAN.md](docs/PLAN.md) for the design, [docs/PROTOCOL.md](docs/PROTOC
 You need JDK 21 and the Android SDK.
 
 ```sh
-tools/prootrunner/fetch-proot.sh app   # proot into app/src/main/jniLibs
+sh tools/fetch-proot.sh                # proot into app/src/main/jniLibs
 sh setup/pack-agentd.sh                # packs agentd into the app assets
 sh gradlew assembleRelease             # APK: app/build/outputs/apk/release/
 ```
