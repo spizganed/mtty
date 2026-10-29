@@ -659,7 +659,7 @@ private fun TopBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // An agent with no brand mark gets the terminal symbol.
-                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onPrimary, 16.dp)
+                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onPrimary, 16.dp, onAccent = true)
                     else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(8.dp))
                     Text(title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
@@ -703,7 +703,7 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hasBrandIcon(brand)) {
-            BrandIcon(brand!!, ink, 15.dp)
+            BrandIcon(brand!!, ink, 15.dp, onAccent = selected)
             Spacer(Modifier.width(8.dp))
         }
         Text(label, color = ink, fontSize = 13.sp)

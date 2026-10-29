@@ -212,4 +212,4 @@ Done: the app says so (harness hints, Local AI page). Idea, not built: offer loc
 
 ## Icons (2026-10-29)
 
-`Brands.kt` draws one-colour brand marks from Simple Icons (CC0 paths) for the harnesses, models and providers. The user wants each mark in the real colour of the brand, not the accent orange. Missing marks (OpenAI, Codex, Cohere, Liquid, Poolside and more) can come from Lobe Icons (MIT, github.com/lobehub/lobe-icons). Before the public release: check the logo rules and the trademark of each brand (Anthropic, OpenAI, OpenRouter, OpenCode and the rest).
+`Brands.kt` draws brand marks from Simple Icons (CC0) and Lobe Icons (MIT, github.com/lobehub/lobe-icons) for the harnesses, models and providers, each in the real colour of its brand, never the accent orange. A mark on an orange background sits on a dark disc. Before the public release: check the logo rules and the trademark of each brand (Anthropic, OpenAI, OpenRouter, OpenCode and the rest).
