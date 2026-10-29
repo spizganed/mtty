@@ -35,10 +35,10 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Notify.channels(this)
-        // An alert for the session in front is no news: the user sees it.
+        // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
         scope.launch {
             agentd.events.collect { e ->
-                if (e is Event.Alert && !(foreground && e.session == agentd.wanted.value)) Notify.alert(this@App, e)
+                if (e is Event.Alert && !foreground) Notify.alert(this@App, e)
             }
         }
     }
@@ -74,6 +74,12 @@ object Notify {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** The user is back in the app: the alerts are old news. */
+    fun clearAlerts(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.notification.channelId == ALERTS }.forEach { nm.cancel(it.id) }
+    }
+
     /** One notification for each session: a new alert replaces the last one. */
     fun alert(context: Context, a: Event.Alert) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -85,25 +91,27 @@ object Notify {
             .setCategory(if (a.kind == "waiting") Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setContentIntent(open(context, a.session))
             .setAutoCancel(true)
-        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) bubble(context, b, a.session, title)
+        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) bubble(context, b, a.session, title, a.text)
         val n = b.build()
         context.getSystemService(NotificationManager::class.java).notify(a.session.hashCode(), n)
     }
 
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
     @androidx.annotation.RequiresApi(30)
-    private fun bubble(context: Context, b: Notification.Builder, session: String, title: String) {
+    private fun bubble(context: Context, b: Notification.Builder, session: String, title: String, text: String) {
+        val person = android.app.Person.Builder().setName(title).build()
         val shortcut = android.content.pm.ShortcutInfo.Builder(context, session)
             .setShortLabel(title).setLongLived(true)
             .setIcon(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_notify))
             .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
-            .setPerson(android.app.Person.Builder().setName(title).build())
+            .setPerson(person)
             .build()
         context.getSystemService(android.content.pm.ShortcutManager::class.java).pushDynamicShortcut(shortcut)
         val intent = PendingIntent.getActivity(
             context, session.hashCode(), Intent(context, BubbleActivity::class.java).putExtra(EXTRA_SESSION, session),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        b.setStyle(Notification.MessagingStyle(person).addMessage(text, System.currentTimeMillis(), person))
         b.setShortcutId(session).setBubbleMetadata(
             Notification.BubbleMetadata.Builder(intent, android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_notify))
                 .setDesiredHeight(600).setAutoExpandBubble(false).setSuppressNotification(false).build(),

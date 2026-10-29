@@ -259,6 +259,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         app.foreground = true
+        Notify.clearAlerts(this)
     }
 
     override fun onPause() {
@@ -990,13 +991,13 @@ private fun SessionDrawer(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(s.name, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            val folder = s.path.substringAfterLast('/')
                             Text(
                                 (if (s.prompt != null) "Waiting for you" else if (s.busy) "Working" else "Idle") +
-                                    (if (s.window == "local") " · on this phone" else ""),
+                                    (if (s.window == "local") " · on this phone" else "") + " · $folder",
                                 color = if (s.prompt != null || s.busy) cs.primary else cs.onSurfaceVariant, fontSize = 12.sp,
                                 fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                             )
-                            Text(s.path.substringAfterLast('/'), color = cs.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
                         }
                         BusyDot(s.busy || s.prompt != null)
                         // A first tap asks, a second tap within 3 s closes: a slip of the finger cannot end a session.

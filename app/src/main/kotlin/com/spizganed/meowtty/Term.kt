@@ -113,7 +113,7 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
         while (first > -screen.activeTranscriptRows && continues(first - 1)) first--
         var last = row
         while (last < emulator.mRows - 1 && continues(last)) last++
-        val text = screen.getSelectedText(0, first, columns, last) // the end row counts too
+        val text = screen.getSelectedText(0, first, columns, last, true, true) // the end row counts too; full rows join without a newline
         val at = (row - first) * columns + col
         return LINK.findAll(text).firstOrNull { at in it.range }?.value?.trimEnd('.', ',', ')', ';', ':', '\'', '"')
     }
