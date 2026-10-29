@@ -977,8 +977,7 @@ const GO_MODELS = [
 const GO_INFO = 'OpenCode Go costs $10 a month (Go Plus: $40). Each 5 hours the plan allows 20 % of the monthly use, each week 50 %. '
   + 'Free models need no plan and have their own limits. Prices are for one million tokens, from models.dev. '
   + 'Claude Code reads only the models on the Anthropic route. The other models need the OpenCode harness, which MeowTTY does not have yet.';
-const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Go plan models need an OpenCode Go key: MeowTTY asks for it when you start a session with one. '
-  + 'OpenCode has no chat view yet: use the terminal tab.';
+const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Connect an account in Settings, OpenCode accounts, to use more models.';
 let goCache = { at: 0, list: null };
 
 // The live catalog from models.dev, the source OpenCode itself uses. Kept for 1 h.
@@ -1704,8 +1703,33 @@ async function orModels() {
   return orCache.list;
 }
 
+// The models OpenCode can use with the accounts that are connected: `opencode models`, one "provider/model" id on each line.
+// It is slow (seconds), so the answer is kept for 2 minutes; a finished sign-in clears it.
+let ocModelCache = { at: 0, ids: null };
+const ocModelIds = async () => {
+  if (ocModelCache.ids && Date.now() - ocModelCache.at < 120_000) return ocModelCache.ids;
+  try {
+    const out = await run('sh', ['-c', `${OC_PATH}; opencode models 2>/dev/null`], { timeout: 45_000 });
+    const ids = out.split('\n').map(l => l.trim()).filter(l => /^[\w.-]+\/\S+$/.test(l));
+    if (ids.length) ocModelCache = { at: Date.now(), ids };
+  } catch {}
+  return ocModelCache.ids;
+};
+const OC_GROUPS = { 'opencode-go': 'Go plan', opencode: 'OpenCode Zen' };
+
 async function modelList(harness) {
   if (harness === 'opencode') {
+    const ids = await ocModelIds();
+    if (ids) {
+      // Names and notes come from the public model list when it knows the model.
+      const known = new Map((await goModels()).filter(m => m.provider).map(m => [`${m.provider}/${m.id}`, m]));
+      const list = ids.map(id => {
+        const m = known.get(id);
+        const [provider, ...rest] = id.split('/');
+        return { id, name: m?.name || rest.join('/'), group: m?.group === 'Free' ? 'Free' : (OC_GROUPS[provider] || provider), note: m?.note || '', usable: true, provider };
+      }).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Free' ? -1 : b.group === 'Free' ? 1 : a.group.localeCompare(b.group)));
+      return { list, efforts: OC_EFFORTS, ready: true, info: 'The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.' };
+    }
     const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
     return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
   }
@@ -2175,7 +2199,11 @@ function serve(key, checkLimits) {
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
       'oc-auth-start': async m => { await ocAuthStart(m.action || 'login', m.target || ''); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'ocauth-state', ...(await ocAuthRead()) }); },
-      'oc-auth-state': async () => reply({ t: 'ocauth-state', ...(await ocAuthRead()) }),
+      'oc-auth-state': async () => {
+        const st = await ocAuthRead();
+        if (st.kind === 'done') ocModelCache = { at: 0, ids: null };
+        reply({ t: 'ocauth-state', ...st });
+      },
       'oc-auth-choose': async m => {
         const st = await ocAuthRead();
         if (st.kind !== 'choice' || !(m.index >= 0 && m.index < st.options.length)) throw new Error('no such option');

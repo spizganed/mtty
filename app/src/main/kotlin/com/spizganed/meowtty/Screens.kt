@@ -269,7 +269,7 @@ fun SettingsScreen(
     onInApp: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts" -> SettingsPage.Accounts; "agents" -> SettingsPage.Agents; else -> null }) }
+    var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts" -> SettingsPage.Accounts; "agents" -> SettingsPage.Agents; "opencode" -> SettingsPage.OpenCode; else -> null }) }
     BackHandler(page != null) { page = null }
     val accounts by agentd.accounts.collectAsState()
     val agents by agentd.agents.collectAsState()

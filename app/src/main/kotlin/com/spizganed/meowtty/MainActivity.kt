@@ -460,6 +460,7 @@ private fun Main(
             SessionPane(
                 agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
                 onModel = { modelOpen = true },
+                onAccounts = { settingsStart = "opencode"; screen = Screen.Settings },
                 empty = {
                     EmptyState(
                         connected,

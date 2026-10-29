@@ -42,6 +42,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 internal fun ColumnScope.SessionPane(
     agentd: Agentd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
     usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
+    onAccounts: (() -> Unit)? = null,
 ) {
     val commands by agentd.commands.collectAsState()
     var draft by remember { mutableStateOf("") }
@@ -85,6 +86,12 @@ internal fun ColumnScope.SessionPane(
         prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
     }
     AnimatedVisibility(terminal) { KeysRow(term, launch.keys.keys.collectAsState().value) }
+    // OpenCode lists the models of the accounts that are connected: its sessions get a way to the accounts page.
+    if (!terminal && current?.window == "opencode" && onAccounts != null) {
+        androidx.compose.material3.TextButton(onAccounts, Modifier.padding(horizontal = 4.dp)) {
+            androidx.compose.material3.Text("Accounts and models", fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp))
+        }
+    }
     AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             usage?.takeIf { it.model != null }?.let { ModelPill(it) { onModel() } }
