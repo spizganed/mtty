@@ -49,7 +49,10 @@ class App : Application() {
         // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
         scope.launch {
             agentd.events.collect { e ->
-                if (e is Event.Alert && !foreground) Notify.alert(this@App, e, agentd.sessions.value.firstOrNull { it.name == e.session }?.window)
+                if (e is Event.Alert && !foreground) {
+                    val s = agentd.sessions.value.firstOrNull { it.name == e.session }
+                    Notify.alert(this@App, e, s?.window, s?.prompt)
+                }
             }
         }
     }
@@ -106,8 +109,20 @@ object Notify {
         nm.activeNotifications.filter { it.notification.channelId == ALERTS }.forEach { nm.cancel(it.id) }
     }
 
+    const val ACTION_REPLY = "com.spizganed.meowtty.REPLY"
+    const val ACTION_ANSWER = "com.spizganed.meowtty.ANSWER"
+    const val KEY_REPLY = "reply"
+    const val EXTRA_INDEX = "index"
+
+    /** A broadcast to [NotifyReceiver]. [code] makes each button of a session its own PendingIntent. */
+    private fun receiver(context: Context, session: String, action: String, code: Int, extra: Int = 0, mutable: Boolean = false): PendingIntent {
+        val intent = Intent(context, NotifyReceiver::class.java).setAction(action).putExtra(EXTRA_SESSION, session).putExtra(EXTRA_INDEX, extra)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(context, session.hashCode() * 31 + code, intent, flags)
+    }
+
     /** One notification for each session: a new alert replaces the last one. */
-    fun alert(context: Context, a: Event.Alert, harness: String? = null) {
+    fun alert(context: Context, a: Event.Alert, harness: String? = null, prompt: Prompt? = null) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         // The session is the sender: the question or the result is its message.
         val waiting = a.kind == "waiting"
@@ -120,6 +135,16 @@ object Notify {
             .setCategory(if (waiting) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setContentIntent(open(context, a.session))
             .setAutoCancel(true)
+        // Buttons: a typed reply, and for a question the first and the last answer (the rest are in the app).
+        val reply = Notification.Action.Builder(null, "Reply", receiver(context, a.session, ACTION_REPLY, 0, mutable = true))
+            .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to ${a.session}").build()).build()
+        if (waiting && prompt != null && prompt.options.isNotEmpty()) {
+            val picks = listOf(0, prompt.options.lastIndex).distinct()
+            picks.forEachIndexed { n, i ->
+                b.addAction(Notification.Action.Builder(null, prompt.options[i].take(20), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i)).build())
+            }
+        }
+        b.addAction(reply)
         // A bubble that fails must not lose the alert: the plain notification still goes out.
         if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) {
             runCatching { bubble(context, b, a.session, body, harness) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }

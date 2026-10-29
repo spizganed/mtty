@@ -33,6 +33,7 @@
         android:resizeableActivity="true"
         android:documentLaunchMode="always"
         android:windowSoftInputMode="adjustResize" />
+    <receiver android:name=".NotifyReceiver" android:exported="false" />
     <service
         android:name=".LinkService"
         android:exported="false"
