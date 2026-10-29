@@ -1774,6 +1774,28 @@ function run(cmd, args, opts = {}) {
   });
 }
 
+// A model server runs only while a window uses it. Two empty checks in a row stop it: the server starts before its window does.
+const idleLocal = new Map();
+const alive = async pattern => { try { await run('pgrep', ['-f', '--', pattern]); return true; } catch { return false; } };
+async function reapLocal() {
+  for (const [id] of LOCAL_ENTRIES) {
+    if (!(await alive(`--alias ${id} `))) { idleLocal.delete(id); continue; }
+    if (await alive(`--provider local-${id} `)) { idleLocal.delete(id); continue; }
+    if (idleLocal.get(id)) { idleLocal.delete(id); run('pkill', ['-f', '--', `--alias ${id} `]).catch(() => {}); } else idleLocal.set(id, true);
+  }
+}
+// OpenCode starts a background service of its own. It stops when no window runs OpenCode.
+async function reapOpenCode() {
+  let list = '';
+  try { list = await run('pgrep', ['-af', 'opencode']); } catch { idleLocal.delete('opencode'); return; }
+  const lines = list.split('\n').filter(l => l && !/pgrep/.test(l));
+  if (!lines.some(l => /opencode serve --service/.test(l))) return idleLocal.delete('opencode');
+  if (lines.some(l => !/opencode serve --service/.test(l))) return idleLocal.delete('opencode');
+  if (idleLocal.get('opencode')) { idleLocal.delete('opencode'); run('opencode', ['service', 'stop'], { env: ocEnv() }).catch(() => {}); } else idleLocal.set('opencode', true);
+}
+const reapAll = () => Promise.all([reapLocal(), reapOpenCode()]).catch(() => {});
+setInterval(reapAll, 15_000).unref();
+
 // Branch and the count of changed files, from one `git status` call.
 async function gitState(path) {
   if (!existsSync(join(path, '.git'))) return null;
@@ -1955,7 +1977,7 @@ function serve(key, checkLimits) {
         saveGoKey(m.key);
         for (const h of ['opencodeGO', 'opencode']) reply({ t: 'models', harness: h, ...(await modelList(h)) });
       },
-      kill: async m => { await tmux('kill-session', '-t', m.session); reply({ t: 'killed', session: m.session }); },
+      kill: async m => { await tmux('kill-session', '-t', m.session); reply({ t: 'killed', session: m.session }); setTimeout(reapAll, 3000); },
     };
 
     ws.on('message', async (raw, isBinary) => {
