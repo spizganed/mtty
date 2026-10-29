@@ -337,6 +337,12 @@ private fun Main(
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     LaunchedEffect(Unit) { launch.suggestions.collect { term.suggestions = it } }
     var screen by remember { mutableStateOf(Screen.Main) }
+    var openAccounts by remember { mutableStateOf(false) } // Settings opens on the Accounts page
+    val accounts by agentd.accounts.collectAsState()
+    val accountsHint by launch.accountsHint.collectAsState()
+    LaunchedEffect(connected) { if (connected) agentd.send("accounts") }
+    // A connected account ends the card for good.
+    LaunchedEffect(accounts) { if (accounts.any { it.user != null }) launch.accountsHintDone() }
     BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides) Screen.Settings else Screen.Main }
     val hidden by hiddenModels.map.collectAsState()
     val commands by agentd.commands.collectAsState()
@@ -401,6 +407,7 @@ private fun Main(
                 agentd.harness.value.forEach { h ->
                     agentd.send("models", "harness" to h)
                 }
+                openAccounts = false
                 screen = Screen.Settings
                 scope.launch { drawer.close() }
             })
@@ -426,7 +433,12 @@ private fun Main(
             }
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 if (wanted == null) {
-                    EmptyState(connected) { screen = Screen.NewSession }
+                    EmptyState(
+                        connected,
+                        showAccounts = connected && accountsHint && accounts.isNotEmpty() && accounts.none { it.user != null },
+                        onAccounts = { openAccounts = true; screen = Screen.Settings },
+                        onLater = { launch.accountsHintDone() },
+                    ) { screen = Screen.NewSession }
                 } else {
                     // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
                     // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
@@ -537,6 +549,7 @@ private fun Main(
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Settings -> SettingsScreen(
                 agentd = agentd,
+                openAccounts = openAccounts,
                 launch,
                 shells,
                 order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
@@ -810,13 +823,32 @@ private fun Composer(
 }
 
 @Composable
-private fun EmptyState(connected: Boolean, onNew: () -> Unit) {
+private fun EmptyState(connected: Boolean, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit, onNew: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         LogoCat(160)
         Spacer(Modifier.height(16.dp))
         Text(if (connected) "No session yet" else "Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         Button(onNew, enabled = connected) { Text("New session") }
+        // A first-run card: the tools for open source work are ready, and one tap connects the accounts.
+        AnimatedVisibility(showAccounts, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
+            Column(
+                Modifier.padding(top = 32.dp, start = 24.dp, end = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface).padding(16.dp),
+            ) {
+                Text("Connect GitHub and GitLab", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Then agents can clone, push and open pull requests for you. The gh and glab tools are ready in the Linux system.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onAccounts) { Text("Connect") }
+                    TextButton(onLater) { Text("Not now") }
+                }
+            }
+        }
     }
 }
 

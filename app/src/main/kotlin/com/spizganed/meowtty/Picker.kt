@@ -289,6 +289,14 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keyboard suggests and corrects words in the terminal. Off by default: the keyboard then sends each key at once. */
     val suggestions = MutableStateFlow(prefs.getBoolean(SUGGESTIONS, false))
 
+    /** True until the person has seen the "Connect your accounts" card and answered it. */
+    val accountsHint = MutableStateFlow(!prefs.getBoolean(ACCOUNTS_HINT_DONE, false))
+
+    fun accountsHintDone() {
+        accountsHint.value = false
+        prefs.edit().putBoolean(ACCOUNTS_HINT_DONE, true).apply()
+    }
+
     /** The choices of the last session started: the New session screen opens with them. Null: no choice yet. */
     val lastProject: String? get() = prefs.getString(LAST_PROJECT, null)
     val lastHarness: String? get() = prefs.getString(LAST_HARNESS, null)
@@ -337,6 +345,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val LAST_MODEL = "last.model"
         const val LAST_EFFORT = "last.effort"
         const val LAST_SESSION = "last.session"
+        const val ACCOUNTS_HINT_DONE = "accounts.hint.done"
     }
 }
 

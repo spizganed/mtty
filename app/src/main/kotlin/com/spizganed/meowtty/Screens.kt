@@ -160,6 +160,7 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
 @Composable
 fun SettingsScreen(
     agentd: Agentd,
+    openAccounts: Boolean,
     launch: LaunchPrefs,
     shells: List<String>,
     models: Map<String, Models>,
@@ -181,7 +182,7 @@ fun SettingsScreen(
     onInApp: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    var page by rememberSaveable { mutableStateOf(if (openAccounts) SettingsPage.Accounts else null) }
     BackHandler(page != null) { page = null }
     val accounts by agentd.accounts.collectAsState()
     LaunchedEffect(Unit) { agentd.send("accounts") }
