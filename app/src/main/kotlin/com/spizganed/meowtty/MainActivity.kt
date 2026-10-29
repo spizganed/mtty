@@ -68,6 +68,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -320,6 +321,7 @@ private fun Main(
     agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, inApp: Boolean,
     onInApp: (() -> Unit)?, onForget: () -> Unit,
 ) {
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by agentd.connected.collectAsState()
     val sessions by agentd.sessions.collectAsState()
     val current by agentd.current.collectAsState()
@@ -431,6 +433,9 @@ private fun Main(
                 }
                 settingsStart = null
                 screen = Screen.Settings
+                scope.launch { drawer.close() }
+            }, bubbles = launch.bubbles.collectAsState().value, onBubble = { s ->
+                if (Build.VERSION.SDK_INT >= 30) Notify.openBubble(appContext, s.name, s.window)
                 scope.launch { drawer.close() }
             })
         },
@@ -886,6 +891,8 @@ private fun SessionDrawer(
     onHistory: () -> Unit,
     onFiles: () -> Unit,
     onSettings: () -> Unit,
+    bubbles: Boolean,
+    onBubble: (Session) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
@@ -952,6 +959,10 @@ private fun SessionDrawer(
                             )
                         }
                         BusyDot(s.busy || s.prompt != null)
+                        // A session pops out as its own bubble over any app.
+                        if (bubbles) IconButton({ onBubble(s) }) {
+                            Icon(Icons.Rounded.ChatBubbleOutline, "Open ${s.name} as a bubble", tint = cs.onSurfaceVariant)
+                        }
                         // A first tap asks, a second tap within 3 s closes: a slip of the finger cannot end a session.
                         var sure by remember(s.name) { mutableStateOf(false) }
                         LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(3000); sure = false } }

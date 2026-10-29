@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Terminal
@@ -134,12 +135,56 @@ private fun SuggestionSettings(launch: LaunchPrefs) {
     }
 }
 
+/** Alerts and chat bubbles. Android must allow bubbles for the app too: the page says so and opens the system page. */
+@Composable
+private fun NotificationSettings(launch: LaunchPrefs) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val nm = remember { context.getSystemService(android.app.NotificationManager::class.java) }
+    val bubblesOn by launch.bubbles.collectAsState()
+    var allowed by remember { mutableStateOf(android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed()) }
+    // The answer comes from a system screen: read it again while this page shows.
+    LaunchedEffect(Unit) {
+        while (true) {
+            allowed = android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    fun openSystem(bubbles: Boolean) {
+        val action = if (bubbles && android.os.Build.VERSION.SDK_INT >= 29) android.provider.Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS
+        else android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        context.startActivity(
+            android.content.Intent(action).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "An alert comes when an agent waits for you or finishes, and only while the app is not in front. " +
+                "With bubbles on, each session is its own bubble with the mark of its agent. You can also open any session as a bubble from the session list.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+        )
+        BubbleSettings(launch) { if (it && !allowed) openSystem(true) }
+        if (bubblesOn && !allowed) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Android blocks bubbles for MeowTTY", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                Text("Open the Android page and choose \"All conversations can bubble\".", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Button({ openSystem(true) }) { Text("Open bubble settings") }
+            }
+        }
+        OutlinedButton({ openSystem(false) }) { Text("Android notification settings") }
+    }
+}
+
 /** The bubble option: an alert opens as a floating chat over other apps. */
 @Composable
-private fun BubbleSettings(launch: LaunchPrefs) {
+private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}) {
     val on by launch.bubbles.collectAsState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setBubbles(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setBubbles(!on); onChange(!on) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -149,7 +194,7 @@ private fun BubbleSettings(launch: LaunchPrefs) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
             )
         }
-        Switch(on, { launch.setBubbles(it) })
+        Switch(on, { launch.setBubbles(it); onChange(it) })
     }
 }
 
@@ -174,7 +219,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Agents("Agents"), Accounts("Accounts"), Windows("Terminal and windows"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
+    Agents("Agents"), Accounts("Accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -239,6 +284,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
                     SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
                     SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
+                    SettingsRow(Icons.Rounded.Notifications, "Notifications", "Alerts and chat bubbles") { page = SettingsPage.Notifications }
                     SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
                     SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
                     SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "OpenRouter, OpenCode Go, DeepSeek, OpenAI and more") { page = SettingsPage.Providers }
@@ -255,11 +301,12 @@ fun SettingsScreen(
                     ShellSettings(launch, shells)
                     Spacer(Modifier.height(16.dp))
                     SuggestionSettings(launch)
-                    BubbleSettings(launch)
+                    Spacer(Modifier.height(16.dp))
                     VoiceSettings(launch)
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onKeys) { Text("Keys row") }
                 }
+                SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Models -> {
                     var open by remember { mutableStateOf(emptySet<String>()) }
                     models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->

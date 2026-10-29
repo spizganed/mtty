@@ -1065,7 +1065,7 @@ async function systemUpdate() {
 }
 
 // The Codex harness: OpenAI's Codex CLI with its own terminal screen. Settings, Agents installs it (npm, in our own folder); the script only starts it.
-// Sign in with `codex login` in the terminal tab, or set OPENAI_API_KEY. No chat view yet.
+// Sign in from the chat screen (ChatGPT, device code or API key). The chat comes from the rollout file of the window.
 const CODEX_SCRIPT = `set -e
 D="$HOME/.local/share/meowtty/codex"
 export PATH="$D/bin:$HOME/.local/share/meowtty/lfm3/node/bin:$PATH"
