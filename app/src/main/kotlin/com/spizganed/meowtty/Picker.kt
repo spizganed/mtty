@@ -108,7 +108,7 @@ fun ModelSheet(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).scrollFaded()) {
             if (models != null && usage != null) {
                 Text("Model", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
@@ -133,7 +133,7 @@ fun ModelSheet(
                     Spacer(Modifier.height(20.dp))
                     Text(if (pi) "Thinking" else "Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val now = usage.effort ?: if (harness == "opencode") "default" else null
                         models.efforts.forEach { e -> Chip(e, e == now) { if (e != now) onEffort(e) } }
                     }
@@ -375,7 +375,7 @@ fun PermissionSettings(launch: LaunchPrefs) {
     val bypass by launch.bypass.collectAsState()
     Text("Permission mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(8.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Chip("Default", mode == null) { launch.setMode(null) }
         PERMISSION_MODES.forEach { (id, name) -> Chip(name, mode == id) { launch.setMode(id) } }
     }
@@ -404,7 +404,7 @@ fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
     val shell by launch.shell.collectAsState()
     Text("Shell", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(8.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shells.forEach { s -> Chip(s, s == (shell ?: shells.first())) { launch.setShell(s) } }
     }
 }

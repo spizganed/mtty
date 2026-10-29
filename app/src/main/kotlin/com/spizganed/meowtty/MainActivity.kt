@@ -144,7 +144,7 @@ internal val Colors = darkColorScheme(
     onPrimary = Color.Black,
     onSurface = Color(0xFFE8E4DE),
     onSurfaceVariant = Color(0xFF9A9C9E),
-    outline = Color(0xFF303334),
+    outline = Color(0xFF585C5F),
     error = Color(0xFFFF6B6B),
 )
 

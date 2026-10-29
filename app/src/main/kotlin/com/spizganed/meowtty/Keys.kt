@@ -121,7 +121,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     var send by remember { mutableStateOf("") }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ScreenFrame("Keys row", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
             Text("The row shows 8 keys in each line, in this order. Ctrl and Alt hold for the next key you type.", color = muted, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
             list.forEachIndexed { i, k ->

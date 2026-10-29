@@ -283,7 +283,7 @@ fun SettingsScreen(
     val agents by agentd.agents.collectAsState()
     LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents") }
     ScreenFrame(page?.title ?: "Settings", { if (page != null) page = null else onBack() }) {
-        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
             when (page) {
                 null -> {
                     Spacer(Modifier.height(8.dp))
@@ -412,7 +412,7 @@ fun AboutScreen(onBack: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
     ScreenFrame("About", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
             Spacer(Modifier.height(16.dp))
             Text("MeowTTY", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
             Text("Version $version", color = muted)
@@ -744,7 +744,7 @@ fun NewSessionScreen(
             },
             Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
             enabled = project != null,
-        ) { Text(if (project == null) "Pick a project to start" else "Start session") }
+        ) { Text(when { project != null -> "Start session"; projects.isEmpty() -> "Make a project first"; else -> "Pick a project to start" }) }
     }
 
     if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
@@ -857,3 +857,17 @@ internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, 
         if (state.value > 0) ramp(0f, px, true)
         if (state.value < state.maxValue) ramp(len - px, len, false)
     }
+
+/** A vertical scroll that fades its edges. */
+@Composable
+internal fun Modifier.scrollFaded(): Modifier {
+    val state = rememberScrollState()
+    return fadeEdges(state, false).verticalScroll(state)
+}
+
+/** A horizontal scroll that fades its edges. */
+@Composable
+internal fun Modifier.hScrollFaded(): Modifier {
+    val state = rememberScrollState()
+    return fadeEdges(state, true).horizontalScroll(state)
+}

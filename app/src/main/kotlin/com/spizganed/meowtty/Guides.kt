@@ -83,7 +83,7 @@ private val GUIDES = listOf(
 fun GuidesScreen(onBack: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ScreenFrame("Guides", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
             GUIDES.forEach { g ->
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp))
