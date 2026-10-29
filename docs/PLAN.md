@@ -201,3 +201,19 @@ The black cat: `art/source` (the drawings), `art/*.svg` (traced), `art/trace.py`
 - The app never stores credentials. Each user signs in with each CLI's own flow. agentd puts a key the user gives (OpenCode Go) into the tool's own config, and reads the Claude login on the device only for the usage endpoint.
 - The app runs the unmodified `claude` binary. It adds only `--settings` (status line, Stop hook) and `--append-system-prompt-file`, and types into the terminal.
 - Licenses: the Termux terminal libraries (Apache 2.0) are in the source; proot (GPL-2) ships in the APK with a source link. Decide the app license with the user before any publish.
+
+## Desktop (idea, 2026-10-29)
+
+Goal: a real graphical Linux desktop (X11 or Wayland) inside MeowTTY, shown as a native Android view, with the phone GPU. The Linux system stays under proot.
+
+What is known:
+- Termux:X11 is a full X server built with the NDK, with an Android app as its display. It is GPL-3.0 (github.com/termux/termux-x11). It works with proot when the client and the server share one `/tmp` (proot-distro `--shared-tmp`). MeowTTY is AGPL-3.0, which can include GPL-3.0 code.
+- Our own test (2026-10-28): a glibc userland under proot cannot load the phone's GPU libraries. OpenCL worked only in Termux itself. So GPU use needs a bridge: a process outside the userland uses the Android GPU, and the userland sends it the drawing commands over a socket.
+
+Plan, in order:
+1. Software desktop first. Run the X server from the Termux:X11 project (prebuilt, fetched by a script like `fetch-proot.sh`, not built by us), show it in a `SurfaceView`, start `xfce4` or a lighter desktop in the userland with `DISPLAY` set. Check the speed.
+2. Input: touch as mouse, a keyboard that works with the soft keyboard, the keys row.
+3. GPU: test a bridge (for example virglrenderer on the Android side with the Mesa virgl driver in the userland). NOT verified on this phone. Measure before we promise it.
+4. A "Desktop" entry in the drawer, off by default. Nothing big goes in the APK: the desktop packages are a download on request.
+
+Open questions: the size of the X server libraries in the APK; whether Android lets the app run the X server as a child process; the battery use.

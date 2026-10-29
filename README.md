@@ -2,29 +2,119 @@
 
 # MeowTTY
 
-One Android app: a GUI for terminal coding agents (Claude Code, OpenCode) on its own Linux userland.
-The agent's conversation shows as a native chat: Markdown, code with copy, tool cards, diffs, images.
-The live terminal is one tap away. Notifications tell you when an agent finishes or waits for an answer.
+**A real Linux computer for AI coding agents, in your pocket.**
 
-Status: a working prototype. For now agentd runs in Termux and the app connects to it.
-Next: the app downloads a Linux distro (Arch Linux ARM, Debian or Ubuntu) and runs it under proot, so it needs no other app.
-See [docs/PLAN.md](docs/PLAN.md), [docs/PROTOCOL.md](docs/PROTOCOL.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
+MeowTTY is an Android app. It gives your phone a complete Linux system and a chat screen on top of it.
+You talk to a coding agent (Claude Code, pi, OpenCode). The agent works inside the Linux system: it reads files, runs commands, installs packages, writes code, builds apps and tests them.
+You see the work as a clean chat. The real terminal is always one tap away.
+
+Status: a working prototype. Most features below run on a real phone. [What is tested](#what-is-tested) says which.
+
+## Why does this work on a phone?
+
+A modern phone is a small ARM computer. The processor is the same kind that runs many Linux servers and laptops.
+Android is built on the Linux kernel. What it lacks is the normal Linux programs: a shell, a package manager, git, compilers.
+
+MeowTTY adds them:
+
+- **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Debian, Ubuntu or Arch Linux ARM) into the app. You get `apt` or `pacman`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
+- **proot.** A small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone. It does not need an unlocked bootloader.
+- **agentd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
+
+Because the system is real, **any agent that runs on Linux ARM64 runs here**. The agent can install what it needs, write a program, run it and check the result. It can drive the phone itself over ADB: build an Android app, install it on the phone and test it by tapping.
+
+## What you can do
+
+- Work with an agent from the sofa, the bus or the bed. The agent keeps running when you switch apps.
+- Run several agents at once, each in its own session.
+- Let an agent set up its own tools. Tell it what you want; it installs and configures it.
+- Use cheap or free models, or models on the phone itself, when you do not want to pay for a big one.
+
+## Features
+
+**Chat**
+- The agent's conversation as native UI: Markdown, code blocks with a copy button, tool cards, diffs, images, error cards.
+- Live replies: the text streams into one bubble, with three jumping dots while the model is still typing.
+- Your message shows the moment you send it.
+- Slash command hints that match the agent in front (Claude Code, pi, OpenCode).
+- Attach files and images.
+- A usage ring: your Claude plan limits (Claude Code only) or the context window (other agents).
+
+**Agents and models**
+- Claude Code, OpenCode, pi and a plain shell.
+- Models from Anthropic, OpenCode Go, OpenRouter (free models too), DeepSeek, OpenAI, Google and more through pi.
+- Optional small models that run **on the phone**, with no internet.
+- Pick model, effort and permission mode from one sheet. Change it while the agent runs.
+- Web search and web fetch tools for pi, with no API key.
+
+**Sessions**
+- Many sessions. The drawer lists all that still run. The app reopens the one you used last.
+- Close a session with the X button. You tap it twice, so a slip cannot end your work.
+- **History:** reopen an old Claude Code or pi chat and continue it.
+- Notifications when an agent finishes or waits for your answer.
+
+**Terminal**
+- The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more.
+- **Edit the keys row:** reorder keys, remove keys, add your own (for example Ctrl+D).
+
+**Files**
+- Browse the Linux system. Markdown files show rendered. Code files show syntax colours.
+
+**Accounts and setup**
+- Connect GitHub (with a one-time code) and GitLab (with a token) from Settings. Agents can then clone, push and open pull requests with `gh` and `glab`.
+- Guides with copy buttons for ADB over Wi-Fi, Tailscale and SSH.
+- One Settings list with a page for each topic.
+
+## Make it yours
+
+The Linux system is fully open. You do not need a settings menu for everything. **Tell your agent:**
+
+- "Install Python and Rust, and set up a project."
+- "Install the `ripgrep` and `fd` packages."
+- "Add this skill / extension / plugin to my agent."
+- "Change my agent's system prompt so it answers in short sentences."
+- "Set up ADB to this phone, then build and test my app."
+
+The agent has a normal shell, so it can do what you would do on a PC.
+
+## Limits
+
+Be aware of what proot cannot do:
+
+- No root, no systemd, no Docker, no kernel modules.
+- Programs built only for x86 PCs do not run.
+- File-heavy work is slower than on a PC. A `git status` took 3.2 s in proot against 0.14 s native in one test.
+- Phones have little memory. Big local models need other apps closed.
+
+## What is tested
+
+Tested on a Nothing Phone 3a with Claude Code, pi (a cloud model and a local model) and the Debian userland:
+chat, live replies, History, the session list, the keys row editor, Guides, rendered Markdown and syntax colours, slash hints for pi.
+
+Built but not yet tested on a phone with a real account: the GitHub and GitLab sign-in. Not done yet: a chat view that streams for Claude Code and OpenCode, resume for OpenCode, a desktop (see [docs/PLAN.md](docs/PLAN.md)).
 
 ## Parts
 
 ```text
 app/      Android app, Kotlin + Compose, OLED black
 agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
-setup/    dev only: starts agentd in Termux
-tools/    prootrunner: the test app for the userland under proot
-docs/     the plan, the protocol, the handoff
+setup/    developer scripts: pack agentd, start agentd in Termux
+tools/    prootrunner (the proot test app) and benchmark scripts
+docs/     the plan, the protocol, the handoff notes
 art/      the cat logo: sources, SVGs, and trace.py, which also makes the Android icons
 ```
 
-## Needs
+Read [docs/PLAN.md](docs/PLAN.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the messages between app and agentd, and [docs/HANDOFF.md](docs/HANDOFF.md) for the newest state.
 
-- Now (dev): Termux with node, tmux and the harnesses; `setup/dev-agentd.sh` starts agentd.
-- Goal: nothing else. The app downloads its userland at first start.
+## Build
+
+You need JDK 21 and the Android SDK.
+
+```sh
+tools/prootrunner/fetch-proot.sh app   # proot into app/src/main/jniLibs
+sh setup/pack-agentd.sh                # packs agentd into the app assets
+sh gradlew assembleRelease             # APK: app/build/outputs/apk/release/
+```
 
 ## Support
 
