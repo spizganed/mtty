@@ -449,10 +449,65 @@ function loginUrl(text) {
   return url;
 }
 
+// OpenCode accounts: `opencode auth login [target]` runs in a hidden window, and its prompts (made with clack) become cards in the app.
+// A window whose name starts with "_" is not a session: sessions() skips it.
+const OC_AUTH = '_ocauth';
+const OC_PATH = 'export PATH="$HOME/.opencode/bin:$PATH"';
+
+/** Starts `opencode auth <action> [target]` in the hidden window. */
+async function ocAuthStart(action, target) {
+  if (!['login', 'logout'].includes(action)) throw new Error('bad action');
+  if (target && !/^[\w .+\-/:()]{1,80}$/.test(target)) throw new Error('bad target');
+  await tmux('kill-session', '-t', OC_AUTH).catch(() => {});
+  const cmd = `${OC_PATH}; opencode auth ${action}${target ? ` "${target}"` : ''}; echo "[exit $?]"; sleep 60`;
+  await tmux('new-session', '-d', '-s', OC_AUTH, '-n', 'ocauth', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c', cmd);
+}
+
+/**
+ * The state of the hidden window as one card: a choice, a text box (secret for a key), a link with a code, a result.
+ * The joined capture (-J) gives a long link whole.
+ */
+function ocAuthState(text) {
+  const lines = text.split('\n').map(l => l.replace(/\s+$/, ''));
+  const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));
+  const failure = lines.findLast(l => /^■\s+/.test(l));
+  if (exit) {
+    const ok = exit === '[exit 0]' && !failure;
+    return { kind: ok ? 'done' : 'error', text: ok ? 'Connected' : (failure || 'The sign-in did not finish').replace(/^■\s+/, '') };
+  }
+  const q = lines.findLastIndex(l => /^◆\s+/.test(l));
+  if (q >= 0) {
+    const title = lines[q].replace(/^◆\s+/, '');
+    const options = [];
+    let selected = 0;
+    for (const l of lines.slice(q + 1)) {
+      const m = l.match(/^│\s+([●○◻◼])\s+(.*)$/);
+      if (!m) continue;
+      if (m[1] === '●' || m[1] === '◼') selected = options.length;
+      options.push(m[2].trim());
+    }
+    if (options.length) return { kind: 'choice', title, options, selected };
+    return { kind: 'text', title, secret: /key|token|secret|password/i.test(title) };
+  }
+  const url = lines.map(l => l.match(/https?:\/\/\S+/)?.[0]).find(Boolean);
+  if (url) {
+    const code = text.match(/Enter code:\s*([A-Z0-9-]{4,})/)?.[1];
+    const hint = lines.find(l => /Complete authorization|Waiting for authorization/.test(l))?.replace(/^[●◇]\s+/, '');
+    return { kind: 'link', url, code, hint: hint || null };
+  }
+  return { kind: 'wait' };
+}
+
+async function ocAuthRead() {
+  let text = '';
+  try { text = await tmux('capture-pane', '-p', '-J', '-t', OC_AUTH); } catch { return { kind: 'none' }; }
+  return ocAuthState(text);
+}
+
 async function sessions() {
   let out;
   try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
-  return Promise.all(out.trim().split('\n').filter(Boolean).map(async line => {
+  return Promise.all(out.trim().split('\n').filter(l => l && !l.startsWith(OC_AUTH)).map(async line => {
     const [name, path, window, title, attached, created] = line.split('\t');
     createdAt.set(name, Number(created) * 1000);
     const text = await screen(name);
@@ -2119,6 +2174,25 @@ function serve(key, checkLimits) {
       system: () => reply({ t: 'system', running: !!sysUpdate, line: sysUpdate?.line || '', error: sysError }),
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
+      'oc-auth-start': async m => { await ocAuthStart(m.action || 'login', m.target || ''); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'ocauth-state', ...(await ocAuthRead()) }); },
+      'oc-auth-state': async () => reply({ t: 'ocauth-state', ...(await ocAuthRead()) }),
+      'oc-auth-choose': async m => {
+        const st = await ocAuthRead();
+        if (st.kind !== 'choice' || !(m.index >= 0 && m.index < st.options.length)) throw new Error('no such option');
+        const moves = m.index - st.selected;
+        for (let i = 0; i < Math.abs(moves); i++) await tmux('send-keys', '-t', OC_AUTH, moves > 0 ? 'Down' : 'Up');
+        await tmux('send-keys', '-t', OC_AUTH, 'Enter');
+      },
+      'oc-auth-text': async m => {
+        await tmux('send-keys', '-t', OC_AUTH, '-l', String(m.text ?? '').slice(0, 4000));
+        await tmux('send-keys', '-t', OC_AUTH, 'Enter');
+      },
+      'oc-auth-cancel': async () => { await tmux('kill-session', '-t', OC_AUTH).catch(() => {}); },
+      'oc-auth-list': async () => {
+        let out = '';
+        try { out = await run('sh', ['-c', `${OC_PATH}; opencode auth list 2>&1`], { timeout: 20000 }); } catch (e) { out = String(e.message || ''); }
+        reply({ t: 'ocauth-list', lines: out.split('\n').map(l => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/^[│◇◆└┌●○\s]+/, '').trim()).filter(Boolean).slice(0, 40) });
+      },
       'agent-remove': m => agentRun(m.id, 'remove'),
       accounts: async () => reply({ t: 'accounts', list: await accountList() }),
       'account-login': m => { if (m.id !== 'github') throw new Error('Only GitHub has a browser code'); githubLogin(); },

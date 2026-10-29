@@ -219,7 +219,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Agents("Agents"), Accounts("Accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
+    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -283,6 +283,7 @@ fun SettingsScreen(
                     val have = agents.filter { it.installed }.map { it.name }
                     SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
                     SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
+                    SettingsRow(Icons.Rounded.Person, "OpenCode accounts", "Sign in or paste a key for OpenCode") { page = SettingsPage.OpenCode }
                     SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
                     SettingsRow(Icons.Rounded.Notifications, "Notifications", "Alerts and chat bubbles") { page = SettingsPage.Notifications }
                     SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
@@ -294,6 +295,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Agents -> AgentsPanel(agentd, agents)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
+                SettingsPage.OpenCode -> OpenCodeAccounts(agentd)
                 SettingsPage.Windows -> {
                     Spacer(Modifier.height(8.dp))
                     PermissionSettings(launch)

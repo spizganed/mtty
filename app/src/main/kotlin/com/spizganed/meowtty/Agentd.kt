@@ -30,6 +30,15 @@ data class Session(
     val login: Login?,
 )
 
+/**
+ * One step of the OpenCode sign-in window. [kind]: "choice" (options), "text" (a box, [secret] for a key), "link" (a page and
+ * maybe a [code]), "wait", "done", "error" or "none" (no window).
+ */
+data class OcAuth(
+    val kind: String, val title: String? = null, val options: List<String> = emptyList(), val selected: Int = 0, val secret: Boolean = false,
+    val url: String? = null, val code: String? = null, val hint: String? = null, val text: String? = null,
+)
+
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
 data class Login(
     val url: String?, val code: Boolean, val title: String? = null, val hint: String? = null, val shown: String? = null, val key: Boolean = false, val back: Boolean = false,
@@ -200,6 +209,10 @@ class Agentd(private val url: String) {
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
+
+    /** The OpenCode sign-in step, and the accounts OpenCode lists (null until asked). */
+    val ocAuth = MutableStateFlow<OcAuth?>(null)
+    val ocAccounts = MutableStateFlow<List<String>?>(null)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
     /** False when the attached window has no transcript, for example the shell harness. */
     val chatAvailable = MutableStateFlow(true)
@@ -419,6 +432,12 @@ class Agentd(private val url: String) {
                     list.getJSONObject(it).let { o -> Command(o.getString("name"), o.optString("description")) }
                 }
             }
+            "ocauth-state" -> ocAuth.value = OcAuth(
+                m.getString("kind"), m.text("title"),
+                m.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+                m.optInt("selected"), m.optBoolean("secret"), m.text("url"), m.text("code"), m.text("hint"), m.text("text"),
+            )
+            "ocauth-list" -> ocAccounts.value = m.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getString(it) } }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
