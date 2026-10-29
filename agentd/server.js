@@ -272,12 +272,15 @@ function tmuxInput(input, ...args) {
 
 // While Claude Code works, its screen has a spinner line such as "✢ Thinking… (4s · ↓ 253 tokens".
 // The title is no signal: it keeps ✳ while busy.
-const SPINNER = /⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\.\.\./u;
+const SPINNER = /⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\.\.\.|Working \(\d+[ms]/u;
 
 // The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
 const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
 const MODE_LINE = /(?:⏵⏵|⏸)\s+(manual mode|accept edits|plan mode|auto mode|bypass permissions) on/;
-const PROMPT_FOOT = /Enter to confirm|Esc to cancel/;
+// Claude Code: "Enter to confirm". Codex: "Press enter to confirm or esc to cancel" and "Press esc to go back".
+const PROMPT_FOOT = /enter to confirm|esc to cancel|esc to go back/i;
+// The selected option: Claude Code marks it with ❯, Codex with › (and > on its sign-in menu).
+const SELECTOR = '[❯›>]';
 
 // Logo art and the banner on the screen: block characters, or lines of only dots and stars.
 const ART = /[█▓▒░▀▄▌▐▖▗▘▝▚▞▙▛▜▟▮■▪]|^[\s.*·•]+$|^[.*·•\s]{3,}[^\w]*$|^Welcome to Claude Code/;
@@ -304,32 +307,38 @@ function parsePrompt(text) {
     // Some menus (the login and theme choices) have no foot line: a "❯ 1." or "❯ ✔" option marks them.
     let end = lines.length;
     while (end > 0 && !lines[end - 1].trim()) end--;
-    for (let i = end - 1; i >= Math.max(0, end - 40); i--) if (/^\s*❯\s+(?:\d+\.|[✔✓])\s+\S/.test(lines[i])) { foot = end; break; }
+    for (let i = end - 1; i >= Math.max(0, end - 40); i--) if (new RegExp(`^\\s*${SELECTOR}\\s+(?:\\d+\\.|[✔✓])\\s+\\S`).test(lines[i])) { foot = end; break; }
     // A screen that waits for Enter (login done, security notes) gets one Continue button.
     const c = lines.findLastIndex(l => /Press Enter to continue/i.test(l));
     if (foot < 0 && c >= 0 && c >= end - 3) return continuePrompt(lines, c);
   }
   if (foot < 0) return null;
   let sel = -1;
-  for (let i = foot - 1; i >= Math.max(0, foot - 40) && sel < 0; i--) if (/^\s*❯\s+\S/.test(lines[i])) sel = i;
+  for (let i = foot - 1; i >= Math.max(0, foot - 40) && sel < 0; i--) if (new RegExp(`^\\s*${SELECTOR}\\s+\\S`).test(lines[i])) sel = i;
   if (sel < 0) return null;
-  const mark = lines[sel].match(/❯\s*(?:[✔✓]\s*)?/);
-  const col = lines[sel].indexOf('❯') + mark[0].length;
-  const isOption = l => l.trim() && (indent(l) === col || (/^\s*[❯✔✓]/.test(l) && l.search(/[❯✔✓]/) < col));
+  const mark = lines[sel].match(/[❯›>]\s*(?:[✔✓]\s*)?/);
+  const col = lines[sel].search(/[❯›>]/) + mark[0].length;
+  const isOption = l => l.trim() && (indent(l) === col || (/^\s*[❯›✔✓]/.test(l) && l.search(/[❯›✔✓]/) < col));
   // The first option above the selected line, then every option and its wrapped lines down to the foot.
+  // Codex lines of text sit at the option indent: there only the numbered lines are options, and deeper lines continue them.
+  const numbered = !lines[sel].includes('❯') && /^\s*[›>]\s*\d+\.\s/.test(lines[sel]);
+  const isNumbered = l => /^\s*(?:[›>]\s*)?\d+\.\s/.test(l);
+  const optionLine = l => (numbered ? isNumbered(l) : isOption(l));
   let top = sel;
   for (let i = sel - 1; i >= 0; i--) {
-    if (isOption(lines[i])) top = i;
-    else if (!lines[i].trim() || indent(lines[i]) < col) break;
+    if (optionLine(lines[i])) top = i;
+    else if (numbered ? false : (!lines[i].trim() || indent(lines[i]) < col)) break;
   }
   const options = [];
   let selected = 0;
   for (let i = top; i < foot; i++) {
     const l = lines[i];
     if (!l.trim()) continue;
-    if (isOption(l)) {
+    if (optionLine(l)) {
       if (i === sel) selected = options.length;
-      options.push(l.replace(/^\s*(?:❯\s*)?(?:[✔✓]\s*)?/, '').replace(/^\d+\.\s+/, ''));
+      options.push(l.replace(/^\s*(?:[❯›>]\s*)?(?:[✔✓]\s*)?/, '').replace(/^\d+\.\s+/, '').replace(/\s+\([a-z]+\)$/, ''));
+    } else if (numbered) {
+      continue; // the description under a Codex option: the pane wraps it without the indent, so it is not kept
     } else if (indent(l) > col && options.length) {
       options[options.length - 1] += ' ' + l.trim();
     } else break;
@@ -373,18 +382,39 @@ function screenState(text) {
   return { busy: SPINNER.test(text), prompt: parsePrompt(text), mode: mode ? MODES[mode] : null };
 }
 
-const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}';
+const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
+// When each window began, in ms: the Codex reader skips the rollouts of earlier windows.
+const createdAt = new Map();
 
 /**
  * The Claude Code sign-in: the OAuth link and, once it waits for it, the code prompt. The link is long and the
  * screen wraps it, so the joined capture (-J) gives it whole. Returns { url, code } or null.
  */
 async function loginState(name, text) {
+  if (/Finish signing in via your browser|Paste or type your API key/.test(text)) return codexLogin(name, text);
   if (!/Paste code here|Browser didn't open/.test(text)) return null;
   let joined = '';
   try { joined = await tmux('capture-pane', '-p', '-J', '-t', name); } catch { return null; }
   const url = loginUrl(joined);
   return url ? { url, code: /Paste code here/.test(joined) } : null;
+}
+
+/**
+ * The Codex sign-in: the ChatGPT link, the device code page with its one-time code, or the API key box.
+ * The ChatGPT page sends the browser back to 127.0.0.1 on this phone, so the sign-in ends by itself.
+ */
+async function codexLogin(name, text) {
+  const title = 'Sign in to Codex';
+  if (/Paste or type your API key/.test(text)) return { title, back: true, key: true, hint: 'Paste an OpenAI API key. Codex bills the usage to your API account.' };
+  let joined = '';
+  try { joined = await tmux('capture-pane', '-p', '-J', '-t', name); } catch { return null; }
+  const device = joined.match(/https:\/\/auth\.openai\.com\/codex\/device/);
+  if (device) {
+    const code = joined.match(/^\s*([A-Z0-9]{4}-[A-Z0-9]{4,5})\s*$/m)?.[1];
+    return { title, back: true, url: device[0], shown: code, hint: 'Open the page, sign in, then enter this code. It expires in 15 minutes.' };
+  }
+  const url = joined.match(/https:\/\/auth\.openai\.com\/oauth\/authorize\S*/)?.[0];
+  return url ? { title, back: true, url, hint: 'Open the page and sign in. Codex finishes the sign-in by itself.' } : null;
 }
 
 /** The OAuth link. Claude Code wraps it with real line breaks: join the lines that follow, up to a blank line or text. */
@@ -405,7 +435,8 @@ async function sessions() {
   let out;
   try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
   return Promise.all(out.trim().split('\n').filter(Boolean).map(async line => {
-    const [name, path, window, title, attached] = line.split('\t');
+    const [name, path, window, title, attached, created] = line.split('\t');
+    createdAt.set(name, Number(created) * 1000);
     const text = await screen(name);
     const sf = statusFile(name, window);
     let ready = true;
@@ -721,6 +752,107 @@ function piSend(path, message) {
 }
 
 // pi keeps the session of a window in the folder given by --session-dir: the newest .jsonl below it.
+// Reader: the Codex rollout JSONL (~/.codex/sessions/Y/M/D/rollout-*.jsonl) as chat items. Codex names its tools exec_command, shell and apply_patch.
+const CODEX_HIDDEN = /^\s*<(environment_context|user_instructions|turn_aborted|permissions)|^# AGENTS\.md/;
+function codexCommandText(args) {
+  let a = args;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { return a; } }
+  const c = a?.cmd ?? a?.command;
+  return Array.isArray(c) ? c.join(' ').replace(/^(?:bash|sh) -lc /, '') : String(c ?? '');
+}
+// An apply_patch body as one Edit: the removed lines and the added lines.
+function codexPatch(input) {
+  const files = [...input.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)].map(m => m[1]);
+  const old = [], add = [];
+  for (const l of input.split('\n')) {
+    if (l.startsWith('+') && !l.startsWith('+++')) add.push(l.slice(1));
+    else if (l.startsWith('-') && !l.startsWith('---')) old.push(l.slice(1));
+  }
+  return { file_path: files.join(', '), old_string: cut(old.join('\n')), new_string: cut(add.join('\n')) };
+}
+function codexItems(line) {
+  let e;
+  try { e = JSON.parse(line); } catch { return []; }
+  const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
+  const p = e.payload || {};
+  if (e.type === 'event_msg' && p.type === 'error') return [{ id: `err.${ts}`, kind: 'error', text: cut(p.message || 'Codex reported an error'), ts }];
+  if (e.type !== 'response_item') return [];
+  const id = p.id || p.call_id || `${e.type}.${ts}`;
+  if (p.type === 'message') {
+    const text = (p.content || []).map(c => c.text || '').join('\n').trim();
+    if (!text) return [];
+    if (p.role === 'user') return CODEX_HIDDEN.test(text) ? [] : [{ id, kind: 'user', text, ts }];
+    if (p.role === 'assistant') return [{ id, kind: 'text', text, ts }];
+    return [];
+  }
+  if (p.type === 'reasoning') {
+    const text = (p.summary || []).map(c => c.text || '').join('\n').trim();
+    return text ? [{ id, kind: 'thinking', text: cut(text), ts }] : [];
+  }
+  if (p.type === 'function_call' || p.type === 'local_shell_call') {
+    return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(codexCommandText(p.arguments ?? p.action)) }, ts }];
+  }
+  if (p.type === 'custom_tool_call') {
+    const input = String(p.input || '');
+    if (p.name === 'apply_patch' || input.startsWith('*** Begin Patch')) return [{ id: p.call_id || id, kind: 'tool', name: 'Edit', input: codexPatch(input), ts }];
+    // The "exec" tool takes a small script that calls tools.exec_command({ cmd: "..." }): show the command.
+    const cmd = input.match(/\bcmd:\s*("(?:[^"\\]|\\.)*")/)?.[1];
+    let command = input;
+    if (cmd) { try { command = JSON.parse(cmd); } catch {} }
+    return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(command) }, ts }];
+  }
+  if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
+    let out = p.output;
+    if (Array.isArray(out)) out = out.map(c => c.text || '').join('');
+    if (typeof out === 'string' && out.startsWith('Script completed')) out = out.replace(/^Script completed\nWall time [^\n]*\nOutput:\n/, '');
+    if (typeof out === 'string') { try { const j = JSON.parse(out); if (j && typeof j === 'object' && 'output' in j) out = j.output; } catch {} }
+    else if (out && typeof out === 'object') out = out.content ?? out.output ?? JSON.stringify(out);
+    const text = String(out ?? '');
+    return [{ id: `${p.call_id}.out`, kind: 'result', tool: p.call_id, error: /^(?:error|Exited \(status [1-9])/.test(text), text: cut(text), images: [], ts }];
+  }
+  return [];
+}
+
+// The rollout of one Codex window: the newest file for the folder that began after the window did.
+function newestCodexSession(cwd, since) {
+  const root = join(HOME, '.codex', 'sessions');
+  let best = null;
+  const walk = (d, depth) => {
+    for (const f of safeList(d)) {
+      const path = join(d, f);
+      let st;
+      try { st = statSync(path); } catch { continue; }
+      if (st.isDirectory() && depth < 3) walk(path, depth + 1);
+      else if (f.startsWith('rollout-') && f.endsWith('.jsonl') && st.mtimeMs >= since && (!best || st.mtimeMs > best.m)) {
+        try {
+          const first = JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0]);
+          if (first.payload?.cwd === cwd) best = { path, m: st.mtimeMs };
+        } catch {}
+      }
+    }
+  };
+  walk(root, 0);
+  return best?.path || null;
+}
+
+// The model, effort and context use of a Codex window, from the last lines of its rollout.
+function codexUsage(file) {
+  let model = null, effort = null, window = null, used = null;
+  try {
+    const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+    for (let i = lines.length - 1; i >= 0 && (!model || used == null); i--) {
+      const e = JSON.parse(lines[i]);
+      if (!model && e.type === 'turn_context') { model = e.payload.model; effort = e.payload.effort || null; }
+      if (used == null && e.type === 'event_msg' && e.payload?.type === 'token_count' && e.payload.info) {
+        window = e.payload.info.model_context_window; used = e.payload.info.last_token_usage?.total_tokens ?? null;
+      }
+    }
+  } catch {}
+  if (!model) return null;
+  return { fiveHour: null, sevenDay: null, model, modelId: model, effort,
+    context: used != null && window ? { used_percentage: Math.min(100, (used / window) * 100), context_window_size: window } : null };
+}
+
 function newestPiSession(dir) {
   let best = null;
   const walk = (d, depth) => {
@@ -943,7 +1075,11 @@ if ! command -v codex >/dev/null; then
   echo "Codex is not installed. Install it in Settings, Agents."
   exec "\${SHELL:-bash}"
 fi
-exec codex "$@"
+# Codex starts its own sandbox (bubblewrap) for each command. That does not run in the app's Linux system,
+# which is a sandbox already: without this every command fails. No background server: it would outlive the window.
+FLAGS="-s danger-full-access -a on-request"
+codex --help 2>&1 | grep -q -- --no-daemon && FLAGS="$FLAGS --no-daemon"
+exec codex $FLAGS "$@"
 `;
 
 // Codex on an OpenCode Go model: OpenCode Go answers the Responses API for every model (it translates), which is what Codex speaks.
@@ -1523,7 +1659,8 @@ function reader(send, images) {
   return function check(session, harness, cwd) {
     const pi = isPi(harness);
     const oc = harness === 'opencode';
-    if (!session || !(pi || isClaude(harness) || oc)) {
+    const cx = harness === 'codex';
+    if (!session || !(pi || isClaude(harness) || oc || cx)) {
       if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
       return;
     }
@@ -1532,6 +1669,17 @@ function reader(send, images) {
       if (key !== `${session}.${harness}`) { key = `${session}.${harness}`; send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true }); }
       opencodeRead(send, session, cwd);
       return;
+    }
+    if (cx) {
+      const k2 = `${session}.codex`;
+      if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
+      const want = newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
+      if (want) {
+        const usage = codexUsage(want);
+        const sig = JSON.stringify(usage);
+        if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
+      }
+      return follow(want, codexItems);
     }
     const k = `${session}.${harness}`;
     if (k !== key) { key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
@@ -1706,7 +1854,7 @@ async function setMode(session, mode) {
 // Alerts for the app notifications: a session that finished its work, or one that waits for an answer.
 // "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
 function watchSessions() {
-  const last = new Map(); // session name -> { events, prompt }
+  const last = new Map(); // session name -> { events, prompt, busy }
   let shape = null;
   // The first look runs at once: a session that starts before the first timer tick is a change too.
   sessions().then(all => { if (shape === null) shape = all.map(s => `${s.name}:${s.window}`).sort().join(','); }, () => {});
@@ -1717,17 +1865,19 @@ function watchSessions() {
     if (shape !== null && now !== shape && clients.size) for (const reply of clients) reply({ t: 'sessions', list: all, harness: harnessList() });
     shape = now;
     for (const s of all) {
-      const was = last.get(s.name) || { events: -1, prompt: '' };
+      const was = last.get(s.name) || { events: -1, prompt: '', busy: false };
       let events = 0;
       try { events = statSync(statusFile(s.name, s.window) + '.events').size; } catch {}
       const prompt = s.prompt ? JSON.stringify([s.prompt.question, s.prompt.options]) : '';
-      if (was.events >= 0 && events > was.events && !s.prompt) {
+      // Codex has no Stop hook: its screen going from busy to idle is the end of a turn.
+      const codexDone = s.window === 'codex' && was.busy && !s.busy && !s.prompt;
+      if ((was.events >= 0 && events > was.events && !s.prompt) || codexDone) {
         alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}` });
       }
       if (prompt && prompt !== was.prompt) {
         alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'A question', text: `${s.window} waits in ${basename(s.path)}` });
       }
-      last.set(s.name, { events, prompt });
+      last.set(s.name, { events, prompt, busy: s.busy });
     }
   }, 1500);
 }
@@ -1893,6 +2043,7 @@ function serve(key, checkLimits) {
       resize: m => term?.resize(m.cols, m.rows),
       window: m => selectWindow(m.session || session, m.harness, m),
       answer: m => answer(m.session || session, m.index),
+      back: m => tmux('send-keys', '-t', m.session || session, 'Escape'), // a screen that has a Back: the Codex sign-in
       mode: m => setMode(m.session || session, m.mode),
       send: m => send(m.session || session, m.text),
       stop: m => tmux('send-keys', '-t', m.session || session, 'Escape'),

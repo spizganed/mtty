@@ -486,7 +486,7 @@ private fun Main(
             }
             val login = current?.login
             AnimatedVisibility(login != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-                login?.let { LoginCard(it) { code -> agentd.send("send", "text" to code) } }
+                login?.let { LoginCard(it, { agentd.send("back") }) { code -> agentd.send("send", "text" to code) } }
             }
             val prompt = current?.prompt
             AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {

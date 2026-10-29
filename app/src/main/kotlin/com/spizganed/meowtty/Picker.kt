@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -441,7 +442,7 @@ fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
  * The code field appears when Claude Code waits for it.
  */
 @Composable
-fun LoginCard(login: Login, onCode: (String) -> Unit) {
+fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
     val view = LocalView.current
     val ctx = view.context
     var code by remember { mutableStateOf("") }
@@ -450,26 +451,48 @@ fun LoginCard(login: Login, onCode: (String) -> Unit) {
             .background(MaterialTheme.colorScheme.surface).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Sign in to Claude", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        Text(login.title ?: "Sign in to Claude", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         Text(
-            "Open the page, sign in, then paste the code it shows.",
+            login.hint ?: "Open the page, sign in, then paste the code it shows.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(login.url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open page") }
-            TextButton({
-                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", login.url))
-                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                android.widget.Toast.makeText(ctx, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
-            }) { Text("Copy link") }
+        // A one-time code that the page asks for: big, and one tap copies it.
+        login.shown?.let { shown ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).clickable {
+                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Code", shown))
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                    android.widget.Toast.makeText(ctx, "Code copied", android.widget.Toast.LENGTH_SHORT).show()
+                }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(shown, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                Text("Tap to copy", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
         }
-        if (login.code) {
+        login.url?.let { url ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open page") }
+                TextButton({
+                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", url))
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                    android.widget.Toast.makeText(ctx, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Copy link") }
+                if (login.back) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onBack) { Text("Back") }
+                }
+            }
+        }
+        if (login.code || login.key) {
             OutlinedTextField(
-                code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Code") }, singleLine = true,
+                code, { code = it }, Modifier.fillMaxWidth(), label = { Text(if (login.key) "API key" else "Code") }, singleLine = true,
+                visualTransformation = if (login.key) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 trailingIcon = {
-                    TextButton({ if (code.isNotBlank()) { onCode(code.trim()); code = "" } }) { Text("Send") }
+                    TextButton({ if (code.isNotBlank()) { onCode(code.trim()); code = "" } }) { Text(if (login.key) "Save" else "Send") }
                 },
             )
         }
+        if (login.back && login.url == null) TextButton(onBack) { Text("Back") }
     }
 }

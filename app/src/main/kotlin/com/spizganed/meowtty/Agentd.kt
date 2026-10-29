@@ -31,7 +31,9 @@ data class Session(
 )
 
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
-data class Login(val url: String, val code: Boolean)
+data class Login(
+    val url: String?, val code: Boolean, val title: String? = null, val hint: String? = null, val shown: String? = null, val key: Boolean = false, val back: Boolean = false,
+)
 
 /** A choice on the agent screen: a permission, the folder trust, a question. [selected] is the highlighted option. */
 data class Prompt(val question: String, val detail: String, val options: List<String>, val selected: Int)
@@ -488,7 +490,9 @@ class Agentd(private val url: String) {
             val list = p.getJSONArray("options")
             Prompt(p.optString("question"), p.optString("detail"), (0 until list.length()).map { list.getString(it) }, p.optInt("selected"))
         },
-        o.optJSONObject("login")?.let { Login(it.getString("url"), it.optBoolean("code")) },
+        o.optJSONObject("login")?.let {
+            Login(it.optString("url").ifBlank { null }, it.optBoolean("code"), it.optString("title").ifBlank { null }, it.optString("hint").ifBlank { null }, it.optString("shown").ifBlank { null }, it.optBoolean("key"), it.optBoolean("back"))
+        },
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */
