@@ -1027,6 +1027,7 @@ async function accountList() {
     if (installed) {
       const r = await capture(h.cli, ['auth', 'status', '--hostname', h.host]);
       if (r.code === 0) user = r.text.match(/Logged in to \S+ (?:account|as) (\S+)/)?.[1] || 'connected';
+      if (id === 'gitlab' && user) await gitlabHttps();
     }
     const { state, code, url, error } = acct[id];
     return { id, name: h.name, host: h.host, installed, user, state: installed ? state : state === 'installing' ? state : 'idle', code: code || null, url: url || null, error: error || null };
@@ -1050,7 +1051,14 @@ async function afterLogin(id) {
     }
   } else {
     await capture('git', ['config', '--global', '--replace-all', 'credential.https://gitlab.com.helper', '!glab auth git-credential']);
+    await gitlabHttps();
   }
+}
+
+// glab clones with ssh unless told otherwise. A phone has no ssh key and many networks block port 22: use https.
+async function gitlabHttps() {
+  const now = await capture('glab', ['config', 'get', 'git_protocol', '--host', 'gitlab.com']);
+  if (now.text.trim() !== 'https') await capture('glab', ['config', 'set', 'git_protocol', 'https', '--host', 'gitlab.com']);
 }
 
 // GitHub: the device flow. gh prints a one-time code; the user types it at github.com/login/device. The code reaches the app at once.
