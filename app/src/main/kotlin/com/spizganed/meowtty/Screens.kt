@@ -665,7 +665,9 @@ fun NewSessionScreen(
                 val picks = sources.flatMap { h ->
                     models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it }
                 }.distinctBy { it.second.id }
-                if (picks.isNotEmpty()) {
+                // Codex has its own default model, so it shows the effort even with no OpenCode Go model.
+                if (picks.isNotEmpty() || harness == "codex") {
+                  if (picks.isNotEmpty()) {
                     SectionTitle("Model")
                     var open by remember { mutableStateOf(false) }
                     val picked = picks.firstOrNull { it.second.id == model }?.second
@@ -719,11 +721,12 @@ fun NewSessionScreen(
                             }
                         }
                     }
-                    // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants.
+                  }
+                    // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
                     val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
                     val levels = effortsFor(owner, model, models)
                     if (levels.isNotEmpty()) {
-                        SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode") "Reasoning" else "Effort")
+                        SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")
                         val effortScroll = rememberScrollState()
                         Row(Modifier.fadeEdges(effortScroll, true).horizontalScroll(effortScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Chip("Default", effort == null) { effort = null }
@@ -837,7 +840,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
 /** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
 private fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (harness) {
     "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
-    "pi", "opencode" -> models[harness]?.efforts.orEmpty()
+    "pi", "opencode", "codex" -> models[harness]?.efforts.orEmpty()
     else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
 }
 

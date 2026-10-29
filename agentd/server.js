@@ -219,7 +219,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } 
     return shell;
   }
   if (harness === 'opencode') return opencodeCommand(model, effort);
-  if (harness === 'codex') return codexCommand(model);
+  if (harness === 'codex') return codexCommand(model, effort, mode);
   if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
   if (harness === 'local' && model) return localCommand(model);
   if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
@@ -1196,16 +1196,26 @@ if ! command -v codex >/dev/null; then
 fi
 # Codex starts its own sandbox (bubblewrap) for each command. That does not run in the app's Linux system,
 # which is a sandbox already: without this every command fails. No background server: it would outlive the window.
-FLAGS="-s danger-full-access -a on-request"
+# Codex 0.165 knows two policies: on-request (ask when a command needs it) and never (no question).
+FLAGS="-s danger-full-access -a \${MEOWTTY_CODEX_APPROVAL:-on-request}"
 codex --help 2>&1 | grep -q -- --no-daemon && FLAGS="$FLAGS --no-daemon"
 exec codex $FLAGS "$@"
 `;
 
 // Codex on an OpenCode Go model: OpenCode Go answers the Responses API for every model (it translates), which is what Codex speaks.
 // The login of Codex (ChatGPT or an API key) stays untouched: the provider is set for this window only.
-function codexCommand(model) {
+// The effort levels the app offers for Codex: `model_reasoning_effort`.
+const CODEX_EFFORTS = ['low', 'medium', 'high'];
+// The permission mode of the app as a Codex approval policy. Only Bypass changes it: Codex has no stricter policy than on-request.
+// The sandbox stays off (see CODEX_SCRIPT): the approval is the only guard.
+const CODEX_APPROVAL = { bypassPermissions: 'never' };
+
+function codexCommand(model, effort, mode) {
   syncGoKey();
-  const base = `sh ${join(CONF, 'codex.sh')}`;
+  if (effort && !CODEX_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  const approval = CODEX_APPROVAL[mode];
+  const base = `${approval ? `MEOWTTY_CODEX_APPROVAL=${approval} ` : ''}sh ${join(CONF, 'codex.sh')}${effort ? ` -c 'model_reasoning_effort="${effort}"'` : ''}`;
   if (!model) return base;
   if (!/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
   const provider = '{ name = "OpenCode Go", base_url = "https://opencode.ai/inference/go/openai/v1", env_key = "OPENCODE_API_KEY", wire_api = "responses" }';
@@ -1850,7 +1860,7 @@ async function modelList(harness) {
     return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
   }
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
-  if (harness === 'codex') return { list: (await goModels()).filter(m => m.group !== 'Free').map(m => ({ ...m, usable: true })), efforts: [], ready: goReady(), info: 'OpenCode Go models run in Codex (OpenCode translates them). Needs a Go key. With no model, Codex uses its own sign-in.' };
+  if (harness === 'codex') return { list: (await goModels()).filter(m => m.group !== 'Free').map(m => ({ ...m, usable: true })), efforts: CODEX_EFFORTS, ready: goReady(), info: 'OpenCode Go models run in Codex (OpenCode translates them). Needs a Go key. With no model, Codex uses its own sign-in.' };
   if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
   if (harness === 'pi') {
     const list = piInstalled() ? await piModels() : [];
