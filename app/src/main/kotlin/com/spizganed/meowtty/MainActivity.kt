@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(host, token) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 if (host == "termux") agentd.open(token) else app.userland.startAgentd()?.let { agentd.open(it) }
+                                if (prefs.getBoolean("ts", false)) app.userland.startTailscale()
                                 if (prefs.getBoolean("sync", false)) app.userland.startSyncthing()
                                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                     ask.launch(Manifest.permission.POST_NOTIFICATIONS)

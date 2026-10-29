@@ -119,3 +119,24 @@ test('the session id of Claude Code goes to the route', async () => {
     assert.equal(seen, '0b6f1c2e-4d5a-4e8f-9a1b-123456789abc');
   } finally { proxy.close(); chat.close(); }
 });
+
+test('reasoning becomes a thinking block and goes back with tool calls', async () => {
+  const chat = await upstream((req, res) => sse(res, [
+    { choices: [{ delta: { reasoning_content: 'let me ' } }] },
+    { choices: [{ delta: { reasoning_content: 'think' } }] },
+    { choices: [{ delta: { content: 'done' }, finish_reason: 'stop' }] },
+  ]));
+  const port = 39900 + Math.floor(Math.random() * 90);
+  const proxy = startGoProxy({ port, anthropicUrl: 'http://127.0.0.1:1', chatUrl: `http://127.0.0.1:${chat.address().port}`, routeOf: async () => 'chat' });
+  await new Promise(r => proxy.on('listening', r));
+  try {
+    const ev = await events(await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'K' }, body: JSON.stringify({ model: 'm', stream: true, messages: [] }) }));
+    assert.deepEqual(ev.map(e => e.event), ['message_start', 'content_block_start', 'content_block_delta', 'content_block_delta', 'content_block_delta', 'content_block_stop',
+      'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+    assert.equal(ev[1].data.content_block.type, 'thinking');
+    assert.equal(ev[2].data.delta.thinking + ev[3].data.delta.thinking, 'let me think');
+    assert.equal(ev[4].data.delta.type, 'signature_delta');
+  } finally { proxy.close(); chat.close(); }
+  const out = toChat({ model: 'm', messages: [{ role: 'assistant', content: [{ type: 'thinking', thinking: 'plan', signature: 's' }, { type: 'tool_use', id: 't', name: 'N', input: {} }] }] });
+  assert.equal(out.messages[0].reasoning_content, 'plan');
+});

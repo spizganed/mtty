@@ -13,6 +13,9 @@ import java.security.MessageDigest
 /** The web page port of Syncthing in the Linux system. Not 8384, which Termux uses. Each build has its own: both apps can run. */
 const val SYNC_PORT = BuildConfig.SYNC_PORT
 
+/** The SOCKS5 proxy of Tailscale in the Linux system. */
+const val TS_SOCKS = BuildConfig.TS_SOCKS_PORT
+
 /** The Syncthing release the app installs. The same version runs in Termux and on the computers, so the database format fits. */
 private const val SYNC_VERSION = "2.1.7"
 
@@ -442,12 +445,101 @@ class Userland(private val context: Context) {
         if (p.waitFor() != 0) "Exit code ${p.exitValue()}: ${tail.joinToString(" / ")}" else null
     }
 
+    // Tailscale in userspace mode ------------------------------------------------------------------------------------
+
+    private var tailscaled: Process? = null
+    private var loginProcess: Process? = null
+
+    private val tsDir = "/root/.local/share/tailscale"
+    private val tsCli = "tailscale --socket=$tsDir/tailscaled.sock"
+
+    fun tailscaleInstalled() = installed.value?.let { File(root(it), "usr/local/bin/tailscaled").exists() } == true
+
+    /** Installs the current stable Tailscale (a static program, for every distro). Returns an error text, or null when done. */
+    suspend fun installTailscale(onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext "The Linux system is not installed."
+        val script = """
+            cd /tmp
+            echo "Looking for the current version"
+            F=${'$'}(curl -fsSL "https://pkgs.tailscale.com/stable/?mode=json" | tr ',' '\n' | sed -n 's/.*"arm64": *"\(tailscale_[^"]*_arm64\.tgz\)".*/\1/p' | head -1)
+            [ -n "${'$'}F" ] || { echo "No Tailscale release found"; exit 1; }
+            echo "Downloading ${'$'}F"
+            curl -fsSL -o ts.tgz "https://pkgs.tailscale.com/stable/${'$'}F"
+            D=${'$'}{F%.tgz}
+            tar -xzf ts.tgz "${'$'}D/tailscale" "${'$'}D/tailscaled"
+            install -m 755 "${'$'}D/tailscale" "${'$'}D/tailscaled" /usr/local/bin/
+            rm -rf ts.tgz "${'$'}D"
+        """.trimIndent()
+        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+        val tail = ArrayDeque<String>()
+        p.inputStream.bufferedReader().forEachLine { line ->
+            val l = line.substringAfterLast('\r').trim()
+            if (l.isEmpty()) return@forEachLine
+            tail.addLast(l); if (tail.size > 6) tail.removeFirst()
+            onLine(l.take(120))
+        }
+        if (p.waitFor() != 0) "Exit code ${p.exitValue()}: ${tail.joinToString(" / ")}" else null
+    }
+
+    /**
+     * Starts tailscaled without a network device (the app cannot make one). Programs in the Linux system reach the tailnet through
+     * the SOCKS5 proxy on 127.0.0.1:[TS_SOCKS]. Other apps do not use it: the Tailscale app does that.
+     */
+    fun startTailscale() {
+        val d = installed.value ?: return
+        if (tailscaled?.isAlive == true || !tailscaleInstalled()) return
+        val run = "mkdir -p $tsDir; exec tailscaled --tun=userspace-networking --state=$tsDir/tailscaled.state --socket=$tsDir/tailscaled.sock " +
+            "--socks5-server=127.0.0.1:$TS_SOCKS"
+        tailscaled = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", run)))
+            .redirectErrorStream(true).redirectOutput(File(root(d), "root/.config/meowtty/tailscaled.log")).start()
+    }
+
+    fun stopTailscale() {
+        runCatching { loginProcess?.destroy() }
+        runCatching { ProcessBuilder("/system/bin/pkill", "-f", "tailscaled --tun").start().waitFor() }
+        tailscaled?.let { if (!it.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) it.destroyForcibly() }
+        tailscaled = null
+    }
+
+    /** What `tailscale status` says: the backend state ("NeedsLogin", "Running" ...), the address and the name; null when tailscaled does not answer. */
+    data class TsStatus(val state: String, val ip: String?, val name: String?)
+
+    suspend fun tailscaleStatus(): TsStatus? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext null
+        if (tailscaled?.isAlive != true) return@withContext null
+        runCatching {
+            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null"))).redirectErrorStream(true).start()
+            val text = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+            val j = org.json.JSONObject(text)
+            val self = j.optJSONObject("Self")
+            TsStatus(j.optString("BackendState"), self?.optJSONArray("TailscaleIPs")?.optString(0)?.ifEmpty { null }, self?.optString("DNSName")?.trimEnd('.'))
+        }.getOrNull()
+    }
+
+    /** Runs `tailscale up`. [onUrl] gets the sign-in link; the call returns when the sign-in ends. Returns an error text, or null. */
+    suspend fun tailscaleLogin(onUrl: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext "The Linux system is not installed."
+        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli up --hostname=${BuildConfig.TS_HOSTNAME} --accept-dns=false 2>&1")))
+            .redirectErrorStream(true).start()
+        loginProcess = p
+        val tail = ArrayDeque<String>()
+        p.inputStream.bufferedReader().forEachLine { line ->
+            Regex("https://\\S+").find(line)?.let { onUrl(it.value) }
+            if (line.isNotBlank()) { tail.addLast(line.trim()); if (tail.size > 4) tail.removeFirst() }
+        }
+        if (p.waitFor() != 0) tail.joinToString(" / ") else null
+    }
+
     /** Starts Syncthing in the Linux system. Its web page is at http://127.0.0.1:[SYNC_PORT]. */
     fun startSyncthing() {
         val d = installed.value ?: return
         if (syncthing?.isAlive == true || !syncthingInstalled()) return
         // One process, no self-update: the package manager updates it.
-        val run = "export STNOUPGRADE=1 STNORESTART=1 STNODEFAULTFOLDER=1; exec syncthing serve --no-browser --no-upgrade " +
+        // With Tailscale in the app on, Syncthing reaches the tailnet through its proxy. The web page stays direct.
+        val proxy = if (context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean("ts", false))
+            "export ALL_PROXY=socks5://127.0.0.1:$TS_SOCKS NO_PROXY=127.0.0.1,localhost; " else ""
+        val run = proxy + "export STNOUPGRADE=1 STNORESTART=1 STNODEFAULTFOLDER=1; exec syncthing serve --no-browser --no-upgrade " +
             "--home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT"
         syncthing = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", run)))
             .redirectErrorStream(true).redirectOutput(File(root(d), "root/.config/meowtty/syncthing.log")).start()

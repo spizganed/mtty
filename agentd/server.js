@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -254,6 +254,10 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } 
     model ? `--model ${model}` : '', effort ? `--effort ${effort}` : '',
     resume ? `--resume ${resume}` : '',
   ].filter(Boolean).join(' ');
+  // A model that Claude Code does not know is taken for a 200K window. The real window goes in an env var.
+  const window = harness === 'opencodeGO' && model ? goCache.list?.find(m => m.id === model && m.provider === 'opencode-go')?.context : null;
+  const ctxEnv = window ? `CLAUDE_CODE_MAX_CONTEXT_TOKENS=${window} ` : '';
+  if (harness !== 'claude') shareClaudeConfig(harness);
   const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
   const statusLine = { type: 'command', command: own ? `tee "$MEOWTTY_STATUS" | ${own}` : 'cat > "$MEOWTTY_STATUS"' };
   const file = join(CONF, 'claude-settings.json');
@@ -263,7 +267,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } 
   writeFileSync(file, JSON.stringify({ statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
   writeFileSync(prompt, PROMPT);
-  return `${sandbox}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
+  return `${sandbox}${ctxEnv}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
 }
 
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
@@ -1095,6 +1099,26 @@ const CONFIG_DIR = harness => {
   return m ? m[1].replace(/^\$HOME|^~/, HOME) : join(HOME, '.claude');
 };
 
+/**
+ * The Claude Code variants with their own config folder (Go and OpenRouter models) share the user's instructions with the main
+ * folder, ~/.claude: CLAUDE.md, skills, commands, agents, and the memory of each project. Each one is a link. Chats and settings stay apart.
+ */
+function shareClaudeConfig(harness) {
+  const main = join(HOME, '.claude');
+  const dir = CONFIG_DIR(harness);
+  if (dir === main) return;
+  const link = (from, to) => {
+    try {
+      if (!existsSync(from)) return;
+      try { if (lstatSync(to)) return; } catch {} // already there: a link, or the user's own
+      mkdirSync(dirname(to), { recursive: true });
+      symlinkSync(from, to);
+    } catch (e) { console.error(`share ${to}: ${e.message}`); }
+  };
+  for (const name of ['CLAUDE.md', 'skills', 'commands', 'agents']) link(join(main, name), join(dir, name));
+  for (const slug of safeList(join(main, 'projects'))) link(join(main, 'projects', slug, 'memory'), join(dir, 'projects', slug, 'memory'));
+}
+
 const MAX_HISTORY = 400; // items sent on a reset
 
 // Models: Claude Code aliases for `claude`, the OpenCode Go models on its Anthropic route for `opencodeGO`.
@@ -1141,7 +1165,7 @@ async function goModels() {
     for (const [id, m] of Object.entries(api['opencode-go']?.models || {})) {
       const npm = m.provider?.npm || api['opencode-go'].npm || '@ai-sdk/openai-compatible';
       const route = npm === '@ai-sdk/anthropic' ? 'anthropic' : npm === '@ai-sdk/openai-compatible' ? 'chat' : null;
-      all.set(id, { id, name: m.name, group: isFree(m) ? 'Free' : 'Go plan', note: note(m), usable: !!route, route, provider: 'opencode-go' });
+      all.set(id, { id, name: m.name, group: isFree(m) ? 'Free' : 'Go plan', note: note(m), usable: !!route, route, context: m.limit?.context || null, provider: 'opencode-go' });
     }
     for (const [id, m] of Object.entries(api.opencode?.models || {})) {
       if (isFree(m) && !all.has(id)) all.set(id, { id, name: m.name, group: 'Free', note: note(m), usable: false, provider: 'opencode' });

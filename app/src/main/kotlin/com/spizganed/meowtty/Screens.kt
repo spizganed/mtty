@@ -3,6 +3,7 @@ package com.spizganed.meowtty
 import androidx.compose.ui.text.font.FontFamily
 import android.content.Intent
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VpnLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -238,7 +239,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"),
+    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -311,6 +312,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
                     SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing between your machines (temporary)") { page = SettingsPage.Sync }
+                    SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                     SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
                 }
@@ -401,6 +403,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Sync -> SyncSettings()
+                SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Connection -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1074,6 +1077,105 @@ private fun SyncSettings() {
             Button({
                 context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://127.0.0.1:$SYNC_PORT")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }) { Text("Open the Syncthing page") }
+        }
+    }
+    line?.let {
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (busy) Spacer(Modifier.width(12.dp))
+            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Tailscale in the app's Linux system: install, switch on, sign in, and the address. Programs in the Linux system use it through a proxy. */
+@Composable
+private fun TailscaleSettings() {
+    val context = LocalContext.current
+    val userland = remember { (context.applicationContext as App).userland }
+    val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
+    val distro = userland.installed.collectAsState().value
+    val scope = rememberCoroutineScope()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var installedNow by remember { mutableStateOf(userland.tailscaleInstalled()) }
+    var wanted by remember { mutableStateOf(prefs.getBoolean("ts", false)) }
+    var status by remember { mutableStateOf<Userland.TsStatus?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var line by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var loginUrl by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(wanted, installedNow) {
+        while (true) {
+            status = if (wanted && installedNow) userland.tailscaleStatus() else null
+            if (status?.state == "Running") loginUrl = null
+            kotlinx.coroutines.delay(3000)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    if (distro == null) {
+        Text("Install the Linux system first.", color = muted, fontSize = 13.sp)
+        return
+    }
+    Text(
+        "This runs Tailscale inside the Linux system, with no VPN of Android. Programs there, such as Syncthing, git and ssh, reach your tailnet through a proxy " +
+            "(socks5://127.0.0.1:$TS_SOCKS). Other apps do not: for them, keep the Tailscale app. The device joins your tailnet as a new device.",
+        color = muted, fontSize = 13.sp,
+    )
+    Spacer(Modifier.height(16.dp))
+    if (!installedNow) {
+        Button({
+            busy = true; failed = false; line = "Installing…"
+            scope.launch {
+                val error = userland.installTailscale { line = it }
+                busy = false; failed = error != null
+                line = error ?: "Installed."
+                installedNow = userland.tailscaleInstalled()
+            }
+        }, enabled = !busy) { Text("Install Tailscale") }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Run Tailscale", color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    when {
+                        !wanted -> "Stopped"
+                        status == null -> "Starting…"
+                        status?.state == "Running" -> "Connected"
+                        status?.state == "NeedsLogin" -> "Needs sign-in"
+                        else -> status?.state ?: ""
+                    }, color = muted, fontSize = 12.sp,
+                )
+            }
+            Switch(wanted, { on ->
+                wanted = on
+                prefs.edit().putBoolean("ts", on).apply()
+                scope.launch(Dispatchers.IO) { if (on) userland.startTailscale() else userland.stopTailscale() }
+            })
+        }
+        if (wanted && status?.state == "NeedsLogin") {
+            Spacer(Modifier.height(8.dp))
+            if (loginUrl == null) Button({
+                failed = false; line = "Waiting for the sign-in link…"
+                scope.launch {
+                    val error = userland.tailscaleLogin { loginUrl = it; line = null }
+                    if (error != null) { failed = true; line = error }
+                }
+            }) { Text("Sign in") }
+            loginUrl?.let { url ->
+                Text("Open the link, sign in, and approve the device.", color = muted, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Button({ context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open the sign-in page") }
+                CopyText("Copy link", url)
+            }
+        }
+        status?.takeIf { it.state == "Running" }?.let { st ->
+            SectionTitle("This device")
+            st.name?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
+            st.ip?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
+            Spacer(Modifier.height(8.dp))
+            Text("Syncthing uses this connection after you switch Syncthing off and on.", color = muted, fontSize = 12.sp)
         }
     }
     line?.let {

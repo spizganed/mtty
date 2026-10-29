@@ -1,7 +1,7 @@
 // A local proxy that lets Claude Code use the OpenCode Go models that only speak the OpenAI format (DeepSeek, GLM, Kimi, MiMo ...).
 // Claude Code sends Anthropic requests (POST /v1/messages) to this proxy. For a model on the Anthropic route the proxy passes the
 // request on as it is. For any other model it turns the request into OpenAI chat completions, and turns the answer, also a
-// stream, back into Anthropic events. The proxy keeps no key: it passes on the key that Claude Code sends.
+// stream, back into Anthropic events. The reasoning of a model (`reasoning_content`) becomes a thinking block. The proxy keeps no key: it passes on the key that Claude Code sends.
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 
@@ -23,8 +23,13 @@ export function toChat(body) {
         id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) },
       }));
       const msg = { role: 'assistant', content: textOf(blocks) };
-      if (calls.length) msg.tool_calls = calls;
-      messages.push(msg); // thinking blocks are left out: the other models do not take them
+      if (calls.length) {
+        msg.tool_calls = calls;
+        // DeepSeek wants its own reasoning back in a turn that has tool calls. Other turns do not need it.
+        const thinking = blocks.filter(b => b.type === 'thinking' && b.thinking).map(b => b.thinking).join('\n');
+        if (thinking) msg.reasoning_content = thinking;
+      }
+      messages.push(msg);
       continue;
     }
     // A tool result is a message of its own and must follow the assistant message with the call, so it goes first.
@@ -62,6 +67,8 @@ const STOP = { stop: 'end_turn', length: 'max_tokens', tool_calls: 'tool_use', f
 export function fromChat(res, model) {
   const msg = res.choices?.[0]?.message || {};
   const content = [];
+  const reasoning = msg.reasoning_content || msg.reasoning;
+  if (reasoning) content.push({ type: 'thinking', thinking: reasoning, signature: 'meowtty' });
   if (msg.content) content.push({ type: 'text', text: msg.content });
   for (const c of msg.tool_calls || []) {
     let input = {};
@@ -91,8 +98,19 @@ export function streamConverter(model, emit) {
     emit('message_start', { type: 'message_start', message: { id: id('msg'), type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage } });
   };
   const close = () => {
+    // The Anthropic format ends a thinking block with a signature. The other models have none: a fixed text stands in.
+    if (open?.kind === 'thinking') emit('content_block_delta', { type: 'content_block_delta', index: open.index, delta: { type: 'signature_delta', signature: 'meowtty' } });
     if (open) emit('content_block_stop', { type: 'content_block_stop', index: open.index });
     open = null;
+  };
+  const think = s => {
+    start();
+    if (open?.kind !== 'thinking') {
+      close();
+      open = { index: next++, kind: 'thinking' };
+      emit('content_block_start', { type: 'content_block_start', index: open.index, content_block: { type: 'thinking', thinking: '', signature: '' } });
+    }
+    emit('content_block_delta', { type: 'content_block_delta', index: open.index, delta: { type: 'thinking_delta', thinking: s } });
   };
   const text = s => {
     start();
@@ -123,6 +141,7 @@ export function streamConverter(model, emit) {
       const choice = j.choices?.[0];
       if (!choice) return;
       const d = choice.delta || {};
+      if (d.reasoning_content || d.reasoning) think(d.reasoning_content || d.reasoning);
       if (d.content) text(d.content);
       for (const tc of d.tool_calls || []) tool(tc);
       if (choice.finish_reason) finish = choice.finish_reason;
