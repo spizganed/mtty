@@ -1094,8 +1094,13 @@ async function tokenLogin(id, token) {
     ? ['auth', 'login', '--hostname', h.host, '--git-protocol', 'https', '--with-token', '--insecure-storage']
     : ['auth', 'login', '--hostname', h.host, '--stdin'];
   const r = await capture(h.cli, args, { input: token + '\n' });
-  if (r.code === 0) { await afterLogin(id); Object.assign(st, { state: 'idle', error: null }); }
-  else Object.assign(st, { state: 'idle', error: r.text.split('\n').pop() || 'Sign-in failed' });
+  // glab keeps a token without a check: ask the host, and remove a token that does not work.
+  const ok = r.code === 0 && (await capture(h.cli, ['auth', 'status', '--hostname', h.host])).code === 0;
+  if (ok) { await afterLogin(id); Object.assign(st, { state: 'idle', error: null }); }
+  else {
+    if (r.code === 0) await capture(h.cli, ['auth', 'logout', '--hostname', h.host], { input: 'y\n' });
+    Object.assign(st, { state: 'idle', error: r.code === 0 ? 'That token did not work. Check the token and its scopes.' : r.text.split('\n').pop() || 'Sign-in failed' });
+  }
   tellAccounts();
 }
 
