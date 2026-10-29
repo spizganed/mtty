@@ -19,6 +19,13 @@ export default function (pi: ExtensionAPI) {
   for (const name of ["agent_start", "agent_end", "message_end", "tool_execution_start", "tool_execution_end"] as const) {
     pi.on(name, async (event, c) => { ctx = c; send({ t: name, event, context: c.getContextUsage(), model: c.model && { id: c.model.id, name: c.model.name }, thinking: pi.getThinkingLevel() }); });
   }
+  pi.on("message_update", async (event, c) => {
+    ctx = c;
+    const ame = (event as any)?.assistantMessageEvent;
+    if (ame?.type === "text_delta" && typeof ame.delta === "string" && ame.delta) {
+      send({ t: "delta", delta: ame.delta, context: c.getContextUsage(), model: c.model && { id: c.model.id, name: c.model.name }, thinking: pi.getThinkingLevel() });
+    }
+  });
 
   let buffer = "";
   socket.on("data", chunk => {

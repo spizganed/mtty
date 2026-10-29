@@ -50,6 +50,8 @@ const STATUS = join(HOME, '.cache', 'meowtty', 'status'); // status line JSON of
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const clients = new Set(); // reply functions of the open connections
+const localStatsCache = new Map(); // model id -> {promptTps, genTps, rssMb, running}
+const sessionReply = new Map(); // session name -> reply function of the attached connection
 
 // Variables of the shell that started agentd. A window must start clean, as a new Termux session does:
 // SSH_CONNECTION makes some rc files start a login menu, and CLAUDE* makes Claude Code think it is a child.
@@ -65,7 +67,7 @@ const HARNESS = {
   claude: 'claude',
   opencodeGO: 'CLAUDE_CONFIG_DIR=$HOME/.claude-go claude', // Claude Code on OpenCode Go models
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
-  shell: process.env.SHELL || 'bash',
+  shell: `PATH="$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.local/share/meowtty/pi/node_modules/.bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${process.env.SHELL || 'bash'}`,
   ...readJson(join(CONF, 'harness.json')),
 };
 
@@ -77,6 +79,7 @@ const ENV_NOTES = `Your environment: an Android phone (ARM64) that is also the d
 - The projects are in ~/projects. Work inside the project folder.
 - File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths.
 - The screen is small: keep answers short.
+- You have network access. Use the web_search and web_fetch tools (pi) or Bash with curl to reach the internet. Do not say you are sandboxed or offline.
 `;
 
 // Added to the Claude Code system prompt: the app renders Markdown images from local files.
@@ -95,6 +98,57 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
 const isPi = harness => /pi-coding-agent/.test(HARNESS[harness] || '');
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
 
+// OpenCode keeps its sessions in SQLite. `opencode session export <id>` gives a JSON document we can turn into chat items.
+const OC_TOOL_NAMES = { write: 'Write', bash: 'Bash', read: 'Read', edit: 'Edit', glob: 'Glob', grep: 'Grep', webfetch: 'WebFetch', websearch: 'WebSearch' };
+function opencodeItems(data) {
+  const items = [];
+  for (const m of data.messages || []) {
+    if (m.type === 'user') {
+      if (m.text) items.push({ id: m.id, kind: 'user', text: String(m.text).replace(/^"|"$/g, ''), ts: m.time?.created });
+    } else if (m.type === 'assistant') {
+      for (const c of m.content || []) {
+        if (c.type === 'text' && c.text?.trim()) items.push({ id: c.id || m.id, kind: 'text', text: c.text, ts: m.time?.created });
+        else if (c.type === 'tool') {
+          const input = c.state?.input || {};
+          const fields = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
+          const name = OC_TOOL_NAMES[String(c.name || '').toLowerCase()] || (String(c.name || '').charAt(0).toUpperCase() + String(c.name || '').slice(1));
+          items.push({ id: c.id, kind: 'tool', name, input: fields, ts: c.time?.created || m.time?.created });
+          const resultText = (c.state?.content || []).map(x => x.text).filter(Boolean).join('\n');
+          if (resultText) items.push({ id: `${c.id}.result`, kind: 'result', tool: c.id, error: c.state?.status !== 'completed', text: cut(resultText), images: [], ts: c.time?.completed || m.time?.completed });
+        }
+      }
+    }
+  }
+  return items;
+}
+
+const ocState = new Map();
+async function opencodeRead(send, session, cwd) {
+  const key = `${session}.opencode`;
+  let st = ocState.get(key);
+  if (!st) { st = { inProgress: false, last: 0, sessionId: null }; ocState.set(key, st); }
+  if (st.inProgress) return;
+  if (Date.now() - st.last < 2000) return;
+  st.inProgress = true;
+  st.last = Date.now();
+  try {
+    if (!st.sessionId) {
+      const out = await run('opencode', ['session', 'list'], { cwd });
+      const line = (out || '').trim().split('\n')[0] || '';
+      st.sessionId = line.split(/\s+/)[0] || null;
+    }
+    if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); return; }
+    const out = await run('opencode', ['session', 'export', st.sessionId], { cwd });
+    const data = JSON.parse(out);
+    const items = opencodeItems(data);
+    send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
+  } catch (e) {
+    st.sessionId = null;
+  } finally {
+    st.inProgress = false;
+  }
+}
+
 // Claude Code gets one more status line command: it saves the status JSON for agentd, then runs the user's own command.
 // The settings go in a file: Termux `grun` splits arguments at spaces, so inline JSON breaks.
 const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
@@ -110,24 +164,27 @@ async function shells() {
 const withShell = (harness, cmd) => (harness === 'shell' ? cmd : `${cmd}; exec "\${SHELL:-bash}"`);
 
 // `shell` picks the program of the shell harness; it must be one of SHELLS.
-function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
+function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } = {}) {
   const cmd = HARNESS[harness];
   if (harness === 'shell' && shell) {
     if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
     return shell;
   }
   if (harness === 'opencode') return opencodeCommand(model, effort);
+  if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
   if (harness === 'local' && model) return localCommand(model);
-  if (harness === 'pi' && model) return piCommand(model, effort);
+  if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
   if (!isClaude(harness)) return cmd;
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   const sandbox = process.getuid?.() === 0 && (mode === 'bypassPermissions' || bypass) ? 'IS_SANDBOX=1 ' : '';
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,100}$/.test(model)) throw new Error('bad model name');
   if (effort && !EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  if (resume && !/^[\w-]{8,64}$/.test(resume)) throw new Error('bad session id');
   const flags = [
     mode ? `--permission-mode ${mode}` : '', bypass ? '--allow-dangerously-skip-permissions' : '',
     model ? `--model ${model}` : '', effort ? `--effort ${effort}` : '',
+    resume ? `--resume ${resume}` : '',
   ].filter(Boolean).join(' ');
   const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
   const statusLine = { type: 'command', command: own ? `tee "$MEOWTTY_STATUS" | ${own}` : 'cat > "$MEOWTTY_STATUS"' };
@@ -144,11 +201,39 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort } = {}) {
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
 
 // A new window starts with an empty status file: no old transcript, and the reader waits for the new one.
-function freshStatus(session, harness) {
+// pi sessions that a new window would delete are kept here, so History can resume them.
+const PI_HISTORY = join(HOME, '.local', 'share', 'meowtty', 'pi-history');
+const piFiles = dir => {
+  const out = [];
+  const walk = (d, depth) => {
+    for (const f of safeList(d)) {
+      const path = join(d, f);
+      let st;
+      try { st = statSync(path); } catch { continue; }
+      if (st.isDirectory() && depth < 2) walk(path, depth + 1);
+      else if (f.endsWith('.jsonl')) out.push(path);
+    }
+  };
+  walk(dir, 0);
+  return out;
+};
+
+// restore: the name of a kept pi session file. It goes into the new window's session folder.
+function freshStatus(session, harness, restore) {
   mkdirSync(STATUS, { recursive: true });
   const f = statusFile(session, harness);
   writeFileSync(f, '{}');
+  const files = piFiles(`${f}.pi`);
+  if (files.length) {
+    mkdirSync(PI_HISTORY, { recursive: true });
+    for (const file of files) copyFileSync(file, join(PI_HISTORY, basename(file)));
+  }
   rmSync(`${f}.pi`, { recursive: true, force: true });
+  if (restore) {
+    if (!/^[\w.-]+\.jsonl$/.test(restore)) throw new Error('bad session file');
+    mkdirSync(`${f}.pi`, { recursive: true });
+    copyFileSync(join(PI_HISTORY, restore), join(`${f}.pi`, restore));
+  }
   piUsage.delete(`${f}.pisock`);
   return `MEOWTTY_STATUS=${f}`;
 }
@@ -183,7 +268,7 @@ function tmuxInput(input, ...args) {
 
 // While Claude Code works, its screen has a spinner line such as "✢ Thinking… (4s · ↓ 253 tokens".
 // The title is no signal: it keeps ✳ while busy.
-const SPINNER = /^\S\s+\S[^\n]*…\s+\(\d+[smh]/mu;
+const SPINNER = /⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\.\.\./u;
 
 // The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
 const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
@@ -318,8 +403,12 @@ async function sessions() {
   return Promise.all(out.trim().split('\n').filter(Boolean).map(async line => {
     const [name, path, window, title, attached] = line.split('\t');
     const text = await screen(name);
+    const sf = statusFile(name, window);
+    let ready = true;
+    if (window === 'pi' || window === 'local') ready = piConns.has(`${sf}.pisock`);
+    else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
-    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...screenState(text), login: await loginState(name, text), attached: attached !== '0' };
+    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...screenState(text), ready, login: await loginState(name, text), attached: attached !== '0' };
   }));
 }
 
@@ -327,7 +416,7 @@ async function setup() {
   // The options apply to the whole tmux server; start it with a session that ends at once.
   await tmux('start-server', ';', 'set', '-g', 'status', 'off', ';', 'set', '-g', 'escape-time', '0', ';',
     'set', '-g', 'history-limit', '50000', ';', 'set', '-g', 'mouse', 'on', ';',
-    'set', '-g', 'default-terminal', 'tmux-256color', ';', 'set', '-g', 'focus-events', 'on', ';', 'set', '-g', 'extended-keys', 'on', ';', 'set', '-g', 'exit-empty', 'off').catch(() => {});
+    'set', '-g', 'default-terminal', 'tmux-256color', ';', 'set', '-g', 'focus-events', 'on', ';', 'set', '-g', 'extended-keys', 'on', ';', 'set', '-g', 'extended-keys-format', 'csi-u', ';', 'set', '-g', 'exit-empty', 'off').catch(() => {});
   // A tmux server from an older agentd can still hold the variables of an SSH login.
   const env = await tmux('show-environment', '-g').catch(() => '');
   for (const line of env.split('\n')) {
@@ -336,13 +425,91 @@ async function setup() {
   }
 }
 
-async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort }) {
+async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort, resume }) {
   const cmd = HARNESS[harness];
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
   const id = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
-  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness), withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort })));
+  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume }));
+  const restore = harness === 'pi' ? resume : undefined;
+  if (resume) {
+    // The project may have a session already: the resumed chat gets a window in it.
+    const have = await tmux('has-session', '-t', id).then(() => true, () => false);
+    if (have) {
+      const names = (await tmux('list-windows', '-t', id, '-F', '#{window_name}')).split('\n');
+      if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
+      await tmux('new-window', '-t', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness, restore), command);
+      return id;
+    }
+  }
+  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness, restore), command);
   return id;
+}
+
+// The first lines of a chat file hold its folder and its first message. Returns null when it has neither.
+function chatHead(file, firstText) {
+  let cwd = null, title = null, local = false;
+  try {
+    const fd = openSync(file, 'r');
+    const buf = Buffer.alloc(65536);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    closeSync(fd);
+    for (const line of buf.toString('utf8', 0, n).split('\n')) {
+      let e;
+      try { e = JSON.parse(line); } catch { continue; }
+      if (!cwd && e.cwd) cwd = e.cwd;
+      if (e.type === 'model_change' && /^local/.test(e.provider || '')) local = true;
+      if (!title) {
+        const text = firstText(e);
+        if (text?.trim()) title = text.trim().replace(/\s+/g, ' ').slice(0, 120);
+      }
+      if (cwd && title) break;
+    }
+  } catch {}
+  return title && cwd && !local ? { cwd, title } : null;
+}
+
+const claudeText = e => {
+  if (e.type !== 'user' || e.isSidechain || e.isMeta) return null;
+  const c = e.message?.content;
+  return userText(typeof c === 'string' ? c : (c || []).filter(x => x.type === 'text').map(x => x.text).join('\n'));
+};
+const piText = e => {
+  const m = e.type === 'message' ? e.message : null;
+  if (m?.role !== 'user') return null;
+  return typeof m.content === 'string' ? m.content : (m.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
+};
+
+// The chats of this machine, newest first. Claude Code keeps them by config folder, pi in the kept session files.
+function chatHistory(limit = 60) {
+  const found = [];
+  for (const [harness, base] of [['claude', '.claude'], ['opencodeGO', '.claude-go'], ['openrouter', '.claude-or']]) {
+    const root = join(HOME, base, 'projects');
+    for (const d of safeList(root)) {
+      for (const f of safeList(join(root, d)).filter(f => f.endsWith('.jsonl'))) {
+        const file = join(root, d, f);
+        try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
+      }
+    }
+  }
+  const kept = new Map(); // a file name once: the live copy and the kept copy are the same chat
+  for (const dir of [PI_HISTORY, ...safeList(STATUS).filter(f => f.endsWith('.pi')).map(f => join(STATUS, f))]) {
+    for (const file of piFiles(dir)) {
+      let modified;
+      try { modified = statSync(file).mtimeMs; } catch { continue; }
+      const old = kept.get(basename(file));
+      if (!old || modified > old.modified) kept.set(basename(file), { file, harness: 'pi', id: basename(file), modified, text: piText });
+    }
+  }
+  found.push(...kept.values());
+  found.sort((a, b) => b.modified - a.modified);
+  const list = [];
+  for (const h of found) {
+    if (list.length >= limit) break;
+    const head = chatHead(h.file, h.text);
+    if (head) list.push({ id: h.id, harness: h.harness, ...head, modified: h.modified });
+  }
+  return list;
 }
 
 async function selectWindow(session, harness, opts) {
@@ -406,9 +573,10 @@ function chatItems(line, images) {
   try { e = JSON.parse(line); } catch { return []; }
   if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
   const content = e.message?.content;
+  const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
   if (typeof content === 'string') {
     const text = userText(content);
-    return text ? [{ id: e.uuid, kind: 'user', text }] : [];
+    return text ? [{ id: e.uuid, kind: 'user', text, ts }] : [];
   }
   if (!Array.isArray(content)) return [];
   const items = [];
@@ -431,7 +599,7 @@ function chatItems(line, images) {
       if (src) items.push({ id, kind: 'image', src });
     }
   });
-  return items;
+  return ts == null ? items : items.map(x => ({ ...x, ts }));
 }
 
 // Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: the app knows the Claude Code names.
@@ -451,28 +619,29 @@ function piItems(line) {
   try { e = JSON.parse(line); } catch { return []; }
   const m = e.type === 'message' ? e.message : null;
   if (!m) return [];
+  const ts = e.timestamp ? Date.parse(e.timestamp) : (m.timestamp ? Date.parse(m.timestamp) : undefined);
   const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content || []);
   if (m.role === 'user') {
-    return blocks.filter(c => c.type === 'text' && c.text.trim()).map((c, i) => ({ id: `${e.id}.${i}`, kind: 'user', text: c.text }));
+    return blocks.filter(c => c.type === 'text' && c.text.trim()).map((c, i) => ({ id: `${e.id}.${i}`, kind: 'user', text: c.text, ts }));
   }
   if (m.role === 'toolResult') {
     const text = blocks.map(c => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
-    return [{ id: e.id, kind: 'result', tool: m.toolCallId, error: !!m.isError, text: cut(text), images: [] }];
+    return [{ id: e.id, kind: 'result', tool: m.toolCallId, error: !!m.isError, text: cut(text), images: [], ts }];
   }
   if (m.role !== 'assistant') return [];
   const items = [];
   blocks.forEach((c, i) => {
-    if (c.type === 'text' && c.text.trim()) items.push({ id: `${e.id}.${i}`, kind: 'text', text: c.text });
+    if (c.type === 'text' && c.text.trim()) items.push({ id: `${e.id}.${i}`, kind: 'text', text: c.text, ts });
     else if (c.type === 'toolCall' && c.name === 'edit' && Array.isArray(c.arguments?.edits)) {
       // One diff for each edit. The result belongs to the first one.
       c.arguments.edits.forEach((x, k) => items.push({ id: k ? `${c.id}.${k}` : c.id, kind: 'tool', name: 'Edit',
-        input: { file_path: c.arguments.path, old_string: cut(x.oldText ?? ''), new_string: cut(x.newText ?? '') } }));
+        input: { file_path: c.arguments.path, old_string: cut(x.oldText ?? ''), new_string: cut(x.newText ?? '') }, ts }));
     } else if (c.type === 'toolCall') {
-      items.push({ id: c.id, kind: 'tool', name: PI_TOOLS[c.name] || c.name, input: piToolInput(c.name, c.arguments) });
+      items.push({ id: c.id, kind: 'tool', name: PI_TOOLS[c.name] || c.name, input: piToolInput(c.name, c.arguments), ts });
     }
   });
   // A turn that failed (a model that OpenRouter no longer serves, a bad key, a rate limit) has no text: show the error.
-  if (m.stopReason === 'error' && m.errorMessage) items.push({ id: `${e.id}.error`, kind: 'error', text: cut(m.errorMessage) });
+  if (m.stopReason === 'error' && m.errorMessage) items.push({ id: `${e.id}.error`, kind: 'error', text: cut(m.errorMessage), ts });
   return items;
 }
 
@@ -480,6 +649,8 @@ function piItems(line) {
 // agentd keeps the newest usage of each window here; the reader sends it to the app.
 const piUsage = new Map(); // socket path -> usage message
 const piConns = new Map(); // socket path -> the connection of the pi extension, to send it requests
+const piLiveText = new Map(); // socket path -> partial reply text
+const piLivePending = new Map(); // socket path -> partial reply waiting to be sent
 const piSockets = new Set();
 function piBridge(path) {
   if (piSockets.has(path)) return;
@@ -497,12 +668,27 @@ function piBridge(path) {
         const old = piUsage.get(path);
         const level = m.t === 'thinking' ? m.level : m.thinking;
         if (level && old?.effort !== level) piUsage.set(path, { ...(old || EMPTY_USAGE), effort: level });
-        if (!m.context || m.context.tokens == null) continue;
-        piUsage.set(path, {
-          fiveHour: null, sevenDay: null,
-          context: { used_percentage: m.context.percent, total_input_tokens: m.context.tokens, context_window_size: m.context.contextWindow },
-          model: m.model?.name || m.model?.id || null, modelId: m.model?.id || null, effort: level || piUsage.get(path)?.effort || null,
-        });
+        if (m.context && m.context.tokens != null) {
+          piUsage.set(path, {
+            fiveHour: null, sevenDay: null,
+            context: { used_percentage: m.context.percent, total_input_tokens: m.context.tokens, context_window_size: m.context.contextWindow },
+            model: m.model?.name || m.model?.id || null, modelId: m.model?.id || null, effort: level || piUsage.get(path)?.effort || null,
+          });
+        }
+        if (m.t === 'agent_start') piLiveText.set(path, '');
+        if (m.t === 'delta' && typeof m.delta === 'string') {
+          const cur = (piLiveText.get(path) || '') + m.delta;
+          piLiveText.set(path, cur);
+          piLivePending.set(path, cur);
+          const base = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '');
+          const session = base.split('.')[0];
+          const r = sessionReply.get(session);
+          const mid = piUsage.get(path)?.modelId;
+          const st = mid ? localStatsCache.get(mid) : null;
+          const speed = st && st.running ? st.genTps : null;
+          if (r) r({ t: 'chat', items: [{ id: 'live', kind: 'text', text: cur, speed }] });
+        }
+        if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); }
       }
     });
     c.on('error', () => {});
@@ -611,7 +797,7 @@ if ! command -v opencode >/dev/null; then
 fi
 C="$HOME/.config/meowtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
-exec opencode
+exec opencode mini
 `;
 
 // The reasoning levels of OpenCode ("variants"): `reasoningEffort` in the model options, or a thinking budget for Claude models.
@@ -778,7 +964,7 @@ const PI_CLI = '$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-codi
 // The window command of the local harness for one model.
 function localCommand(model = 'lfm3') {
   if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
+  return `(PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} update >/dev/null 2>&1 &) ; sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
@@ -917,10 +1103,10 @@ function piModels() {
 // pi thinking levels. The level applies to models that can reason; pi ignores it for the others.
 const PI_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 
-function piCommand(model, effort) {
+function piCommand(model, effort, resume) {
   if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
   if (effort && !PI_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
-  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"`;
+  return `(PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} update >/dev/null 2>&1 &) ; MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"${resume ? ' -c' : ''}`;
 }
 
 const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
@@ -1020,8 +1206,13 @@ function reader(send, images) {
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   return function check(session, harness, cwd) {
     const pi = isPi(harness);
-    if (!session || !(pi || isClaude(harness))) {
+    const oc = harness === 'opencode';
+    if (!session || !(pi || isClaude(harness) || oc)) {
       if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
+      return;
+    }
+    if (oc) {
+      opencodeRead(send, session, cwd);
       return;
     }
     const k = `${session}.${harness}`;
@@ -1033,6 +1224,8 @@ function reader(send, images) {
       piBridge(`${sf}.pisock`);
       const usage = piUsage.get(`${sf}.pisock`);
       if (usage && usage !== sentUsage) { sentUsage = usage; send({ t: 'usage', usage }); }
+      const pending = piLivePending.get(`${sf}.pisock`);
+      if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
       return follow(newestPiSession(`${sf}.pi`), piItems);
     }
     try {
@@ -1292,7 +1485,7 @@ function serve(key, checkLimits) {
     clients.add(reply);
     if (limits) reply({ t: 'limits', ...limits });
     checkLimits();
-    const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } };
+    const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.delete(session); };
 
     const tick = setInterval(async () => {
       if (!session) return;
@@ -1306,7 +1499,7 @@ function serve(key, checkLimits) {
     // The transcript changes fast while Claude works: check it more often than the session status.
     const images = new Map(); // image blocks of this connection's transcript, by id
     const readChat = reader(reply, images);
-    const chatTick = setInterval(() => { if (session && window) readChat(session, window, cwd); }, 400);
+    const chatTick = setInterval(() => { if (session && window) readChat(session, window, cwd); }, 200);
 
     const handlers = {
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
@@ -1314,6 +1507,7 @@ function serve(key, checkLimits) {
       attach: async m => {
         detach();
         session = m.session;
+        if (session) sessionReply.set(session, reply);
         lastStatus = '';
         window = null;
         term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', session], {
@@ -1335,6 +1529,7 @@ function serve(key, checkLimits) {
       }),
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
+      history: () => reply({ t: 'history', list: chatHistory() }),
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),
@@ -1364,7 +1559,7 @@ function serve(key, checkLimits) {
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
       },
       'local-status': () => LOCAL_ENTRIES.forEach(([id]) => reply({ t: 'local', ...localStatus(id) })),
-      'local-stats': async () => { for (const [id] of readyModels()) reply({ t: 'local-stats', ...(await localStats(id)) }); },
+      'local-stats': async () => { for (const [id] of readyModels()) { const st = await localStats(id); localStatsCache.set(id, st); reply({ t: 'local-stats', ...st }); } },
       'pi-status': () => reply(piStatus()),
       'pi-install': () => { installPi(); reply(piStatus()); },
       'pi-key': m => { savePiKey(m.provider, m.key); tellPi(); },
