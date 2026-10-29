@@ -129,13 +129,15 @@ fun ModelSheet(
                 }
                 // Claude has effort levels, pi has thinking levels (agentd sets them through the pi bridge), OpenCode has variants (agentd drives its /variants list).
                 val pi = harness == "pi" || harness == "local"
-                if ((pi || harness == "opencode" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
+                if ((pi || harness == "opencode" || harness == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
                     Spacer(Modifier.height(20.dp))
                     Text(if (pi) "Thinking" else "Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val now = usage.effort ?: if (harness == "opencode") "default" else null
-                        models.efforts.forEach { e -> Chip(e, e == now) { if (e != now) onEffort(e) } }
+                        // Each Codex model has its own levels.
+                        val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { harness == "codex" && it.isNotEmpty() } ?: models.efforts
+                        levels.forEach { e -> Chip(e, e == now) { if (e != now) onEffort(e) } }
                     }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -153,7 +155,7 @@ fun ModelSheet(
                     )
                 }
             }
-            if (models != null && usage != null && harness != "pi" && harness != "local" && harness != "opencode") {
+            if (models != null && usage != null && harness != "pi" && harness != "local" && harness != "opencode" && harness != "codex") {
                 Spacer(Modifier.height(16.dp))
                 Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = 13.sp)
             }

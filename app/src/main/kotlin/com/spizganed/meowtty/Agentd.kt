@@ -105,7 +105,7 @@ data class Usage(
 )
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
-data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true)
+data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList())
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
@@ -420,7 +420,7 @@ class Agentd(private val url: String) {
                 val list = m.getJSONArray("list")
                 val efforts = m.getJSONArray("efforts")
                 models.value += m.getString("harness") to Models(
-                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true)) } },
+                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true), o.optJSONArray("efforts")?.let { e -> (0 until e.length()).map { i -> e.getString(i) } }.orEmpty()) } },
                     (0 until efforts.length()).map { efforts.getString(it) },
                     m.getBoolean("ready"),
                     m.optString("info"),

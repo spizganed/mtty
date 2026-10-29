@@ -791,7 +791,7 @@ private fun sourceLabel(harness: String, m: Model) = when (harness) {
     "openrouter" -> "OpenRouter (free models)"
     "pi" -> "Cloud providers"
     "local" -> "On this phone"
-    "codex" -> "OpenCode Go models in Codex"
+    "codex" -> if (m.group == "Codex") "Codex" else "OpenCode Go models in Codex"
     else -> m.group.ifEmpty { harnessLabel(harness) }
 }
 
@@ -840,7 +840,8 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
 /** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
 private fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (harness) {
     "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
-    "pi", "opencode", "codex" -> models[harness]?.efforts.orEmpty()
+    "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
+    "pi", "opencode" -> models[harness]?.efforts.orEmpty()
     else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
 }
 

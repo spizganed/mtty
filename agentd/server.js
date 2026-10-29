@@ -440,9 +440,12 @@ function opencodeNews(text) {
   return { question: lines[i].replace(/\s+esc\s*$/, '').trim(), detail: detail.join('\n'), options: ['Close'], selected: 0, escape: true };
 }
 
-function screenState(text) {
+// The Codex screen of an empty chat is a picture of dots, braille characters like a spinner. Codex says "Working (3s" while it works.
+const CODEX_WORKING = /Working\.\.\.|Working \(\d+[ms]/;
+
+function screenState(text, window) {
   const mode = text.match(MODE_LINE)?.[1];
-  return { busy: SPINNER.test(text), prompt: parsePrompt(text) || opencodeNews(text), mode: mode ? MODES[mode] : null };
+  return { busy: (window === 'codex' ? CODEX_WORKING : SPINNER).test(text), prompt: parsePrompt(text) || opencodeNews(text), mode: mode ? MODES[mode] : null };
 }
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
@@ -561,7 +564,7 @@ async function sessions() {
     if (window === 'pi' || window === 'local') ready = piConns.has(`${sf}.pisock`);
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
-    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...screenState(text), ready, login: await loginState(name, text), attached: attached !== '0' };
+    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...screenState(text, window), ready, login: await loginState(name, text), attached: attached !== '0' };
   }));
 }
 
@@ -1204,22 +1207,110 @@ exec codex $FLAGS "$@"
 
 // Codex on an OpenCode Go model: OpenCode Go answers the Responses API for every model (it translates), which is what Codex speaks.
 // The login of Codex (ChatGPT or an API key) stays untouched: the provider is set for this window only.
-// The effort levels the app offers for Codex: `model_reasoning_effort`.
-const CODEX_EFFORTS = ['low', 'medium', 'high'];
+// Codex's own models and their effort levels: Codex keeps them in ~/.codex/models_cache.json (it fills it after a sign-in).
+const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+const CODEX_ALL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+function codexOwnModels() {
+  const cache = readJson(join(HOME, '.codex', 'models_cache.json'));
+  return (cache.models || []).filter(m => m.visibility === 'list' && m.slug).map(m => ({
+    id: m.slug, name: m.display_name || m.slug, group: 'Codex', note: '', usable: true,
+    efforts: (m.supported_reasoning_levels || []).map(r => r.effort).filter(e => CODEX_ALL_EFFORTS.includes(e)),
+  }));
+}
 // The permission mode of the app as a Codex approval policy. Only Bypass changes it: Codex has no stricter policy than on-request.
 // The sandbox stays off (see CODEX_SCRIPT): the approval is the only guard.
 const CODEX_APPROVAL = { bypassPermissions: 'never' };
 
 function codexCommand(model, effort, mode) {
   syncGoKey();
-  if (effort && !CODEX_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  if (effort && !CODEX_ALL_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   const approval = CODEX_APPROVAL[mode];
   const base = `${approval ? `MEOWTTY_CODEX_APPROVAL=${approval} ` : ''}sh ${join(CONF, 'codex.sh')}${effort ? ` -c 'model_reasoning_effort="${effort}"'` : ''}`;
   if (!model) return base;
   if (!/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
+  // One of Codex's own models: no provider change.
+  if (codexOwnModels().some(m => m.id === model)) return `${base} -m ${model}`;
   const provider = '{ name = "OpenCode Go", base_url = "https://opencode.ai/inference/go/openai/v1", env_key = "OPENCODE_API_KEY", wire_api = "responses" }';
   return `${base} -c model_provider=opencode-go -c 'model_providers.opencode-go=${provider}' -m ${model}`;
+}
+
+// Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
+const CODEX_LEVEL_LABEL = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
+const cxChosen = new Map(); // session -> the model and effort picked in the app, until a new turn reports its own
+const cxLast = new Map(); // session -> the usage of the window that the app last saw
+const cxSleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** The numbered options under the last `title` on the screen. `on` marks the highlighted one. */
+function codexOptions(text, title) {
+  const at = text.lastIndexOf(title);
+  if (at < 0) return null;
+  const out = [];
+  for (const line of text.slice(at).split('\n').slice(1)) {
+    const m = line.match(/^\s*([›>])?\s*(\d+)\.\s+(.+?)(?:\s{2,}|$)/);
+    if (m) out.push({ n: +m[2], on: !!m[1], label: m[3].trim() });
+  }
+  return out;
+}
+
+async function codexWait(session, title) {
+  for (let i = 0; i < 24; i++) {
+    const text = await screen(session);
+    if (text.includes(title)) return text;
+    await cxSleep(250);
+  }
+  throw new Error('Codex did not open its list');
+}
+
+/** Moves the highlight to the option that `match` accepts and presses Enter. */
+async function codexChoose(session, title, match, key = 'Enter') {
+  const text = await codexWait(session, title);
+  const opts = codexOptions(text, title) || [];
+  const want = opts.findIndex(o => match(o.label));
+  if (want < 0) throw new Error('Codex does not list that choice');
+  const from = Math.max(0, opts.findIndex(o => o.on));
+  for (let i = 0; i < Math.abs(want - from); i++) await tmux('send-keys', '-t', session, want > from ? 'Down' : 'Up');
+  await cxSleep(150);
+  // The level lists take "s" to apply the choice for this session only; Enter would save it as the default.
+  if (key === 's') await tmux('send-keys', '-t', session, '-l', 's');
+  else await tmux('send-keys', '-t', session, 'Enter');
+  await cxSleep(400);
+}
+
+async function codexSwitch(session, modelId, effort) {
+  if (effort && !CODEX_LEVEL_LABEL[effort]) throw new Error(`unknown effort: ${effort}`);
+  const own = codexOwnModels();
+  // With no model asked for, the effort applies to the model in use. Codex marks "(current)" on the model the window started with, not on a later pick.
+  const inUse = modelId || cxChosen.get(session)?.modelId || cxLast.get(session)?.modelId;
+  const model = inUse ? own.find(m => m.id === inUse) : null;
+  if (modelId && !model) throw new Error('Codex lists only its own models here');
+  if (screenState(await screen(session), 'codex').busy) throw new Error('Wait until Codex has finished its answer');
+  await send(session, '/model');
+  await codexChoose(session, 'Select Model and Effort', label => model ? label.replace(/\s*\(current\)$/, '') === model.name : /\(current\)$/.test(label));
+  const title = 'Select Reasoning Level for';
+  // A new model keeps the level in use when it has that level, else Codex's default for the model.
+  const now = cxLast.get(session)?.effort;
+  if (!effort && model && now && model.efforts.includes(now)) effort = now;
+  let level = effort;
+  if (effort === 'max' || effort === 'ultra') {
+    await codexChoose(session, title, label => /^More reasoning/.test(label));
+    await codexChoose(session, 'Advanced Reasoning', label => label === CODEX_LEVEL_LABEL[effort], 's');
+  } else if (effort) {
+    await codexChoose(session, title, label => label.replace(/\s*\(default\)$/, '') === CODEX_LEVEL_LABEL[effort], 's');
+  } else {
+    const opts = codexOptions(await codexWait(session, title), title) || [];
+    const def = opts.find(o => /\(default\)$/.test(o.label))?.label.replace(/\s*\(default\)$/, '');
+    level = Object.keys(CODEX_LEVEL_LABEL).find(k => CODEX_LEVEL_LABEL[k] === def) || null;
+    await tmux('send-keys', '-t', session, '-l', 's');
+  }
+  for (let i = 0; i < 12; i++) {
+    await cxSleep(250);
+    if (/Model changed to/.test(await screen(session))) {
+      cxChosen.set(session, { modelId: model?.id || null, effort: level || null, base: null });
+      return;
+    }
+  }
+  throw new Error('Codex did not take that choice');
 }
 
 // The reasoning levels of OpenCode ("variants"): `reasoningEffort` in the model options, or a thinking budget for Claude models.
@@ -1860,7 +1951,10 @@ async function modelList(harness) {
     return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
   }
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
-  if (harness === 'codex') return { list: (await goModels()).filter(m => m.group !== 'Free').map(m => ({ ...m, usable: true })), efforts: CODEX_EFFORTS, ready: goReady(), info: 'OpenCode Go models run in Codex (OpenCode translates them). Needs a Go key. With no model, Codex uses its own sign-in.' };
+  if (harness === 'codex') {
+    const go = goReady() ? (await goModels()).filter(m => m.group !== 'Free').map(m => ({ ...m, usable: true })) : [];
+    return { list: [...codexOwnModels(), ...go], efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in. OpenCode Go models run in Codex (OpenCode translates them) and need a Go key.' };
+  }
   if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
   if (harness === 'pi') {
     const list = piInstalled() ? await piModels() : [];
@@ -1874,7 +1968,9 @@ async function modelList(harness) {
 // `/model` also saves the model as the default for new sessions, as in the terminal.
 async function switchModel(session, model) {
   if (!/^[\w./:-]{1,100}$/.test(model || '')) throw new Error('bad model name');
-  if ((await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim() === 'opencode') return ocSwitchModel(session, model);
+  const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+  if (window === 'opencode') return ocSwitchModel(session, model);
+  if (window === 'codex') return codexSwitch(session, model, null);
   return send(session, `/model ${model}`);
 }
 
@@ -1906,8 +2002,17 @@ function reader(send, images) {
       if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
       const want = newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
       if (want) {
-        const usage = codexUsage(want);
+        let usage = codexUsage(want);
+        // The model picked in the app shows until a new turn reports its own.
+        const c = cxChosen.get(session);
+        if (c && usage) {
+          const reported = `${usage.modelId}|${usage.effort}`;
+          c.base ??= reported;
+          if (reported !== c.base) cxChosen.delete(session);
+          else usage = { ...usage, ...(c.modelId ? { modelId: c.modelId, model: c.modelId } : {}), effort: c.effort ?? usage.effort };
+        }
         const sig = JSON.stringify(usage);
+        if (usage) cxLast.set(session, usage);
         if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
       }
       return follow(want, codexItems);
@@ -2368,7 +2473,9 @@ function serve(key, checkLimits) {
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),
       effort: async m => {
-        if ((await tmux('display-message', '-p', '-t', m.session || session, '#{window_name}')).trim() === 'opencode') return ocSwitchEffort(m.session || session, m.level);
+        const win = (await tmux('display-message', '-p', '-t', m.session || session, '#{window_name}')).trim();
+        if (win === 'opencode') return ocSwitchEffort(m.session || session, m.level);
+        if (win === 'codex') return codexSwitch(m.session || session, null, m.level);
         if (isPi(window)) {
           if (!PI_EFFORTS.includes(m.level)) throw new Error(`unknown thinking level: ${m.level}`);
           return piSend(`${statusFile(m.session || session, window)}.pisock`, { t: 'thinking', level: m.level });
