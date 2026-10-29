@@ -80,6 +80,9 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -931,78 +934,94 @@ private fun SessionDrawer(
     onFiles: () -> Unit,
     onSettings: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val groups = remember(sessions) { sessions.groupBy { harnessLabel(it.window) } }
     ModalDrawerSheet(drawerContainerColor = Color.Black) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            LogoSpot(36)
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LogoSpot(40)
             Spacer(Modifier.width(12.dp))
-            Text("Sessions", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Column {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = cs.onSurface, fontWeight = FontWeight.Bold)
+                val working = sessions.count { it.busy }
+                Text(
+                    if (sessions.isEmpty()) "No sessions yet" else "${sessions.size} open" + if (working > 0) " · $working working" else "",
+                    color = if (working > 0) cs.primary else cs.onSurfaceVariant, fontSize = 13.sp,
+                )
+            }
         }
-        LazyColumn(Modifier.weight(1f)) {
-            items(sessions, key = { it.name }) { s ->
-                val on = s.name == selected
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
-                        .clickable { onPick(s.name) }.padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(s.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text("${s.window} · ${s.title}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
-                        Text(s.path.replace(HOME, "~"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+        if (sessions.isEmpty()) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                LogoCat(140)
+                Spacer(Modifier.height(16.dp))
+                Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+            }
+        } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+            groups.forEach { (label, list) ->
+                item(key = "h-$label") {
+                    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(8.dp)) }
+                        Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                        Text("${list.size}", color = cs.onSurfaceVariant, fontSize = 12.sp)
                     }
-                    BusyDot(s.busy)
-                    // A first tap asks, a second tap within 3 s closes: a slip of the finger cannot end a session.
-                    var sure by remember(s.name) { mutableStateOf(false) }
-                    LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(3000); sure = false } }
-                    val tint by androidx.compose.animation.animateColorAsState(
-                        if (sure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, tween(Motion.SMALL), label = "close",
-                    )
-                    if (sure) Text("Close?", color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    IconButton({ if (sure) onKill(s.name) else sure = true }) {
-                        Icon(Icons.Rounded.Close, if (sure) "Tap again to close ${s.name}" else "Close ${s.name}", tint = tint)
+                }
+                items(list, key = { it.name }) { s ->
+                    val on = s.name == selected
+                    val shape = RoundedCornerShape(16.dp)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(shape)
+                            .background(if (on) cs.surfaceVariant else cs.surface)
+                            .border(1.dp, if (on) cs.primary else Color.Transparent, shape)
+                            .clickable { onPick(s.name) }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                            brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 20.dp) }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(
+                                if (s.busy) "Working" else "Idle",
+                                color = if (s.busy) cs.primary else cs.onSurfaceVariant, fontSize = 12.sp, maxLines = 1,
+                            )
+                            Text(s.path.replace(HOME, "~"), color = cs.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
+                        }
+                        BusyDot(s.busy)
+                        // A first tap asks, a second tap within 3 s closes: a slip of the finger cannot end a session.
+                        var sure by remember(s.name) { mutableStateOf(false) }
+                        LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(3000); sure = false } }
+                        val tint by androidx.compose.animation.animateColorAsState(
+                            if (sure) cs.error else cs.onSurfaceVariant, tween(Motion.SMALL), label = "close",
+                        )
+                        if (sure) Text("Close?", color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        IconButton({ if (sure) onKill(s.name) else sure = true }) {
+                            Icon(Icons.Rounded.Close, if (sure) "Tap again to close ${s.name}" else "Close ${s.name}", tint = tint)
+                        }
                     }
                 }
             }
-            // New session is the last card of the list: a place for the next session.
-            item(key = "new") {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 72.dp).clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-                        .clickable(onClick = onNew).padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        }
+        // The main action stays in reach at the bottom, above the small tools.
+        Button(
+            onNew, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+            shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = Color.Black),
+        ) {
+            Icon(Icons.Rounded.Add, null)
+            Spacer(Modifier.width(8.dp))
+            Text("New session", fontWeight = FontWeight.Bold)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((icon, label, act) in listOf(Triple(Icons.Rounded.History, "History", onHistory), Triple(Icons.Rounded.Folder, "Files", onFiles), Triple(Icons.Rounded.Settings, "Settings", onSettings))) {
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(cs.surface)
+                        .clickable(onClick = act).padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Text("New session", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-                    Icon(Icons.Rounded.Add, "New session", tint = MaterialTheme.colorScheme.primary)
+                    Icon(icon, null, tint = cs.onSurface)
+                    Text(label, color = cs.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onHistory).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(16.dp))
-            Text("History", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onFiles).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(16.dp))
-            Text("Files", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onSettings).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.Settings, null, tint = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(16.dp))
-            Text("Settings", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         }
     }
 }
