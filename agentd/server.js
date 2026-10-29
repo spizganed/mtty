@@ -126,6 +126,43 @@ function opencodeItems(data) {
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
 const ocState = new Map();
+/** The model pill of an OpenCode window: the model OpenCode reports, or the one picked in the app until OpenCode reports another. */
+/** The model that the prompt footer shows ("Build · GPT-6 Luna OpenCode Go"), for a window that has no message yet. */
+function ocFooterModel(text) {
+  const line = text.split('\n').find(l => /^\s*┃\s+(?:Build|Plan)\s+·\s+/.test(l));
+  if (!line) return null;
+  let name = line.replace(/^\s*┃\s+(?:Build|Plan)\s+·\s+/, '').trim();
+  // With an effort set the footer reads "Claude Haiku 5.5 · high".
+  let effort = null;
+  const v = name.match(/\s+·\s+(none|low|medium|high|xhigh|max)$/);
+  if (v) { effort = v[1]; name = name.slice(0, -v[0].length).trim(); }
+  let label = null;
+  for (const l of Object.values(OC_PROVIDER_LABEL).sort((a, b) => b.length - a.length)) {
+    if (name.endsWith(` ${l}`)) { label = l; name = name.slice(0, -l.length - 1).trim(); break; }
+  }
+  const entry = [...ocModelNames].find(([id, n]) => n === name && (!label || OC_PROVIDER_LABEL[id.split('/')[0]] === label));
+  return { modelId: entry?.[0] || null, model: name, effort };
+}
+
+function ocUsage(send, st, session, mdl, foot) {
+  const c = ocChosen.get(session);
+  const reported = mdl?.id ? JSON.stringify([mdl.providerID, mdl.id, mdl.variant]) : '';
+  if (c) {
+    c.base ??= reported;
+    if (reported !== c.base) ocChosen.delete(session); // a new message used another model
+  }
+  const own = ocChosen.get(session);
+  const id = own?.modelId || (mdl?.id ? `${mdl.providerID}/${mdl.id}` : foot?.modelId || null);
+  const name = own?.model || (id && ocModelNames.get(id)) || (id && id.split('/').slice(1).join('/')) || foot?.model;
+  if (!name) return;
+  const usage = {
+    fiveHour: null, sevenDay: null, context: null, modelId: id, model: name,
+    effort: own ? own.effort : (mdl?.variant && mdl.variant !== 'default' ? mdl.variant : (mdl?.id ? null : foot?.effort || null)),
+  };
+  const sig = JSON.stringify(usage);
+  if (sig !== st.usageSig) { st.usageSig = sig; send({ t: 'usage', usage }); }
+}
+
 async function opencodeRead(send, session, cwd) {
   const key = `${session}.opencode`;
   let st = ocState.get(key);
@@ -136,15 +173,23 @@ async function opencodeRead(send, session, cwd) {
   st.last = Date.now();
   try {
     if (!st.sessionId) {
-      const out = await run('opencode', ['session', 'list'], { cwd, env: ocEnv() });
-      // New versions print a header and a rule before the sessions: take the first session id.
-      st.sessionId = (out || '').match(/\bses_[A-Za-z0-9]+/)?.[0] || null;
+      // Only a chat that began after this window did: an older chat of the folder is not this window's.
+      try {
+        const out = await run('opencode', ['session', 'list', '--format', 'json'], { cwd, env: ocEnv() });
+        const since = (createdAt.get(session) || 0) - 5000;
+        st.sessionId = JSON.parse(out).filter(x => x.created >= since && (!cwd || x.directory === cwd))
+          .sort((x, y) => y.updated - x.updated)[0]?.id || null;
+      } catch {
+        const out = await run('opencode', ['session', 'list'], { cwd, env: ocEnv() });
+        st.sessionId = (out || '').match(/\bses_[A-Za-z0-9]+/)?.[0] || null;
+      }
     }
-    if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); return; }
+    if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); ocUsage(send, st, session, null, ocFooterModel(await screen(session))); return; }
     const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
     const data = JSON.parse(out);
     const items = opencodeItems(data);
     send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
+    ocUsage(send, st, session, data.info?.model);
   } catch (e) {
     st.sessionId = null;
   } finally {
@@ -1716,6 +1761,76 @@ const ocModelIds = async () => {
   return ocModelCache.ids;
 };
 const OC_GROUPS = { 'opencode-go': 'Go plan', opencode: 'OpenCode Zen' };
+// The name each provider shows in the OpenCode screen, after the model in the prompt footer.
+const OC_PROVIDER_LABEL = { 'opencode-go': 'OpenCode Go', opencode: 'OpenCode' };
+// The effort levels of OpenCode are "variants". Not every model has them.
+const OC_VARIANTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+const ocModelNames = new Map(); // "provider/model" -> the name on the screen
+const ocChosen = new Map(); // session -> the model and effort picked in the app, until OpenCode reports its own
+const ocSleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** Opens one of the OpenCode lists (`/models`, `/variants`) in the window and waits until its title shows. */
+async function ocOpenList(session, command, title) {
+  let now = await screen(session);
+  if (now.includes(title)) return; // the list is open already
+  if (/Select (?:model|variant|agent)\s+esc/.test(now)) {
+    // Another list is open: close it first, or the command would be typed into its search box.
+    await tmux('send-keys', '-t', session, 'Escape');
+    await ocSleep(400);
+    now = await screen(session);
+  }
+  if (screenState(now).busy) throw new Error('Wait until OpenCode has finished its answer');
+  await send(session, command);
+  for (let i = 0; i < 24; i++) {
+    await ocSleep(250);
+    const text = await screen(session);
+    if (text.includes(title)) return;
+    if (/No variants available/.test(text)) {
+      await tmux('send-keys', '-t', session, 'Escape');
+      throw new Error('This model has no effort levels');
+    }
+  }
+  throw new Error('OpenCode did not open its list');
+}
+
+/** Types [query] into the search box of the open list and takes the first match. [down] takes a later one. */
+async function ocPick(session, query, down = 0) {
+  await tmux('send-keys', '-t', session, '-l', query);
+  await ocSleep(500);
+  for (let i = 0; i < down; i++) await tmux('send-keys', '-t', session, 'Down');
+  await tmux('send-keys', '-t', session, 'Enter');
+  await ocSleep(600);
+}
+
+async function ocSwitchModel(session, id) {
+  const [provider, ...rest] = id.split('/');
+  const name = ocModelNames.get(id) || rest.join('/');
+  const label = OC_PROVIDER_LABEL[provider];
+  // The footer of the prompt names the model and its provider. A model name can exist under two providers: if the
+  // first match has the other provider, the second match is the one.
+  for (const down of [0, 1]) {
+    await ocOpenList(session, '/models', 'Select model');
+    await ocPick(session, name, down);
+    const text = await screen(session);
+    const foot = text.split('\n').find(l => /^\s*┃\s+(?:Build|Plan)\b/.test(l)) || '';
+    if (foot.includes(name) && (!label || foot.includes(label))) {
+      ocChosen.set(session, { modelId: id, model: name, effort: null });
+      // OpenCode may open its variant list after a model with variants: the effort has its own control, so close it.
+      if ((await screen(session)).includes('Select variant')) await tmux('send-keys', '-t', session, 'Escape');
+      return;
+    }
+  }
+  throw new Error('OpenCode did not take that model');
+}
+
+async function ocSwitchEffort(session, level) {
+  if (level !== 'default' && !OC_VARIANTS.includes(level)) throw new Error(`unknown effort: ${level}`);
+  await ocOpenList(session, '/variants', 'Select variant');
+  await ocPick(session, level);
+  const c = ocChosen.get(session);
+  if (c) c.effort = level === 'default' ? null : level;
+  else ocChosen.set(session, { modelId: null, model: null, effort: level === 'default' ? null : level });
+}
 
 async function modelList(harness) {
   if (harness === 'opencode') {
@@ -1726,9 +1841,10 @@ async function modelList(harness) {
       const list = ids.map(id => {
         const m = known.get(id);
         const [provider, ...rest] = id.split('/');
+        ocModelNames.set(id, m?.name || rest.join('/'));
         return { id, name: m?.name || rest.join('/'), group: m?.group === 'Free' ? 'Free' : (OC_GROUPS[provider] || provider), note: m?.note || '', usable: true, provider };
       }).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Free' ? -1 : b.group === 'Free' ? 1 : a.group.localeCompare(b.group)));
-      return { list, efforts: OC_EFFORTS, ready: true, info: 'The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.' };
+      return { list, efforts: ['default', ...OC_VARIANTS], ready: true, info: 'The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.' };
     }
     const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
     return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
@@ -1746,8 +1862,9 @@ async function modelList(harness) {
 }
 
 // `/model` also saves the model as the default for new sessions, as in the terminal.
-function switchModel(session, model) {
+async function switchModel(session, model) {
   if (!/^[\w./:-]{1,100}$/.test(model || '')) throw new Error('bad model name');
+  if ((await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim() === 'opencode') return ocSwitchModel(session, model);
   return send(session, `/model ${model}`);
 }
 
@@ -1765,7 +1882,12 @@ function reader(send, images) {
     }
     if (oc) {
       // A new OpenCode window shows no usage or model of the window before it.
-      if (key !== `${session}.${harness}`) { key = `${session}.${harness}`; send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true }); }
+      if (key !== `${session}.${harness}`) {
+        key = `${session}.${harness}`;
+        const o = ocState.get(key);
+        if (o) o.usageSig = '';
+        send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
+      }
       opencodeRead(send, session, cwd);
       return;
     }
@@ -2235,7 +2357,8 @@ function serve(key, checkLimits) {
       shells: async () => reply({ t: 'shells', list: await shells() }),
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),
-      effort: m => {
+      effort: async m => {
+        if ((await tmux('display-message', '-p', '-t', m.session || session, '#{window_name}')).trim() === 'opencode') return ocSwitchEffort(m.session || session, m.level);
         if (isPi(window)) {
           if (!PI_EFFORTS.includes(m.level)) throw new Error(`unknown thinking level: ${m.level}`);
           return piSend(`${statusFile(m.session || session, window)}.pisock`, { t: 'thinking', level: m.level });

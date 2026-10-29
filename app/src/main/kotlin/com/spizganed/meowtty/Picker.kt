@@ -127,14 +127,15 @@ fun ModelSheet(
                         OptionRow(m.name, m.id, selected(m, usage.modelId), brandOfModel(m.id + " " + m.name) ?: "") { onModel(m.id) }
                     }
                 }
-                // Claude has effort levels, pi has thinking levels (agentd sets them through the pi bridge). OpenCode cycles its own with Ctrl+T.
+                // Claude has effort levels, pi has thinking levels (agentd sets them through the pi bridge), OpenCode has variants (agentd drives its /variants list).
                 val pi = harness == "pi" || harness == "local"
-                if ((pi || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
+                if ((pi || harness == "opencode" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
                     Spacer(Modifier.height(20.dp))
                     Text(if (pi) "Thinking" else "Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        models.efforts.forEach { e -> Chip(e, e == usage.effort) { if (e != usage.effort) onEffort(e) } }
+                        val now = usage.effort ?: if (harness == "opencode") "default" else null
+                        models.efforts.forEach { e -> Chip(e, e == now) { if (e != now) onEffort(e) } }
                     }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -152,7 +153,7 @@ fun ModelSheet(
                     )
                 }
             }
-            if (models != null && usage != null && harness != "pi" && harness != "local") {
+            if (models != null && usage != null && harness != "pi" && harness != "local" && harness != "opencode") {
                 Spacer(Modifier.height(16.dp))
                 Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = 13.sp)
             }
