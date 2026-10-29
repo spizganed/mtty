@@ -279,7 +279,7 @@ class Userland(private val context: Context) {
         "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", "/proc/self/fd:/dev/fd",
         "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
         "-b", "${files.path}/shm:/dev/shm",
-        "/usr/bin/env", "-i", "HOME=/root", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
+        "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ) + cmd
 
@@ -388,6 +388,16 @@ class Userland(private val context: Context) {
         ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor()
         if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
         agentd = null
+    }
+
+    /**
+     * Stops everything this app runs in the userland: agentd, tmux and the agents. Unlike [stopAgentd] it also stops an
+     * agentd that outlived the app. pkill reaches only the app's own processes.
+     */
+    fun stopAll() {
+        agentd = null
+        for (pattern in listOf("node server.js", "libproot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        Thread.sleep(500)
     }
 
     private companion object {

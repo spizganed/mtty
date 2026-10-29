@@ -22,8 +22,17 @@ android {
 
     // Release: R8 and no debuggable flag. Compose in a debug build is too slow to judge the frame rate.
     // Until the app has its own release key, the release build uses the debug key from the repo.
+    // Two installs side by side: release is the one for real work, debug (".dev") is for tests and changes.
+    // Each has its own data, its own icon label and its own agentd port, so both can run at once.
     buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+            resValue("string", "app_name", "MeowTTY Dev")
+            buildConfigField("int", "AGENTD_PORT", "18766")
+        }
         release {
+            resValue("string", "app_name", "MeowTTY")
+            buildConfigField("int", "AGENTD_PORT", "8765")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -31,7 +40,11 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+        resValues = true
+    }
 
     // proot runs from the native lib folder: Android must unpack the libs to files.
     packaging { jniLibs { useLegacyPackaging = true } }

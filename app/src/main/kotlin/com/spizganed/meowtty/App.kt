@@ -13,7 +13,7 @@ import android.content.pm.PackageManager
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
-private const val AGENTD_URL = "ws://127.0.0.1:8765"
+private const val AGENTD_URL = "ws://127.0.0.1:${BuildConfig.AGENTD_PORT}"
 
 /** Owns the agentd link and the userland, so they live on while the app is in the background. */
 class App : Application() {

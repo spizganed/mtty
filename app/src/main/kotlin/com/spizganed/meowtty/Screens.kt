@@ -1,5 +1,13 @@
 package com.spizganed.meowtty
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -227,7 +235,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
+    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -298,6 +306,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
                     SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "Keys for cloud models") { page = SettingsPage.Providers }
                     SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
+                    SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                     SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
                 }
@@ -386,6 +395,7 @@ fun SettingsScreen(
                     SectionTitle("Pi providers")
                     PiProvidersSettings(pi, onPiInstall, onPiKey)
                 }
+                SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Connection -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -875,4 +885,120 @@ internal fun Modifier.scrollFaded(): Modifier {
 internal fun Modifier.hScrollFaded(): Modifier {
     val state = rememberScrollState()
     return fadeEdges(state, true).horizontalScroll(state)
+}
+
+/** Export and import of the home folder and the app settings, as one encrypted file ([Backup]). */
+@Composable
+private fun BackupSettings() {
+    val context = LocalContext.current
+    val userland = remember { (context.applicationContext as App).userland }
+    val distro = userland.installed.collectAsState().value
+    val scope = rememberCoroutineScope()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var pass by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var withModels by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var restored by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    fun run(label: String, work: suspend () -> Unit) {
+        busy = true; failed = false; status = label
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { work() }
+            } catch (e: Exception) {
+                failed = true
+                status = e.message ?: e.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+    fun mb(bytes: Long) = "${bytes / (1 shl 20)} MB"
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri == null || distro == null) return@rememberLauncherForActivityResult
+        run("Writing the backup…") {
+            context.contentResolver.openOutputStream(uri)!!.use { out ->
+                Backup.export(context, distro, out, pass.toCharArray(), withModels) { status = "Writing the backup… ${mb(it)}" }
+            }
+            status = "Backup saved."
+        }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> confirm = uri }
+
+    Spacer(Modifier.height(8.dp))
+    if (distro == null) {
+        Text("Install the Linux system first (it starts at the first launch). Then import.", color = muted, fontSize = 13.sp)
+        return
+    }
+    Text(
+        "One file with your projects, agent chats and settings, GitHub and GitLab logins, keys and the app settings. " +
+            "A fresh install of MeowTTY can import it. The file is encrypted: keep the passphrase, it cannot be recovered. " +
+            "The agent programs, Node and caches are not in it; they download again.",
+        color = muted, fontSize = 13.sp,
+    )
+    OutlinedTextField(
+        pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 16.dp), enabled = !busy,
+        label = { Text("Passphrase") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+    )
+    SectionTitle("Export")
+    OutlinedTextField(
+        again, { again = it }, Modifier.fillMaxWidth(), enabled = !busy, isError = again.isNotEmpty() && again != pass,
+        label = { Text("Passphrase again") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+    )
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Include Local AI models", color = MaterialTheme.colorScheme.onSurface)
+            Text("The model files are large (1 to 5 GB each).", color = muted, fontSize = 12.sp)
+        }
+        Switch(withModels, { withModels = it }, enabled = !busy)
+    }
+    Spacer(Modifier.height(8.dp))
+    Button(
+        { export.launch("meowtty-${java.time.LocalDate.now()}.meowbak") },
+        enabled = !busy && pass.length >= 8 && pass == again,
+    ) { Text("Export") }
+    if (pass.isNotEmpty() && pass.length < 8) Text("Use at least 8 characters.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+    SectionTitle("Import")
+    Text("Import puts the files of the backup into this install and replaces files with the same name. It stops all sessions.", color = muted, fontSize = 13.sp)
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton({ import.launch(arrayOf("*/*")) }, enabled = !busy && pass.isNotEmpty()) { Text("Import") }
+    if (pass.isEmpty()) Text("Type the passphrase of the backup above first.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+    status?.let {
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (busy) Spacer(Modifier.width(12.dp))
+            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+    }
+    if (restored) {
+        Spacer(Modifier.height(8.dp))
+        Button({ kotlin.system.exitProcess(0) }) { Text("Close the app") }
+    }
+    confirm?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Import this backup?") },
+            text = { Text("All sessions stop. Files with the same name are replaced. Close and open the app after the import.") },
+            confirmButton = {
+                TextButton({
+                    confirm = null
+                    run("Reading the backup…") {
+                        userland.stopAll()
+                        context.contentResolver.openInputStream(uri)!!.use { input ->
+                            Backup.import(context, distro, input, pass.toCharArray()) { status = "Reading the backup… ${mb(it)}" }
+                        }
+                        restored = true
+                        status = "Imported. Close the app and open it again."
+                    }
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
+        )
+    }
 }
