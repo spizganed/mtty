@@ -377,9 +377,27 @@ async function screen(session) {
   try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
 }
 
+/**
+ * The "What's new in 2.x" dialog that OpenCode 2 shows after an update. It covers the prompt until Esc: one Close button.
+ * Returns a prompt with `escape: true` (the answer sends Esc, not Enter), or null.
+ */
+function opencodeNews(text) {
+  const lines = text.split('\n');
+  // A narrow window wraps the title: "esc" can sit on the next line.
+  const i = lines.findIndex((l, k) => /What's new in [\d.]+(?:\s+esc)?\s*$/.test(l) && (/\sesc\s*$/.test(l) || lines[k + 1]?.trim() === 'esc'));
+  if (i < 0) return null;
+  const detail = [];
+  for (let j = i + 1; j < lines.length && detail.length < 10; j++) {
+    if (lines[j].includes('┃')) break; // the prompt box starts under the dialog text
+    const t = lines[j].trim();
+    if (t && t !== 'esc') detail.push(t);
+  }
+  return { question: lines[i].replace(/\s+esc\s*$/, '').trim(), detail: detail.join('\n'), options: ['Close'], selected: 0, escape: true };
+}
+
 function screenState(text) {
   const mode = text.match(MODE_LINE)?.[1];
-  return { busy: SPINNER.test(text), prompt: parsePrompt(text), mode: mode ? MODES[mode] : null };
+  return { busy: SPINNER.test(text), prompt: parsePrompt(text) || opencodeNews(text), mode: mode ? MODES[mode] : null };
 }
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
@@ -1832,8 +1850,10 @@ async function image(src, images, session) {
 
 // Picks option `index` of the choice on the screen: arrow keys from the selected option, then Enter.
 async function answer(session, index) {
-  const prompt = parsePrompt(await screen(session));
+  const text = await screen(session);
+  const prompt = parsePrompt(text) || opencodeNews(text);
   if (!prompt) throw new Error('no question on the screen');
+  if (prompt.escape) return tmux('send-keys', '-t', session, 'Escape');
   if (!(index >= 0 && index < prompt.options.length)) throw new Error('no such option');
   const moves = index - prompt.selected;
   for (let i = 0; i < Math.abs(moves); i++) await tmux('send-keys', '-t', session, moves > 0 ? 'Down' : 'Up');
