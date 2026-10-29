@@ -172,6 +172,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } 
     return shell;
   }
   if (harness === 'opencode') return opencodeCommand(model, effort);
+  if (harness === 'codex') return codexCommand(model);
   if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
   if (harness === 'local' && model) return localCommand(model);
   if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
@@ -922,12 +923,24 @@ async function systemUpdate() {
 const CODEX_SCRIPT = `set -e
 D="$HOME/.local/share/meowtty/codex"
 export PATH="$D/bin:$HOME/.local/share/meowtty/lfm3/node/bin:$PATH"
+C="$HOME/.config/meowtty"
+[ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 if ! command -v codex >/dev/null; then
   echo "Codex is not installed. Install it in Settings, Agents."
   exec "\${SHELL:-bash}"
 fi
-exec codex
+exec codex "$@"
 `;
+
+// Codex on an OpenCode Go model: OpenCode Go answers the Responses API for every model (it translates), which is what Codex speaks.
+// The login of Codex (ChatGPT or an API key) stays untouched: the provider is set for this window only.
+function codexCommand(model) {
+  const base = `sh ${join(CONF, 'codex.sh')}`;
+  if (!model) return base;
+  if (!/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
+  const provider = '{ name = "OpenCode Go", base_url = "https://opencode.ai/inference/go/openai/v1", env_key = "OPENCODE_API_KEY", wire_api = "responses" }';
+  return `${base} -c model_provider=opencode-go -c 'model_providers.opencode-go=${provider}' -m ${model}`;
+}
 
 // The reasoning levels of OpenCode ("variants"): `reasoningEffort` in the model options, or a thinking budget for Claude models.
 const OC_EFFORTS = ['low', 'medium', 'high'];
@@ -1455,6 +1468,7 @@ async function modelList(harness) {
     return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
   }
   if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
+  if (harness === 'codex') return { list: (await goModels()).filter(m => m.group !== 'Free').map(m => ({ ...m, usable: true })), efforts: [], ready: goReady(), info: 'OpenCode Go models run in Codex (OpenCode translates them). Needs a Go key. With no model, Codex uses its own sign-in.' };
   if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
   if (harness === 'pi') {
     const list = piInstalled() ? await piModels() : [];

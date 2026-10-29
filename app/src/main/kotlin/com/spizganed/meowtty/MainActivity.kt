@@ -353,7 +353,6 @@ private fun Main(
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var capture by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
     val attachments = remember { mutableStateListOf<String>() }
 
@@ -377,7 +376,6 @@ private fun Main(
     LaunchedEffect(Unit) {
         agentd.events.collect { e ->
             when (e) {
-                is Event.Captured -> capture = e.text
                 is Event.Uploaded -> attachments.add(e.path)
                 is Event.Failed -> snackbar.showSnackbar(e.error)
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
@@ -425,7 +423,6 @@ private fun Main(
                 canChat = chatAvailable && wanted != null,
                 usage = usage,
                 onMenu = { scope.launch { drawer.open() } },
-                onCopy = { agentd.send("capture") },
                 onView = { terminalWanted = !terminalWanted },
                 onUsage = { usageOpen = true },
                 onShell = { agentd.send("window", "harness" to "shell") },
@@ -503,7 +500,6 @@ private fun Main(
         }
     }
 
-    capture?.let { text -> CopySheet(text) { capture = null } }
     usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
     run {
         if (modelOpen) ModelSheet(
@@ -609,7 +605,6 @@ private fun TopBar(
     canChat: Boolean,
     usage: Usage?,
     onMenu: () -> Unit,
-    onCopy: () -> Unit,
     onView: () -> Unit,
     onUsage: () -> Unit,
     onShell: () -> Unit,
@@ -643,11 +638,6 @@ private fun TopBar(
             }
         }
         BusyDot(busy)
-        AnimatedVisibility(terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-            IconButton(onCopy, enabled = connected) {
-                Icon(Icons.Rounded.ContentCopy, "Copy screen", tint = MaterialTheme.colorScheme.onSurface)
-            }
-        }
         if (canChat) {
             IconButton(onView) {
                 AnimatedContent(terminal, transitionSpec = { fadeIn(tween(Motion.SMALL)) togetherWith fadeOut(tween(Motion.PRESS)) }, label = "view") { t ->
@@ -966,30 +956,6 @@ private fun SessionDrawer(
             Icon(Icons.Rounded.Settings, null, tint = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(16.dp))
             Text("Settings", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CopySheet(text: String, onDismiss: () -> Unit) {
-    val context = LocalView.current.context
-    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Screen text", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            TextButton({
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("screen", text))
-                onDismiss()
-            }) { Text("Copy all") }
-        }
-        SelectionContainer {
-            Text(
-                text,
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState(Int.MAX_VALUE)).padding(16.dp),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-            )
         }
     }
 }

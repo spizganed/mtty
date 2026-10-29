@@ -161,7 +161,6 @@ fun harnessHint(id: String) = when (id) {
 
 /** One message from agentd that the UI shows once: a capture, an upload path or an error. */
 sealed interface Event {
-    data class Captured(val text: String) : Event
     data class Uploaded(val path: String) : Event
     data class Failed(val error: String) : Event
     data class Trashed(val name: String, val to: String) : Event
@@ -410,9 +409,6 @@ class Agentd(private val url: String) {
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
-            "capture" -> {
-                events.tryEmit(Event.Captured(m.getString("text")))
-            }
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
         }

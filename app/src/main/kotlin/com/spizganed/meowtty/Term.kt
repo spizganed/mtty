@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * The terminal view and the session it shows. A session attaches to agentd when the view first
  * reports its size, so tmux starts at the right size.
  */
+private val LINK = Regex("""https?://[^\\s<>"\\x60]+""")
+
 class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, TerminalSessionClient {
     val view = TerminalView(context, null)
     val ctrl = MutableStateFlow(false)
@@ -87,8 +89,42 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
     }
 
     override fun onSingleTapUp(e: MotionEvent) {
+        // A tap on a link opens it in the browser. Any other tap brings up the keyboard.
+        linkAt(e)?.let {
+            runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return
+        }
         view.requestFocus()
         view.context.getSystemService(InputMethodManager::class.java).showSoftInput(view, 0)
+    }
+
+    /**
+     * The link under a touch, or null. A link that wraps over several rows counts as one: the rows that continue
+     * each other are joined, and the touch is turned into an offset in the joined text.
+     */
+    private fun linkAt(e: MotionEvent): String? {
+        val emulator = view.mEmulator ?: return null
+        val (col, row) = view.getColumnAndRow(e, true).let { it[0] to it[1] }
+        val screen = emulator.screen
+        val columns = emulator.mColumns
+        // tmux redraws long lines without the wrap flag: a row that is full to the last column also continues.
+        fun continues(r: Int) = screen.getLineWrap(r) || screen.getSelectedText(0, r, columns, r + 1, false).trimEnd('\n').length >= columns
+        var first = row
+        while (first > -screen.activeTranscriptRows && continues(first - 1)) first--
+        var last = row
+        while (last < emulator.mRows - 1 && continues(last)) last++
+        val text = screen.getSelectedText(0, first, columns, last + 1)
+        val at = (row - first) * columns + col
+        return LINK.findAll(text).firstOrNull { at in it.range }?.value?.trimEnd('.', ',', ')', ';', ':', '\'', '"')
+    }
+
+    override fun onLongPress(event: MotionEvent): Boolean {
+        // A long press on a link copies it. Elsewhere the press starts the text selection.
+        val link = linkAt(event) ?: return false
+        clipboard.setPrimaryClip(ClipData.newPlainText("Link", link))
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        android.widget.Toast.makeText(view.context, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+        return true
     }
 
     override fun shouldBackButtonBeMappedToEscape() = false
@@ -98,7 +134,6 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
     override fun copyModeChanged(copyMode: Boolean) {}
     override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession) = false
     override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
-    override fun onLongPress(event: MotionEvent) = false
     override fun readControlKey() = ctrl.value
     override fun readAltKey() = alt.value
     override fun readShiftKey() = false

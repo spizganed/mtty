@@ -679,6 +679,7 @@ private fun sourceLabel(harness: String, m: Model) = when (harness) {
     "openrouter" -> "OpenRouter (free models)"
     "pi" -> "Cloud providers"
     "local" -> "On this phone"
+    "codex" -> "OpenCode Go models in Codex"
     else -> m.group.ifEmpty { harnessLabel(harness) }
 }
 
