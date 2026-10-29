@@ -24,7 +24,7 @@ class App : Application() {
     /** Installs [d] and keeps the process alive with the foreground service while it runs. */
     fun install(d: Distro) {
         if (userland.running.value) return
-        startForegroundService(Intent(this, LinkService::class.java))
+        if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
         scope.launch { userland.install(d) }
     }
 

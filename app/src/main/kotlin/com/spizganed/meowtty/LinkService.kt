@@ -18,7 +18,10 @@ class LinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A repeat start must not post the notification again: the user may have dismissed it.
+        if (running && intent?.action != ACTION_EXIT) return START_STICKY
         if (intent?.action == ACTION_EXIT) {
+            running = false
             (application as App).agentd.close()
             (application as App).userland.stopAgentd()
             stopSelf()
@@ -40,6 +43,7 @@ class LinkService : Service() {
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID, n)
+        running = true
         if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "meowtty:agents").apply {
             setReferenceCounted(false)
             acquire()
@@ -50,12 +54,15 @@ class LinkService : Service() {
     private var lock: PowerManager.WakeLock? = null
 
     override fun onDestroy() {
+        running = false
         lock?.release()
         super.onDestroy()
     }
 
-    private companion object {
-        const val ID = 1
-        const val ACTION_EXIT = "exit"
+    companion object {
+        /** True while the service runs in the foreground. */
+        @Volatile var running = false
+        private const val ID = 1
+        private const val ACTION_EXIT = "exit"
     }
 }

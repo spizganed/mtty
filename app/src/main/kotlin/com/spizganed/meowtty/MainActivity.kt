@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity() {
                         host == "termux" || installed != null -> {
                             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
                             LaunchedEffect(host, token) {
-                                startForegroundService(Intent(this@MainActivity, LinkService::class.java))
+                                if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 if (host == "termux") agentd.open(token) else app.userland.startAgentd()?.let { agentd.open(it) }
                                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                     ask.launch(Manifest.permission.POST_NOTIFICATIONS)
