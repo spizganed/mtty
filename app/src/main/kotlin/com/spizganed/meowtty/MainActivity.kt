@@ -93,6 +93,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberDrawerState
@@ -112,6 +113,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -337,12 +339,16 @@ private fun Main(
     val bypassAllowed by launch.bypass.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     LaunchedEffect(Unit) { launch.suggestions.collect { term.suggestions = it } }
+    val linkColor = MaterialTheme.colorScheme.primary.toArgb()
+    LaunchedEffect(linkColor) { term.view.mLinkColor = linkColor; term.view.invalidate() }
     var screen by remember { mutableStateOf(Screen.Main) }
+    var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by agentd.agents.collectAsState()
+    val recentChats by agentd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
     val accounts by agentd.accounts.collectAsState()
     val accountsHint by launch.accountsHint.collectAsState()
-    LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents") } }
+    LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents"); agentd.send("history") } }
     // A connected account ends the card for good.
     LaunchedEffect(accounts) { if (accounts.any { it.user != null }) launch.accountsHintDone() }
     BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides) Screen.Settings else Screen.Main }
@@ -358,6 +364,15 @@ private fun Main(
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
+    // The session in front ended (the X button, or the agent exited): show another one, or the empty screen.
+    val sessionsKnown by agentd.sessionsKnown.collectAsState()
+    LaunchedEffect(sessions, wanted, sessionsKnown) {
+        if (!sessionsKnown || wanted == null || sessions.any { it.name == wanted }) return@LaunchedEffect
+        // A new session reaches the list a moment after it starts: look again before it counts as gone.
+        kotlinx.coroutines.delay(1500)
+        val now = agentd.sessions.value
+        if (agentd.wanted.value == wanted && now.none { it.name == wanted }) agentd.wanted.value = now.firstOrNull()?.name
+    }
     LaunchedEffect(sessions, connected) {
         if (connected && wanted == null && sessions.isNotEmpty()) agentd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
@@ -380,6 +395,7 @@ private fun Main(
                 is Event.Failed -> snackbar.showSnackbar(e.error)
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
+                is Event.Opened -> { filesTarget = e; screen = Screen.Files }
                 is Event.Alert -> {} // App posts the notification
             }
         }
@@ -400,6 +416,7 @@ private fun Main(
                 screen = Screen.History
                 scope.launch { drawer.close() }
             }, onFiles = {
+                filesTarget = null
                 screen = Screen.Files
                 scope.launch { drawer.close() }
             }, onSettings = {
@@ -439,6 +456,9 @@ private fun Main(
                         onAgents = { settingsStart = "agents"; screen = Screen.Settings },
                         onAccounts = { settingsStart = "accounts"; screen = Screen.Settings },
                         onLater = { launch.accountsHintDone() },
+                        recent = recentChats.take(3),
+                        onResume = { e -> agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id) },
+                        onHistory = { screen = Screen.History },
                     ) { screen = Screen.NewSession }
                 } else {
                     // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
@@ -575,7 +595,17 @@ private fun Main(
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
             Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })
             Screen.History -> HistoryScreen(agentd, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
-            Screen.Files -> FilesScreen(agentd, current?.path, onBack = { screen = Screen.Main })
+            Screen.Files -> {
+                val t = filesTarget
+                // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
+                FilesScreen(
+                    agentd,
+                    start = if (t == null) current?.path else if (t.dir) t.path else t.path.substringBeforeLast('/').ifEmpty { "/" },
+                    openFile = t?.takeIf { !it.dir }?.path,
+                    fromLink = t != null,
+                    onBack = { filesTarget = null; screen = Screen.Main },
+                )
+            }
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
                 // The Go plan models need the Go key before the first session: all of opencodeGO, and the Go plan models of opencode.
                 val f = fields.toMap()
@@ -828,13 +858,29 @@ private fun Composer(
 }
 
 @Composable
-private fun EmptyState(connected: Boolean, showAgents: Boolean, onAgents: () -> Unit, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit, onNew: () -> Unit) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        LogoCat(160)
-        Spacer(Modifier.height(16.dp))
-        Text(if (connected) "No session yet" else "Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        Button(onNew, enabled = connected) { Text("New session") }
+private fun EmptyState(
+    connected: Boolean, showAgents: Boolean, onAgents: () -> Unit, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit,
+    recent: List<HistoryEntry>, onResume: (HistoryEntry) -> Unit, onHistory: () -> Unit, onNew: () -> Unit,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+        LogoCat(140)
+        Spacer(Modifier.height(20.dp))
+        if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onHistory) { Text("Open a session") }
+            Button(onNew) { Text("New session") }
+        }
+        // Earlier chats: one tap continues one.
+        AnimatedVisibility(connected && recent.isNotEmpty(), enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
+            Column(Modifier.padding(top = 28.dp, start = 24.dp, end = 24.dp).fillMaxWidth()) {
+                Text("Continue where you left off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp, start = 4.dp))
+                recent.forEach { e -> HistoryRow(e) { onResume(e) } }
+            }
+        }
         // First-run cards. A new app has no agent: one tap opens the list. Then the accounts card follows.
         AnimatedVisibility(showAgents, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
             Column(
@@ -869,6 +915,7 @@ private fun EmptyState(connected: Boolean, showAgents: Boolean, onAgents: () -> 
                     TextButton(onLater) { Text("Not now") }
                 }
             }
+        }
         }
     }
 }

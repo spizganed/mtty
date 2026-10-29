@@ -25,7 +25,7 @@ const MAX_FILE = 256 * 1024; // the Files viewer shows up to this much text
 
 // Files screen: a folder listing (folders first) and a text file. A path starts at HOME unless it is absolute.
 function listDir(path) {
-  const dir = resolve(HOME, path || '.');
+  const dir = resolve(HOME, (path || '.').replace(/^~(?=\/|$)/, '.'));
   const entries = readdirSync(dir, { withFileTypes: true }).map(e => {
     let size = 0;
     try { size = statSync(join(dir, e.name)).size; } catch {} // a dangling link has no size
@@ -589,6 +589,8 @@ function chatItems(line, images) {
       const failed = e.type === 'assistant' && (e.isApiErrorMessage || (e.message?.model === '<synthetic>' && /^API Error/.test(c.text)));
       if (e.type === 'assistant') items.push({ id, kind: failed ? 'error' : 'text', text: failed ? cut(c.text) : c.text });
       else { const text = userText(c.text); if (text) items.push({ id, kind: 'user', text }); }
+    } else if (c.type === 'thinking' && e.type === 'assistant' && (c.thinking || '').trim()) {
+      items.push({ id, kind: 'thinking', text: cut(c.thinking) });
     } else if (c.type === 'tool_use') {
       items.push({ id: c.id, kind: 'tool', name: c.name, input: Object.fromEntries(
         Object.entries(c.input || {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : v])) });
@@ -634,6 +636,7 @@ function piItems(line) {
   const items = [];
   blocks.forEach((c, i) => {
     if (c.type === 'text' && c.text.trim()) items.push({ id: `${e.id}.${i}`, kind: 'text', text: c.text, ts });
+    else if (c.type === 'thinking' && (c.thinking || '').trim()) items.push({ id: `${e.id}.${i}`, kind: 'thinking', text: cut(c.thinking), ts });
     else if (c.type === 'toolCall' && c.name === 'edit' && Array.isArray(c.arguments?.edits)) {
       // One diff for each edit. The result belongs to the first one.
       c.arguments.edits.forEach((x, k) => items.push({ id: k ? `${c.id}.${k}` : c.id, kind: 'tool', name: 'Edit',
@@ -653,6 +656,8 @@ const piUsage = new Map(); // socket path -> usage message
 const piConns = new Map(); // socket path -> the connection of the pi extension, to send it requests
 const piLiveText = new Map(); // socket path -> partial reply text
 const piLivePending = new Map(); // socket path -> partial reply waiting to be sent
+const piThinkText = new Map(); // socket path -> partial thinking text
+const piThinkPending = new Map(); // socket path -> partial thinking waiting to be sent
 const piSockets = new Set();
 function piBridge(path) {
   if (piSockets.has(path)) return;
@@ -677,8 +682,15 @@ function piBridge(path) {
             model: m.model?.name || m.model?.id || null, modelId: m.model?.id || null, effort: level || piUsage.get(path)?.effort || null,
           });
         }
-        if (m.t === 'agent_start') piLiveText.set(path, '');
-        if (m.t === 'delta' && typeof m.delta === 'string') {
+        if (m.t === 'agent_start') { piLiveText.set(path, ''); piThinkText.set(path, ''); }
+        if (m.t === 'delta' && m.kind === 'thinking' && typeof m.delta === 'string') {
+          const cur = (piThinkText.get(path) || '') + m.delta;
+          piThinkText.set(path, cur);
+          piThinkPending.set(path, cur);
+          const session = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '').split('.')[0];
+          const r = sessionReply.get(session);
+          if (r) r({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: cur }] });
+        } else if (m.t === 'delta' && typeof m.delta === 'string') {
           const cur = (piLiveText.get(path) || '') + m.delta;
           piLiveText.set(path, cur);
           piLivePending.set(path, cur);
@@ -690,7 +702,7 @@ function piBridge(path) {
           const speed = st && st.running ? st.genTps : null;
           if (r) r({ t: 'chat', items: [{ id: 'live', kind: 'text', text: cur, speed }] });
         }
-        if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); }
+        if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); piThinkText.delete(path); piThinkPending.delete(path); }
       }
     });
     c.on('error', () => {});
@@ -1510,6 +1522,8 @@ function reader(send, images) {
       const usage = piUsage.get(`${sf}.pisock`);
       if (usage && usage !== sentUsage) { sentUsage = usage; send({ t: 'usage', usage }); }
       const pending = piLivePending.get(`${sf}.pisock`);
+      const thinking = piThinkPending.get(`${sf}.pisock`);
+      if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
       if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
       return follow(newestPiSession(`${sf}.pi`), piItems);
     }
@@ -1863,6 +1877,15 @@ function serve(key, checkLimits) {
       },
       ls: m => reply({ t: 'dir', ...listDir(m.path) }),
       cat: m => reply({ t: 'file', ...readTextFile(m.path) }),
+      // Resolves a path that an agent named in a reply (relative to the session folder, ~ or absolute, with an optional :line).
+      open: m => {
+        const raw = String(m.path || '').replace(/:\d+(?::\d+)?$/, '');
+        const base = m.cwd ? resolve(HOME, m.cwd) : HOME;
+        const full = raw.startsWith('~/') ? join(HOME, raw.slice(2)) : raw === '~' ? HOME : resolve(base, raw);
+        let st;
+        try { st = statSync(full); } catch { throw new Error(`${raw} does not exist`); }
+        reply({ t: 'opened', path: full, dir: st.isDirectory() });
+      },
       'project-trash': m => {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });

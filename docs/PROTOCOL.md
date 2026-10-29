@@ -36,6 +36,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
 | `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
+| `open` | `path` (relative to `cwd`, `~/` or absolute; a `:line` suffix is ignored), `cwd` (the session folder) | Replies `opened`: `{ path, dir }`, or an error when the path does not exist. The app opens it in the Files screen |
 | `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified }`, the earlier chats of Claude Code and pi, newest first |
 | `new` with `resume` | `resume`: a Claude Code session id, or for pi the name of a kept session file | Starts the window with that chat. Claude Code gets `--resume`, pi gets `-c` |
 | `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |

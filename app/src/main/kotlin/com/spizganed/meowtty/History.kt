@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private fun ago(at: Long): String {
+internal fun ago(at: Long): String {
     val min = (System.currentTimeMillis() - at) / 60_000
     return when {
         min < 1 -> "now"
@@ -45,22 +45,27 @@ fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
             entries.isEmpty() -> Text("No earlier chats yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 items(entries, key = { "${it.harness}:${it.id}" }) { e ->
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable {
-                                agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id)
-                                onResumed()
-                            }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Text(e.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
-                        Text(
-                            "${e.cwd.substringAfterLast('/')} · ${harnessLabel(e.harness)} · ${ago(e.modified)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1,
-                        )
+                    HistoryRow(e) {
+                        agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id)
+                        onResumed()
                     }
                 }
             }
         }
+    }
+}
+
+/** One earlier chat: its first message, the project, the agent and its age. A tap resumes it. */
+@Composable
+internal fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(e.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+        Text(
+            "${e.cwd.substringAfterLast('/')} · ${harnessLabel(e.harness)} · ${ago(e.modified)}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1,
+        )
     }
 }

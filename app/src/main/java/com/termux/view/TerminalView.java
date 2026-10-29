@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
@@ -39,6 +40,8 @@ import androidx.annotation.RequiresApi;
 
 import com.termux.terminal.KeyHandler;
 import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TextStyle;
+import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalSession;
 import com.termux.view.textselection.TextSelectionCursorController;
 
@@ -1026,6 +1029,67 @@ public final class TerminalView extends View {
         }
     }
 
+    /** The colour of links in the screen text, or 0 for no link colouring. Set by the app. */
+    public int mLinkColor = 0;
+    private static final java.util.regex.Pattern LINK = java.util.regex.Pattern.compile("https?://[^\\s<>\"`]+");
+    private final Paint mLinkPaint = new Paint();
+
+    /**
+     * Draws the links of the visible rows again in the link colour, underlined. A link that wraps over rows is one link:
+     * a row that is full to the last column, or marked as wrapped, continues in the next row.
+     */
+    private void drawLinks(Canvas canvas) {
+        final TerminalBuffer screen = mEmulator.getScreen();
+        final int cols = mEmulator.mColumns;
+        final int rows = mEmulator.mRows;
+        final int[] palette = mEmulator.mColors.mCurrentColors;
+        final String[] text = new String[rows];
+        final boolean[] continues = new boolean[rows];
+        boolean any = false;
+        for (int i = 0; i < rows; i++) {
+            int r = mTopRow + i;
+            text[i] = screen.getSelectedText(0, r, cols, r, false);
+            continues[i] = screen.getLineWrap(r) || text[i].length() >= cols;
+            if (text[i].contains("://")) any = true;
+        }
+        if (!any) return;
+        mLinkPaint.setAntiAlias(true);
+        mLinkPaint.setTypeface(mRenderer.mTypeface);
+        mLinkPaint.setTextSize(mRenderer.mTextSize);
+        final int ascent = (int) Math.ceil(mLinkPaint.ascent());
+        final int ls = mRenderer.mFontLineSpacing;
+        final int lsa = mRenderer.mFontLineSpacingAndAscent;
+        final float fw = mRenderer.mFontWidth;
+        int i = 0;
+        while (i < rows) {
+            int start = i;
+            StringBuilder joined = new StringBuilder(text[i]);
+            while (continues[i] && i + 1 < rows) { i++; joined.append(text[i]); }
+            int end = i;
+            i++;
+            java.util.regex.Matcher m = LINK.matcher(joined);
+            while (m.find()) {
+                int from = m.start();
+                int to = m.end();
+                while (to > from && ".,);:'\"".indexOf(joined.charAt(to - 1)) >= 0) to--;
+                for (int p = from; p < to; ) {
+                    int rowIndex = start + p / cols;
+                    int col = p % cols;
+                    int run = Math.min(to - p, cols - col);
+                    float left = col * fw;
+                    float baseline = (rowIndex + 1) * ls;
+                    mLinkPaint.setColor(palette[TextStyle.COLOR_INDEX_BACKGROUND]);
+                    mLinkPaint.setUnderlineText(false);
+                    canvas.drawRect(left, baseline + ascent, left + run * fw, baseline + lsa, mLinkPaint);
+                    mLinkPaint.setColor(mLinkColor);
+                    mLinkPaint.setUnderlineText(true);
+                    canvas.drawText(joined, p, p + run, left, baseline, mLinkPaint);
+                    p += run;
+                }
+            }
+        }
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         if (mEmulator == null) {
@@ -1038,6 +1102,7 @@ public final class TerminalView extends View {
             }
 
             mRenderer.render(mEmulator, canvas, mTopRow, sel[0], sel[1], sel[2], sel[3]);
+            if (mLinkColor != 0) drawLinks(canvas);
 
             // render the text selection handles
             renderTextSelection();

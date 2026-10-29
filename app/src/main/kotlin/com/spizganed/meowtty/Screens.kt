@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -85,19 +86,21 @@ import kotlinx.coroutines.delay
 enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Guides }
 
 @Composable
-private fun ScreenBar(title: String, onBack: () -> Unit) {
+private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
         Spacer(Modifier.width(8.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The top right corner: a small note about the screen, for example the lines of a file.
+        action?.let { Box(Modifier.padding(end = 12.dp)) { it() } }
     }
 }
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
-internal fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        ScreenBar(title, onBack)
+        ScreenBar(title, onBack, action)
         content()
     }
 }

@@ -147,7 +147,7 @@ private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
         is ChatItem.Image -> listOf(item.src)
         is ChatItem.Tool -> item.images
         is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { it.src }
-        is ChatItem.User, is ChatItem.Failure -> emptyList()
+        is ChatItem.User, is ChatItem.Failure, is ChatItem.Thinking -> emptyList()
     }
 }.distinct()
 
@@ -161,7 +161,18 @@ fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?,
 private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
     val sources = remember(items) { imageSources(items) }
     var viewing by remember { mutableStateOf<String?>(null) }
-    CompositionLocalProvider(LocalOpenImage provides { viewing = it }) { ChatList(items, busy, cwd, localStats, ready) }
+    // A tap on a path in a reply opens it in the Files screen. Any other link goes to the browser.
+    val agentd = LocalAgentd.current
+    val system = androidx.compose.ui.platform.LocalUriHandler.current
+    val handler = remember(agentd, cwd, system) {
+        object : androidx.compose.ui.platform.UriHandler {
+            override fun openUri(uri: String) {
+                if (uri.startsWith(FILE_SCHEME)) agentd?.send("open", "path" to uri.removePrefix(FILE_SCHEME), "cwd" to cwd)
+                else system.openUri(uri)
+            }
+        }
+    }
+    CompositionLocalProvider(LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides handler) { ChatList(items, busy, cwd, localStats, ready) }
     viewing?.let { src -> ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null } }
 }
 
@@ -199,11 +210,12 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                 }
                 is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
+                is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
             }
         }
         item(key = "working") {
             // A reply at the end shows its own dots, so the row only shows when the newest item is not a reply.
-            AnimatedVisibility(busy && items.lastOrNull() !is ChatItem.Reply) {
+            AnimatedVisibility(busy && items.lastOrNull() !is ChatItem.Reply && !(items.lastOrNull() is ChatItem.Thinking && items.last().id == "live-think")) {
                 Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     TypingDots()
                     val speed = localStats.values.firstOrNull { it.running }
@@ -281,6 +293,42 @@ private fun StartingUp() {
     }
 }
 
+/**
+ * The thinking of the model, folded like a tool card. While it streams the card shows the waving dots, and the open card
+ * shows the new characters fading in like a reply does.
+ */
+@Composable
+private fun ThinkingCard(text: String, live: Boolean) {
+    var open by rememberSaveable(live) { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold-think")
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Thinking", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (live) "" else "${text.trim().split(Regex("\\s+")).size} words",
+                Modifier.weight(1f), color = muted, fontSize = 13.sp, maxLines = 1,
+            )
+            if (live) TypingDots()
+            Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Open", Modifier.padding(start = 4.dp).size(20.dp).rotate(turn), tint = muted)
+        }
+        AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)),
+            exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
+            SelectionContainer {
+                Text(
+                    if (live) fadeIn(AnnotatedString(text), muted) else AnnotatedString(text),
+                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    color = muted, fontSize = 13.sp, lineHeight = 19.sp, fontStyle = FontStyle.Italic,
+                )
+            }
+        }
+    }
+}
+
 /** A failed turn. The text is the error of the provider. The red edge and the label say it is an error. */
 @Composable
 private fun FailureCard(text: String, ts: Long? = null) {
@@ -305,9 +353,9 @@ private fun UserBubble(text: String, ts: Long? = null) {
             SelectionContainer {
                 Text(
                     text,
-                    Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     fontSize = 15.sp,
                 )
             }
@@ -319,11 +367,16 @@ private fun UserBubble(text: String, ts: Long? = null) {
 @Composable
 private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: Boolean = false, typing: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Markdown(text, live)
-        // The dots stay at the end of the newest reply while the agent is busy.
-        if (live || typing) {
-            Spacer(Modifier.height(8.dp))
-            TypingDots()
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Markdown(text, live)
+            // The dots stay at the end of the newest reply while the agent is busy.
+            if (live || typing) {
+                Spacer(Modifier.height(8.dp))
+                TypingDots()
+            }
         }
         if (!live) Row(verticalAlignment = Alignment.CenterVertically) {
             CopyButton(text, "Copy reply")
@@ -583,9 +636,9 @@ private fun LinkText(
                 val url = (text.getLinkAnnotations(at, at + 1).firstOrNull()?.item as? LinkAnnotation.Url)?.url
                     ?: return@awaitEachGesture
                 held.consume()
-                view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", url))
+                view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", url.removePrefix(FILE_SCHEME)))
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                Toast.makeText(view.context, "Link copied", Toast.LENGTH_SHORT).show()
+                Toast.makeText(view.context, if (url.startsWith(FILE_SCHEME)) "Path copied" else "Link copied", Toast.LENGTH_SHORT).show()
             }
         },
         color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight,
@@ -595,6 +648,20 @@ private fun LinkText(
 
 private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])")
 
+/** A path that an agent names: absolute, with ~ or ./, with a file extension, or with two folders. Dates and "and/or" do not match. */
+private val PATH = Regex("""(?<![\w/.~:@-])(?:~/|\.{1,2}/|/)?[\w@.-]+(?:/[\w@.-]+)+/?(?::\d+(?::\d+)?)?""")
+
+private fun looksLikePath(t: String): Boolean {
+    if ("://" in t || t.length < 2 || t.any { it.isWhitespace() }) return false
+    val body = t.replace(Regex(":\\d+(:\\d+)?$"), "")
+    if (!body.any { it.isLetter() }) return false
+    val rooted = body.startsWith("/") || body.startsWith("~/") || body.startsWith("./") || body.startsWith("../")
+    val ext = Regex("""\.[A-Za-z0-9]{1,8}$""").containsMatchIn(body.trimEnd('/'))
+    return rooted || ext || body.count { it == '/' } >= 2
+}
+
+private const val FILE_SCHEME = "meowtty-file:"
+
 @Composable
 private fun inline(text: String): AnnotatedString {
     val code = MaterialTheme.colorScheme.primary
@@ -602,10 +669,24 @@ private fun inline(text: String): AnnotatedString {
     return remember(text) {
         buildAnnotatedString {
             var at = 0
+            // Plain text: a path in it is a link to the file.
+            fun plain(from: Int, to: Int) {
+                var p = from
+                for (pm in PATH.findAll(text.substring(from, to))) {
+                    if (!looksLikePath(pm.value)) continue
+                    append(text, p, from + pm.range.first)
+                    withLink(LinkAnnotation.Url(FILE_SCHEME + pm.value, link)) { append(pm.value) }
+                    p = from + pm.range.last + 1
+                }
+                append(text, p, to)
+            }
             for (m in INLINE.findAll(text)) {
-                append(text, at, m.range.first)
+                plain(at, m.range.first)
                 val g = m.groupValues
                 when {
+                    g[1].isNotEmpty() && looksLikePath(g[1]) -> withLink(LinkAnnotation.Url(FILE_SCHEME + g[1], link)) {
+                        withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = 13.sp)) { append(g[1]) }
+                    }
                     g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = 13.sp)) { append(g[1]) }
                     g[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(g[2]) }
                     g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[4], link)) { append(g[3]) }
@@ -614,7 +695,7 @@ private fun inline(text: String): AnnotatedString {
                 }
                 at = m.range.last + 1
             }
-            append(text, at, text.length)
+            plain(at, text.length)
         }
     }
 }

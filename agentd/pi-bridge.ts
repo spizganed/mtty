@@ -22,6 +22,9 @@ export default function (pi: ExtensionAPI) {
   pi.on("message_update", async (event, c) => {
     ctx = c;
     const ame = (event as any)?.assistantMessageEvent;
+    if (ame?.type === "thinking_delta" && typeof ame.delta === "string" && ame.delta) {
+      send({ t: "delta", kind: "thinking", delta: ame.delta, context: c.getContextUsage(), model: c.model && { id: c.model.id, name: c.model.name }, thinking: pi.getThinkingLevel() });
+    }
     if (ame?.type === "text_delta" && typeof ame.delta === "string" && ame.delta) {
       send({ t: "delta", delta: ame.delta, context: c.getContextUsage(), model: c.model && { id: c.model.id, name: c.model.name }, thinking: pi.getThinkingLevel() });
     }

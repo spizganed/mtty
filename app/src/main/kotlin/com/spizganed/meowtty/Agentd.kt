@@ -57,6 +57,9 @@ sealed interface ChatItem {
     data class User(override val id: String, val text: String, val ts: Long? = null) : ChatItem
     data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null) : ChatItem
 
+    /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it. */
+    data class Thinking(override val id: String, val text: String, val ts: Long? = null) : ChatItem
+
     /** A turn that failed: the error text of the provider, for example a model that is no longer served. */
     data class Failure(override val id: String, val text: String, val ts: Long? = null) : ChatItem
 
@@ -166,6 +169,9 @@ sealed interface Event {
     data class Trashed(val name: String, val to: String) : Event
     data class Cloned(val name: String) : Event
 
+    /** A path that an agent named, resolved by agentd. */
+    data class Opened(val path: String, val dir: Boolean) : Event
+
     /** [kind] is "done" or "waiting". */
     data class Alert(val session: String, val kind: String, val title: String, val text: String) : Event
 }
@@ -177,6 +183,9 @@ sealed interface Event {
 class Agentd(private val url: String) {
     val connected = MutableStateFlow(false)
     val sessions = MutableStateFlow<List<Session>>(emptyList())
+
+    /** True after the first session list of this run: before it, an empty list means nothing. */
+    val sessionsKnown = MutableStateFlow(false)
     val projects = MutableStateFlow<List<Project>>(emptyList())
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
@@ -279,7 +288,9 @@ class Agentd(private val url: String) {
 
     private fun handle(m: JSONObject) {
         when (m.optString("t")) {
+            "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
             "sessions" -> {
+                sessionsKnown.value = true
                 val list = m.getJSONArray("list")
                 sessions.value = (0 until list.length()).map { session(list.getJSONObject(it)) }
                 val h = m.getJSONArray("harness")
@@ -331,7 +342,7 @@ class Agentd(private val url: String) {
             "dir" -> {
                 val list = m.getJSONArray("entries")
                 dir.value = DirListing(
-                    m.getString("path"), m.optString("parent").ifEmpty { null },
+                    m.getString("path"), m.text("parent"),
                     (0 until list.length()).map {
                         val o = list.getJSONObject(it)
                         FileEntry(o.getString("name"), o.getBoolean("dir"), o.getLong("size"))
@@ -434,9 +445,17 @@ class Agentd(private val url: String) {
             val speed = o.optDouble("speed", -1.0).takeIf { it >= 0 }
             val reply = ChatItem.Reply(id, o.getString("text"), ts, speed)
             // The final reply replaces the live bubble.
-            val base = if (id == "live") items else items.filterNot { it is ChatItem.Reply && it.id == "live" }
+            val base = if (id == "live") items else items.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
             val idx = base.indexOfLast { it is ChatItem.Reply && it.id == id }
             if (idx >= 0) base.toMutableList().apply { set(idx, reply) } else base + reply
+        }
+        "thinking" -> {
+            val id = o.getString("id")
+            val think = ChatItem.Thinking(id, o.getString("text"), o.optLong("ts").takeIf { it > 0 })
+            // The final thinking replaces the live one.
+            val base = if (id == "live-think") items else items.filterNot { it is ChatItem.Thinking && it.id == "live-think" }
+            val idx = base.indexOfLast { it is ChatItem.Thinking && it.id == id }
+            if (idx >= 0) base.toMutableList().apply { set(idx, think) } else base + think
         }
         "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
         "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 })

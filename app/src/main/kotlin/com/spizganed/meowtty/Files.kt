@@ -46,6 +46,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** "412 lines". A file that was cut at the size limit shows "412+ lines". */
+private fun lineCount(f: FileView): String {
+    val n = if (f.text.isEmpty()) 0 else f.text.count { it == '\n' } + if (f.text.endsWith("\n")) 0 else 1
+    return "$n${if (f.truncated) "+" else ""} ${if (n == 1) "line" else "lines"}"
+}
+
+/** The projects folder inside the Linux system. */
+private const val PROJECTS_ROOT = "projects"
+
 private fun sizeText(bytes: Long) = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
@@ -57,16 +66,28 @@ private fun sizeText(bytes: Long) = when {
  * It starts in the folder of the open session, or in the home folder.
  */
 @Composable
-fun FilesScreen(agentd: Agentd, start: String?, onBack: () -> Unit) {
+fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLink: Boolean = false, onBack: () -> Unit) {
     val listing by agentd.dir.collectAsState()
     val file by agentd.file.collectAsState()
     var viewing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { agentd.send("ls", "path" to (start ?: "")) }
+    // Two tabs: the projects folder, and the whole Linux system. The screen opens on the tab that holds the start folder.
+    var system by remember { mutableStateOf(start != null && !start.contains("/projects")) }
+    LaunchedEffect(Unit) {
+        val folder = start?.takeIf { it.isNotBlank() } ?: PROJECTS_ROOT
+        agentd.send("ls", "path" to folder)
+        if (openFile != null) {
+            agentd.file.value = null
+            viewing = true
+            agentd.send("cat", "path" to openFile)
+        }
+    }
 
     val open = file?.takeIf { viewing }
     val up = listing?.parent
     BackHandler {
         when {
+            // Opened from a path in a chat: Back returns to the chat at once.
+            fromLink -> onBack()
             viewing -> viewing = false
             up != null -> agentd.send("ls", "path" to up)
             else -> onBack()
@@ -74,10 +95,18 @@ fun FilesScreen(agentd: Agentd, start: String?, onBack: () -> Unit) {
     }
 
     if (open != null) {
-        ScreenFrame(open.path.substringAfterLast('/'), { viewing = false }) { FileViewer(open) }
+        // The top right corner shows the number of lines of a text file.
+        ScreenFrame(
+            open.path.substringAfterLast('/'), { viewing = false },
+            action = if (open.binary) null else ({ Text(lineCount(open), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }),
+        ) { FileViewer(open) }
         return
     }
     ScreenFrame("Files", onBack) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Projects", !system) { system = false; agentd.send("ls", "path" to PROJECTS_ROOT) }
+            Chip("System", system) { system = true; agentd.send("ls", "path" to "/") }
+        }
         val dir = listing ?: return@ScreenFrame
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp)
@@ -149,12 +178,22 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
                 val colors = syntaxColors()
                 val text = f.text + if (f.truncated) "\n\n[Cut at 256 KB of ${sizeText(f.size)}]" else ""
                 val styled = remember(text, f.path, colors) { highlight(text, f.path.substringAfterLast('.', "").lowercase(), colors) }
-                SelectionContainer(Modifier.weight(1f)) {
+                // The line numbers sit in their own column, so a copy of the code has none. Both scroll up and down together.
+                val lines = text.count { it == '\n' } + 1
+                Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
                     Text(
-                        styled,
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(16.dp),
-                        color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, softWrap = false,
+                        (1..lines).joinToString("\n"),
+                        Modifier.padding(start = 12.dp, end = 10.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                     )
+                    SelectionContainer {
+                        Text(
+                            styled,
+                            Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp),
+                            color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, softWrap = false,
+                        )
+                    }
                 }
             } else {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) { Markdown(f.text) }
