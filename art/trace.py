@@ -162,20 +162,29 @@ def svg_paths(name):
     return re.findall(r'<path fill="([^"]+)" transform="([^"]+)" d="([^"]+)"', text)
 
 
-def vector(name, paths, size_dp, viewport, scale, shift, fill=None):
-    """An Android vector drawable. The 1024 px picture goes to `scale` and `shift` in the viewport."""
+def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None):
+    """An Android vector drawable. The 1024 px picture goes to `scale` and `shift` in the viewport.
+
+    `crop` = (x, y, w, h) in picture px: the viewport shows only that part and `size_dp` is the height."""
+    if crop:
+        x0, y0, w, h = crop
+        vw, vh, sx, sy, wdp = w, h, -x0, -y0, size_dp * w / h
+    else:
+        vw = vh = viewport
+        sx = sy = shift
+        wdp = size_dp
     groups = []
     for color, transform, d in paths:
         t = [float(v) for v in re.findall(r"-?[\d.]+", transform)]  # translate(x,y) scale(sx,sy)
         groups.append(
-            f'  <group android:translateX="{shift}" android:translateY="{shift}" android:scaleX="{scale}" android:scaleY="{scale}">\n'
+            f'  <group android:translateX="{sx}" android:translateY="{sy}" android:scaleX="{scale}" android:scaleY="{scale}">\n'
             f'    <group android:translateX="{t[0]}" android:translateY="{t[1]}" android:scaleX="{t[2]}" android:scaleY="{t[3]}">\n'
             f'      <path android:fillColor="{fill or color}" android:pathData="{d}" />\n'
             f'    </group>\n  </group>')
     (RES / "drawable" / f"{name}.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by art/trace.py. Do not edit. -->\n'
         '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
-        f'    android:width="{size_dp}dp" android:height="{size_dp}dp" android:viewportWidth="{viewport}" android:viewportHeight="{viewport}">\n'
+        f'    android:width="{wdp:g}dp" android:height="{size_dp}dp" android:viewportWidth="{vw}" android:viewportHeight="{vh}">\n'
         + "\n".join(groups) + "\n</vector>\n")
 
 
@@ -191,6 +200,8 @@ def drawables():
     vector("ic_notify", mono, 24, 24, 24 / SIZE, 0, "#FFFFFFFF")
     vector("logo_head", head, 96, SIZE, 1, 0)
     vector("logo_cat", cat, 160, SIZE, 1, 0)
+    # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.
+    vector("logo_head_cut", mono, 28, SIZE, 1, 0, "#FF000000", crop=(170, 120, 684, 580))
     (RES / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by art/trace.py. Do not edit. -->\n<resources>\n'
         + "".join(f'  <color name="cat_{n}">#%02x%02x%02x</color>\n' % c for n, c in PALETTE.items())

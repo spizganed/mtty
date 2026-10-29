@@ -136,6 +136,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** OLED black, the cat's greys, and its orange as the one accent (art/trace.py PALETTE). */
@@ -190,6 +191,8 @@ class MainActivity : ComponentActivity() {
                 }
                 var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
                 val installed by app.userland.installed.collectAsState()
+                var splash by remember { mutableStateOf(true) }
+                LaunchedEffect(Unit) { delay(700); splash = false }
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     when {
                         host == "termux" && token.isEmpty() -> TokenScreen { t ->
@@ -233,6 +236,10 @@ class MainActivity : ComponentActivity() {
                                 host = "termux"
                             },
                         )
+                    }
+                    // The system splash icon is a small circle, so the app draws the big cat itself and fades it out.
+                    AnimatedVisibility(splash, exit = fadeOut(tween(Motion.SCREEN))) {
+                        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { LogoCat(290) }
                     }
                 }
             }
@@ -606,11 +613,18 @@ private fun TopBar(
         val brand = harness?.let(::brandOfHarness)
         val accent = MaterialTheme.colorScheme.primary
         if (harness == null) {
-            LogoSpot(28)
-            Spacer(Modifier.width(10.dp))
+            // One orange pill: the head cut out in black, then the name.
+            Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 12.sp)
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(start = 12.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(26.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(title, color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+                }
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }
         } else {
             // One pill: black with an orange outline, the icon of the agent in its own colour, then the project name.
