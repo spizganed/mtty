@@ -10,8 +10,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** The web page port of Syncthing in the Linux system. Not 8384: Syncthing in Termux uses it, and both can run during the move. */
-const val SYNC_PORT = 18384
+/** The web page port of Syncthing in the Linux system. Not 8384, which Termux uses. Each build has its own: both apps can run. */
+const val SYNC_PORT = BuildConfig.SYNC_PORT
+
+/** The Syncthing release the app installs. The same version runs in Termux and on the computers, so the database format fits. */
+private const val SYNC_VERSION = "2.1.7"
 
 /** A distro the app can install. [size] is the download in MB. */
 enum class Distro(val label: String, val line: String, val size: Int) {
@@ -407,15 +410,27 @@ class Userland(private val context: Context) {
 
     private var syncthing: Process? = null
 
-    fun syncthingInstalled() = installed.value?.let { File(root(it), "usr/bin/syncthing").exists() } == true
+    fun syncthingInstalled() = installed.value?.let { File(root(it), "usr/local/bin/syncthing").exists() } == true
 
-    /** Installs the syncthing package of the distro. [onLine] gets the last output line. Returns an error text, or null when done. */
+    /**
+     * Installs Syncthing from the official release (a static program, the same for every distro). The package of Debian is
+     * too old: Syncthing 2 changed the database and a 1.x program cannot read it. [onLine] gets the last output line.
+     * Returns an error text, or null when done.
+     */
     suspend fun installSyncthing(onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext "The Linux system is not installed."
-        val script = when (d) {
-            Distro.Arch -> "pacman -S --noconfirm --needed syncthing"
-            else -> "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -y install --no-install-recommends syncthing && apt-get clean"
-        }
+        val script = """
+            V=$SYNC_VERSION
+            B=https://github.com/syncthing/syncthing/releases/download/v${'$'}V
+            cd /tmp
+            echo "Downloading Syncthing ${'$'}V"
+            curl -fsSL -o st.tgz ${'$'}B/syncthing-linux-arm64-v${'$'}V.tar.gz
+            echo "Checking the download"
+            curl -fsSL ${'$'}B/sha256sum.txt.asc | grep " syncthing-linux-arm64-v${'$'}V.tar.gz" | sed 's/ .*/  st.tgz/' | sha256sum -c -
+            tar -xzf st.tgz --strip-components=1 syncthing-linux-arm64-v${'$'}V/syncthing
+            install -m 755 syncthing /usr/local/bin/syncthing
+            rm -f st.tgz syncthing
+        """.trimIndent()
         val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
         val tail = ArrayDeque<String>()
         p.inputStream.bufferedReader().forEachLine { line ->
@@ -435,7 +450,7 @@ class Userland(private val context: Context) {
         val run = "export STNOUPGRADE=1 STNORESTART=1 STNODEFAULTFOLDER=1; exec syncthing serve --no-browser --no-upgrade " +
             "--home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT"
         syncthing = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", run)))
-            .redirectErrorStream(true).redirectOutput(File(files, "syncthing.log")).start()
+            .redirectErrorStream(true).redirectOutput(File(root(d), "root/.config/meowtty/syncthing.log")).start()
     }
 
     fun stopSyncthing() {

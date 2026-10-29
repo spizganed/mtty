@@ -29,10 +29,12 @@ android {
             applicationIdSuffix = ".dev"
             resValue("string", "app_name", "MeowTTY Dev")
             buildConfigField("int", "AGENTD_PORT", "18766")
+            buildConfigField("int", "SYNC_PORT", "28384")
         }
         release {
             resValue("string", "app_name", "MeowTTY")
             buildConfigField("int", "AGENTD_PORT", "8765")
+            buildConfigField("int", "SYNC_PORT", "18384")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
