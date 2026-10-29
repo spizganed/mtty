@@ -1118,7 +1118,11 @@ async function accountLogout(id) {
   const p = acctProc[id];
   if (p) { acct[id].state = 'idle'; p.kill(); }
   Object.assign(acct[id], { state: 'idle', code: null, error: null });
-  await capture(h.cli, ['auth', 'logout', '--hostname', h.host], { input: 'y\n' });
+  const signedIn = async () => (await capture(h.cli, ['auth', 'status', '--hostname', h.host])).code === 0;
+  const out = await capture(h.cli, ['auth', 'logout', '--hostname', h.host], { input: 'y\n' });
+  // glab can keep a token that its logout did not remove: clear it in the config, then ask again.
+  if (await signedIn() && id === 'gitlab') await capture('glab', ['config', 'set', 'token', '', '--host', h.host]);
+  if (await signedIn()) acct[id].error = out.text.split('\n').pop() || 'Could not sign out';
   tellAccounts();
 }
 
