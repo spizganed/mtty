@@ -135,6 +135,13 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 Column {
                     Text("Make a token with the button below. Then paste it here. It stays in this Linux system.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
+                    if (a.id == "gitlab") {
+                        Text(
+                            "GitLab sets the token to expire in 30 days. Pick a later date in the form, or the sign-in stops working then.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     OutlinedButton({ uri.openUri(tokenPage(a.id)) }) { Text("Make a token on ${a.host}") }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
