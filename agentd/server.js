@@ -998,6 +998,129 @@ HARNESS.pi ??= piCommand();
 const LOCAL_DIR = join(HOME, '.local', 'share', 'meowtty');
 const localReady = model => ['lfm3/llama.cpp/build/bin/llama', 'pi/node_modules/@mariozechner/pi-coding-agent', `lfm3/${LOCAL_MODELS[model].file}`]
   .every(f => existsSync(join(LOCAL_DIR, f)));
+// Accounts for the git hosts: GitHub through gh, GitLab through glab. Both CLIs come with the userland packages.
+const GIT_HOSTS = {
+  github: { name: 'GitHub', host: 'github.com', cli: 'gh' },
+  gitlab: { name: 'GitLab', host: 'gitlab.com', cli: 'glab' },
+};
+const acct = { github: { state: 'idle' }, gitlab: { state: 'idle' } }; // state: idle, waiting (device code), working, installing
+const acctProc = {}; // the running login process of a host
+
+// Runs a command and collects its output, also when it fails. input goes to stdin.
+function capture(cmd, args, { input, env } = {}) {
+  return new Promise(resolve => {
+    const p = spawn(cmd, args, { env: { ...process.env, NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1', ...env } });
+    let text = '';
+    p.stdout.on('data', d => { text += d; });
+    p.stderr.on('data', d => { text += d; });
+    p.on('error', e => resolve({ code: 127, text: String(e.message) }));
+    p.on('close', code => resolve({ code, text: text.trim() }));
+    p.stdin.on('error', () => {});
+    p.stdin.end(input ?? '');
+  });
+}
+
+async function accountList() {
+  return Promise.all(Object.entries(GIT_HOSTS).map(async ([id, h]) => {
+    const installed = (await capture('sh', ['-c', `command -v ${h.cli}`])).code === 0;
+    let user = null;
+    if (installed) {
+      const r = await capture(h.cli, ['auth', 'status', '--hostname', h.host]);
+      if (r.code === 0) user = r.text.match(/Logged in to \S+ (?:account|as) (\S+)/)?.[1] || 'connected';
+    }
+    const { state, code, url, error } = acct[id];
+    return { id, name: h.name, host: h.host, installed, user, state: installed ? state : state === 'installing' ? state : 'idle', code: code || null, url: url || null, error: error || null };
+  }));
+}
+
+const tellAccounts = async () => { const list = await accountList(); for (const c of clients) c({ t: 'accounts', list }); };
+
+// After a login: git uses the CLI as its credential helper, and a new install gets a git identity.
+async function afterLogin(id) {
+  if (id === 'github') {
+    await capture('gh', ['auth', 'setup-git', '--hostname', 'github.com']);
+    const have = async key => (await capture('git', ['config', '--global', key])).text;
+    if (!(await have('user.name'))) {
+      const n = await capture('gh', ['api', 'user', '--jq', '.name // .login']);
+      if (n.code === 0 && n.text) await capture('git', ['config', '--global', 'user.name', n.text]);
+    }
+    if (!(await have('user.email'))) {
+      const e = await capture('gh', ['api', 'user', '--jq', '"\\(.id)+\\(.login)@users.noreply.github.com"']);
+      if (e.code === 0 && e.text) await capture('git', ['config', '--global', 'user.email', e.text]);
+    }
+  } else {
+    await capture('git', ['config', '--global', '--replace-all', 'credential.https://gitlab.com.helper', '!glab auth git-credential']);
+  }
+}
+
+// GitHub: the device flow. gh prints a one-time code; the user types it at github.com/login/device. The code reaches the app at once.
+function githubLogin() {
+  const st = acct.github;
+  if (st.state === 'waiting' || st.state === 'working') return;
+  Object.assign(st, { state: 'waiting', code: null, url: 'https://github.com/login/device', error: null });
+  const p = spawn('gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web', '--insecure-storage', '--scopes', 'repo,read:org,workflow,gist'],
+    { env: { ...process.env, BROWSER: 'true', NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1' } });
+  acctProc.github = p;
+  let text = '';
+  const read = d => {
+    text += d;
+    const code = text.match(/one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/i)?.[1];
+    if (code && st.code !== code) { st.code = code; tellAccounts(); }
+  };
+  p.stdout.on('data', read);
+  p.stderr.on('data', read);
+  p.stdin.on('error', () => {});
+  p.stdin.write('\n'); // "Press Enter to open github.com in your browser"
+  p.on('error', e => { Object.assign(st, { state: 'idle', code: null, error: e.message }); tellAccounts(); });
+  p.on('close', async code => {
+    if (acctProc.github === p) delete acctProc.github;
+    const wasCancelled = st.state === 'idle';
+    if (code === 0) { await afterLogin('github'); Object.assign(st, { state: 'idle', code: null, error: null }); }
+    else if (!wasCancelled) Object.assign(st, { state: 'idle', code: null, error: text.trim().split('\n').pop() || 'Sign-in failed' });
+    tellAccounts();
+  });
+  tellAccounts();
+}
+
+// A token login: both hosts. The token goes to the CLI on stdin, never on a command line.
+async function tokenLogin(id, token) {
+  const h = GIT_HOSTS[id];
+  if (!h) throw new Error(`unknown host: ${id}`);
+  if (typeof token !== 'string' || token.length < 8 || /\s/.test(token)) throw new Error('That is not a token');
+  const st = acct[id];
+  Object.assign(st, { state: 'working', code: null, error: null });
+  tellAccounts();
+  const args = id === 'github'
+    ? ['auth', 'login', '--hostname', h.host, '--git-protocol', 'https', '--with-token', '--insecure-storage']
+    : ['auth', 'login', '--hostname', h.host, '--stdin'];
+  const r = await capture(h.cli, args, { input: token + '\n' });
+  if (r.code === 0) { await afterLogin(id); Object.assign(st, { state: 'idle', error: null }); }
+  else Object.assign(st, { state: 'idle', error: r.text.split('\n').pop() || 'Sign-in failed' });
+  tellAccounts();
+}
+
+async function accountLogout(id) {
+  const h = GIT_HOSTS[id];
+  if (!h) throw new Error(`unknown host: ${id}`);
+  const p = acctProc[id];
+  if (p) { acct[id].state = 'idle'; p.kill(); }
+  Object.assign(acct[id], { state: 'idle', code: null, error: null });
+  await capture(h.cli, ['auth', 'logout', '--hostname', h.host], { input: 'y\n' });
+  tellAccounts();
+}
+
+// gh and glab come with the packages of a new userland. An older userland gets them from here.
+async function installGitCli() {
+  for (const st of Object.values(acct)) Object.assign(st, { state: 'installing', error: null });
+  tellAccounts();
+  const script = (await capture('sh', ['-c', 'command -v pacman'])).code === 0
+    ? 'pacman -S --noconfirm --needed github-cli glab'
+    : 'apt-get update && apt-get -y install --no-install-recommends gh glab';
+  const r = await capture('sh', ['-c', script]);
+  for (const st of Object.values(acct)) Object.assign(st, { state: 'idle', error: r.code === 0 ? null : (r.text.split('\n').pop() || 'Install failed') });
+  tellAccounts();
+}
+
 const readyModels = () => LOCAL_ENTRIES.filter(([id]) => localReady(id));
 const localInstalls = new Map(); // model -> { line } of a running install
 
@@ -1583,6 +1706,12 @@ function serve(key, checkLimits) {
       },
       'local-status': () => LOCAL_ENTRIES.forEach(([id]) => reply({ t: 'local', ...localStatus(id) })),
       'local-stats': async () => { for (const [id] of readyModels()) { const st = await localStats(id); localStatsCache.set(id, st); reply({ t: 'local-stats', ...st }); } },
+      accounts: async () => reply({ t: 'accounts', list: await accountList() }),
+      'account-login': m => { if (m.id !== 'github') throw new Error('Only GitHub has a browser code'); githubLogin(); },
+      'account-token': m => tokenLogin(m.id, m.token),
+      'account-logout': m => accountLogout(m.id),
+      'account-cancel': m => { acct[m.id].state = 'idle'; acctProc[m.id]?.kill(); Object.assign(acct[m.id], { code: null }); return tellAccounts(); },
+      'account-install': () => { installGitCli(); },
       'pi-status': () => reply(piStatus()),
       'pi-install': () => { installPi(); reply(piStatus()); },
       'pi-key': m => { savePiKey(m.provider, m.key); tellPi(); },

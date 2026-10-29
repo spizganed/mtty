@@ -101,6 +101,12 @@ data class LocalAi(val name: String, val size: String, val gpu: Boolean, val sta
 data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
 data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
 
+/** A git host account (GitHub or GitLab). [user] is the signed-in name, or null. [state]: idle, waiting (for the code at [url]), working, installing. */
+data class Account(
+    val id: String, val name: String, val host: String, val installed: Boolean, val user: String?,
+    val state: String, val code: String?, val url: String?, val error: String?,
+)
+
 /** One earlier chat that can be resumed. [modified] is epoch milliseconds. */
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
 
@@ -167,6 +173,7 @@ class Agentd(private val url: String) {
     val projects = MutableStateFlow<List<Project>>(emptyList())
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
+    val accounts = MutableStateFlow<List<Account>>(emptyList())
     val dir = MutableStateFlow<DirListing?>(null)
     val file = MutableStateFlow<FileView?>(null)
     val harness = MutableStateFlow(listOf("claude", "opencode", "opencodeGO", "local", "shell"))
@@ -285,6 +292,16 @@ class Agentd(private val url: String) {
                     val o = list.getJSONObject(it)
                     val git = o.optJSONObject("git")
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0)
+                }
+            }
+            "accounts" -> {
+                val list = m.getJSONArray("list")
+                accounts.value = (0 until list.length()).map {
+                    val o = list.getJSONObject(it)
+                    Account(
+                        o.getString("id"), o.getString("name"), o.getString("host"), o.getBoolean("installed"), o.text("user"),
+                        o.getString("state"), o.text("code"), o.text("url"), o.text("error"),
+                    )
                 }
             }
             "history" -> {

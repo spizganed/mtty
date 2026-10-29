@@ -536,6 +536,7 @@ private fun Main(
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Settings -> SettingsScreen(
+                agentd = agentd,
                 launch,
                 shells,
                 order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),

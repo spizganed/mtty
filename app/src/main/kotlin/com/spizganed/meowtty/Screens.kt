@@ -47,6 +47,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -118,11 +130,36 @@ private fun SuggestionSettings(launch: LaunchPrefs) {
     }
 }
 
+/** The pages of Settings. The first screen lists them; a row opens one. */
+private enum class SettingsPage(val title: String) {
+    Accounts("Accounts"), Windows("Terminal and windows"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"),
+}
+
+/** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
+@Composable
+private fun SettingsRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /**
- * Settings: new windows (permission mode, shell), the models of each harness, the Local AI models, and the connection.
+ * Settings: a list of pages (accounts, terminal and windows, models, Local AI, cloud providers, connection, guides, about).
+ * A tap opens the page; Back goes to the list.
  */
 @Composable
 fun SettingsScreen(
+    agentd: Agentd,
     launch: LaunchPrefs,
     shells: List<String>,
     models: Map<String, Models>,
@@ -144,100 +181,119 @@ fun SettingsScreen(
     onInApp: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    ScreenFrame("Settings", onBack) {
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    BackHandler(page != null) { page = null }
+    val accounts by agentd.accounts.collectAsState()
+    LaunchedEffect(Unit) { agentd.send("accounts") }
+    ScreenFrame(page?.title ?: "Settings", { if (page != null) page = null else onBack() }) {
         Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            SectionTitle("New windows")
-            PermissionSettings(launch)
-            Spacer(Modifier.height(16.dp))
-            ShellSettings(launch, shells)
-            Spacer(Modifier.height(16.dp))
-            SuggestionSettings(launch)
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onKeys) { Text("Keys row") }
-
-            var open by remember { mutableStateOf(emptySet<String>()) }
-            models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
-                // A long catalog (OpenCode lists 78 models) starts collapsed: the sections below it stay in reach.
-                val long = m.list.size > 8
-                val shown = !long || harness in open
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = long) { open = if (harness in open) open - harness else open + harness },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    brandOfHarness(harness)?.let { b ->
-                        BrandIcon(b, MaterialTheme.colorScheme.primary, 18.dp)
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Text(
-                        "Models · ${harnessLabel(harness)}", Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-                    )
-                    if (long) Icon(
-                        if (shown) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        if (shown) "Collapse the ${harnessLabel(harness)} models" else "Show the ${harnessLabel(harness)} models",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+            when (page) {
+                null -> {
+                    Spacer(Modifier.height(8.dp))
+                    val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
+                    SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
+                    SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
+                    SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
+                    SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
+                    SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "OpenRouter, OpenCode Go, DeepSeek, OpenAI and more") { page = SettingsPage.Providers }
+                    SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
+                    SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
+                    SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
                 }
-                if (!shown) {
-                    val on = m.list.count { it.id !in hidden[harness].orEmpty() }
-                    Text("$on of ${m.list.size} models in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                } else {
-                    if (m.info.isNotEmpty()) Text(m.info, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    m.list.groupBy { it.group }.forEach { (group, models) ->
-                        if (group.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            Text("$group · ${models.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
+                SettingsPage.Windows -> {
+                    Spacer(Modifier.height(8.dp))
+                    PermissionSettings(launch)
+                    Spacer(Modifier.height(16.dp))
+                    ShellSettings(launch, shells)
+                    Spacer(Modifier.height(16.dp))
+                    SuggestionSettings(launch)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onKeys) { Text("Keys row") }
+                }
+                SettingsPage.Models -> {
+                    var open by remember { mutableStateOf(emptySet<String>()) }
+                    models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
+                        // A long catalog (OpenCode lists 78 models) starts collapsed: the sections below it stay in reach.
+                        val long = m.list.size > 8
+                        val shown = !long || harness in open
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = long) { open = if (harness in open) open - harness else open + harness },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            brandOfHarness(harness)?.let { b ->
+                                BrandIcon(b, MaterialTheme.colorScheme.primary, 18.dp)
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(
+                                "Models · ${harnessLabel(harness)}", Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (long) Icon(
+                                if (shown) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                if (shown) "Collapse the ${harnessLabel(harness)} models" else "Show the ${harnessLabel(harness)} models",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
                         }
-                        models.forEach { model ->
-                            val dim = if (model.usable) 1f else 0.5f
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
-                                brandOfModel(model.id + " " + model.name).let { b ->
-                                    if (b != null) BrandIcon(b, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(16.dp))
-                                    Spacer(Modifier.width(8.dp))
+                        if (!shown) {
+                            val on = m.list.count { it.id !in hidden[harness].orEmpty() }
+                            Text("$on of ${m.list.size} models in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        } else {
+                            if (m.info.isNotEmpty()) Text(m.info, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            m.list.groupBy { it.group }.forEach { (group, models) ->
+                                if (group.isNotEmpty()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("$group · ${models.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                 }
-                                Column(Modifier.weight(1f).alpha(dim)) {
-                                    Text(model.name, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(
-                                        listOf(model.id, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
-                                    )
+                                models.forEach { model ->
+                                    val dim = if (model.usable) 1f else 0.5f
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
+                                        brandOfModel(model.id + " " + model.name).let { b ->
+                                            if (b != null) BrandIcon(b, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(16.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Column(Modifier.weight(1f).alpha(dim)) {
+                                            Text(model.name, color = MaterialTheme.colorScheme.onSurface)
+                                            Text(
+                                                listOf(model.id, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+
+                }
+                SettingsPage.Local -> LocalAiSettings(local, onLocalInstall, localStats, onPollLocalStats)
+                SettingsPage.Providers -> {
+                    SectionTitle("OpenRouter")
+                    OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
+
+                    SectionTitle("Pi providers")
+                    PiProvidersSettings(pi, onPiInstall, onPiKey)
+                }
+                SettingsPage.Connection -> {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (inApp) "agentd runs in the app's Linux system. Developers can use agentd in Termux instead."
+                        else "The app talks to agentd with a token. Forget it to connect to an agentd with a new token.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onForget) { Text(if (inApp) "Use agentd in Termux" else "Forget token", color = MaterialTheme.colorScheme.error) }
+                    onInApp?.let { OutlinedButton(it) { Text("Use the app's Linux system") } }
+
                 }
             }
-
-            SectionTitle("Local AI")
-            LocalAiSettings(local, onLocalInstall, localStats, onPollLocalStats)
-
-            SectionTitle("OpenRouter")
-            OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
-
-            SectionTitle("Pi providers")
-            PiProvidersSettings(pi, onPiInstall, onPiKey)
-
-            SectionTitle("Connection")
-            Text(
-                if (inApp) "agentd runs in the app's Linux system. Developers can use agentd in Termux instead."
-                else "The app talks to agentd with a token. Forget it to connect to an agentd with a new token.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onForget) { Text(if (inApp) "Use agentd in Termux" else "Forget token", color = MaterialTheme.colorScheme.error) }
-            onInApp?.let { OutlinedButton(it) { Text("Use the app's Linux system") } }
-
-            SectionTitle("MeowTTY")
-            OutlinedButton(onGuides) { Text("Guides: ADB, Tailscale, SSH") }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onAbout) { Text("Version, support and license") }
         }
     }
 }

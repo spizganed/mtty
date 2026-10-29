@@ -48,7 +48,7 @@ class Userland(private val context: Context) {
             "Download ${d.label}" to { i -> downloadAndUnpack(d, i) },
             "Unpack" to { i -> unpack(d, i); tarball(d).delete() },
             "Set up the package manager" to { i -> shell(i, d, setupScript(d)) },
-            "Install bash, tmux, node, git and curl" to { i -> shell(i, d, packagesScript(d)) },
+            "Install bash, tmux, node, git, curl, gh and glab" to { i -> shell(i, d, packagesScript(d)) },
             "Install Claude Code" to { i -> shell(i, d, "curl -fsSL https://claude.ai/install.sh | bash") },
         )
         steps.value = work.mapIndexed { i, (name, _) -> Step(name, if (mark(d, i).exists()) Step.State.Done else Step.State.Waiting) }
@@ -322,12 +322,12 @@ class Userland(private val context: Context) {
     }
 
     private fun packagesScript(d: Distro) = when (d) {
-        Distro.Arch -> "pacman -Syu --noconfirm --needed bash tmux nodejs git curl ca-certificates"
+        Distro.Arch -> "pacman -Syu --noconfirm --needed bash tmux nodejs git curl ca-certificates github-cli glab"
         // Debian and Ubuntu: skip docs, man pages, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
         // /bin/sh is dash in both: scripts start 3 times faster than with bash.
         else -> """
             printf 'path-exclude /usr/share/doc/*\npath-exclude /usr/share/man/*\npath-exclude /usr/share/info/*\npath-exclude /usr/share/locale/*\npath-include /usr/share/locale/en*\npath-include /usr/share/locale/locale.alias\n' > /etc/dpkg/dpkg.cfg.d/01_nodoc
-            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates procps
+            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates procps gh glab
             rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
             find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name locale.alias -exec rm -rf {} +
             apt-get clean
