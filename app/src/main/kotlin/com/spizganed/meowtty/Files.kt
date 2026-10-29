@@ -1,5 +1,24 @@
 package com.spizganed.meowtty
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.HapticFeedbackConstants
@@ -84,6 +103,44 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
 
     val open = file?.takeIf { viewing }
     val up = listing?.parent
+
+    // Import, export, delete and new file work on the files of the Linux system in the app's storage.
+    val context = LocalContext.current
+    val userland = remember { (context.applicationContext as App).userland }
+    val distro = userland.installed.collectAsState().value
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var newFile by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<FileEntry?>(null) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf<FileEntry?>(null) }
+    var incoming by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    fun hostOf(path: String) = FilesOps.host(userland.root(distro!!), path)
+    fun refresh() = listing?.let { agentd.send("ls", "path" to it.path) }
+    fun work(label: String, job: () -> Unit) {
+        busy = true; message = label
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { job() }
+                message = null
+            } catch (e: Exception) {
+                message = e.message ?: e.toString()
+            } finally {
+                busy = false
+                refresh()
+            }
+        }
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { incoming = it }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val e = exporting ?: return@rememberLauncherForActivityResult
+        val dir = listing ?: return@rememberLauncherForActivityResult
+        if (uri != null) work("Exporting ${e.name}…") {
+            context.contentResolver.openOutputStream(uri)!!.use { FilesOps.export(hostOf(dir.path.trimEnd('/') + "/" + e.name), it) }
+        }
+        exporting = null
+    }
     BackHandler {
         when {
             // Opened from a path in a chat: Back returns to the chat at once.
@@ -108,6 +165,13 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
             Chip("System", system) { system = true; agentd.send("ls", "path" to "/") }
         }
         val dir = listing ?: return@ScreenFrame
+        if (distro != null) FileDialogs(dir, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work)
+        if (distro != null) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton({ newFile = true }, enabled = !busy) { Text("New file") }
+            OutlinedButton({ importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Import") }
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        }
+        message?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(16.dp)).clickable(enabled = up != null) { up?.let { agentd.send("ls", "path" to it) } },
@@ -148,9 +212,94 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (!e.dir) Text(sizeText(e.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    if (distro != null) androidx.compose.foundation.layout.Box {
+                        IconButton({ menuFor = e.name }) { Icon(Icons.Rounded.MoreVert, "Actions for ${e.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        DropdownMenu(menuFor == e.name, { menuFor = null }) {
+                            DropdownMenuItem(
+                                { Text(if (e.dir) "Export as .tar" else "Export") },
+                                { menuFor = null; exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) },
+                            )
+                            DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menuFor = null; deleting = e })
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** The dialogs of the Files screen: new file, delete, and what to do with the files picked for import. */
+@Composable
+private fun FileDialogs(
+    dir: DirListing, host: (String) -> File, context: android.content.Context,
+    newFile: Boolean, onNewFile: (Boolean) -> Unit,
+    deleting: FileEntry?, onDeleting: (FileEntry?) -> Unit,
+    incoming: List<Uri>, onIncoming: (List<Uri>) -> Unit,
+    work: (String, () -> Unit) -> Unit,
+) {
+    val folder = host(dir.path)
+    if (newFile) {
+        var name by remember { mutableStateOf("") }
+        var text by remember { mutableStateOf("") }
+        val clash = name.isNotBlank() && File(folder, name).exists()
+        val valid = name.isNotBlank() && '/' !in name && name != "." && name != ".." && !clash
+        AlertDialog(
+            onDismissRequest = { onNewFile(false) },
+            title = { Text("New file") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name (notes.md, Main.kt)") },
+                        singleLine = true, isError = clash, supportingText = if (clash) ({ Text("A file with this name exists.") }) else null,
+                    )
+                    OutlinedTextField(
+                        text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = 8.dp),
+                        label = { Text("Text") }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                    )
+                }
+            },
+            confirmButton = { TextButton({ onNewFile(false); work("Saving $name…") { File(folder, name).writeText(text) } }, enabled = valid) { Text("Save") } },
+            dismissButton = { TextButton({ onNewFile(false) }) { Text("Cancel") } },
+        )
+    }
+    deleting?.let { e ->
+        AlertDialog(
+            onDismissRequest = { onDeleting(null) },
+            title = { Text("Delete ${e.name}?") },
+            text = { Text(if (e.dir) "The folder and everything in it is deleted. This cannot be undone." else "The file is deleted. This cannot be undone.") },
+            confirmButton = {
+                TextButton({ onDeleting(null); work("Deleting ${e.name}…") { FilesOps.delete(File(folder, e.name)) } }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ onDeleting(null) }) { Text("Cancel") } },
+        )
+    }
+    if (incoming.isNotEmpty()) {
+        val names = incoming.map { FilesOps.displayName(context, it) }
+        val clashes = names.filter { File(folder, it).exists() }
+        val tar = incoming.size == 1 && FilesOps.isTar(names[0])
+        fun copyAll() = work("Importing…") { incoming.forEachIndexed { i, u -> FilesOps.copyIn(context, u, File(folder, names[i])) } }
+        AlertDialog(
+            onDismissRequest = { onIncoming(emptyList()) },
+            title = { Text(if (tar) names[0] else "Import ${names.size} ${if (names.size == 1) "file" else "files"}?") },
+            text = {
+                Text(buildString {
+                    if (tar) append("Unpack the archive into this folder, or copy it as a file.\n")
+                    if (clashes.isNotEmpty()) append("Files with the same name are replaced: ${clashes.take(3).joinToString(", ")}${if (clashes.size > 3) " and ${clashes.size - 3} more" else ""}.")
+                    else if (!tar) append("The files go into ${dir.path.replace(Regex("^/root"), "~")}.")
+                })
+            },
+            confirmButton = {
+                if (tar) TextButton({ onIncoming(emptyList()); work("Unpacking ${names[0]}…") { FilesOps.unpack(context, incoming[0], names[0], folder) } }) { Text("Unpack") }
+                else TextButton({ onIncoming(emptyList()); copyAll() }) { Text("Import") }
+            },
+            dismissButton = {
+                Row {
+                    if (tar) TextButton({ onIncoming(emptyList()); copyAll() }) { Text("Copy as file") }
+                    TextButton({ onIncoming(emptyList()) }) { Text("Cancel") }
+                }
+            },
+        )
     }
 }
 
