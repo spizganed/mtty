@@ -68,7 +68,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -293,6 +297,20 @@ private fun StartingUp() {
     }
 }
 
+/** Scrolls the card into view once it has opened: its text must not run below the screen. A card taller than the screen shows its top. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.revealOnOpen(open: Boolean): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(open) {
+        if (open) {
+            delay(Motion.SMALL + 40L) // the card has grown by then
+            requester.bringIntoView()
+        }
+    }
+    return bringIntoViewRequester(requester)
+}
+
 /**
  * The thinking of the model, folded like a tool card. While it streams the card shows the waving dots, and the open card
  * shows the new characters fading in like a reply does.
@@ -302,7 +320,7 @@ private fun ThinkingCard(text: String, live: Boolean) {
     var open by rememberSaveable(live) { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold-think")
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -419,7 +437,7 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
     var open by rememberSaveable(tool.id) { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold")
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface),
     ) {
         Row(
