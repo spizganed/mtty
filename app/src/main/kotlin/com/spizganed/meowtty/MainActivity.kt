@@ -73,12 +73,14 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -105,6 +107,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
@@ -142,6 +145,14 @@ internal object Motion {
     const val PRESS = 100
     const val SMALL = 180
     const val SCREEN = 250
+    const val FADE_IN = 220 // a new character of a streaming reply
+    const val WAVE = 1000 // one cycle of the typing dots
+    /** True when the system animations are off. The typing dots stand still and the text does not fade. */
+    @Composable
+    fun reduced(): Boolean {
+        val r = androidx.compose.ui.platform.LocalContext.current.contentResolver
+        return android.provider.Settings.Global.getFloat(r, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
     fun <T> settle() = spring<T>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
 }
 
@@ -337,8 +348,9 @@ private fun Main(
     val attachments = remember { mutableStateListOf<String>() }
 
     // First connect: open the first session, or ask for a new one.
+    LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
     LaunchedEffect(sessions, connected) {
-        if (connected && wanted == null && sessions.isNotEmpty()) agentd.attach(sessions.first().name)
+        if (connected && wanted == null && sessions.isNotEmpty()) agentd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
     // Show the wanted session. A reconnect attaches it again.
     LaunchedEffect(wanted, connected) {
@@ -376,7 +388,10 @@ private fun Main(
             }, onNew = {
                 screen = Screen.NewSession
                 scope.launch { drawer.close() }
-            }, onKill = { agentd.send("kill", "session" to it) }, onFiles = {
+            }, onKill = { agentd.send("kill", "session" to it) }, onHistory = {
+                screen = Screen.History
+                scope.launch { drawer.close() }
+            }, onFiles = {
                 screen = Screen.Files
                 scope.launch { drawer.close() }
             }, onSettings = {
@@ -391,8 +406,8 @@ private fun Main(
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
             TopBar(
-                title = current?.title?.ifBlank { null } ?: wanted ?: "MeowTTY",
-                folder = current?.path,
+                title = current?.path?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: "MeowTTY",
+                harness = current?.window,
                 busy = current?.busy == true,
                 connected = connected,
                 terminal = terminal,
@@ -402,6 +417,7 @@ private fun Main(
                 onCopy = { agentd.send("capture") },
                 onView = { terminalWanted = !terminalWanted },
                 onUsage = { usageOpen = true },
+                onShell = { agentd.send("window", "harness" to "shell") },
             )
             AnimatedVisibility(usage?.context != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                 usage?.context?.let { ContextBar(it) { usageOpen = true } }
@@ -423,7 +439,7 @@ private fun Main(
                     )
                     androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
                         Box(Modifier.fillMaxSize().background(Color.Black)) {
-                            ChatView(agentd, chat, current?.busy == true, current?.path)
+                            ChatView(agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value, current?.ready == true)
                         }
                     }
                 }
@@ -450,14 +466,17 @@ private fun Main(
                 onDraft = { draft = it },
                 commands = commands,
                 attachments = attachments,
-                busy = current?.busy == true,
-                enabled = connected && wanted != null,
+                busy = current?.busy == true || current?.ready != true,
+                enabled = connected && wanted != null && (current?.ready == true),
                 onUpload = { name, bytes ->
                     agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
                 },
                 onSend = {
                     val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
-                    if (text.isNotBlank()) agentd.send("send", "text" to text)
+                    if (text.isNotBlank()) {
+                        agentd.echo(text)
+                        agentd.send("send", "text" to text)
+                    }
                     draft = ""
                     attachments.clear()
                 },
@@ -467,7 +486,7 @@ private fun Main(
     }
 
     capture?.let { text -> CopySheet(text) { capture = null } }
-    usage?.let { u -> if (usageOpen) UsageSheet(u) { usageOpen = false } }
+    usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
     run {
         if (modelOpen) ModelSheet(
             current?.window,
@@ -535,6 +554,7 @@ private fun Main(
                 onBack = { screen = Screen.Main },
             )
             Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
+            Screen.History -> HistoryScreen(agentd, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
             Screen.Files -> FilesScreen(agentd, current?.path, onBack = { screen = Screen.Main })
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
                 // The Go plan models need the Go key before the first session: all of opencodeGO, and the Go plan models of opencode.
@@ -558,7 +578,7 @@ private val HOME = Regex("^/data/data/[^/]+/files/home")
 @Composable
 private fun TopBar(
     title: String,
-    folder: String?,
+    harness: String?,
     busy: Boolean,
     connected: Boolean,
     terminal: Boolean,
@@ -568,14 +588,18 @@ private fun TopBar(
     onCopy: () -> Unit,
     onView: () -> Unit,
     onUsage: () -> Unit,
+    onShell: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
-        LogoSpot(28)
+        val brand = harness?.let(::brandOfHarness)
+        if (hasBrandIcon(brand)) Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
+        } else LogoSpot(28)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 15.sp)
-            val sub = if (!connected) "Not connected" else folder?.replace(HOME, "~") ?: ""
+            val sub = if (!connected) "Not connected" else harness?.let(::harnessLabel) ?: ""
             if (sub.isNotEmpty()) Text(
                 sub,
                 color = if (connected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
@@ -597,7 +621,8 @@ private fun TopBar(
                 }
             }
         }
-        if (usage?.fiveHour != null) UsageRing(usage, onUsage)
+        IconButton(onShell, enabled = connected) { Icon(Icons.Rounded.Add, "Open a shell", tint = MaterialTheme.colorScheme.onSurface) }
+        if (usage?.fiveHour != null || usage?.context != null) UsageRing(usage, onUsage)
     }
 }
 
@@ -715,7 +740,7 @@ private fun Composer(
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@rememberLauncherForActivityResult
         onUpload(name, bytes)
     }
-    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(8.dp).alpha(if (enabled) 1f else 0.4f)) {
         AnimatedVisibility(draft.startsWith("/") && ' ' !in draft) {
             SlashHints(draft, commands, onDraft)
         }
@@ -800,6 +825,7 @@ private fun SessionDrawer(
     onPick: (String) -> Unit,
     onNew: () -> Unit,
     onKill: (String) -> Unit,
+    onHistory: () -> Unit,
     onFiles: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -824,7 +850,16 @@ private fun SessionDrawer(
                         Text(s.path.replace(HOME, "~"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
                     }
                     BusyDot(s.busy)
-                    IconButton({ onKill(s.name) }) { Icon(Icons.Rounded.Close, "Close ${s.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    // A first tap asks, a second tap within 3 s closes: a slip of the finger cannot end a session.
+                    var sure by remember(s.name) { mutableStateOf(false) }
+                    LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(3000); sure = false } }
+                    val tint by androidx.compose.animation.animateColorAsState(
+                        if (sure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, tween(Motion.SMALL), label = "close",
+                    )
+                    if (sure) Text("Close?", color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    IconButton({ if (sure) onKill(s.name) else sure = true }) {
+                        Icon(Icons.Rounded.Close, if (sure) "Tap again to close ${s.name}" else "Close ${s.name}", tint = tint)
+                    }
                 }
             }
             // New session is the last card of the list: a place for the next session.
@@ -839,6 +874,15 @@ private fun SessionDrawer(
                     Icon(Icons.Rounded.Add, "New session", tint = MaterialTheme.colorScheme.primary)
                 }
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onHistory).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(16.dp))
+            Text("History", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))

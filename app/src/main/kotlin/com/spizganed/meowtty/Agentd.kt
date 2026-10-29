@@ -24,6 +24,7 @@ data class Session(
     val window: String,
     val title: String,
     val busy: Boolean,
+    val ready: Boolean = true,
     val mode: String?,
     val prompt: Prompt?,
     val login: Login?,
@@ -53,14 +54,14 @@ data class Repo(val name: String, val private: Boolean, val description: String)
 sealed interface ChatItem {
     val id: String
 
-    data class User(override val id: String, val text: String) : ChatItem
-    data class Reply(override val id: String, val text: String) : ChatItem
+    data class User(override val id: String, val text: String, val ts: Long? = null) : ChatItem
+    data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null) : ChatItem
 
     /** A turn that failed: the error text of the provider, for example a model that is no longer served. */
-    data class Failure(override val id: String, val text: String) : ChatItem
+    data class Failure(override val id: String, val text: String, val ts: Long? = null) : ChatItem
 
     /** An image the user sent. [src] is an image source for [Agentd.image]. */
-    data class Image(override val id: String, val src: String) : ChatItem
+    data class Image(override val id: String, val src: String, val ts: Long? = null) : ChatItem
 
     /** [result] is null while the tool runs. [input] holds the tool arguments as text. */
     data class Tool(
@@ -70,6 +71,7 @@ sealed interface ChatItem {
         val result: String? = null,
         val error: Boolean = false,
         val images: List<String> = emptyList(),
+        val ts: Long? = null,
     ) : ChatItem
 }
 
@@ -98,6 +100,12 @@ data class LocalAi(val name: String, val size: String, val gpu: Boolean, val sta
 /** The pi harness for cloud providers: [installed], a running install ([installing], [line]) and the provider keys. */
 data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
 data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
+
+/** One earlier chat that can be resumed. [modified] is epoch milliseconds. */
+data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
+
+/** The id prefix of a message shown at send time, before the transcript has it. */
+private const val PENDING = "pending-"
 
 /** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
 data class LocalStats(val running: Boolean, val promptTps: Double = 0.0, val genTps: Double = 0.0, val busy: Boolean = false, val rssMb: Int = 0)
@@ -129,10 +137,10 @@ fun harnessLabel(id: String) = when (id) {
 /** One line under the harness chips: what the harness is and what it needs. */
 fun harnessHint(id: String) = when (id) {
     "claude" -> "Anthropic's coding agent. Claude models need your Anthropic sign-in. OpenCode Go models need an OpenCode Go key. Free OpenRouter models need an OpenRouter key (Settings)."
-    "opencode" -> "OpenCode with its own terminal screen. Free models need no account. Installs on the first start. No chat view yet."
+    "opencode" -> "OpenCode with its own terminal screen (the mini view). Free models need no account. Installs on the first start. No chat view yet."
     "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
     "pi" -> "The pi agent. Use a cloud provider with a key (OpenCode Go, DeepSeek, OpenRouter and more) or a small model on this phone. Set them in Settings."
-    "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings."
+    "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings. Small models may not install packages or run multi-step tasks: use a cloud model for that."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""
 }
@@ -158,6 +166,7 @@ class Agentd(private val url: String) {
     val sessions = MutableStateFlow<List<Session>>(emptyList())
     val projects = MutableStateFlow<List<Project>>(emptyList())
     val repos = MutableStateFlow<List<Repo>?>(null)
+    val history = MutableStateFlow<List<HistoryEntry>?>(null)
     val dir = MutableStateFlow<DirListing?>(null)
     val file = MutableStateFlow<FileView?>(null)
     val harness = MutableStateFlow(listOf("claude", "opencode", "opencodeGO", "local", "shell"))
@@ -278,6 +287,13 @@ class Agentd(private val url: String) {
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0)
                 }
             }
+            "history" -> {
+                val list = m.getJSONArray("list")
+                history.value = (0 until list.length()).map {
+                    val o = list.getJSONObject(it)
+                    HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"))
+                }
+            }
             "dir" -> {
                 val list = m.getJSONArray("entries")
                 dir.value = DirListing(
@@ -359,7 +375,9 @@ class Agentd(private val url: String) {
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
-            "capture" -> events.tryEmit(Event.Captured(m.getString("text")))
+            "capture" -> {
+                events.tryEmit(Event.Captured(m.getString("text")))
+            }
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
         }
@@ -372,14 +390,29 @@ class Agentd(private val url: String) {
 
     /** Adds one item. A tool result goes into its tool card. */
     private fun merge(items: List<ChatItem>, o: JSONObject): List<ChatItem> = when (o.getString("kind")) {
-        "user" -> items + ChatItem.User(o.getString("id"), o.getString("text"))
-        "text" -> items + ChatItem.Reply(o.getString("id"), o.getString("text"))
-        "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"))
-        "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"))
+        "user" -> {
+            val user = ChatItem.User(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
+            // The transcript line replaces the bubble shown at send time: the one with the same text, else the oldest.
+            val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) }
+            val sent = pending.firstOrNull { (it as ChatItem.User).text.trim() == user.text.trim() } ?: pending.firstOrNull()
+            if (sent != null) items.map { if (it === sent) user else it } else items + user
+        }
+        "text" -> {
+            val id = o.getString("id")
+            val ts = o.optLong("ts").takeIf { it > 0 }
+            val speed = o.optDouble("speed", -1.0).takeIf { it >= 0 }
+            val reply = ChatItem.Reply(id, o.getString("text"), ts, speed)
+            // The final reply replaces the live bubble.
+            val base = if (id == "live") items else items.filterNot { it is ChatItem.Reply && it.id == "live" }
+            val idx = base.indexOfLast { it is ChatItem.Reply && it.id == id }
+            if (idx >= 0) base.toMutableList().apply { set(idx, reply) } else base + reply
+        }
+        "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
+        "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 })
         "tool" -> {
             val input = o.optJSONObject("input")
             val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
-            items + ChatItem.Tool(o.getString("id"), o.getString("name"), fields ?: emptyMap())
+            items + ChatItem.Tool(o.getString("id"), o.getString("name"), fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 })
         }
         "result" -> {
             val tool = o.getString("tool")
@@ -399,6 +432,7 @@ class Agentd(private val url: String) {
 
     private fun session(o: JSONObject) = Session(
         o.getString("name"), o.getString("path"), o.getString("window"), o.getString("title"), o.getBoolean("busy"),
+        o.optBoolean("ready", true),
         o.text("mode"),
         o.optJSONObject("prompt")?.let { p ->
             val list = p.getJSONArray("options")
@@ -413,6 +447,13 @@ class Agentd(private val url: String) {
     fun attach(name: String) {
         wanted.value = name
     }
+
+    /** Shows a message you sent at once. The transcript line replaces it when the agent writes it. */
+    fun echo(text: String) {
+        chat.value = chat.value + ChatItem.User("$PENDING${pendingSeq++}", text, System.currentTimeMillis())
+    }
+
+    private var pendingSeq = 0
 
     fun send(type: String, vararg fields: Pair<String, Any?>) {
         val o = JSONObject().put("t", type)

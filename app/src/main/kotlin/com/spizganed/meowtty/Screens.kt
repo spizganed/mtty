@@ -1,6 +1,14 @@
 package com.spizganed.meowtty
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,7 +69,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
-enum class Screen { Main, Settings, NewSession, About, Files }
+enum class Screen { Main, Settings, NewSession, About, Files, History }
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit) {
@@ -484,29 +492,50 @@ fun NewSessionScreen(
                 }.distinctBy { it.second.id }
                 if (picks.isNotEmpty()) {
                     SectionTitle("Model")
-                    // A long list (pi lists every OpenRouter model) gets a search box. The picked model stays in the list.
-                    if (picks.size > 10) {
-                        OutlinedTextField(
-                            query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
-                            trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
-                    if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
-                    bySource.entries.forEachIndexed { i, (label, rows) ->
-                        if (bySource.size > 1) Row(Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val brand = rows.firstOrNull()?.first?.let { brandOfHarness(it) }
-                            if (hasBrandIcon(brand)) {
-                                BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    var open by remember { mutableStateOf(false) }
+                    val picked = picks.firstOrNull { it.second.id == model }?.second
+                    // The picked model is one row. A tap opens the list of all models.
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+                            .clickable { open = !open }.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val pickedBrand = picked?.let { brandOfModel(it.id + " " + it.name) }
+                        if (hasBrandIcon(pickedBrand)) {
+                            BrandIcon(pickedBrand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
+                            Spacer(Modifier.width(12.dp))
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (i == 0) Chip("Default", model == null) { model = null }
-                            rows.forEach { (_, m) -> Chip(m.name, m.id == model, brandOfModel(m.id + " " + m.name)) { model = m.id } }
+                        Text(picked?.name ?: "Default", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "model-arrow")
+                        Icon(Icons.Rounded.KeyboardArrowDown, if (open) "Hide the models" else "Show the models", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
+                        Column(Modifier.padding(top = 8.dp)) {
+                            // A long list (pi lists every OpenRouter model) gets a search box. The picked model stays in the list.
+                            if (picks.size > 10) {
+                                OutlinedTextField(
+                                    query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
+                                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
+                            if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                                ModelRow("Default", null, model == null) { model = null; open = false }
+                                val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
+                                bySource.entries.forEach { (label, rows) ->
+                                    if (bySource.size > 1) Row(Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        val brand = rows.firstOrNull()?.first?.let { brandOfHarness(it) }
+                                        if (hasBrandIcon(brand)) {
+                                            BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
+                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                    }
+                                    rows.forEach { (_, m) -> ModelRow(m.name, brandOfModel(m.id + " " + m.name), m.id == model) { model = m.id; open = false } }
+                                }
+                            }
                         }
                     }
                     // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants.
@@ -551,6 +580,22 @@ fun NewSessionScreen(
             },
             dismissButton = { TextButton({ trash = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** One model in the open list. The brand slot stays empty when the maker has no mark, so the names line up. */
+@Composable
+private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
     }
 }
 

@@ -14,6 +14,16 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import android.os.SystemClock
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +114,9 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -140,20 +153,20 @@ private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
 
 /** The conversation as native UI. The newest item stays in view while the user is at the end. */
 @Composable
-fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?) {
-    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd) }
+fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
+    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd, localStats, ready) }
 }
 
 @Composable
-private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?) {
+private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
     val sources = remember(items) { imageSources(items) }
     var viewing by remember { mutableStateOf<String?>(null) }
-    CompositionLocalProvider(LocalOpenImage provides { viewing = it }) { ChatList(items, busy, cwd) }
+    CompositionLocalProvider(LocalOpenImage provides { viewing = it }) { ChatList(items, busy, cwd, localStats, ready) }
     viewing?.let { src -> ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null } }
 }
 
 @Composable
-private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?) {
+private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
     val list = rememberLazyListState()
     var seen by remember { mutableIntStateOf(0) }
     LaunchedEffect(items.size) {
@@ -164,40 +177,113 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?) {
         seen = items.size
     }
     if (items.isEmpty()) {
+        if (!ready) { StartingUp(); return }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             LogoCat(140)
             Spacer(Modifier.height(16.dp))
             Text("No messages yet. Write one below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (busy) {
+                Spacer(Modifier.height(16.dp))
+                TypingDots()
+            }
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         items(items, key = { it.id }) { item ->
             when (item) {
-                is ChatItem.User -> UserBubble(item.text)
-                is ChatItem.Reply -> Reply(item.text)
+                is ChatItem.User -> UserBubble(item.text, item.ts)
+                is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live", typing = busy && item === items.last())
                 is ChatItem.Image -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
                     ChatImage(item.src, "Image you sent")
                 }
                 is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
-                is ChatItem.Failure -> FailureCard(item.text)
+                is ChatItem.Failure -> FailureCard(item.text, item.ts)
             }
         }
         item(key = "working") {
-            AnimatedVisibility(busy, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+            // A reply at the end shows its own dots, so the row only shows when the newest item is not a reply.
+            AnimatedVisibility(busy && items.lastOrNull() !is ChatItem.Reply) {
                 Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Working…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    TypingDots()
+                    val speed = localStats.values.firstOrNull { it.running }
+                    val speedSuffix = if (speed != null && speed.genTps > 0) "  ${"%.1f".format(speed.genTps)} tok/s" else ""
+                    val label = if (!ready) "Starting up…" else speedSuffix.trim()
+                    if (label.isNotEmpty()) {
+                        Spacer(Modifier.width(10.dp))
+                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
     }
 }
 
+/** Three dots that jump in a wave: the model is still typing. Still dots when the system animations are off. */
+@Composable
+internal fun TypingDots(color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    val still = Motion.reduced()
+    val phase by rememberInfiniteTransition(label = "dots").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(Motion.WAVE, easing = LinearEasing)), label = "dots-phase",
+    )
+    Row(Modifier.height(20.dp).semantics { contentDescription = "Typing" }, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { i ->
+            // Each dot jumps once a cycle, a little after the one before it.
+            val p = (phase - i * 0.14f + 1f) % 1f
+            val lift = if (still || p > 0.4f) 0f else kotlin.math.sin(p / 0.4f * Math.PI).toFloat()
+            Box(
+                Modifier.size(6.dp).graphicsLayer { translationY = -5.dp.toPx() * lift; alpha = 0.45f + 0.55f * lift }
+                    .clip(CircleShape).background(color),
+            )
+        }
+    }
+}
+
+/** New characters of a streaming reply fade in over [Motion.FADE_IN] ms. Text that was there at the first frame does not fade. */
+@Composable
+private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
+    val still = Motion.reduced()
+    class Mark(val start: Int, val end: Int, val at: Long)
+    val marks = remember { ArrayList<Mark>() }
+    val last = remember { intArrayOf(text.length) }
+    var now by remember { mutableLongStateOf(0L) }
+    if (text.length > last[0]) marks.add(Mark(last[0], text.length, SystemClock.uptimeMillis()))
+    last[0] = text.length
+    LaunchedEffect(text.length) {
+        while (marks.isNotEmpty()) {
+            withFrameMillis { }
+            now = SystemClock.uptimeMillis()
+            marks.removeAll { now - it.at >= Motion.FADE_IN }
+        }
+    }
+    if (still || marks.isEmpty()) return text
+    val t = maxOf(now, marks.last().at)
+    return buildAnnotatedString {
+        append(text)
+        for (m in marks) {
+            val a = ((t - m.at).toFloat() / Motion.FADE_IN).coerceIn(0f, 1f)
+            if (a < 1f && m.start < m.end && m.end <= text.length) addStyle(SpanStyle(color = color.copy(alpha = a)), m.start, m.end)
+        }
+    }
+}
+
+/** The agent is loading. The dots wave and one line says what happens. */
+@Composable
+private fun StartingUp() {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        LogoCat(140)
+        Spacer(Modifier.height(20.dp))
+        Text("Waking up the agent", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.height(4.dp))
+        Text("You can write as soon as it is ready.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Spacer(Modifier.height(16.dp))
+        TypingDots()
+    }
+}
+
 /** A failed turn. The text is the error of the provider. The red edge and the label say it is an error. */
 @Composable
-private fun FailureCard(text: String) {
+private fun FailureCard(text: String, ts: Long? = null) {
     val red = MaterialTheme.colorScheme.error
     SelectionContainer {
         Column(
@@ -207,30 +293,43 @@ private fun FailureCard(text: String) {
             Text("The model returned an error", color = red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
             Text(text, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            ts?.let { Spacer(Modifier.height(4.dp)); Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
         }
     }
 }
 
 @Composable
-private fun UserBubble(text: String) {
+private fun UserBubble(text: String, ts: Long? = null) {
     Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), contentAlignment = Alignment.CenterEnd) {
-        SelectionContainer {
-            Text(
-                text,
-                Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
-            )
+        Column(horizontalAlignment = Alignment.End) {
+            SelectionContainer {
+                Text(
+                    text,
+                    Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 15.sp,
+                )
+            }
+            ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, end = 4.dp)) }
         }
     }
 }
 
 @Composable
-private fun Reply(text: String) {
+private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: Boolean = false, typing: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Markdown(text)
-        CopyButton(text, "Copy reply")
+        Markdown(text, live)
+        // The dots stay at the end of the newest reply while the agent is busy.
+        if (live || typing) {
+            Spacer(Modifier.height(8.dp))
+            TypingDots()
+        }
+        if (!live) Row(verticalAlignment = Alignment.CenterVertically) {
+            CopyButton(text, "Copy reply")
+            ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp)) }
+            speed?.let { Text("${"%.1f".format(it)} tok/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp)) }
+        }
     }
 }
 
@@ -425,11 +524,12 @@ private fun blocks(md: String): List<Block> {
 }
 
 @Composable
-private fun Markdown(md: String) {
+private fun Markdown(md: String, live: Boolean = false) {
     val color = MaterialTheme.colorScheme.onSurface
+    val parts = blocks(md)
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (b in blocks(md)) when (b) {
+            for (b in parts) when (b) {
                 is Block.Code -> CodeBlock(b.text, b.lang)
                 is Block.Heading -> LinkText(
                     inline(b.text), color = color, fontWeight = FontWeight.SemiBold,
@@ -437,7 +537,7 @@ private fun Markdown(md: String) {
                 )
                 is Block.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
                     Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-                    LinkText(inline(b.text), color = color, fontSize = 15.sp)
+                    LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = 15.sp)
                 }
                 is Block.Quote -> LinkText(
                     inline(b.text),
@@ -449,7 +549,7 @@ private fun Markdown(md: String) {
                     Modifier.horizontalScroll(rememberScrollState()),
                     color = color, fontFamily = FontFamily.Monospace, fontSize = 12.sp, softWrap = false,
                 )
-                is Block.Para -> LinkText(inline(b.text), color = color, fontSize = 15.sp, lineHeight = 22.sp)
+                is Block.Para -> LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = 15.sp, lineHeight = 22.sp)
                 Block.Rule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
             }
@@ -650,11 +750,16 @@ private fun CodeBlock(code: String, lang: String) {
 /** The 5 h use as a ring. A tap opens the usage sheet. */
 @Composable
 fun UsageRing(usage: Usage, onClick: () -> Unit) {
-    val percent = usage.fiveHour?.percent ?: 0f
+    val percent = usage.fiveHour?.percent ?: usage.context?.percent ?: 0f
     val sweep by animateFloatAsState(percent / 100f, Motion.settle(), label = "ring")
     val color by animateColorAsState(levelColor(percent), tween(Motion.SMALL), label = "ring-color")
     val track = MaterialTheme.colorScheme.outline
-    IconButton(onClick, Modifier.semantics { contentDescription = "Usage: 5 hours ${percent.toInt()} percent" }) {
+    val label = when {
+        usage.fiveHour != null -> "Usage: 5 hours ${percent.toInt()} percent"
+        usage.context != null -> "Context ${percent.toInt()} percent"
+        else -> "Usage"
+    }
+    IconButton(onClick, Modifier.semantics { contentDescription = label }) {
         Canvas(Modifier.size(24.dp)) {
             val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
             drawArc(track, 0f, 360f, false, style = stroke)
@@ -682,15 +787,24 @@ fun ContextBar(context: Context, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UsageSheet(usage: Usage, onDismiss: () -> Unit) {
+fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(usage.model ?: "Usage", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             usage.fiveHour?.let { UsageRow("5 hours", it.percent, "resets in ${left(it.resetsAt)}") }
             usage.sevenDay?.let { UsageRow("7 days", it.percent, "resets in ${left(it.resetsAt)}") }
             usage.context?.let { UsageRow("Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)} tokens") }
+            val stats = usage.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
+            stats?.let { s ->
+                if (s.running) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Speed: read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text("Memory: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+            }
             if (usage.fiveHour == null && usage.sevenDay == null) {
-                Text("Claude Code reports no usage limits for this account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (usage.context != null) Text("This harness reports the context window only.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Text("No usage limits reported for this harness.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -726,6 +840,11 @@ private fun left(at: Long): String {
         h > 0 -> "$h h $m min"
         else -> "$m min"
     }
+}
+
+private fun formatTime(ts: Long): String {
+    val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    return fmt.format(Date(ts))
 }
 
 private fun tokens(n: Long) = when {
