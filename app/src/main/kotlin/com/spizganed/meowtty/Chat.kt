@@ -900,7 +900,18 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
             Text(usage.model ?: "Usage", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             usage.fiveHour?.let { UsageRow("5 hours", it.percent, "resets in ${left(it.resetsAt)}") }
             usage.sevenDay?.let { UsageRow("7 days", it.percent, "resets in ${left(it.resetsAt)}") }
+            usage.windows.forEach { UsageRow(it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}") }
             usage.context?.let { UsageRow("Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)} tokens") }
+            // What the chat cost so far: OpenCode and pi report it. A plan or a free model shows $0.
+            usage.cost?.let { cost ->
+                Column {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("Cost of this chat", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(if (cost >= 0.01 || cost == 0.0) "$${"%.2f".format(cost)}" else "$${"%.4f".format(cost)}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                    usage.tokens?.let { Text("${tokens(it)} tokens", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
+                }
+            }
             val stats = usage.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
             stats?.let { s ->
                 if (s.running) {
@@ -909,7 +920,7 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
                     Text("Memory: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
             }
-            if (usage.fiveHour == null && usage.sevenDay == null) {
+            if (usage.fiveHour == null && usage.sevenDay == null && usage.windows.isEmpty() && usage.cost == null) {
                 if (usage.context != null) Text("This harness reports the context window only.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else Text("No usage limits reported for this harness.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

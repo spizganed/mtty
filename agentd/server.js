@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -134,6 +134,8 @@ function opencodeItems(data) {
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
 const ocState = new Map();
+const ocResume = new Map(); // session.opencode -> the OpenCode chat id that the window resumed
+const cxResume = new Map(); // session -> the Codex chat id that the window resumed
 /** The model pill of an OpenCode window: the model OpenCode reports, or the one picked in the app until OpenCode reports another. */
 /** The model that the prompt footer shows ("Build · GPT-6 Luna OpenCode Go"), for a window that has no message yet. */
 function ocFooterModel(text) {
@@ -152,7 +154,7 @@ function ocFooterModel(text) {
   return { modelId: entry?.[0] || null, model: name, effort };
 }
 
-function ocUsage(send, st, session, mdl, foot) {
+function ocUsage(send, st, session, mdl, foot, info) {
   const c = ocChosen.get(session);
   const reported = mdl?.id ? JSON.stringify([mdl.providerID, mdl.id, mdl.variant]) : '';
   if (c) {
@@ -163,12 +165,18 @@ function ocUsage(send, st, session, mdl, foot) {
   const id = own?.modelId || (mdl?.id ? `${mdl.providerID}/${mdl.id}` : foot?.modelId || null);
   const name = own?.model || (id && ocModelNames.get(id)) || (id && id.split('/').slice(1).join('/')) || foot?.model;
   if (!name) return;
+  const t = info?.tokens;
   const usage = {
+    // The cost is what OpenCode reports for the chat: 0 on a plan (OpenCode Go), dollars on a pay-as-you-go provider.
+    cost: typeof info?.cost === 'number' ? info.cost : null,
+    tokens: t ? (t.input || 0) + (t.output || 0) + (t.reasoning || 0) + (t.cache?.read || 0) + (t.cache?.write || 0) : null,
     fiveHour: null, sevenDay: null, context: null, modelId: id, model: name,
     effort: own ? own.effort : (mdl?.variant && mdl.variant !== 'default' ? mdl.variant : (mdl?.id ? null : foot?.effort || null)),
   };
+  // Each connection (the app, a bubble) keeps its own last sent usage: the chat state of a session is shared, the connections are not.
   const sig = JSON.stringify(usage);
-  if (sig !== st.usageSig) { st.usageSig = sig; send({ t: 'usage', usage }); }
+  const sent = st.sent ??= new WeakMap();
+  if (sig !== sent.get(send)) { sent.set(send, sig); send({ t: 'usage', usage }); }
 }
 
 async function opencodeRead(send, session, cwd) {
@@ -180,6 +188,7 @@ async function opencodeRead(send, session, cwd) {
   st.inProgress = true;
   st.last = Date.now();
   try {
+    if (!st.sessionId && ocResume.has(key)) st.sessionId = ocResume.get(key);
     if (!st.sessionId) {
       // Only a chat that began after this window did: an older chat of the folder is not this window's.
       try {
@@ -197,8 +206,9 @@ async function opencodeRead(send, session, cwd) {
     const data = JSON.parse(out);
     const items = opencodeItems(data);
     send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
-    ocUsage(send, st, session, data.info?.model);
+    ocUsage(send, st, session, data.info?.model, undefined, data.info);
   } catch (e) {
+    if (st.error !== e.message) { st.error = e.message; try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} opencode chat read failed for ${session}: ${e.message}\n`); } catch {} }
     st.sessionId = null;
   } finally {
     st.inProgress = false;
@@ -226,8 +236,8 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } 
     if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
     return shell;
   }
-  if (harness === 'opencode') return opencodeCommand(model, effort);
-  if (harness === 'codex') return codexCommand(model, effort, mode);
+  if (harness === 'opencode') return opencodeCommand(model, effort, resume);
+  if (harness === 'codex') return codexCommand(model, effort, mode, resume);
   if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
   if (harness === 'local' && model) return localCommand(model);
   if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
@@ -596,6 +606,9 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   const id = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume }));
   const restore = harness === 'pi' ? resume : undefined;
+  // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
+  if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
+  if (harness === 'opencode') { if (resume) ocResume.set(`${id}.opencode`, resume); else ocResume.delete(`${id}.opencode`); }
   if (resume) {
     // The project may have a session already: the resumed chat gets a window in it.
     const have = await tmux('has-session', '-t', id).then(() => true, () => false);
@@ -611,17 +624,17 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
 }
 
 // The first lines of a chat file hold its folder and its first message. Returns null when it has neither.
-function chatHead(file, firstText) {
+function chatHead(file, firstText, bytes = 65536) {
   let cwd = null, title = null, local = false;
   try {
     const fd = openSync(file, 'r');
-    const buf = Buffer.alloc(65536);
+    const buf = Buffer.alloc(bytes);
     const n = readSync(fd, buf, 0, buf.length, 0);
     closeSync(fd);
     for (const line of buf.toString('utf8', 0, n).split('\n')) {
       let e;
       try { e = JSON.parse(line); } catch { continue; }
-      if (!cwd && e.cwd) cwd = e.cwd;
+      if (!cwd && (e.cwd || e.payload?.cwd)) cwd = e.cwd || e.payload.cwd;
       if (e.type === 'model_change' && /^local/.test(e.provider || '')) local = true;
       if (!title) {
         const text = firstText(e);
@@ -637,6 +650,12 @@ const claudeText = e => {
   if (e.type !== 'user' || e.isSidechain || e.isMeta) return null;
   const c = e.message?.content;
   return userText(typeof c === 'string' ? c : (c || []).filter(x => x.type === 'text').map(x => x.text).join('\n'));
+};
+const codexText = e => {
+  const p = e.type === 'response_item' ? e.payload : null;
+  if (p?.type !== 'message' || p.role !== 'user') return null;
+  const text = (p.content || []).map(c => c.text || '').join('\n').trim();
+  return CODEX_HIDDEN.test(text) ? null : text;
 };
 const piText = e => {
   const m = e.type === 'message' ? e.message : null;
@@ -666,14 +685,38 @@ function chatHistory(limit = 60) {
     }
   }
   found.push(...kept.values());
+  // Codex keeps one rollout file for each chat: sessions/Y/M/D/rollout-<time>-<id>.jsonl.
+  const walk = (d, depth) => {
+    for (const f of safeList(d)) {
+      const path = join(d, f);
+      let st;
+      try { st = statSync(path); } catch { continue; }
+      if (st.isDirectory() && depth < 3) walk(path, depth + 1);
+      else {
+        const id = f.match(/^rollout-.*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1];
+        if (id) found.push({ file: path, harness: 'codex', id, modified: st.mtimeMs, text: codexText, bytes: 400_000 }); // the first message sits after about 85 KB of instructions
+      }
+    }
+  };
+  walk(join(HOME, '.codex', 'sessions'), 0);
   found.sort((a, b) => b.modified - a.modified);
   const list = [];
   for (const h of found) {
     if (list.length >= limit) break;
-    const head = chatHead(h.file, h.text);
+    const head = chatHead(h.file, h.text, h.bytes);
     if (head) list.push({ id: h.id, harness: h.harness, ...head, modified: h.modified });
   }
   return list;
+}
+
+// OpenCode keeps its chats in its own store: `opencode session list` names them.
+async function withOpenCodeChats(list, limit = 60) {
+  try {
+    const out = await run('opencode', ['session', 'list', '--format', 'json'], { env: ocEnv() });
+    const chats = JSON.parse(out).filter(x => /^ses_[A-Za-z0-9]+$/.test(x.id || '') && x.directory && x.title)
+      .map(x => ({ id: x.id, harness: 'opencode', cwd: x.directory, title: String(x.title).replace(/\s+/g, ' ').slice(0, 120), modified: x.updated || x.created || 0 }));
+    return [...list, ...chats].sort((a, b) => b.modified - a.modified).slice(0, limit);
+  } catch { return list; }
 }
 
 async function selectWindow(session, harness, opts) {
@@ -815,6 +858,20 @@ function piItems(line) {
 // The pi bridge extension (pi-bridge.ts) connects to a unix socket of the window and sends the agent events.
 // agentd keeps the newest usage of each window here; the reader sends it to the app.
 const piUsage = new Map(); // socket path -> usage message
+const piCost = new Map(); // socket path -> { file, cost, tokens } of the chat file that the window follows
+/** Adds the cost and the tokens of one assistant message of the pi chat file. A new file starts a new count. */
+function piAddCost(sock, file, line) {
+  let c = piCost.get(sock);
+  if (!c || c.file !== file) { c = { file, cost: 0, tokens: 0 }; piCost.set(sock, c); }
+  if (!line.includes('"usage"')) return;
+  try {
+    const m = JSON.parse(line).message;
+    const u = m?.role === 'assistant' ? m.usage : null;
+    if (!u) return;
+    c.cost += typeof u.cost === 'number' ? u.cost : (u.cost?.total || 0);
+    c.tokens += u.totalTokens || (u.input || 0) + (u.output || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0);
+  } catch {}
+}
 const piConns = new Map(); // socket path -> the connection of the pi extension, to send it requests
 const piLiveText = new Map(); // socket path -> partial reply text
 const piLivePending = new Map(); // socket path -> partial reply waiting to be sent
@@ -964,9 +1021,24 @@ function newestCodexSession(cwd, since) {
   return best?.path || null;
 }
 
+// The rollout file of a Codex chat that a window resumed, found by the chat id in its name.
+function codexResumeFile(id) {
+  if (!id) return null;
+  let found = null;
+  const walk = (d, depth) => {
+    for (const f of safeList(d)) {
+      const path = join(d, f);
+      if (f.endsWith(`${id}.jsonl`)) found = path;
+      else if (!found && depth < 3) { try { if (statSync(path).isDirectory()) walk(path, depth + 1); } catch {} }
+    }
+  };
+  walk(join(HOME, '.codex', 'sessions'), 0);
+  return found;
+}
+
 // The model, effort and context use of a Codex window, from the last lines of its rollout.
 function codexUsage(file) {
-  let model = null, effort = null, window = null, used = null;
+  let model = null, effort = null, window = null, used = null, rate = null;
   try {
     const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
     for (let i = lines.length - 1; i >= 0 && (!model || used == null); i--) {
@@ -974,12 +1046,22 @@ function codexUsage(file) {
       if (!model && e.type === 'turn_context') { model = e.payload.model; effort = e.payload.effort || null; }
       if (used == null && e.type === 'event_msg' && e.payload?.type === 'token_count' && e.payload.info) {
         window = e.payload.info.model_context_window; used = e.payload.info.last_token_usage?.total_tokens ?? null;
+        rate = e.payload.rate_limits || null;
       }
     }
   } catch {}
   if (!model) return null;
-  return { fiveHour: null, sevenDay: null, model, modelId: model, effort,
-    context: used != null && window ? { used_percentage: Math.min(100, (used / window) * 100), context_window_size: window } : null };
+  const usage = { fiveHour: null, sevenDay: null, windows: [], model, modelId: model, effort,
+    context: used != null && window ? { used_percentage: Math.min(100, (used / window) * 100), total_input_tokens: used, context_window_size: window } : null };
+  // Codex names each limit by its window in minutes: 300 is 5 hours, 10080 is 7 days; a plan can have another (30 days on the free plan).
+  for (const w of [rate?.primary, rate?.secondary]) {
+    if (!w || w.used_percent == null) continue;
+    const limit = { used_percentage: w.used_percent, resets_at: w.resets_at };
+    if (w.window_minutes <= 360) usage.fiveHour = limit;
+    else if (w.window_minutes === 10080) usage.sevenDay = limit;
+    else usage.windows.push({ label: w.window_minutes % 1440 === 0 ? `${w.window_minutes / 1440} days` : `${Math.round(w.window_minutes / 60)} hours`, ...limit });
+  }
+  return usage;
 }
 
 function newestPiSession(dir) {
@@ -1075,7 +1157,7 @@ if ! command -v opencode >/dev/null; then
 fi
 C="$HOME/.config/meowtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
-case "$(opencode --version 2>/dev/null)" in 2.*) exec opencode mini ;; *) exec opencode ;; esac
+case "$(opencode --version 2>/dev/null)" in 2.*) exec opencode mini "$@" ;; *) exec opencode "$@" ;; esac
 `;
 
 // The agents (harnesses) a person can install or remove. A fresh app ships none: the first-run card and Settings, Agents do it.
@@ -1210,6 +1292,8 @@ fi
 # Codex 0.165 knows two policies: on-request (ask when a command needs it) and never (no question).
 FLAGS="-s danger-full-access -a \${MEOWTTY_CODEX_APPROVAL:-on-request}"
 codex --help 2>&1 | grep -q -- --no-daemon && FLAGS="$FLAGS --no-daemon"
+# "resume ID": the flags go after the subcommand.
+if [ "$1" = resume ]; then shift; exec codex resume $FLAGS "$@"; fi
 exec codex $FLAGS "$@"
 `;
 
@@ -1229,18 +1313,20 @@ function codexOwnModels() {
 // The sandbox stays off (see CODEX_SCRIPT): the approval is the only guard.
 const CODEX_APPROVAL = { bypassPermissions: 'never' };
 
-function codexCommand(model, effort, mode) {
+function codexCommand(model, effort, mode, resume) {
   syncGoKey();
   if (effort && !CODEX_ALL_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  if (resume && !/^[0-9a-f-]{36}$/.test(resume)) throw new Error('bad session id');
   const approval = CODEX_APPROVAL[mode];
-  const base = `${approval ? `MEOWTTY_CODEX_APPROVAL=${approval} ` : ''}sh ${join(CONF, 'codex.sh')}${effort ? ` -c 'model_reasoning_effort="${effort}"'` : ''}`;
-  if (!model) return base;
+  const base = `${approval ? `MEOWTTY_CODEX_APPROVAL=${approval} ` : ''}sh ${join(CONF, 'codex.sh')}${resume ? ' resume' : ''}${effort ? ` -c 'model_reasoning_effort="${effort}"'` : ''}`;
+  const id = resume ? ` ${resume}` : ''; // the session id goes last
+  if (!model) return base + id;
   if (!/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
   // One of Codex's own models: no provider change.
-  if (codexOwnModels().some(m => m.id === model)) return `${base} -m ${model}`;
+  if (codexOwnModels().some(m => m.id === model)) return `${base} -m ${model}${id}`;
   const provider = '{ name = "OpenCode Go", base_url = "https://opencode.ai/inference/go/openai/v1", env_key = "OPENCODE_API_KEY", wire_api = "responses" }';
-  return `${base} -c model_provider=opencode-go -c 'model_providers.opencode-go=${provider}' -m ${model}`;
+  return `${base} -c model_provider=opencode-go -c 'model_providers.opencode-go=${provider}' -m ${model}${id}`;
 }
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
@@ -1326,10 +1412,12 @@ const OC_EFFORTS = ['low', 'medium', 'high'];
 const OC_BUDGET = { low: 2000, medium: 8000, high: 16000 };
 
 // agentd writes the OpenCode config of the window: the model, and the effort as the model options.
-function opencodeCommand(model, effort) {
+function opencodeCommand(model, effort, resume) {
   if (model && !/^[\w./-]{1,80}$/.test(model)) throw new Error('bad model name');
   if (effort && !OC_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
-  if (!model) return `sh ${join(CONF, 'opencode.sh')}`;
+  if (resume && !/^ses_[A-Za-z0-9]+$/.test(resume)) throw new Error('bad session id');
+  const tail = resume ? ` --session ${resume}` : '';
+  if (!model) return `sh ${join(CONF, 'opencode.sh')}${tail}`;
   const config = { $schema: 'https://opencode.ai/config.json', model };
   if (effort) {
     const [provider, ...rest] = model.split('/');
@@ -1340,7 +1428,7 @@ function opencodeCommand(model, effort) {
   const file = join(CONF, 'opencode-run.json');
   mkdirSync(CONF, { recursive: true });
   writeFileSync(file, JSON.stringify(config) + '\n');
-  return `OPENCODE_CONFIG=${file} sh ${join(CONF, 'opencode.sh')}`;
+  return `OPENCODE_CONFIG=${file} sh ${join(CONF, 'opencode.sh')}${tail}`;
 }
 
 // The local harness: llama.cpp serves one model on its own port and pi runs against it.
@@ -2000,8 +2088,7 @@ function reader(send, images) {
       // A new OpenCode window shows no usage or model of the window before it.
       if (key !== `${session}.${harness}`) {
         key = `${session}.${harness}`;
-        const o = ocState.get(key);
-        if (o) o.usageSig = '';
+        ocState.get(key)?.sent?.delete(send);
         send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
       }
       opencodeRead(send, session, cwd);
@@ -2010,7 +2097,7 @@ function reader(send, images) {
     if (cx) {
       const k2 = `${session}.codex`;
       if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
-      const want = newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
+      const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
       if (want) {
         let usage = codexUsage(want);
         // The model picked in the app shows until a new turn reports its own.
@@ -2034,13 +2121,17 @@ function reader(send, images) {
     const sf = statusFile(session, harness);
     if (pi) {
       piBridge(`${sf}.pisock`);
-      const usage = piUsage.get(`${sf}.pisock`);
-      if (usage && usage !== sentUsage) { sentUsage = usage; send({ t: 'usage', usage }); }
+      const base = piUsage.get(`${sf}.pisock`);
+      const spent = piCost.get(`${sf}.pisock`);
+      const usage = base && spent ? { ...base, cost: spent.cost, tokens: spent.tokens } : base;
+      const sig = JSON.stringify(usage);
+      if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
       const pending = piLivePending.get(`${sf}.pisock`);
       const thinking = piThinkPending.get(`${sf}.pisock`);
       if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
       if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
-      return follow(newestPiSession(`${sf}.pi`), piItems);
+      const piFile = newestPiSession(`${sf}.pi`);
+      return follow(piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
     }
     try {
       const m = statSync(sf).mtimeMs;
@@ -2401,7 +2492,7 @@ function serve(key, checkLimits) {
       }),
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
-      history: () => reply({ t: 'history', list: chatHistory() }),
+      history: async () => reply({ t: 'history', list: await withOpenCodeChats(chatHistory()) }),
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),

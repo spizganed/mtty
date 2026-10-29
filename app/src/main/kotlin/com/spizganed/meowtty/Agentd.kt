@@ -95,6 +95,9 @@ sealed interface ChatItem {
 /** [percent] is 0 to 100. [resetsAt] is in epoch seconds. */
 data class Limit(val percent: Float, val resetsAt: Long)
 
+/** A limit with its own window, such as the 30 days of the Codex free plan. */
+data class Window(val label: String, val limit: Limit)
+
 data class Context(val percent: Float, val used: Long, val size: Long)
 
 /** From the Claude Code status line JSON. A field is null when Claude Code does not report it. */
@@ -105,6 +108,9 @@ data class Usage(
     val model: String?,
     val modelId: String?,
     val effort: String?,
+    val cost: Double? = null,
+    val tokens: Long? = null,
+    val windows: List<Window> = emptyList(),
 )
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
@@ -400,6 +406,9 @@ class Agentd(private val url: String) {
                     u.text("model"),
                     u.text("modelId"),
                     u.text("effort"),
+                    if (u.has("cost") && !u.isNull("cost")) u.getDouble("cost") else null,
+                    if (u.has("tokens") && !u.isNull("tokens")) u.getLong("tokens") else null,
+                    u.optJSONArray("windows")?.let { w -> (0 until w.length()).map { i -> w.getJSONObject(i).let { o -> Window(o.getString("label"), limit(o)) } } }.orEmpty(),
                 )
             }
             "local" -> {
