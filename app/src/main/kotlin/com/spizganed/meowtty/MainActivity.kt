@@ -651,18 +651,18 @@ private fun TopBar(
                 if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 12.sp)
             }
         } else {
-            // One orange pill: the icon of the harness, then the project name.
+            // One pill: black with an orange outline, the icon of the agent in its own colour, then the project name.
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.clip(RoundedCornerShape(50)).background(Color.Black).border(1.5.dp, accent, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // An agent with no brand mark gets the terminal symbol.
-                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onPrimary, 16.dp, onAccent = true)
-                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
+                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp), tint = Color(0xFFE8E8E8))
                     Spacer(Modifier.width(8.dp))
-                    Text(title, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
                 }
                 if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }

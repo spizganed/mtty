@@ -947,6 +947,7 @@ exec codex "$@"
 // Codex on an OpenCode Go model: OpenCode Go answers the Responses API for every model (it translates), which is what Codex speaks.
 // The login of Codex (ChatGPT or an API key) stays untouched: the provider is set for this window only.
 function codexCommand(model) {
+  syncGoKey();
   const base = `sh ${join(CONF, 'codex.sh')}`;
   if (!model) return base;
   if (!/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
@@ -1374,6 +1375,7 @@ function savePiKey(provider, key) {
   const keys = readJson(piAuthPath());
   if (key) keys[provider] = { type: 'api_key', key }; else delete keys[provider];
   writeFileSync(piAuthPath(), JSON.stringify(keys, null, 2) + '\n', { mode: 0o600 });
+  if (provider === 'opencode-go' && key) syncGoKey();
 }
 
 function installPi() {
@@ -1406,7 +1408,20 @@ function piCommand(model, effort, resume) {
 }
 
 const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
-const goReady = () => !!readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN;
+// The OpenCode Go key is read from three places: Claude Code's settings (opencodeGO), pi's auth.json and opencode.env (OpenCode and Codex).
+// Any of them counts. Saving one fills the others, and agentd copies an existing key into the missing ones at startup.
+function goKey() {
+  const fromEnv = (() => { try { return readFileSync(OPENCODE_ENV, 'utf8').match(/^OPENCODE_API_KEY=(\S+)$/m)?.[1]; } catch { return null; } })();
+  return readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN || readJson(piAuthPath())['opencode-go']?.key || fromEnv || null;
+}
+function syncGoKey() {
+  const key = goKey();
+  if (!key) return;
+  const current = (() => { try { return readFileSync(OPENCODE_ENV, 'utf8'); } catch { return ''; } })();
+  if (!current.includes(`OPENCODE_API_KEY=${key}`)) { mkdirSync(CONF, { recursive: true }); writeFileSync(OPENCODE_ENV, `OPENCODE_API_KEY=${key}\n`, { mode: 0o600 }); }
+  if (!readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN) saveGoKey(key);
+}
+const goReady = () => !!goKey();
 
 // The Go key goes into the Claude Code settings of the opencodeGO config dir, never to the app.
 function saveGoKey(key) {
@@ -1423,6 +1438,8 @@ function saveGoKey(key) {
     CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1', // non-Claude models refuse the Claude beta options
   };
   writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+  mkdirSync(CONF, { recursive: true });
+  writeFileSync(OPENCODE_ENV, `OPENCODE_API_KEY=${key}\n`, { mode: 0o600 });
 }
 
 // OpenRouter: Claude Code talks to its Anthropic-compatible API. One key serves this and the pi provider `openrouter`.
@@ -1687,6 +1704,8 @@ async function setMode(session, mode) {
 function watchSessions() {
   const last = new Map(); // session name -> { events, prompt }
   let shape = null;
+  // The first look runs at once: a session that starts before the first timer tick is a change too.
+  sessions().then(all => { if (shape === null) shape = all.map(s => `${s.name}:${s.window}`).sort().join(','); }, () => {});
   setInterval(async () => {
     const all = await sessions();
     // A session that another client started or ended (an agent, another device) must reach every open app.
@@ -1949,6 +1968,7 @@ function serve(key, checkLimits) {
 }
 
 await setup();
+syncGoKey();
 watchProjects();
 watchSessions();
 serve(token(), watchLimits());
