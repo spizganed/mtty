@@ -515,6 +515,15 @@ public final class TerminalView extends View {
         if (mAccessibilityEnabled) setContentDescription(getText());
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (mEmulator == null) return;
+        if (!mEmulator.isSendFocusEvents()) return;
+        if (hasWindowFocus) mTermSession.write("\033[I");
+        else mTermSession.write("\033[O");
+    }
+
     /** This must be called by the hosting activity in {@link Activity#onContextMenuClosed(Menu)}
      * when context menu for the {@link TerminalView} is started by
      * {@link TextSelectionCursorController#ACTION_MORE} is closed. */

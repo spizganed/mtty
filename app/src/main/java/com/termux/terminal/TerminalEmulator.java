@@ -349,6 +349,11 @@ public final class TerminalEmulator {
         return mScreen == mAltBuffer;
     }
 
+    /** True when the process asked for focus in/out events (DECSET 1004). */
+    public boolean isSendFocusEvents() {
+        return (mCurrentDecSetFlags & DECSET_BIT_SEND_FOCUS_EVENTS) != 0;
+    }
+
     private int getTerminalTranscriptRows(Integer transcriptRows) {
         if (transcriptRows == null || transcriptRows < TERMINAL_TRANSCRIPT_ROWS_MIN || transcriptRows > TERMINAL_TRANSCRIPT_ROWS_MAX)
             return DEFAULT_TERMINAL_TRANSCRIPT_ROWS;
