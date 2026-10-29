@@ -51,7 +51,7 @@ test('the proxy: stream with text and a split tool call; passthrough; errors', a
   const seen = {};
   const chat = await upstream(async (req, res) => {
     const body = JSON.parse(await new Promise(r => { let s = ''; req.on('data', c => s += c); req.on('end', () => r(s)); }));
-    seen.chat = { auth: req.headers.authorization, body };
+    seen.chat = { auth: req.headers.authorization, session: req.headers['x-opencode-session'], ua: req.headers['user-agent'], body };
     if (body.model === 'bad') { res.writeHead(401); return res.end('bad key'); }
     sse(res, [
       { choices: [{ delta: { role: 'assistant', content: 'Hel' } }] },
@@ -75,12 +75,14 @@ test('the proxy: stream with text and a split tool call; passthrough; errors', a
     routeOf: async m => (m.startsWith('claude') ? 'anthropic' : 'chat'),
   });
   await new Promise(r => proxy.on('listening', r));
-  const call = (body, headers = {}) => fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'K', ...headers }, body: JSON.stringify(body) });
+  const call = (body, headers = {}) => fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'K', 'user-agent': 'claude-cli/test', ...headers }, body: JSON.stringify(body) });
   try {
     const ev = await events(await call({ model: 'deepseek-v4.1-flash', stream: true, max_tokens: 50, messages: [{ role: 'user', content: 'hi' }] }));
     assert.deepEqual(ev.map(e => e.event), ['message_start', 'content_block_start', 'content_block_delta', 'content_block_delta', 'content_block_stop',
       'content_block_start', 'content_block_delta', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
     assert.equal(seen.chat.auth, 'Bearer K');
+    assert.match(seen.chat.session, /^session_/); // the fallback: this request has no session id
+    assert.equal(seen.chat.ua, 'claude-cli/test');
     assert.equal(ev[1].data.content_block.type, 'text');
     assert.equal(ev[5].data.content_block.type, 'tool_use');
     assert.equal(ev[5].data.content_block.name, 'Read');
@@ -102,4 +104,18 @@ test('the proxy: stream with text and a split tool call; passthrough; errors', a
   } finally {
     proxy.close(); chat.close(); anth.close();
   }
+});
+
+test('the session id of Claude Code goes to the route', async () => {
+  let seen;
+  const chat = await upstream((req, res) => { seen = req.headers['x-opencode-session']; sse(res, [{ choices: [{ delta: { content: 'x' }, finish_reason: 'stop' }] }]); });
+  const port = 39600 + Math.floor(Math.random() * 300);
+  const proxy = startGoProxy({ port, anthropicUrl: 'http://127.0.0.1:1', chatUrl: `http://127.0.0.1:${chat.address().port}`, routeOf: async () => 'chat' });
+  await new Promise(r => proxy.on('listening', r));
+  try {
+    await (await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'K', 'x-claude-code-session-id': 'abc-123' }, body: JSON.stringify({ model: 'm', stream: true, messages: [] }) })).text();
+    assert.equal(seen, 'abc-123');
+    await (await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'K' }, body: JSON.stringify({ model: 'm', stream: true, messages: [], metadata: { user_id: '{"device_id":"d","account_uuid":"","session_id":"0b6f1c2e-4d5a-4e8f-9a1b-123456789abc"}' } }) })).text();
+    assert.equal(seen, '0b6f1c2e-4d5a-4e8f-9a1b-123456789abc');
+  } finally { proxy.close(); chat.close(); }
 });

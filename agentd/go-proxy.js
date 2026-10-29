@@ -144,6 +144,20 @@ const sendError = (res, status, message) => {
   res.end(JSON.stringify({ type: 'error', error: { type: errorType(status), message } }));
 };
 
+/**
+ * OpenCode Go asks for a stable session id in `x-opencode-session` (to route and cache) and for the user agent of the real client.
+ * Claude Code sends its own session id in a header, and in the user id of the request.
+ */
+const fallbackSession = id('session');
+function goHeaders(req, body, key) {
+  const fromUser = JSON.stringify(body.metadata?.user_id ?? '').match(/session.{0,16}?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)?.[1];
+  return {
+    authorization: `Bearer ${key}`,
+    'x-opencode-session': req.headers['x-claude-code-session-id'] || fromUser || fallbackSession,
+    'user-agent': req.headers['user-agent'] || 'meowtty-agentd/1.0',
+  };
+}
+
 const readBody = req => new Promise((resolve, reject) => {
   const parts = [];
   let size = 0;
@@ -173,7 +187,7 @@ export function startGoProxy({ port, anthropicUrl, chatUrl, routeOf, log = () =>
       }
       const route = await routeOf(body.model);
       if (route === 'anthropic') {
-        const headers = { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'anthropic-version': req.headers['anthropic-version'] || '2023-06-01' };
+        const headers = { ...goHeaders(req, body, key), 'content-type': 'application/json', 'anthropic-version': req.headers['anthropic-version'] || '2023-06-01' };
         if (req.headers['anthropic-beta']) headers['anthropic-beta'] = req.headers['anthropic-beta'];
         const up = await fetch(`${anthropicUrl}/v1/messages`, { method: 'POST', headers, body: raw, signal: abort.signal });
         res.writeHead(up.status, { 'content-type': up.headers.get('content-type') || 'application/json', 'cache-control': 'no-cache' });
@@ -181,7 +195,7 @@ export function startGoProxy({ port, anthropicUrl, chatUrl, routeOf, log = () =>
         return res.end();
       }
       const up = await fetch(`${chatUrl}/chat/completions`, {
-        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        method: 'POST', headers: { ...goHeaders(req, body, key), 'content-type': 'application/json' },
         body: JSON.stringify(toChat(body)), signal: abort.signal,
       });
       if (!up.ok) {
