@@ -10,6 +10,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+/** The web page port of Syncthing in the Linux system. Not 8384: Syncthing in Termux uses it, and both can run during the move. */
+const val SYNC_PORT = 18384
+
 /** A distro the app can install. [size] is the download in MB. */
 enum class Distro(val label: String, val line: String, val size: Int) {
     Debian("Debian 13", "Stable and slow to change.", 50),
@@ -398,6 +401,59 @@ class Userland(private val context: Context) {
         agentd = null
         for (pattern in listOf("node server.js", "libproot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
+    }
+
+    // Syncthing (a temporary sync between the machines) ----------------------------------------------------------
+
+    private var syncthing: Process? = null
+
+    fun syncthingInstalled() = installed.value?.let { File(root(it), "usr/bin/syncthing").exists() } == true
+
+    /** Installs the syncthing package of the distro. [onLine] gets the last output line. Returns an error text, or null when done. */
+    suspend fun installSyncthing(onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext "The Linux system is not installed."
+        val script = when (d) {
+            Distro.Arch -> "pacman -S --noconfirm --needed syncthing"
+            else -> "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -y install --no-install-recommends syncthing && apt-get clean"
+        }
+        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+        val tail = ArrayDeque<String>()
+        p.inputStream.bufferedReader().forEachLine { line ->
+            val l = line.substringAfterLast('\r').trim()
+            if (l.isEmpty()) return@forEachLine
+            tail.addLast(l); if (tail.size > 6) tail.removeFirst()
+            onLine(l.take(120))
+        }
+        if (p.waitFor() != 0) "Exit code ${p.exitValue()}: ${tail.joinToString(" / ")}" else null
+    }
+
+    /** Starts Syncthing in the Linux system. Its web page is at http://127.0.0.1:[SYNC_PORT]. */
+    fun startSyncthing() {
+        val d = installed.value ?: return
+        if (syncthing?.isAlive == true || !syncthingInstalled()) return
+        // One process, no self-update: the package manager updates it.
+        val run = "export STNOUPGRADE=1 STNORESTART=1 STNODEFAULTFOLDER=1; exec syncthing serve --no-browser --no-upgrade " +
+            "--home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT"
+        syncthing = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", run)))
+            .redirectErrorStream(true).redirectOutput(File(files, "syncthing.log")).start()
+    }
+
+    fun stopSyncthing() {
+        runCatching { ProcessBuilder("/system/bin/pkill", "-f", "syncthing serve").start().waitFor() }
+        syncthing?.let { if (!it.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) it.destroyForcibly() }
+        syncthing = null
+    }
+
+    /** The device ID of the running Syncthing, or null when it does not answer. Reads the API key from its config. */
+    suspend fun syncthingId(): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext null
+        val xml = File(root(d), "root/.config/syncthing/config.xml").takeIf { it.exists() }?.readText() ?: return@withContext null
+        val key = Regex("<apikey>([^<]+)</apikey>").find(xml)?.groupValues?.get(1) ?: return@withContext null
+        runCatching {
+            val c = URL("http://127.0.0.1:$SYNC_PORT/rest/system/status").openConnection() as HttpURLConnection
+            c.setRequestProperty("X-API-Key", key); c.connectTimeout = 1500; c.readTimeout = 2500
+            Regex("\"myID\"\\s*:\\s*\"([A-Z0-9-]+)\"").find(c.inputStream.bufferedReader().readText())?.groupValues?.get(1)
+        }.getOrNull()
     }
 
     private companion object {

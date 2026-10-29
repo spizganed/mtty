@@ -1,5 +1,8 @@
 package com.spizganed.meowtty
 
+import androidx.compose.ui.text.font.FontFamily
+import android.content.Intent
+import androidx.compose.material.icons.rounded.Sync
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -235,7 +238,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"),
+    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -307,6 +310,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "Keys for cloud models") { page = SettingsPage.Providers }
                     SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
                     SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
+                    SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing between your machines (temporary)") { page = SettingsPage.Sync }
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                     SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
                 }
@@ -396,6 +400,7 @@ fun SettingsScreen(
                     PiProvidersSettings(pi, onPiInstall, onPiKey)
                 }
                 SettingsPage.Backup -> BackupSettings()
+                SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Connection -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1000,5 +1005,83 @@ private fun BackupSettings() {
             },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Syncthing in the app's Linux system: install, start and stop, the device ID, and a link to its web page. A stop-gap until MeowTTY has its own sync. */
+@Composable
+private fun SyncSettings() {
+    val context = LocalContext.current
+    val app = context.applicationContext as App
+    val userland = app.userland
+    val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
+    val distro = userland.installed.collectAsState().value
+    val scope = rememberCoroutineScope()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var installedNow by remember { mutableStateOf(userland.syncthingInstalled()) }
+    var wanted by remember { mutableStateOf(prefs.getBoolean("sync", false)) }
+    var id by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var line by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+
+    // While the page is open, ask Syncthing for its ID every 2 s.
+    LaunchedEffect(wanted, installedNow) {
+        while (true) {
+            id = if (wanted && installedNow) userland.syncthingId() else null
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    if (distro == null) {
+        Text("Install the Linux system first.", color = muted, fontSize = 13.sp)
+        return
+    }
+    Text(
+        "Syncthing keeps folders equal on your phone and your computers. It runs in the Linux system of this app and starts with the app. " +
+            "Open the Syncthing page to add folders and computers. A computer must add the device ID shown here. A folder can sync with Termux or with this app, not with both.",
+        color = muted, fontSize = 13.sp,
+    )
+    Spacer(Modifier.height(16.dp))
+    if (!installedNow) {
+        Button({
+            busy = true; failed = false; line = "Installing…"
+            scope.launch {
+                val error = userland.installSyncthing { line = it }
+                busy = false
+                failed = error != null
+                line = error ?: "Installed."
+                installedNow = userland.syncthingInstalled()
+            }
+        }, enabled = !busy) { Text("Install Syncthing") }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Run Syncthing", color = MaterialTheme.colorScheme.onSurface)
+                Text(if (id != null) "Running" else if (wanted) "Starting…" else "Stopped", color = muted, fontSize = 12.sp)
+            }
+            Switch(wanted, { on ->
+                wanted = on
+                prefs.edit().putBoolean("sync", on).apply()
+                scope.launch(Dispatchers.IO) { if (on) userland.startSyncthing() else userland.stopSyncthing() }
+            })
+        }
+        id?.let { device ->
+            SectionTitle("This device")
+            Text(device, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            CopyText("Copy device ID", device)
+            Spacer(Modifier.height(8.dp))
+            Button({
+                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://127.0.0.1:$SYNC_PORT")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) { Text("Open the Syncthing page") }
+        }
+    }
+    line?.let {
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (busy) Spacer(Modifier.width(12.dp))
+            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+        }
     }
 }
