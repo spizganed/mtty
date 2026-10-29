@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
+import { startGoProxy } from './go-proxy.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -1105,22 +1106,27 @@ const CLAUDE_MODELS = [
 ];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const GO_URL = 'https://opencode.ai/inference/go/anthropic';
+const GO_CHAT_URL = 'https://opencode.ai/inference/go/openai/v1';
+// Claude Code talks to the local proxy (go-proxy.js), which passes a request on to the Anthropic route or turns it into OpenAI chat.
+const GO_PROXY_PORT = Number(process.env.MEOWTTY_PROXY_PORT || PORT + 100);
+const GO_PROXY_URL = `http://127.0.0.1:${GO_PROXY_PORT}`;
 const GO_DEFAULT = 'qwen3.8-max';
 // Used when models.dev cannot be reached.
 const GO_MODELS = [
   { id: 'qwen3.8-max', name: 'Qwen3.8 Max' }, { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash' },
   { id: 'minimax-m3', name: 'MiniMax-M3' }, { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
-].map(m => ({ ...m, group: 'Go plan', note: '', usable: true }));
+].map(m => ({ ...m, group: 'Go plan', note: '', usable: true, route: 'anthropic' }));
 // Source: opencode.ai/go. Shown above the model list in Settings.
 const GO_INFO = 'OpenCode Go costs $10 a month (Go Plus: $40). Each 5 hours the plan allows 20 % of the monthly use, each week 50 %. '
   + 'Free models need no plan and have their own limits. Prices are for one million tokens, from models.dev. '
-  + 'Claude Code reads only the models on the Anthropic route. The other models need the OpenCode harness, which MeowTTY does not have yet.';
+  + 'Claude Code speaks the Anthropic format. Models on the Anthropic route run as they are. The models on the OpenAI route (DeepSeek, GLM, Kimi, MiMo and more) run through a proxy in agentd that translates; it is new, so tool calls can fail on some models.';
 const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Connect an account in Settings, OpenCode accounts, to use more models.';
 let goCache = { at: 0, list: null };
 
 // The live catalog from models.dev, the source OpenCode itself uses. Kept for 1 h.
 // "Go plan": the models of the Go subscription. "Free": models with no price, also from the Zen catalog.
-// `usable`: the model is on the Anthropic route, the only route that Claude Code speaks.
+// `route`: 'anthropic' (the model speaks the Anthropic format) or 'chat' (OpenAI chat completions, through the proxy). `usable`: Claude Code can use the model.
+// Models on other routes (OpenAI Responses, Google) stay unusable.
 async function goModels() {
   if (goCache.list && Date.now() - goCache.at < 3600_000) return goCache.list;
   try {
@@ -1133,7 +1139,9 @@ async function goModels() {
     const isFree = m => m.cost?.input === 0 && m.cost?.output === 0;
     const all = new Map();
     for (const [id, m] of Object.entries(api['opencode-go']?.models || {})) {
-      all.set(id, { id, name: m.name, group: isFree(m) ? 'Free' : 'Go plan', note: note(m), usable: m.provider?.npm === '@ai-sdk/anthropic', provider: 'opencode-go' });
+      const npm = m.provider?.npm || api['opencode-go'].npm || '@ai-sdk/openai-compatible';
+      const route = npm === '@ai-sdk/anthropic' ? 'anthropic' : npm === '@ai-sdk/openai-compatible' ? 'chat' : null;
+      all.set(id, { id, name: m.name, group: isFree(m) ? 'Free' : 'Go plan', note: note(m), usable: !!route, route, provider: 'opencode-go' });
     }
     for (const [id, m] of Object.entries(api.opencode?.models || {})) {
       if (isFree(m) && !all.has(id)) all.set(id, { id, name: m.name, group: 'Free', note: note(m), usable: false, provider: 'opencode' });
@@ -1142,6 +1150,12 @@ async function goModels() {
     if (list.length) goCache = { at: Date.now(), list };
   } catch {}
   return goCache.list || GO_MODELS;
+}
+
+/** The route of a Go model for the proxy. A model the catalog does not know goes to the route its name suggests. */
+async function goRoute(model) {
+  const known = (await goModels()).find(m => m.provider === 'opencode-go' && m.id === model);
+  return known?.route || (/^(claude|qwen|minimax)/.test(model) ? 'anthropic' : 'chat');
 }
 
 // OpenCode 2 installs from the dev branch of the project (it adds an `opencode2` shim). opencode.ai/install is the v1 branch.
@@ -1878,6 +1892,13 @@ function syncGoKey() {
   if (!readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN) saveGoKey(key);
 }
 const goReady = () => !!goKey();
+// A key saved before the proxy points at the Go route directly: point it at the proxy.
+function ensureGoProxyUrl() {
+  const settings = readJson(goSettingsPath());
+  if (!settings.env?.ANTHROPIC_AUTH_TOKEN || settings.env.ANTHROPIC_BASE_URL === GO_PROXY_URL) return;
+  settings.env.ANTHROPIC_BASE_URL = GO_PROXY_URL;
+  writeFileSync(goSettingsPath(), JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+}
 
 // The Go key goes into the Claude Code settings of the opencodeGO config dir, never to the app.
 function saveGoKey(key) {
@@ -1889,7 +1910,7 @@ function saveGoKey(key) {
     ANTHROPIC_MODEL: GO_DEFAULT,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5', // background tasks
     ...settings.env,
-    ANTHROPIC_BASE_URL: GO_URL,
+    ANTHROPIC_BASE_URL: GO_PROXY_URL,
     ANTHROPIC_AUTH_TOKEN: key,
     CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1', // non-Claude models refuse the Claude beta options
   };
@@ -2611,6 +2632,8 @@ function serve(key, checkLimits) {
 
 await setup();
 syncGoKey();
+ensureGoProxyUrl();
+startGoProxy({ port: GO_PROXY_PORT, anthropicUrl: GO_URL, chatUrl: GO_CHAT_URL, routeOf: goRoute, log: m => console.error(m) });
 watchProjects();
 watchSessions();
 serve(token(), watchLimits());
