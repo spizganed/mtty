@@ -179,7 +179,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
                 val text = f.text + if (f.truncated) "\n\n[Cut at 256 KB of ${sizeText(f.size)}]" else ""
                 val styled = remember(text, f.path, colors) { highlight(text, f.path.substringAfterLast('.', "").lowercase(), colors) }
                 // The line numbers sit in their own column, so a copy of the code has none. Both scroll up and down together.
-                val lines = text.count { it == '\n' } + 1
+                val lines = (text.count { it == '\n' } + if (text.endsWith("\n")) 0 else 1).coerceAtLeast(1)
                 Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
                     Text(
                         (1..lines).joinToString("\n"),
