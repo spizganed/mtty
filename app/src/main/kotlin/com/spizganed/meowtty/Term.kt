@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * The terminal view and the session it shows. A session attaches to agentd when the view first
  * reports its size, so tmux starts at the right size.
  */
-private val LINK = Regex("""https?://[^\\s<>"\\x60]+""")
+private val LINK = Regex("""https?://[^\s<>"\x60]+""")
 
 class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, TerminalSessionClient {
     val view = TerminalView(context, null)
@@ -108,12 +108,12 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
         val screen = emulator.screen
         val columns = emulator.mColumns
         // tmux redraws long lines without the wrap flag: a row that is full to the last column also continues.
-        fun continues(r: Int) = screen.getLineWrap(r) || screen.getSelectedText(0, r, columns, r + 1, false).trimEnd('\n').length >= columns
+        fun continues(r: Int) = screen.getLineWrap(r) || screen.getSelectedText(0, r, columns, r, false).length >= columns
         var first = row
         while (first > -screen.activeTranscriptRows && continues(first - 1)) first--
         var last = row
         while (last < emulator.mRows - 1 && continues(last)) last++
-        val text = screen.getSelectedText(0, first, columns, last + 1)
+        val text = screen.getSelectedText(0, first, columns, last) // the end row counts too
         val at = (row - first) * columns + col
         return LINK.findAll(text).firstOrNull { at in it.range }?.value?.trimEnd('.', ',', ')', ';', ':', '\'', '"')
     }

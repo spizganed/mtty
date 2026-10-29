@@ -1672,8 +1672,14 @@ async function setMode(session, mode) {
 // "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
 function watchSessions() {
   const last = new Map(); // session name -> { events, prompt }
+  let shape = null;
   setInterval(async () => {
-    for (const s of await sessions()) {
+    const all = await sessions();
+    // A session that another client started or ended (an agent, another device) must reach every open app.
+    const now = all.map(s => `${s.name}:${s.window}`).sort().join(',');
+    if (shape !== null && now !== shape && clients.size) for (const reply of clients) reply({ t: 'sessions', list: all, harness: harnessList() });
+    shape = now;
+    for (const s of all) {
       const was = last.get(s.name) || { events: -1, prompt: '' };
       let events = 0;
       try { events = statSync(statusFile(s.name, s.window) + '.events').size; } catch {}
