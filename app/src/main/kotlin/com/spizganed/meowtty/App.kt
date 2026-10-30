@@ -132,10 +132,15 @@ object Notify {
         context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), b.build())
     }
 
-    /** The user is back in the app: the alerts are old news. */
+    /**
+     * The user is back in the app: the alerts are old news. A bubble stays: it is the open conversation of a session,
+     * and the user comes back to it from the floating button.
+     */
     fun clearAlerts(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.activeNotifications.filter { it.notification.channelId == ALERTS }.forEach { nm.cancel(it.id) }
+        nm.activeNotifications
+            .filter { it.notification.channelId == ALERTS && it.notification.bubbleMetadata == null }
+            .forEach { nm.cancel(it.id) }
     }
 
     const val ACTION_REPLY = "com.spizganed.meowtty.REPLY"

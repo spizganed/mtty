@@ -83,7 +83,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -160,12 +159,12 @@ private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
 
 /** The conversation as native UI. The newest item stays in view while the user is at the end. */
 @Composable
-fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
-    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd, localStats, ready) }
+fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null) {
+    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd, localStats, ready, working) }
 }
 
 @Composable
-private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
+private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null) {
     val sources = remember(items) { imageSources(items) }
     var viewing by remember { mutableStateOf<String?>(null) }
     // A tap on a path in a reply opens it in the Files screen. Any other link goes to the browser.
@@ -179,13 +178,12 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
             }
         }
     }
-    CompositionLocalProvider(LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides handler) { ChatList(items, busy, cwd, localStats, ready) }
+    CompositionLocalProvider(LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides handler) { ChatList(items, busy, cwd, localStats, ready, working) }
     viewing?.let { src -> ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null } }
 }
 
 @Composable
-private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
-    val agentd = LocalAgentd.current
+private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null) {
     val list = rememberLazyListState()
     var seen by remember { mutableIntStateOf(0) }
     LaunchedEffect(items.size) {
@@ -228,19 +226,22 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         item(key = "working") {
             // A reply at the end shows its own dots, so the row only shows when the newest item is not a reply.
-            AnimatedVisibility(busy && items.lastOrNull() !is ChatItem.Reply && !(items.lastOrNull() is ChatItem.Thinking && items.last().id == "live-think"), exit = fadeOut(tween(Motion.PRESS))) {
+            // The spinner of the window always shows: its word, the time of the turn and the tokens.
+            val quiet = items.lastOrNull() !is ChatItem.Reply && !(items.lastOrNull() is ChatItem.Thinking && items.last().id == "live-think")
+            AnimatedVisibility(busy && (working != null || quiet), exit = fadeOut(tween(Motion.PRESS))) {
                 Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     TypingDots()
                     val speed = localStats.values.firstOrNull { it.running }
                     val speedSuffix = if (speed != null && speed.genTps > 0) "  ${"%.1f".format(speed.genTps)} tok/s" else ""
-                    val label = if (!ready) "Starting up…" else speedSuffix.trim()
+                    val label = when {
+                        !ready -> "Starting up…"
+                        else -> workingLabel(working) ?: speedSuffix.trim()
+                    }
                     if (label.isNotEmpty()) {
                         Spacer(Modifier.width(10.dp))
                         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.weight(1f))
-                    // Esc in the window stops the agent's turn. Every harness here takes it.
-                    TextButton({ agentd?.send("stop") }) { Text("Stop") }
+                    // The Stop button is the icon in the chat box: it takes the place of Send while the agent works.
                 }
             }
         }
@@ -267,6 +268,38 @@ internal fun TypingDots(color: Color = MaterialTheme.colorScheme.onSurfaceVarian
         }
     }
 }
+
+/**
+ * The line of a working Claude Code window: "Cascading… 1m 44s · ↓ 5.9k tokens". agentd sends the word, the time
+ * and the tokens when they change; the app counts the time on from the moment of the message.
+ */
+@Composable
+private fun workingLabel(working: Working?): String? {
+    if (working == null) return null
+    var now by remember { mutableLongStateOf(working.at) }
+    LaunchedEffect(working.at, working.elapsedMs) {
+        while (true) { now = System.currentTimeMillis(); delay(500) }
+    }
+    val elapsed = working.elapsedMs?.let { it + (now - working.at).coerceAtLeast(0) }
+    return buildList {
+        add("${working.verb}…")
+        if (elapsed != null) add(shortDuration(elapsed))
+        if (working.tokens != null) add("↓ ${tokenCount(working.tokens)} tokens")
+    }.joinToString(" ")
+}
+
+/** "12s", "1m 44s" or "1h 2m". */
+private fun shortDuration(ms: Long): String {
+    val s = ms / 1000
+    return when {
+        s < 60 -> "${s}s"
+        s < 3600 -> "${s / 60}m ${s % 60}s"
+        else -> "${s / 3600}h ${s % 3600 / 60}m"
+    }
+}
+
+/** "5.9k" for 5900, as Claude Code writes it. */
+private fun tokenCount(n: Long) = if (n >= 1000) "%.1fk".format(n / 1000.0) else "$n"
 
 /** New characters of a streaming reply fade in over [Motion.FADE_IN] ms. Text that was there at the first frame does not fade. */
 @Composable
@@ -477,8 +510,17 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // A Bash tool with run_in_background keeps its shell after the turn: the card says so.
+            if (tool.input["run_in_background"] == "true") {
+                Text("background", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
+            }
             when {
-                running -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                running -> {
+                    toolElapsed(tool.ts)?.let {
+                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
+                    }
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                }
                 tool.error -> Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             }
             Icon(
@@ -503,6 +545,18 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             }
         }
     }
+}
+
+/** The time a running tool has taken, counted from the moment its line reached the transcript. */
+@Composable
+private fun toolElapsed(since: Long?): String? {
+    if (since == null) return null
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(since) {
+        while (true) { now = System.currentTimeMillis(); delay(1000) }
+    }
+    val s = (now - since) / 1000
+    return if (s >= 1) shortDuration(s * 1000) else null
 }
 
 @Composable

@@ -17,8 +17,9 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
 | `answer` | `index` | Picks an option of the choice on the screen: arrow keys from the selected option, then Enter |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
-| `send` | `text` | Pastes the text (bracketed paste), then Enter |
-| `stop` | | Sends Esc |
+| `send` | `text` | Pastes the text (bracketed paste), then Enter. A window that works gets the text in its queue instead: agentd sends it when the turn ends |
+| `unqueue` | `id` | Takes a message out of the queue of the session. Replies `queue` |
+| `stop` | | Sends Esc. The queue goes in when the turn ends |
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
@@ -63,6 +64,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `cloned` | `name` |
 | `limits` | `fiveHour`, `sevenDay`: `{ used_percentage, resets_at }`. Every 30 s while an app is connected, and at once on connect |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
+| `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window ("Cascading… 1m 44s · ↓ 5.9k tokens"), read from the visible screen every 600 ms. `elapsedMs` is the time of the turn at the moment of the message; the app counts it on. Null when the window stops working |
+| `queue` | `session`; `list`: `{ id, text }`, the messages that wait for the turn to end. Sent when it changes, and on `attach` |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON. Codex: limits from the rollout `rate_limits` (a window of 300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other is in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. Each connection gets the usage again when it attaches |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexItems, codexUsage, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
+import { SPINNER, codexItems, codexUsage, durationMs, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -179,4 +179,26 @@ test('opencodeItems: a chat, a tool and its result', () => {
   assert.deepEqual(items.map(i => [i.kind, i.text ?? i.name]), [['user', 'hi'], ['text', 'hello'], ['tool', 'Bash'], ['result', 'file.txt']]);
   assert.equal(items[3].tool, 'c1');
   assert.equal(items[3].error, false);
+});
+
+test('spinnerStatus: the word, the time and the tokens of a working window', () => {
+  const s = spinnerStatus(['  ⎿  Tip: something', '* Cascading… (1m 44s · ↓ 5.9k tokens)', ''].join('\n'));
+  assert.deepEqual(s, { verb: 'Cascading', elapsedMs: 104_000, tokens: 5900 });
+  // The frame of the spinner changes: the asterisk is one of them, and it must count as busy too.
+  assert.equal(SPINNER.test('* Cascading… (1m 44s · ↓ 5.9k tokens)'), true);
+  assert.equal(SPINNER.test('✢ Thinking… (4s · ↓ 253 tokens)'), true);
+});
+
+test('spinnerStatus: a short turn, an up count and the escape hint', () => {
+  assert.deepEqual(spinnerStatus('✻ Pondering… (12s · esc to interrupt)'), { verb: 'Pondering', elapsedMs: 12_000, tokens: null });
+  assert.deepEqual(spinnerStatus('· Noodling… (2m 5s · ↑ 1.2k tokens · esc to interrupt)'), { verb: 'Noodling', elapsedMs: 125_000, tokens: 1200 });
+  assert.equal(spinnerStatus('● Bash(ls)\n  ⎿  a.txt\n\n❯ '), null);
+});
+
+test('durationMs: hours, minutes and seconds, and nothing else', () => {
+  assert.equal(durationMs('12s'), 12_000);
+  assert.equal(durationMs('1m 44s'), 104_000);
+  assert.equal(durationMs('1h 2m'), 3_720_000);
+  assert.equal(durationMs('esc to interrupt'), null);
+  assert.equal(durationMs('↓ 5.9k tokens'), null);
 });

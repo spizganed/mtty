@@ -139,6 +139,15 @@ data class Account(
 /** One earlier chat that can be resumed. [modified] is epoch milliseconds. */
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
 
+/**
+ * What a working Claude Code window says about itself: its spinner word ("Cascading"), the time of the turn at the
+ * moment agentd sent it, and the tokens that came down. The app counts the time on from [elapsedMs].
+ */
+data class Working(val verb: String, val elapsedMs: Long?, val tokens: Long?, val at: Long = System.currentTimeMillis())
+
+/** A message that waits for the running turn to end. agentd sends it when the agent stops. */
+data class Queued(val id: String, val text: String)
+
 /** The id prefix of a message shown at send time, before the transcript has it. */
 internal const val PENDING = "pending-"
 private var liveSeq = 0
@@ -224,6 +233,10 @@ class Agentd(private val url: String) {
     val ocAuth = MutableStateFlow<OcAuth?>(null)
     val ocAccounts = MutableStateFlow<List<String>?>(null)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
+    /** The spinner of a working window: the flavour text, the time and the tokens. Null when no window works. */
+    val working = MutableStateFlow<Working?>(null)
+    /** The messages that wait for the running turn to end, in the order they go in. */
+    val queue = MutableStateFlow<List<Queued>>(emptyList())
     /** False when the attached window has no transcript, for example the shell harness. */
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
@@ -394,6 +407,14 @@ class Agentd(private val url: String) {
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
                 chat.value = items
                 if (m.has("available")) chatAvailable.value = m.getBoolean("available")
+            }
+            "queue" -> {
+                val list = m.getJSONArray("list")
+                queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text")) } }
+            }
+            "working" -> working.value = m.optJSONObject("working")?.let { s ->
+                Working(s.optString("verb"), if (s.has("elapsedMs") && !s.isNull("elapsedMs")) s.getLong("elapsedMs") else null,
+                    if (s.has("tokens") && !s.isNull("tokens")) s.getLong("tokens") else null)
             }
             "usage" -> usage.value = m.optJSONObject("usage")?.let { u ->
                 Usage(

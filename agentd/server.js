@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
-import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, codexItems, codexUsage, cut, indent, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
+import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, codexItems, codexUsage, cut, indent, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -304,7 +304,6 @@ function tmuxInput(input, ...args) {
 
 // While Claude Code works, its screen has a spinner line such as "✢ Thinking… (4s · ↓ 253 tokens".
 // The title is no signal: it keeps ✳ while busy.
-const SPINNER = /⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\.\.\.|Working \(\d+[ms]|^[ \t]*[·✢✳✶✻✽]\s+\p{L}+…\s*\(/mu;
 
 // The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
 const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
@@ -433,7 +432,13 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   const cmd = HARNESS[harness];
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
-  const id = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
+  const base = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
+  // A second session in one folder gets a number, so a new shell does not land in the window of the chat.
+  let id = base;
+  if (!resume) {
+    const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  }
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume }));
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
@@ -559,6 +564,34 @@ async function selectWindow(session, harness, opts) {
     await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, opts)));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
+}
+
+// The messages the user sent while the agent worked, for each session. They go in when the turn ends.
+const queues = new Map();
+let queueSeq = 0;
+const queueOf = session => queues.get(session) || [];
+
+// Only the connection that shows the session gets its queue: another session's queue is not its news.
+function tellQueue(session) {
+  sessionReply.get(session)?.({ t: 'queue', session, list: queueOf(session) });
+}
+
+// Sends the next queued message of a session that stopped working.
+async function drainQueue(session) {
+  const q = queues.get(session);
+  if (!q?.length) return;
+  const next = q.shift();
+  if (!q.length) queues.delete(session);
+  tellQueue(session);
+  await send(session, next.text).catch(() => {});
+}
+
+// True while the window of the session shows its spinner: a message sent now would go into the running turn.
+async function busyNow(session) {
+  try {
+    const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+    return screenState(await screen(session), win).busy;
+  } catch { return false; }
 }
 
 // Bracketed paste (-p): many lines arrive as one paste, then Enter sends them.
@@ -1854,16 +1887,25 @@ async function switchModel(session, model) {
 function reader(send, images) {
   let key = '', file, offset = 0, rest = '', statusMtime = 0, sentUsage;
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
-  const live = new Map(); // session -> { at, text }: the answer text last sent from the screen
+  const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
   // Claude Code writes a text block to the transcript only when it ends. The screen has the text while it streams.
   async function liveClaude(session) {
-    const st = live.get(session) ?? { at: 0, text: null };
+    const st = live.get(session) ?? { at: 0, text: null, sig: 'null' };
     live.set(session, st);
     if (Date.now() - st.at < 600) return;
     st.at = Date.now();
-    const pane = await screenHistory(session);
-    if (!screenState(pane, 'claude').busy) return; // a finished turn: the transcript has the answer
-    const text = liveReply(pane);
+    // The spinner and the status live at the foot of the visible screen: the scrollback can hold an old one.
+    const shown = await screen(session);
+    if (!screenState(shown, 'claude').busy) {
+      // A finished turn: the transcript has the answer, and the working row goes away.
+      if (st.sig !== 'null') { st.sig = 'null'; send({ t: 'working', working: null }); }
+      return;
+    }
+    // The word of the spinner, the time of the turn and the tokens that came down.
+    const status = spinnerStatus(shown);
+    const sig = status ? `${status.verb}|${status.tokens}` : 'null';
+    if (sig !== st.sig) { st.sig = sig; send({ t: 'working', working: status }); }
+    const text = liveReply(await screenHistory(session));
     if (!text || text === st.text) return;
     st.text = text;
     send({ t: 'chat', items: [{ id: 'live', kind: 'text', text }] });
@@ -1907,7 +1949,11 @@ function reader(send, images) {
       return follow(want, codexItems);
     }
     const k = `${session}.${harness}`;
-    if (k !== key) { key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
+    if (k !== key) {
+      key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
+      live.clear(); // the new session sends its own spinner, even when the word is the same
+      send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
+    }
 
     let status = null;
     const sf = statusFile(session, harness);
@@ -2109,6 +2155,8 @@ function watchSessions() {
       if (prompt && prompt !== was.prompt) {
         alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'A question', text: `${s.window} waits in ${basename(s.path)}` });
       }
+      // The turn is over: the messages that the user sent meanwhile go in now.
+      if (was.busy && !s.busy && !s.prompt) drainQueue(s.name).catch(() => {});
       last.set(s.name, { events, prompt, busy: s.busy });
     }
   }, 1500);
@@ -2273,6 +2321,8 @@ function serve(key, checkLimits) {
         if (session) sessionReply.set(session, reply);
         lastStatus = '';
         window = null;
+        // The messages that wait from an earlier look at this session.
+        if (session) reply({ t: 'queue', session, list: queueOf(session) });
         term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', session], {
           name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env,
         });
@@ -2285,8 +2335,30 @@ function serve(key, checkLimits) {
       answer: m => answer(m.session || session, m.index),
       back: m => tmux('send-keys', '-t', m.session || session, 'Escape'), // a screen that has a Back: the Codex sign-in
       mode: m => setMode(m.session || session, m.mode),
-      send: m => send(m.session || session, m.text),
-      stop: m => tmux('send-keys', '-t', m.session || session, 'Escape'),
+      // A message for a working window waits in the queue: Claude Code has no way to take it mid-turn.
+      send: async m => {
+        const s = m.session || session;
+        const text = String(m.text ?? '');
+        if (!text.trim()) return;
+        if (await busyNow(s)) {
+          const q = queues.get(s) || [];
+          q.push({ id: `q${++queueSeq}`, text });
+          queues.set(s, q);
+          tellQueue(s);
+          return;
+        }
+        await send(s, text);
+      },
+      unqueue: m => {
+        const s = m.session || session;
+        const q = queueOf(s).filter(x => x.id !== m.id);
+        if (q.length) queues.set(s, q); else queues.delete(s);
+        tellQueue(s);
+      },
+      stop: m => {
+        // Esc stops the turn; the queued messages go in after it.
+        return tmux('send-keys', '-t', m.session || session, 'Escape');
+      },
       capture: async m => reply({
         t: 'capture',
         text: (await tmux('capture-pane', '-p', '-J', '-S', `-${m.lines || 2000}`, '-t', m.session || session)).trimEnd(),

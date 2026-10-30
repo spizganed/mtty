@@ -71,7 +71,10 @@ internal fun ColumnScope.SessionPane(
             )
             androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    ChatView(agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value, current?.ready == true)
+                    ChatView(
+                        agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value,
+                        current?.ready == true, agentd.working.collectAsState().value,
+                    )
                 }
             }
         }
@@ -99,12 +102,15 @@ internal fun ColumnScope.SessionPane(
         }
     }
     // The terminal tab has no chat box: keys and typing go straight to the terminal.
+    val busy = current?.busy == true || current?.ready != true
     if (!terminal && wanted != null) Composer(
         draft = draft,
         onDraft = { draft = it },
         commands = commands,
         attachments = attachments,
-        busy = current?.busy == true || current?.ready != true,
+        busy = busy,
+        queued = agentd.queue.collectAsState().value,
+        onUnqueue = { agentd.send("unqueue", "id" to it) },
         enabled = connected && wanted != null && (current?.ready == true),
         onUpload = { name, bytes ->
             agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
@@ -112,7 +118,8 @@ internal fun ColumnScope.SessionPane(
         onSend = {
             val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
             if (text.isNotBlank()) {
-                agentd.echo(text)
+                // A message for a working agent waits in the queue: it shows as a chip, not as a sent bubble.
+                if (!busy) agentd.echo(text)
                 agentd.send("send", "text" to text)
             }
             draft = ""

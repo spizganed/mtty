@@ -72,6 +72,7 @@ class BubbleActivity : ComponentActivity() {
                 val snackbar = remember { SnackbarHostState() }
                 var terminalWanted by remember { mutableStateOf(false) }
                 var newOpen by remember { mutableStateOf(false) }
+                var usageOpen by remember { mutableStateOf(false) }
                 // A new session starts in its own bubble: wait for its name in the list, then open the bubble.
                 var known by remember { mutableStateOf<Set<String>?>(null) }
                 LaunchedEffect(sessions, newOpen) {
@@ -98,6 +99,8 @@ class BubbleActivity : ComponentActivity() {
                                     fontSize = 16.sp, maxLines = 1,
                                 )
                             }
+                            // The same ring as the app: the use of the plan and of the context.
+                            usage?.takeIf { it.fiveHour != null || it.context != null }?.let { u -> UsageRing(u) { usageOpen = true } }
                             if (chatAvailable) IconButton({ terminalWanted = !terminalWanted }) {
                                 Icon(
                                     if (terminal) Icons.Rounded.ChatBubbleOutline else Icons.Rounded.Terminal,
@@ -118,6 +121,7 @@ class BubbleActivity : ComponentActivity() {
                             empty = {},
                         )
                     }
+                    usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
                     if (newOpen) Box(Modifier.fillMaxSize().background(Color.Black)) {
                         NewSessionScreen(agentd, launch, hiddenModels, onStart = { fields ->
                             agentd.send("new", *fields)

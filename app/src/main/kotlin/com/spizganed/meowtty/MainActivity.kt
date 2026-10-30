@@ -76,6 +76,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -472,7 +473,8 @@ private fun Main(
                 onMenu = { scope.launch { drawer.open() } },
                 onView = { terminalWanted = !terminalWanted },
                 onUsage = { usageOpen = true },
-                onShell = { agentd.send("window", "harness" to "shell") },
+                // A shell of its own, in the folder of the open session: a window in the same session would hide the chat.
+                onShell = { agentd.send("new", "cwd" to current?.path, "harness" to "shell") },
             )
             SessionPane(
                 agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
@@ -766,6 +768,8 @@ internal fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onVoice: (() -> Unit)? = null,
+    queued: List<Queued> = emptyList(),
+    onUnqueue: (String) -> Unit = {},
 ) {
     val context = LocalView.current.context
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -790,6 +794,25 @@ internal fun Composer(
                         Text(path.substringAfterLast('/'), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 1)
                         IconButton({ attachments.remove(path) }, Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.Close, "Remove ${path.substringAfterLast('/')}", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        // The messages that wait for the running turn. Each has an X: a tap takes it out of the queue.
+        AnimatedVisibility(queued.isNotEmpty()) {
+            Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                queued.forEach { q ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Schedule, "Queued", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Text(q.text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        IconButton({ onUnqueue(q.id) }, Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Close, "Remove from the queue", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -832,6 +855,10 @@ internal fun Composer(
                 label = "send-stop",
             ) { running ->
                 if (running) {
+                    // A message sent now waits for the turn to end, as in Claude Code. The square stops the turn.
+                    IconButton(onSend, enabled = enabled && (draft.isNotBlank() || attachments.isNotEmpty())) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, "Queue the message", tint = MaterialTheme.colorScheme.primary)
+                    }
                     IconButton(onStop, enabled = enabled) {
                         Icon(Icons.Rounded.Stop, "Stop (Esc)", tint = MaterialTheme.colorScheme.error)
                     }
