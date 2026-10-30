@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs agentd for the app: server.js, the dashboard folder, go-proxy.js, package.json and the prebuilt node_modules (node-pty for arm64 glibc,
+# Packs agentd for the app: server.js, go-proxy.js, package.json and the prebuilt node_modules (node-pty for arm64 glibc,
 # N-API, built in Debian by tools/build-node-pty.sh) into an uncompressed tar: the APK packer unpacks .gz assets.
 # Output: app/src/main/assets/agentd.tar.
 # Run it after a change to agentd/server.js, before the app build.
@@ -7,7 +7,6 @@ set -eu
 cd "$(dirname "$0")/.."
 W=$(mktemp -d)
 cp agentd/server.js agentd/parsers.js agentd/go-proxy.js agentd/pi-bridge.ts agentd/meowtty-web.ts agentd/meowtty-svc.mjs agentd/package.json "$W/"
-cp -r agentd/dashboard "$W/dashboard"
 tar -xzf agentd/prebuilt/node_modules-arm64.tar.gz -C "$W"
 mkdir -p app/src/main/assets
 tar -cf app/src/main/assets/agentd.tar -C "$W" .
