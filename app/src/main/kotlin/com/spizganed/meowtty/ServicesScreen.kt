@@ -1,0 +1,311 @@
+package com.spizganed.meowtty
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Background services: the list from services.toml, each with its state and its switch. The file is the truth:
+ * the app starts and stops what it names, and a change there shows here at once.
+ */
+@Composable
+internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val list by services.list.collectAsState()
+    val states by services.states.collectAsState()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SvcEntry?>(null) }
+    var renaming by remember { mutableStateOf<SvcEntry?>(null) }
+    var removing by remember { mutableStateOf<SvcEntry?>(null) }
+    var logOf by remember { mutableStateOf<SvcEntry?>(null) }
+
+    editing?.let { s ->
+        ServiceEditScreen(s, onSave = { services.save(it); editing = null }, onBack = { editing = null })
+        return
+    }
+    logOf?.let { s -> ServiceLogs(services, s, onBack = { logOf = null }); return }
+
+    ScreenFrame("Services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }) {
+        Text(
+            "Services run in the Linux system while the app is open. Agents can change the list in ~/.config/meowtty/services.toml.",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = muted, fontSize = 13.sp,
+        )
+        if (list.isEmpty()) {
+            Text("No services yet. Tap Add.", Modifier.padding(16.dp), color = muted, fontSize = 14.sp)
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(list, key = { it.id }) { s ->
+                ServiceRow(
+                    s, states[s.id] ?: SvcState.Stopped,
+                    onToggle = { on -> if (on) services.start(s.id) else services.stop(s.id) },
+                    onOpen = { s.port?.let { p ->
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } },
+                    onRename = { renaming = s }, onEdit = { editing = s }, onLogs = { logOf = s }, onRemove = { removing = s },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
+
+    if (adding) {
+        PresetPicker(onPick = { adding = false; editing = it }, onClose = { adding = false })
+    }
+    renaming?.let { s ->
+        var name by remember(s.id) { mutableStateOf(s.label) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename") },
+            text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
+            confirmButton = { TextButton({ services.rename(s.id, name.ifBlank { s.id }); renaming = null }) { Text("Save") } },
+            dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } },
+        )
+    }
+    removing?.let { s ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${s.label}?") },
+            text = { Text("The service stops and its entry leaves the file.") },
+            confirmButton = { TextButton({ services.remove(s.id); removing = null }) { Text("Remove") } },
+            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun stateText(s: SvcState) = when (s) {
+    SvcState.Running -> "Running"
+    SvcState.Starting -> "Starting"
+    SvcState.Failed -> "Failed"
+    SvcState.Stopped -> "Stopped"
+}
+
+private fun stateColor(s: SvcState) = when (s) {
+    SvcState.Running -> Color(0xFF4CAF50)
+    SvcState.Starting -> Color(0xFFFFB300)
+    SvcState.Failed -> Color(0xFFE53935)
+    SvcState.Stopped -> Color(0xFF757575)
+}
+
+@Composable
+private fun ServiceRow(
+    s: SvcEntry,
+    state: SvcState,
+    onToggle: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onEdit: () -> Unit,
+    onLogs: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(stateColor(state), CircleShape))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(s.label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                s.error ?: buildString {
+                    append(stateText(state))
+                    s.port?.let { append(" · 127.0.0.1:$it") }
+                },
+                color = if (s.error != null) MaterialTheme.colorScheme.error else muted, fontSize = 12.sp,
+            )
+            if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = Color(0xFFFFB300), fontSize = 12.sp)
+        }
+        if (s.port != null) TextButton(onOpen) { Text("Open") }
+        Switch(state == SvcState.Running || state == SvcState.Starting, onToggle, enabled = s.error == null)
+        Box {
+            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = muted) }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() })
+                DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
+                DropdownMenuItem({ Text("Logs") }, { menu = false; onLogs() })
+                DropdownMenuItem({ Text("Remove") }, { menu = false; onRemove() })
+            }
+        }
+    }
+}
+
+/** The four presets. A preset fills the form; nothing starts until the user saves it. */
+@Composable
+private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
+    val sync = SvcEntry(
+        id = "syncthing",
+        label = "Syncthing",
+        command = "syncthing serve --no-browser --no-upgrade --home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT",
+        cwd = "/root",
+        port = SYNC_PORT,
+        autostart = true,
+        restart = true,
+        env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1"),
+    )
+    val ssh = SvcEntry(
+        id = "ssh",
+        label = "SSH server",
+        command = "sshd -D -e -p 2222",
+        cwd = "/root",
+        port = null,
+        autostart = false,
+        restart = true,
+        env = emptyMap(),
+    )
+    val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
+    val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Add a service") },
+        text = {
+            Column {
+                Preset("Syncthing", "Sync folders between your machines") { onPick(sync) }
+                Preset("SSH server", "Open a shell from a computer (needs sshd)") { onPick(ssh) }
+                Preset("Run a script", "A command that keeps running") { onPick(script) }
+                Preset("Custom", "Fill in every field yourself") { onPick(custom) }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun Preset(title: String, detail: String, onClick: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
+        Text(title, color = MaterialTheme.colorScheme.onSurface)
+        Text(detail, color = muted, fontSize = 12.sp)
+    }
+}
+
+/** The form of one service. A new one gets its id from its name. */
+@Composable
+private fun ServiceEditScreen(s: SvcEntry, onSave: (SvcEntry) -> Unit, onBack: () -> Unit) {
+    var label by remember(s.id) { mutableStateOf(s.label) }
+    var command by remember(s.id) { mutableStateOf(s.command) }
+    var cwd by remember(s.id) { mutableStateOf(s.cwd) }
+    var port by remember(s.id) { mutableStateOf(s.port?.toString() ?: "") }
+    var autostart by remember(s.id) { mutableStateOf(s.autostart) }
+    var restart by remember(s.id) { mutableStateOf(s.restart) }
+    var env by remember(s.id) { mutableStateOf(s.env.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+    val new = remember(s.id) { s.command.isBlank() && s.label == "My script" || s.label == "My service" }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val id = remember(s.id, label) { if (new) slug(label) else s.id }
+    ScreenFrame(if (new) "New service" else "Edit service", onBack, action = {
+        TextButton({ onSave(s.copy(id = id, label = label.ifBlank { id }, command = command, cwd = cwd.ifBlank { "/root" }, port = port.toIntOrNull(), autostart = autostart, restart = restart, env = parseEnv(env))) }) { Text("Save") }
+    }) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Field("Name", label, { label = it })
+            Field("Command", command, { command = it }, mono = true)
+            Field("Working folder", cwd, { cwd = it }, mono = true)
+            Field("Port (optional)", port, { port = it.filter { c -> c.isDigit() } }, number = true)
+            Text("The Open button opens http://127.0.0.1:<port>/ in the browser.", color = muted, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            Toggle("Start with the app", autostart) { autostart = it }
+            Toggle("Start again when it stops", restart) { restart = it }
+            Field("Environment (one NAME=value on each line)", env, { env = it }, mono = true, lines = 4)
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+private fun slug(name: String): String {
+    val s = name.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("").trim('-').replace(Regex("-+"), "-")
+    return s.ifBlank { "service" }.take(40)
+}
+
+private fun parseEnv(text: String): Map<String, String> = text.lines().mapNotNull { line ->
+    val i = line.indexOf('=')
+    if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+}.toMap()
+
+@Composable
+private fun Field(label: String, value: String, onChange: (String) -> Unit, mono: Boolean = false, number: Boolean = false, lines: Int = 1) {
+    OutlinedTextField(
+        value, onChange,
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        label = { Text(label) },
+        textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium,
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+        minLines = lines, singleLine = lines == 1,
+    )
+}
+
+@Composable
+private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+        Switch(on, onChange)
+    }
+}
+
+/** The last 200 lines of the service log, with a Refresh button. */
+@Composable
+private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var lines by remember(s.id) { mutableStateOf<List<String>>(emptyList()) }
+    val live by services.logs.collectAsState()
+    fun load() { scope.launch { lines = services.readLog(s.id) } }
+    LaunchedEffect(s.id) { load() }
+    LaunchedEffect(live[s.id]) { lines = live[s.id] ?: lines }
+    ScreenFrame("${s.label} log", onBack, action = { TextButton({ load() }) { Text("Refresh") } }) {
+        if (lines.isEmpty()) {
+            Text("No lines yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        } else {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}

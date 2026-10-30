@@ -3,6 +3,7 @@ package com.spizganed.meowtty
 import androidx.compose.ui.text.font.FontFamily
 import android.content.Intent
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.VpnLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -104,7 +105,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
-enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Guides }
+enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Guides, Services }
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
@@ -282,6 +283,7 @@ fun SettingsScreen(
     onPiKey: (String, String) -> Unit,
     onOpenRouterKey: (String) -> Unit,
     onAbout: () -> Unit,
+    onServices: () -> Unit,
     onKeys: () -> Unit,
     onGuides: () -> Unit,
     inApp: Boolean,
@@ -313,6 +315,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing between your machines (temporary)") { page = SettingsPage.Sync }
                     SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
+                    SettingsRow(Icons.Rounded.Dns, "Services", "Background services, from services.toml", onServices)
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                     SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
                 }
@@ -1022,7 +1025,10 @@ private fun SyncSettings() {
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var installedNow by remember { mutableStateOf(userland.syncthingInstalled()) }
+    val svcStates by app.services.states.collectAsState()
     var wanted by remember { mutableStateOf(prefs.getBoolean("sync", false)) }
+    // The switch follows the service: the Sync page and the Services screen show the same thing.
+    LaunchedEffect(svcStates["syncthing"]) { wanted = svcStates["syncthing"] == SvcState.Running || svcStates["syncthing"] == SvcState.Starting }
     var id by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var line by remember { mutableStateOf<String?>(null) }
@@ -1066,7 +1072,7 @@ private fun SyncSettings() {
             Switch(wanted, { on ->
                 wanted = on
                 prefs.edit().putBoolean("sync", on).apply()
-                scope.launch(Dispatchers.IO) { if (on) userland.startSyncthing() else userland.stopSyncthing() }
+                scope.launch(Dispatchers.IO) { if (on) app.services.start("syncthing") else app.services.stop("syncthing") }
             })
         }
         id?.let { device ->

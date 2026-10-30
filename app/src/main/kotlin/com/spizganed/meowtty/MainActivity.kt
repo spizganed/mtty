@@ -205,7 +205,8 @@ class MainActivity : ComponentActivity() {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 if (host == "termux") agentd.open(token) else app.userland.startAgentd()?.let { agentd.open(it) }
                                 if (prefs.getBoolean("ts", false)) app.userland.startTailscale()
-                                if (prefs.getBoolean("sync", false)) app.userland.startSyncthing()
+                                // Syncthing is a service now: the Services screen starts the entries that ask for it.
+                                app.services.ensureSyncthing()
                                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                     ask.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
@@ -219,13 +220,13 @@ class MainActivity : ComponentActivity() {
                                     host = "userland"
                                 }
                             } else null
-                            Main(agentd, term, hidden, launch, host != "termux", toApp) {
+                            Main(agentd, term, hidden, launch, host != "termux", toApp, wantServices = wantServices, servicesOpened = { wantServices = false }, onForget = {
                                 agentd.close()
                                 app.userland.stopAgentd()
                                 prefs.edit().remove("token").putString("host", "termux").apply()
                                 token = ""
                                 host = "termux"
-                            }
+                            })
                         }
                         else -> SetupScreen(
                             app.userland,
@@ -266,10 +267,14 @@ class MainActivity : ComponentActivity() {
         openFrom(intent)
     }
 
-    /** A tap on an alert opens its session. */
+    /** A tap on an alert opens its session; a tap on the services notification opens the Services screen. */
     private fun openFrom(intent: Intent?) {
         intent?.getStringExtra(Notify.EXTRA_SESSION)?.let { agentd.attach(it) }
+        if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
     }
+
+    /** Set by the services notification: the next frame opens the Services screen. */
+    private var wantServices by mutableStateOf(false)
 
     override fun onResume() {
         super.onResume()
@@ -332,7 +337,7 @@ internal fun LogoCat(size: Int) {
 @Composable
 private fun Main(
     agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, inApp: Boolean,
-    onInApp: (() -> Unit)?, onForget: () -> Unit,
+    onInApp: (() -> Unit)?, onForget: () -> Unit, wantServices: Boolean = false, servicesOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by agentd.connected.collectAsState()
@@ -371,7 +376,9 @@ private fun Main(
     LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents"); agentd.send("history") } }
     // A connected account ends the card for good.
     LaunchedEffect(accounts) { if (accounts.any { it.user != null }) launch.accountsHintDone() }
-    BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides) Screen.Settings else Screen.Main }
+    BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else Screen.Main }
+    // The services notification opens this screen.
+    LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
     val hidden by hiddenModels.map.collectAsState()
     val commands by agentd.commands.collectAsState()
     // A window with no transcript (the shell) has only the terminal.
@@ -555,6 +562,7 @@ private fun Main(
                 localStats = agentd.localStats.collectAsState().value,
                 onPollLocalStats = { agentd.send("local-stats") },
                 onAbout = { screen = Screen.About },
+                onServices = { screen = Screen.Services },
                 onKeys = { screen = Screen.Keys },
                 onGuides = { screen = Screen.Guides },
                 inApp = inApp,
@@ -562,6 +570,7 @@ private fun Main(
                 onInApp = onInApp,
                 onBack = { screen = Screen.Main },
             )
+            Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = Screen.Settings })
             Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
             Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })

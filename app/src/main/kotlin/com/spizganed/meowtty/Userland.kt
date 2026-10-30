@@ -563,6 +563,26 @@ class Userland(private val context: Context) {
         }.getOrNull()
     }
 
+    // Background services (services.toml): the same proot start that Syncthing uses --------------------------
+
+    /**
+     * Starts [s] in the Linux system. Its environment is clean plus the entry's own variables, and MEOWTTY_SVC
+     * marks the process, so [killService] finds it. The output goes to the caller.
+     */
+    fun serviceProcess(s: SvcEntry): Process? {
+        val d = installed.value ?: return null
+        val env = (s.env + mapOf("MEOWTTY_SVC" to s.id)).entries.joinToString(" ") { "${it.key}=${sh(it.value)}" }
+        val script = "cd ${sh(s.cwd.ifBlank { "/root" })} 2>/dev/null || cd /root; $env exec /bin/bash -c ${sh(s.command)}"
+        return prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", script))).redirectErrorStream(true).start()
+    }
+
+    /** Stops every process of the service [id]. pkill reaches only the app's own processes. */
+    fun killService(id: String) {
+        runCatching { ProcessBuilder("/system/bin/pkill", "-f", "MEOWTTY_SVC=$id").start().waitFor() }
+    }
+
+    private fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
     private companion object {
         /** Arch Linux ARM mirrors that answered in the test (PLAN "Proot test"). */
         val ARCH_MIRRORS = listOf("de4", "dk", "fr", "gr", "hu", "tw2", "ca.us", "fl.us")

@@ -52,6 +52,10 @@ const STATUS = join(HOME, '.cache', 'meowtty', 'status'); // status line JSON of
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const clients = new Set(); // reply functions of the open connections
+
+// The services CLI talks to the app through this connection: a request goes to the app, and its answer comes back.
+const svcWait = new Map(); // request id -> the connection that waits for the answer
+let svcSeq = 0;
 const localStatsCache = new Map(); // model id -> {promptTps, genTps, rssMb, running}
 const sessionReply = new Map(); // session name -> reply function of the attached connection
 
@@ -2222,6 +2226,14 @@ function trashProject(name) {
   return to;
 }
 
+// The CLI of the Services screen: the same file for every install, and /usr/local/bin/meowtty-svc runs it.
+function installSvcCli() {
+  try {
+    const script = join(dirname(fileURLToPath(import.meta.url)), 'meowtty-svc.mjs');
+    if (existsSync(script)) writeFileSync('/usr/local/bin/meowtty-svc', `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
+  } catch {}
+}
+
 function serve(key, checkLimits) {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: PORT });
   wss.on('connection', (ws, req) => {
@@ -2389,6 +2401,22 @@ function serve(key, checkLimits) {
       if (isBinary) return term?.write(raw.toString('utf8')); // keys from the terminal view
       let m;
       try { m = JSON.parse(raw); } catch { return reply({ t: 'error', error: 'bad json' }); }
+      // The services CLI: a request without `req` comes from the CLI, an answer with `req` comes from the app.
+      if (m.t === 'svc') {
+        if (m.req != null) {
+          const w = svcWait.get(m.req);
+          if (w) { svcWait.delete(m.req); clearTimeout(w.timer); w.reply({ ...m, t: 'svc-res' }); }
+          return;
+        }
+        const req = ++svcSeq;
+        const timer = setTimeout(() => {
+          svcWait.delete(req);
+          reply({ t: 'svc-res', req, ok: false, error: 'The app did not answer. Open MeowTTY and try again.' });
+        }, 5000);
+        svcWait.set(req, { reply, timer });
+        for (const c of clients) if (c !== reply) c({ t: 'svc', req, cmd: m.cmd, id: m.id, lines: m.lines });
+        return;
+      }
       const h = handlers[m.t];
       if (!h) return reply({ t: 'error', id: m.id, error: `unknown message: ${m.t}` });
       try { await h(m); } catch (e) { reply({ t: 'error', id: m.id, error: e.message }); }
@@ -2398,7 +2426,10 @@ function serve(key, checkLimits) {
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }
 
+installSvcCli();
 await setup();
+// The services CLI finds agentd by this file: a shell may have no MEOWTTY_PORT.
+writeFileSync(join(CONF, 'agentd.port'), String(PORT));
 syncGoKey();
 ensureGoProxyUrl();
 startGoProxy({ port: GO_PROXY_PORT, anthropicUrl: GO_URL, chatUrl: GO_CHAT_URL, routeOf: goRoute, log: m => console.error(m) });

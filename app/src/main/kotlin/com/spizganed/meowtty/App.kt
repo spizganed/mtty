@@ -19,6 +19,7 @@ private const val AGENTD_URL = "ws://127.0.0.1:${BuildConfig.AGENTD_PORT}"
 class App : Application() {
     val agentd by lazy { Agentd(AGENTD_URL) }
     val userland by lazy { Userland(this) }
+    val services by lazy { Services(this, userland) }
 
     /** A link of its own to agentd. A bubble follows one session; the shared link follows the one in the app. */
     fun newLink() = Agentd(AGENTD_URL)
@@ -46,6 +47,10 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Notify.channels(this)
+        // The services of services.toml: the file is watched, and the entries that ask for it start now.
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.delay(1500); services.ensureSyncthing() }
+        agentd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
         // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
         scope.launch {
             agentd.events.collect { e ->
@@ -64,6 +69,9 @@ object Notify {
     const val BUBBLES = "bubbles"
     const val OPENED = "opened"
     const val EXTRA_SESSION = "session"
+    const val EXTRA_SERVICES = "services"
+    const val SERVICES = "services"
+    private const val SERVICES_ID = 2
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -72,6 +80,7 @@ object Notify {
             listOf(
                 NotificationChannel(ALERTS, "Agent finished or waits", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(OPENED, "Bubble of a new session", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_SECRET
@@ -80,6 +89,26 @@ object Notify {
                 },
             ),
         )
+    }
+
+    /** One notification while services run. A tap opens the Services screen. */
+    fun services(context: Context, n: Int) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (n <= 0) { nm.cancel(SERVICES_ID); return }
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val intent = PendingIntent.getActivity(
+            context, SERVICES_ID,
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_SERVICES, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = Notification.Builder(context, SERVICES)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(if (n == 1) "1 service running" else "$n services running")
+            .setContentIntent(intent)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
+        nm.notify(SERVICES_ID, b.build())
     }
 
     /** Opens MainActivity on [session]. */

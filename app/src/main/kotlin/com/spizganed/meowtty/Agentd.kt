@@ -250,6 +250,9 @@ class Agentd(private val url: String) {
     /** Terminal bytes of the attached session. */
     var onBytes: (ByteArray) -> Unit = {}
 
+    /** A services command from the CLI: (command, id, lines) as the answer, or null. The app owns the services. */
+    var onServices: ((String, String?, Int) -> JSONObject?)? = null
+
     private val main = Handler(Looper.getMainLooper())
     private val http = OkHttpClient()
     private var ws: WebSocket? = null
@@ -453,6 +456,12 @@ class Agentd(private val url: String) {
             )
             "ocauth-list" -> ocAccounts.value = m.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getString(it) } }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
+            "svc" -> {
+                val req = m.optInt("req", -1)
+                val answer = runCatching { onServices?.invoke(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200)) }.getOrNull()
+                    ?: JSONObject().put("ok", false).put("error", "The app does not know services")
+                ws?.send(answer.put("t", "svc").put("req", req).toString())
+            }
             "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
