@@ -2359,6 +2359,11 @@ function installSvcCli() {
 
 function serve(key, checkLimits) {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: PORT });
+  // A node that finds the port taken is a second copy: it can never serve, and it holds the userland open.
+  wss.on('error', e => {
+    console.error(`agentd: ${e.message}. Another node holds the port: this copy stops.`);
+    process.exit(1);
+  });
   wss.on('connection', (ws, req) => {
     if (new URL(req.url, 'http://x').searchParams.get('token') !== key) return ws.close(4001, 'bad token');
     let term = null; // the PTY of `tmux attach` for this connection

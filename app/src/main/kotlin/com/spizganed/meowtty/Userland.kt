@@ -348,41 +348,53 @@ class Userland(private val context: Context) {
 
     private var agentd: Process? = null
 
+    /** True when agentd answers on its port. agentd of a previous run of the app keeps the port open. */
+    private fun portOpen(): Boolean = runCatching {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", BuildConfig.AGENTD_PORT), 250) }
+        true
+    }.getOrDefault(false)
+
     /**
      * Starts agentd in the installed userland, if it does not run. The app's agentd (server.js and node_modules,
      * node-pty built for arm64 glibc) is assets/agentd.tar; each start unpacks it again, so an app update updates it.
-     * Returns agentd's token, or null if agentd did not write one in 15 s.
+     * Returns agentd's token when agentd answers on its port, or null if it does not answer in 15 s.
      */
     suspend fun startAgentd(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
         val tokenFile = File(root(d), "root/.config/meowtty/token")
-        if (agentd?.isAlive != true) {
-            try {
+        val versionFile = File(files, "agentd.version")
+        try {
+            val tarBytes = context.assets.open("agentd.tar").use { it.readBytes() }
+            val version = java.security.MessageDigest.getInstance("SHA-1").digest(tarBytes).joinToString("") { "%02x".format(it) }
+            // An agentd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
+            // old code and holds the port: when the packed agentd changed, stop the old one first.
+            val changed = versionFile.takeIf { it.exists() }?.readText() != version
+            if (changed) {
+                runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+                // A new node that binds before the old one let go of the port stops with "address in use", and the app
+                // stays unconnected. Wait for the port itself, not for a fixed time.
+                var waited = 0
+                while (portOpen() && waited < 20) { Thread.sleep(250); waited++ }
+                versionFile.writeText(version)
+            }
+            // An agentd of the same version that still answers is the one to use: a second node could not bind anyway.
+            if (agentd?.isAlive != true && !portOpen()) {
                 val dir = File(root(d), "opt/meowtty/agentd").apply { deleteRecursively(); mkdirs() }
-                val tarBytes = context.assets.open("agentd.tar").use { it.readBytes() }
-                // An agentd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
-                // old code and holds the port: when the packed agentd changed, stop the old one first.
-                val version = java.security.MessageDigest.getInstance("SHA-1").digest(tarBytes).joinToString("") { "%02x".format(it) }
-                val versionFile = File(files, "agentd.version")
-                if (versionFile.takeIf { it.exists() }?.readText() != version) {
-                    runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
-                    Thread.sleep(500)
-                    versionFile.writeText(version)
-                }
                 val tar = File(context.cacheDir, "agentd.tar")
                 tar.writeBytes(tarBytes)
                 ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).start().waitFor()
                 tar.delete()
                 agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/agentd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "agentd.log")).start()
-            } catch (e: Exception) {
-                File(files, "agentd.log").writeText("agentd did not start: $e\n")
-                return@withContext null
             }
+        } catch (e: Exception) {
+            File(files, "agentd.log").writeText("agentd did not start: $e\n")
+            return@withContext null
         }
+        // The token file is there before the new node listens: the port is the sign that agentd is ready.
         repeat(30) {
-            if (tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
+            if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
             Thread.sleep(500)
         }
         null
