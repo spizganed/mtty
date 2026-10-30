@@ -3,6 +3,9 @@
 MeowTTY starts and stops background programs in its Linux system. The list is a file, so an agent can change it too.
 The app has no shell step and no agent step for this.
 
+The screen is for the services of the person who uses the app. A service of one person's setup is not part of the app:
+it lives in `~/.config/meowtty/services.toml`, and a public build carries no entry and no program for it.
+
 ## The screen
 
 Settings, Services. One row for each entry: the name, a dot (green running, grey stopped, red failed) and a switch.
