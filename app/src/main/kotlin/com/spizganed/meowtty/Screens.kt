@@ -244,7 +244,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Agents("Agents"), Accounts("Accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"),
+    Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -318,8 +318,9 @@ fun SettingsScreen(
     var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts" -> SettingsPage.Accounts; "agents" -> SettingsPage.Agents; "opencode" -> SettingsPage.OpenCode; else -> null }) }
     BackHandler(page != null) { page = null }
     val accounts by agentd.accounts.collectAsState()
+    val claudeAccounts by agentd.claudeAccounts.collectAsState()
     val agents by agentd.agents.collectAsState()
-    LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents") }
+    LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents"); agentd.send("claude-accounts") }
     ScreenFrame(page?.title ?: "Settings", { if (page != null) page = null else onBack() }) {
         Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
             when (page) {
@@ -329,6 +330,7 @@ fun SettingsScreen(
                     val have = agents.filter { it.installed }.map { it.name }
                     SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
                     SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
+                    SettingsRow(Icons.Rounded.Person, "Claude Code accounts", if (claudeAccounts.size > 1) claudeAccounts.joinToString(" · ") { it.name } else "Use more than one Claude subscription") { page = SettingsPage.Claude }
                     SettingsRow(Icons.Rounded.Key, "OpenCode accounts", "Sign in or paste a key for OpenCode") { page = SettingsPage.OpenCode }
                     SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
                     SettingsRow(Icons.Rounded.Notifications, "Notifications", "Alerts and chat bubbles") { page = SettingsPage.Notifications }
@@ -345,6 +347,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Agents -> AgentsPanel(agentd, agents)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
+                SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(agentd)
                 SettingsPage.Windows -> {
                     Spacer(Modifier.height(8.dp))
@@ -659,7 +662,7 @@ fun NewSessionScreen(
     val projects by agentd.projects.collectAsState()
     val models by agentd.models.collectAsState()
     // The screen opens with the choices of the last session.
-    LaunchedEffect(Unit) { agentd.send("agents") }
+    LaunchedEffect(Unit) { agentd.send("agents"); agentd.send("claude-accounts") }
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
     val agents by agentd.agents.collectAsState()
@@ -669,6 +672,10 @@ fun NewSessionScreen(
         installed && c in harnesses
     }
     var harness by remember { mutableStateOf(launch.lastHarness ?: "claude") }
+    // The Claude Code account of a "claude" session: the harness "claude" is the main one. The last choice stays.
+    val claudeAccounts by agentd.claudeAccounts.collectAsState()
+    var account by remember { mutableStateOf(launch.lastAccount ?: "claude") }
+    LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == account }) account = "claude" }
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
     var model by remember { mutableStateOf(launch.lastModel) }
     // The source of the picked model: the same id can belong to two harnesses, and the tap says which one.
@@ -760,6 +767,14 @@ fun NewSessionScreen(
                 }
             }
             Text(harnessHint(harness), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+
+            if (harness == "claude" && claudeAccounts.size > 1) {
+                SectionTitle("Account")
+                val accountScroll = rememberScrollState()
+                Row(Modifier.fadeEdges(accountScroll, true).horizontalScroll(accountScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    claudeAccounts.forEach { a -> Chip(if (a.signedIn) a.name else "${a.name} · sign in", a.harness == account, "claude") { account = a.harness } }
+                }
+            }
 
             if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
                 // Pi starts without a model: it lists no model until a provider has a key or a Local AI model is installed.
@@ -854,7 +869,10 @@ fun NewSessionScreen(
         Button(
             {
                 launch.saveLast(project, harness, model, effort, modelSource)
-                val real = modelSource ?: realHarness(harness, model, models)
+                if (harness == "claude") launch.saveAccount(account)
+                // Claude models run on the account that the chips picked. The Go and OpenRouter sources have their own login.
+                val source = modelSource ?: realHarness(harness, model, models)
+                val real = if (source == "claude") account else source
                 // A level kept from another harness is not valid here: agentd would refuse it.
                 val level = effort?.takeIf { it in effortsFor(real, model, models) }
                 onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields()))
@@ -954,7 +972,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
 }
 
 /** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
-private fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (harness) {
+private fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
     "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
     "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
     "pi", "opencode" -> models[harness]?.efforts.orEmpty()

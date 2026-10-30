@@ -106,7 +106,7 @@ fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, onAccent: Boolean = 
 }
 
 /** The brand of a harness chip. */
-fun brandOfHarness(id: String): String? = when (id) {
+fun brandOfHarness(id: String): String? = if (id.startsWith("claude_")) "claude" else when (id) {
     "claude", "opencodeGO" -> "claude" // opencodeGO is Claude Code with other models: the agent is Claude Code
     "codex" -> "codex"
     "opencode" -> "opencode"

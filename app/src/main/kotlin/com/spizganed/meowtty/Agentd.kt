@@ -136,6 +136,9 @@ data class Account(
     val state: String, val code: String?, val url: String?, val error: String?,
 )
 
+/** A Claude Code account: [harness] is "claude" for the main one and "claude_<id>" for the others. */
+data class ClaudeAccount(val id: String, val harness: String, val name: String, val signedIn: Boolean)
+
 /** One earlier chat that can be resumed. [modified] is epoch milliseconds. */
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
 
@@ -167,8 +170,18 @@ sealed interface Pic {
     data class Failed(val error: String) : Pic
 }
 
+/** The names of the Claude Code accounts by harness, for the labels of sessions. */
+object ClaudeAccountNames {
+    @Volatile var byHarness: Map<String, String> = emptyMap()
+}
+
 /** The name the app shows for a harness. */
-fun harnessLabel(id: String) = when (id) {
+fun harnessLabel(id: String) = when {
+    id.startsWith("claude_") -> "Claude Code · ${ClaudeAccountNames.byHarness[id] ?: id.removePrefix("claude_")}"
+    else -> harnessLabelOf(id)
+}
+
+private fun harnessLabelOf(id: String) = when (id) {
     "claude" -> "Claude Code"
     "opencode" -> "OpenCode"
     "opencodeGO" -> "Claude Code · OpenCode Go"
@@ -220,6 +233,8 @@ class Agentd(private val url: String) {
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
     val accounts = MutableStateFlow<List<Account>>(emptyList())
+    /** The Claude Code accounts. The first is the main one. */
+    val claudeAccounts = MutableStateFlow<List<ClaudeAccount>>(emptyList())
     val agents = MutableStateFlow<List<Agent>>(emptyList())
     val system = MutableStateFlow(SystemUpdate())
     val dir = MutableStateFlow<DirListing?>(null)
@@ -376,6 +391,14 @@ class Agentd(private val url: String) {
                         o.getString("state"), o.text("code"), o.text("url"), o.text("error"),
                     )
                 }
+            }
+            "claude-accounts" -> {
+                val list = m.getJSONArray("list")
+                claudeAccounts.value = (0 until list.length()).map {
+                    val o = list.getJSONObject(it)
+                    ClaudeAccount(o.getString("id"), o.getString("harness"), o.getString("name"), o.getBoolean("signedIn"))
+                }
+                ClaudeAccountNames.byHarness = claudeAccounts.value.associate { it.harness to it.name }
             }
             "history" -> {
                 val list = m.getJSONArray("list")

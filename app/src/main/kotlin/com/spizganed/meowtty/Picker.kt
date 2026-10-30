@@ -327,6 +327,11 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val lastSource: String? get() = prefs.getString(LAST_SOURCE, null)
     val lastEffort: String? get() = prefs.getString(LAST_EFFORT, null)
 
+    /** The Claude Code account of the last session: its harness ("claude", "claude_<id>"). The New session screen opens with it. */
+    val lastAccount: String? get() = prefs.getString(LAST_ACCOUNT, null)
+
+    fun saveAccount(harness: String) { prefs.edit().putString(LAST_ACCOUNT, harness).apply() }
+
     /** The session in front when the app closed: the app opens it again. */
     val lastSession: String? get() = prefs.getString(LAST_SESSION, null)
 
@@ -370,6 +375,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val LAST_HARNESS = "last.harness"
         const val LAST_MODEL = "last.model"
         const val LAST_SOURCE = "last.source"
+        const val LAST_ACCOUNT = "last.account"
         const val LAST_EFFORT = "last.effort"
         const val LAST_SESSION = "last.session"
         const val ACCOUNTS_HINT_DONE = "accounts.hint.done"

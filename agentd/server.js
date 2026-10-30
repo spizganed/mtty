@@ -84,6 +84,12 @@ const HARNESS = {
   ...readJson(join(CONF, 'harness.json')),
 };
 
+// Claude Code accounts. The main one is ~/.claude. Each other one has its own config folder and login and runs as the harness claude_<id>.
+const CLAUDE_ACCOUNTS = join(CONF, 'claude-accounts.json');
+const claudeAccounts = () => readJson(CLAUDE_ACCOUNTS).accounts || [];
+const accountHarness = id => `claude_${id}`;
+for (const a of claudeAccounts()) HARNESS[accountHarness(a.id)] = `CLAUDE_CONFIG_DIR=${a.dir} claude`;
+
 // A harness whose command runs Claude Code writes a transcript and a status line.
 // What every agent must know about where it runs. Claude Code gets it in its system prompt; pi, OpenCode and Codex read it as AGENTS.md.
 const ENV_NOTES = `You run inside MeowTTY, an Android app. The user is on their phone and reads your replies in a chat view on a small screen. They can also open your terminal.
@@ -921,6 +927,39 @@ function shareClaudeConfig(harness) {
   };
   for (const name of ['CLAUDE.md', 'skills', 'commands', 'agents']) link(join(main, name), join(dir, name));
   for (const slug of safeList(join(main, 'projects'))) link(join(main, 'projects', slug, 'memory'), join(dir, 'projects', slug, 'memory'));
+}
+
+const claudeAccountList = () => [
+  { id: 'main', harness: 'claude', name: 'Main' },
+  ...claudeAccounts().map(a => ({ id: a.id, harness: accountHarness(a.id), name: a.name })),
+].map(a => ({ ...a, signedIn: claudeSignedIn(a.harness) }));
+const tellClaudeAccounts = () => { const list = claudeAccountList(); for (const c of clients) c({ t: 'claude-accounts', list }); };
+
+function claudeAccountAdd(name) {
+  name = String(name || '').trim().slice(0, 30);
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20);
+  if (!id) throw new Error('Give the account a name with letters or digits');
+  const list = claudeAccounts();
+  // go and or are the folders of the OpenCode Go and OpenRouter variants.
+  if (['main', 'go', 'or'].includes(id) || HARNESS[accountHarness(id)] || list.some(a => a.name.toLowerCase() === name.toLowerCase())) throw new Error('An account has that name already');
+  const a = { id, name, dir: `$HOME/.claude-${id}` };
+  mkdirSync(CONF, { recursive: true });
+  writeFileSync(CLAUDE_ACCOUNTS, JSON.stringify({ accounts: [...list, a] }, null, 2));
+  HARNESS[accountHarness(id)] = `CLAUDE_CONFIG_DIR=${a.dir} claude`;
+  mkdirSync(CONFIG_DIR(accountHarness(id)), { recursive: true });
+  shareClaudeConfig(accountHarness(id));
+}
+
+async function claudeAccountRemove(id) {
+  const list = claudeAccounts();
+  const h = accountHarness(id);
+  if (!list.some(a => a.id === id)) throw new Error('No such account');
+  if ((await sessions()).some(s => s.window === h)) throw new Error('Close the sessions of this account first');
+  const dir = CONFIG_DIR(h);
+  // Only a folder made for an account goes. The links in it go as links: the shared files stay.
+  if (dirname(dir) === HOME && basename(dir).startsWith('.claude-')) rmSync(dir, { recursive: true, force: true });
+  delete HARNESS[h];
+  writeFileSync(CLAUDE_ACCOUNTS, JSON.stringify({ accounts: list.filter(a => a.id !== id) }, null, 2));
 }
 
 /**
@@ -2557,6 +2596,9 @@ function serve(key, checkLimits) {
       },
       'agent-remove': m => agentRun(m.id, 'remove'),
       accounts: async () => reply({ t: 'accounts', list: await accountList() }),
+      'claude-accounts': () => reply({ t: 'claude-accounts', list: claudeAccountList() }),
+      'claude-account-add': m => { claudeAccountAdd(m.name); tellClaudeAccounts(); },
+      'claude-account-remove': async m => { await claudeAccountRemove(m.id); tellClaudeAccounts(); },
       'account-login': m => { if (m.id !== 'github') throw new Error('Only GitHub has a browser code'); githubLogin(); },
       'account-token': m => tokenLogin(m.id, m.token),
       'account-logout': m => accountLogout(m.id),
