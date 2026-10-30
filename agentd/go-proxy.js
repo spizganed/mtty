@@ -83,14 +83,18 @@ export function fromChat(res, model) {
   };
 }
 
-/** Turns the OpenAI stream into Anthropic events. `emit(event, data)` writes one event. Call `chunk(json)` per chunk and `end()` once. */
-export function streamConverter(model, emit) {
+/**
+ * Turns the OpenAI stream into Anthropic events. `emit(event, data)` writes one event. Call `chunk(json)` per chunk and `end()` once.
+ * `inputTokens` is the estimate of the request: OpenAI reports the real count only in its last chunk, and Claude Code reads
+ * the input tokens of a stream from message_start. Without it the context of a Go model shows 0.
+ */
+export function streamConverter(model, emit, inputTokens = 0) {
   let started = false;
   let open = null; // { index, kind }
   let next = 0;
   const tools = new Map(); // OpenAI tool call index -> block index
   let finish = null;
-  let usage = { input_tokens: 0, output_tokens: 0 };
+  let usage = { input_tokens: inputTokens, output_tokens: 0 };
 
   const start = () => {
     if (started) return;
@@ -137,7 +141,7 @@ export function streamConverter(model, emit) {
 
   return {
     chunk(j) {
-      if (j.usage) usage = { input_tokens: j.usage.prompt_tokens || 0, output_tokens: j.usage.completion_tokens || 0 };
+      if (j.usage) usage = { input_tokens: j.usage.prompt_tokens || usage.input_tokens, output_tokens: j.usage.completion_tokens || 0 };
       const choice = j.choices?.[0];
       if (!choice) return;
       const d = choice.delta || {};
@@ -150,7 +154,7 @@ export function streamConverter(model, emit) {
       start();
       if (!next) text(''); // an empty answer still has one block
       close();
-      emit('message_delta', { type: 'message_delta', delta: { stop_reason: STOP[finish] || 'end_turn', stop_sequence: null }, usage: { output_tokens: usage.output_tokens } });
+      emit('message_delta', { type: 'message_delta', delta: { stop_reason: STOP[finish] || 'end_turn', stop_sequence: null }, usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens } });
       emit('message_stop', { type: 'message_stop' });
     },
   };
@@ -227,7 +231,8 @@ export function startGoProxy({ port, anthropicUrl, chatUrl, routeOf, log = () =>
         return res.end(JSON.stringify(fromChat(await up.json(), body.model)));
       }
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-      const conv = streamConverter(body.model, (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      // The other models report the input count only at the end: a rough count from the request body fills message_start.
+      const conv = streamConverter(body.model, (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`), Math.ceil(raw.length / 4));
       let buf = '';
       const decoder = new TextDecoder();
       for await (const c of up.body) {

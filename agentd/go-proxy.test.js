@@ -188,6 +188,8 @@ test('the proxy: stream with text and a split tool call; passthrough; errors', a
     assert.equal(ev[6].data.delta.partial_json + ev[7].data.delta.partial_json, '{"path":"a"}');
     assert.equal(ev[9].data.delta.stop_reason, 'tool_use');
     assert.equal(ev[9].data.usage.output_tokens, 4);
+    // Claude Code reads the input tokens of a stream from message_start: a Go model would show 0 without the estimate.
+    assert.ok(ev[0].data.message.usage.input_tokens > 0, `input tokens in message_start: ${ev[0].data.message.usage.input_tokens}`);
 
     const pass = await call({ model: 'claude-haiku-5-5', max_tokens: 5, messages: [] });
     assert.equal(pass.status, 200);
