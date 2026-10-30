@@ -55,9 +55,9 @@ internal fun ColumnScope.SessionPane(
         if (draft.isBlank()) { draft = text; agentd.restore(text) }
         agentd.takenBack.value = null
     }
-    // The Bash tools that run now, and the ones that Claude left in the background.
+    // The shells that Claude left in the background. A command that runs in the turn is not a shell.
     val shells = chat.filterIsInstance<ChatItem.Tool>().filter {
-        it.name == "Bash" && (it.result == null || it.input["run_in_background"] == "true")
+        it.name == "Bash" && it.input["run_in_background"] == "true"
     }
     var shellsOpen by remember { mutableStateOf(false) }
     val attachments = remember { mutableStateListOf<String>() }

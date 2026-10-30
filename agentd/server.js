@@ -460,6 +460,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
+  if (harness === 'opencodeGO') await goWarm();
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir }));
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
@@ -584,6 +585,7 @@ async function selectWindow(session, harness, opts) {
   if (!names.includes(harness)) {
     if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
+    if (harness === 'opencodeGO') await goWarm();
     await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir })));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
@@ -967,7 +969,10 @@ const GO_INFO = 'OpenCode Go costs $10 a month (Go Plus: $40). Each 5 hours the 
   + 'Free models need no plan and have their own limits. Prices are for one million tokens, from models.dev. '
   + 'Claude Code speaks the Anthropic format. Models on the Anthropic route run as they are. The models on the OpenAI route (DeepSeek, GLM, Kimi, MiMo and more) run through a proxy in agentd that translates; it is new, so tool calls can fail on some models.';
 const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Connect an account in Settings, OpenCode accounts, to use more models.';
-let goCache = { at: 0, list: null };
+// The catalog stays on disk too: a new window needs the context window of its model before the first fetch.
+const GO_CACHE_FILE = join(HOME, '.cache', 'meowtty', 'go-models.json');
+const goSaved = readJson(GO_CACHE_FILE);
+let goCache = { at: goSaved.at || 0, list: goSaved.list?.length ? goSaved.list : null };
 
 // The live catalog from models.dev, the source OpenCode itself uses. Kept for 1 h.
 // "Go plan": the models of the Go subscription. "Free": models with no price, also from the Zen catalog.
@@ -993,10 +998,16 @@ async function goModels() {
       if (isFree(m) && !all.has(id)) all.set(id, { id, name: m.name, group: 'Free', note: note(m), usable: false, provider: 'opencode' });
     }
     const list = [...all.values()].sort((a, b) => (a.group === b.group ? 0 : a.group === 'Go plan' ? -1 : 1) || b.usable - a.usable);
-    if (list.length) goCache = { at: Date.now(), list };
+    if (list.length) {
+      goCache = { at: Date.now(), list };
+      try { mkdirSync(dirname(GO_CACHE_FILE), { recursive: true }); writeFileSync(GO_CACHE_FILE, JSON.stringify(goCache)); } catch {}
+    }
   } catch {}
   return goCache.list || GO_MODELS;
 }
+
+// A Go window waits for the catalog once, when it is empty, so its env gets the right context window.
+async function goWarm() { if (!goCache.list) await goModels(); }
 
 /** The route of a Go model for the proxy. A model the catalog does not know goes to the route its name suggests. */
 async function goRoute(model) {
@@ -2569,7 +2580,8 @@ function serve(key, checkLimits) {
         saveGoKey(m.key);
         for (const h of ['opencodeGO', 'opencode']) reply({ t: 'models', harness: h, ...(await modelList(h)) });
       },
-      kill: async m => { await tmux('kill-session', '-t', m.session); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
+      // A session that already exited gets the same answer: the app drops the row in both cases.
+      kill: async m => { await tmux('kill-session', '-t', m.session).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
     };
 
     ws.on('message', async (raw, isBinary) => {

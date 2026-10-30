@@ -147,7 +147,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                 val on = d == distro
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                        .background(MaterialTheme.colorScheme.surface)
                         .clickable { onDistro(d) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

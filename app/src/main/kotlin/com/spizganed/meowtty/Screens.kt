@@ -1,7 +1,10 @@
 package com.spizganed.meowtty
 
 import androidx.compose.ui.text.font.FontFamily
+import android.content.Context
 import android.content.Intent
+import java.io.File
+import java.util.Locale
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Dns
@@ -338,7 +341,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                     SettingsRow(Icons.Rounded.Dns, "Services", "Background services, from services.toml", onServices)
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
-                    SettingsRow(Icons.Rounded.Info, "About", "Version, support and license", onAbout)
+                    SettingsRow(Icons.Rounded.Info, "About", "Version, build, links and credits", onAbout)
                 }
                 SettingsPage.Agents -> AgentsPanel(agentd, agents)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
@@ -465,13 +468,16 @@ private fun InstalledBadge() {
 
 /** One link of the About page: the mark of the place, its name and one line about it. */
 @Composable
-private fun AboutRow(brand: String, title: String, summary: String, onClick: () -> Unit) {
+private fun AboutRow(brand: String?, title: String, summary: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) { BrandIcon(brand, MaterialTheme.colorScheme.onSurface, 22.dp) }
+        Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+            if (brand == null) Icon(Icons.Rounded.MenuBook, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+            else BrandIcon(brand, MaterialTheme.colorScheme.onSurface, 22.dp)
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -481,33 +487,50 @@ private fun AboutRow(brand: String, title: String, summary: String, onClick: () 
     }
 }
 
-/** The app name, the version, the support link and the license. */
+/** The version, the date, the commit and the size of the installed build. */
+private class BuildInfo(context: Context) {
+    private val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+    val version = info?.versionName ?: ""
+    val code = info?.longVersionCode ?: 0L
+    val date = BuildConfig.BUILD_DATE
+    val commit = BuildConfig.COMMIT
+    /** The APK, and the split APKs when the install has them. */
+    val size = runCatching {
+        val dirs = listOfNotNull(info?.applicationInfo?.sourceDir) + (info?.applicationInfo?.splitSourceDirs?.toList() ?: emptyList())
+        String.format(Locale.US, "%.1f MB", dirs.sumOf { File(it).length() } / 1048576.0)
+    }.getOrDefault("")
+}
+
+/** The app name, the facts of the build, the links and the credit. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val links = LocalUriHandler.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
+    val build = remember { BuildInfo(context) }
     ScreenFrame("About", onBack) {
         Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
             Spacer(Modifier.height(16.dp))
             Text("MeowTTY", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text("Version $version", color = muted)
-            Spacer(Modifier.height(16.dp))
-            Text("A terminal and chat app for coding agents on your phone. It is free and open source.", color = MaterialTheme.colorScheme.onSurface)
+            Text("Version ${build.version} (${build.code})", color = muted)
+            Spacer(Modifier.height(8.dp))
+            Text("A terminal and chat app for coding agents on your phone. Free and open source.", color = MaterialTheme.colorScheme.onSurface)
+            Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = 4.dp), color = muted, fontSize = 13.sp)
+
+            SectionTitle("Links")
+            AboutRow("github", "GitHub", "The code, the issues and the releases") { links.openUri("https://github.com/spizganed/MeowTTY") }
+            AboutRow(null, "Changelog", "What changed in each version") { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
+            AboutRow(null, "Licence", "GNU AGPL v3.0 or later: the full text") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
 
             SectionTitle("Support")
             Text("MeowTTY is free. If you like it, you can support the work.", color = muted, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             AboutRow("kofi", "Support on Ko-fi", "A one-time tip, or a cup each month") { links.openUri("https://ko-fi.com/spizganed") }
 
-            SectionTitle("Source")
-            AboutRow("github", "GitHub", "The code, the issues and the releases") { links.openUri("https://github.com/spizganed/MeowTTY") }
-
-            SectionTitle("License")
+            SectionTitle("Credits")
             Text(
-                "GNU Affero General Public License v3.0 or later. Anyone can use and change the app. " +
-                    "A changed version must stay open under the same license. The terminal code comes from Termux (Apache License 2.0).",
+                "The terminal comes from Termux (Apache License 2.0). The Linux system runs with proot. " +
+                    "Claude Code, Codex, OpenCode and pi are the agents of other makers.",
                 color = muted, fontSize = 13.sp,
             )
         }
@@ -578,16 +601,16 @@ private fun LocalAiSettings(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // Live stats: ask agentd every 2 s while Settings is open.
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
-    Spacer(Modifier.height(8.dp))
     Text(
-        "Runs a small model on this phone with the pi agent. No account, no network after the download. " +
-            "The first install builds llama.cpp, which takes several minutes. Pi is the best agent for these models: it sends a short prompt (about 1,300 tokens). " +
-            "OpenCode sends about 7,900 and Claude Code more, so they are slow on a phone.",
-        color = muted, fontSize = 13.sp,
+        "A small model runs on this phone with pi. The first install builds llama.cpp: several minutes.",
+        color = muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
     )
     local.forEach { (id, m) ->
-      Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // The mark of the maker, as on every other model row; a memory chip stands in when no mark matches.
             val brand = brandOfModel("${m.name} $id")
             Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
@@ -595,39 +618,28 @@ private fun LocalAiSettings(
                 else Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = muted)
             }
             Spacer(Modifier.width(12.dp))
-            Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        }
-        if (m.gpu) Text("Uses the phone GPU when agentd runs in Termux.", Modifier.padding(start = 40.dp), color = muted, fontSize = 12.sp)
-        Spacer(Modifier.height(8.dp))
-        when (m.state) {
-            "ready" -> {
-                val s = stats[id]
-                // Installed: the Install button has done its work and turns into the filled state of the card.
-                Row(Modifier.fillMaxWidth().padding(start = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (s == null || !s.running) "Stopped"
-                        else "Running · ${s.rssMb} MB" + if (s.genTps > 0) " · read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s" else "",
-                        Modifier.weight(1f), color = muted, fontSize = 13.sp,
-                    )
-                    InstalledBadge()
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                val state = when (m.state) {
+                    "ready" -> stats[id]?.takeIf { it.running }?.let {
+                        "Running" + (if (it.genTps > 0) " · read ${"%.0f".format(it.promptTps)} · write ${"%.1f".format(it.genTps)} tokens/s" else "")
+                    } ?: "Stopped"
+                    "installing" -> m.line
+                    "failed" -> "Failed: ${m.line}"
+                    else -> "Not installed"
                 }
+                Text(
+                    "${m.size} · $state" + (if (m.gpu) " · GPU in Termux" else ""),
+                    color = if (m.state == "failed") MaterialTheme.colorScheme.error else muted, fontSize = 12.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
-            "installing" -> {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                Text(m.line, color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            else -> {
-                if (m.state == "failed") {
-                    Text("The install failed: ${m.line}", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                    Spacer(Modifier.height(8.dp))
-                }
-                OutlinedButton({ onInstall(id) }, Modifier.fillMaxWidth().padding(start = 40.dp)) {
-                    Text(if (m.state == "failed") "Try again" else "Install (${m.size})")
-                }
+            when (m.state) {
+                "ready" -> InstalledBadge()
+                "installing" -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else -> TextButton({ onInstall(id) }) { Text(if (m.state == "failed") "Try again" else "Install") }
             }
         }
-      }
     }
 }
 
@@ -710,7 +722,7 @@ fun NewSessionScreen(
                     val on = p.path == project
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-                            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                            .background(MaterialTheme.colorScheme.surface)
                             .clickable { project = p.path }.padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -875,7 +887,7 @@ fun NewSessionScreen(
 private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

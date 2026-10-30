@@ -172,12 +172,13 @@ private val MODE_HELP = mapOf(
     "bypassPermissions" to "Runs every command with no question.",
 )
 
-/** One choice in a sheet: a name, a line of help, and a check on the choice in use. */
+/** One choice in a sheet: a name, a line of help, and a check on the choice in use. A picked row keeps its ground:
+ *  the check is the only mark of the choice. */
 @Composable
 private fun OptionRow(title: String, help: String, on: Boolean, brand: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (on) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.surface)
             .clickable { if (!on) onClick() }.padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

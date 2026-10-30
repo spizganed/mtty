@@ -91,6 +91,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                 ServiceRow(
                     s, states[s.id] ?: SvcState.Stopped,
                     onToggle = { on -> if (on) services.start(s.id) else services.stop(s.id) },
+                    onAutostart = { services.save(s.copy(autostart = it)) },
                     onOpen = { s.port?.let { p ->
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } },
@@ -145,6 +146,7 @@ private fun ServiceRow(
     s: SvcEntry,
     state: SvcState,
     onToggle: (Boolean) -> Unit,
+    onAutostart: (Boolean) -> Unit,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onEdit: () -> Unit,
@@ -166,6 +168,13 @@ private fun ServiceRow(
                 color = if (s.error != null) MaterialTheme.colorScheme.error else muted, fontSize = 12.sp,
             )
             if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = 12.sp)
+            // Autostart is not the switch at the end of the row: that switch starts and stops the service now.
+            // A boolean is a switch, so this one has its own name next to it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(s.autostart, onAutostart)
+                Spacer(Modifier.width(8.dp))
+                Text("Start with the app", color = muted, fontSize = 12.sp)
+            }
         }
         if (s.port != null) TextButton(onOpen) { Text("Open") }
         Switch(state == SvcState.Running || state == SvcState.Starting, onToggle, enabled = s.error == null)

@@ -647,25 +647,24 @@ private fun TopBar(
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
         val brand = harness?.let(::brandOfHarness)
         val accent = MaterialTheme.colorScheme.primary
-        // The mark of the app stays in the bar: the head cut out in black, then the name. A session does not replace it.
         Spacer(Modifier.width(4.dp))
-        Column(verticalArrangement = Arrangement.Center) {
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(accent).padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp))
-                Spacer(Modifier.width(7.dp))
-                // The name of the mark, not the name of the build: the Dev app shows "MeowTTY Dev" in the drawer only.
-                Text("MeowTTY", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 14.sp)
-            }
-            if (harness == null && !connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
-        }
         if (harness == null) {
+            // The mark of the app shows only when no session is open: an open session needs the room for its own pill.
+            Column(verticalArrangement = Arrangement.Center) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp))
+                    Spacer(Modifier.width(7.dp))
+                    // The name of the mark, not the name of the build: the Dev app shows "MeowTTY Dev" in the drawer only.
+                    Text("MeowTTY", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 14.sp)
+                }
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+            }
             Spacer(Modifier.weight(1f))
         } else {
-            // The open session sits next to the mark: the icon of the agent in its own colour, then the project name.
-            Spacer(Modifier.width(6.dp))
+            // The open session fills the bar: the icon of the agent in its own colour, then the project name.
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color.Black).border(1.5.dp, accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1080,16 +1079,6 @@ private fun SessionDrawer(
                         // A session pops out as its own bubble over any app.
                         if (bubbles) IconButton({ onBubble(s) }) {
                             Icon(Icons.Rounded.ChatBubbleOutline, "Open ${s.name} as a bubble", tint = cs.onSurfaceVariant)
-                        }
-                        // A first tap asks, a second tap within 3 s closes: a slip of the finger cannot end a session.
-                        var sure by remember(s.name) { mutableStateOf(false) }
-                        LaunchedEffect(sure) { if (sure) { kotlinx.coroutines.delay(3000); sure = false } }
-                        val tint by androidx.compose.animation.animateColorAsState(
-                            if (sure) cs.error else cs.onSurfaceVariant, tween(Motion.SMALL), label = "close",
-                        )
-                        if (sure) Text("Close?", color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        IconButton({ if (sure) onKill(s.name) else sure = true }) {
-                            Icon(Icons.Rounded.Close, if (sure) "Tap again to close ${s.name}" else "Close ${s.name}", tint = tint)
                         }
                     }
                   }

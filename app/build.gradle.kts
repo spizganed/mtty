@@ -1,7 +1,16 @@
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// The About page shows when and from which commit the build came.
+val buildDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
+    .standardOutput.asText.get().trim().ifEmpty { "unknown" }
 
 android {
     namespace = "com.spizganed.meowtty"
@@ -13,6 +22,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.0.1"
+        buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
+        buildConfigField("String", "COMMIT", "\"$buildCommit\"")
     }
 
     // One debug key in the repo, so every build installs over the last.

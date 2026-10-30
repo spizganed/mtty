@@ -442,7 +442,7 @@ private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: B
 private fun shellName(t: ChatItem.Tool) =
     (t.input["description"] ?: t.input["command"] ?: "").lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "Bash" }
 
-/** One chip next to the model and the mode: the shells that Claude runs. A tap lists them. */
+/** One chip next to the model and the mode: the shells that Claude left in the background. A tap lists them. */
 @Composable
 internal fun ShellPill(shells: List<ChatItem.Tool>, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
@@ -459,15 +459,15 @@ internal fun ShellPill(shells: List<ChatItem.Tool>, modifier: Modifier = Modifie
     }
 }
 
-/** The shells of the session: the Bash tools that run now, and the ones that Claude left in the background. */
+/** The shells that Claude left in the background. A tap lists them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ShellSheet(shells: List<ChatItem.Tool>, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("Shells that Claude runs", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text("Shells in the background", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(8.dp))
-            if (shells.isEmpty()) Text("No shell runs now.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (shells.isEmpty()) Text("No shell runs in the background.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             shells.forEach { t ->
                 val running = t.result == null
                 Column(
@@ -550,15 +550,8 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             if (tool.input["run_in_background"] == "true") {
                 Text("background", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
             }
-            when {
-                running -> {
-                    toolElapsed(tool.ts)?.let {
-                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
-                    }
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                }
-                tool.error -> Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-            }
+            // The spinner and the time of a running turn stay in the row below the chats, never in a card.
+            if (!running && tool.error) Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             Icon(
                 Icons.Rounded.ExpandMore,
                 if (open) "Fold" else "Open",
