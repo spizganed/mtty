@@ -72,3 +72,8 @@ the last 1000 lines when it grows past 512 KB. The Logs page shows the last 200 
 ## Ports of the two builds
 
 The Dev app and the release app have their own Linux systems, so the same port number is free in both.
+
+## Limits
+
+- A service runs only while the MeowTTY app process lives. Quit stops every service.
+- The app reads the screen of a service only through its log file. A program that writes nothing has an empty log.
