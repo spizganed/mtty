@@ -2,6 +2,7 @@ package com.spizganed.meowtty
 
 import androidx.compose.ui.text.font.FontFamily
 import android.content.Intent
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.VpnLock
@@ -449,6 +450,37 @@ fun SettingsScreen(
     }
 }
 
+/** The end state of an Install button: filled with the accent, the check and the word. */
+@Composable
+private fun InstalledBadge() {
+    Row(
+        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+        Spacer(Modifier.width(6.dp))
+        Text("Installed", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** One link of the About page: the mark of the place, its name and one line about it. */
+@Composable
+private fun AboutRow(brand: String, title: String, summary: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) { BrandIcon(brand, MaterialTheme.colorScheme.onSurface, 22.dp) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** The app name, the version, the support link and the license. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
@@ -467,10 +499,10 @@ fun AboutScreen(onBack: () -> Unit) {
             SectionTitle("Support")
             Text("MeowTTY is free. If you like it, you can support the work.", color = muted, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
-            Button({ links.openUri("https://ko-fi.com/spizganed") }) { Text("Support on Ko-fi") }
+            AboutRow("kofi", "Support on Ko-fi", "A one-time tip, or a cup each month") { links.openUri("https://ko-fi.com/spizganed") }
 
             SectionTitle("Source")
-            OutlinedButton({ links.openUri("https://github.com/spizganed/MeowTTY") }) { Text("GitHub") }
+            AboutRow("github", "GitHub", "The code, the issues and the releases") { links.openUri("https://github.com/spizganed/MeowTTY") }
 
             SectionTitle("License")
             Text(
@@ -555,19 +587,30 @@ private fun LocalAiSettings(
     )
     local.forEach { (id, m) ->
       Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-        Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        if (m.gpu) Text("Uses the phone GPU when agentd runs in Termux.", color = muted, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The mark of the maker, as on every other model row; a memory chip stands in when no mark matches.
+            val brand = brandOfModel("${m.name} $id")
+            Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+                if (hasBrandIcon(brand)) BrandIcon(brand!!, muted, 22.dp)
+                else Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = muted)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        }
+        if (m.gpu) Text("Uses the phone GPU when agentd runs in Termux.", Modifier.padding(start = 40.dp), color = muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         when (m.state) {
             "ready" -> {
                 val s = stats[id]
-                Text(
-                    when {
-                        s == null || !s.running -> "Installed · stopped"
-                        else -> "Running · ${s.rssMb} MB" + if (s.genTps > 0) " · read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s" else ""
-                    },
-                    color = muted,
-                )
+                // Installed: the Install button has done its work and turns into the filled state of the card.
+                Row(Modifier.fillMaxWidth().padding(start = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (s == null || !s.running) "Stopped"
+                        else "Running · ${s.rssMb} MB" + if (s.genTps > 0) " · read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s" else "",
+                        Modifier.weight(1f), color = muted, fontSize = 13.sp,
+                    )
+                    InstalledBadge()
+                }
             }
             "installing" -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -579,7 +622,9 @@ private fun LocalAiSettings(
                     Text("The install failed: ${m.line}", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                 }
-                OutlinedButton({ onInstall(id) }, Modifier.fillMaxWidth()) { Text(if (m.state == "failed") "Try again" else "Install (${m.size})") }
+                OutlinedButton({ onInstall(id) }, Modifier.fillMaxWidth().padding(start = 40.dp)) {
+                    Text(if (m.state == "failed") "Try again" else "Install (${m.size})")
+                }
             }
         }
       }
