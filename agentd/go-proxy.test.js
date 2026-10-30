@@ -56,8 +56,23 @@ test('toChat: an image becomes an image_url part; text alone stays a string', ()
 });
 
 test('toChat: a failed tool result says Error', () => {
-  const out = toChat({ model: 'm', messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'boom' }] }] });
-  assert.deepEqual(out.messages[0], { role: 'tool', tool_call_id: 't', content: 'Error: boom' });
+  const out = toChat({ model: 'm', messages: [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'x' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'boom' }] },
+  ] });
+  assert.deepEqual(out.messages[1], { role: 'tool', tool_call_id: 't', content: 'Error: boom' });
+});
+
+test('toChat: a result whose call is gone is left out, and an empty turn too', () => {
+  const out = toChat({ model: 'm', messages: [
+    { role: 'user', content: 'start' },
+    { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }] },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'Read', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'old', content: 'lost' }, { type: 'tool_result', tool_use_id: 'a', content: 'kept' }] },
+  ] });
+  assert.deepEqual(out.messages.map(m => m.role), ['user', 'assistant', 'tool']);
+  assert.deepEqual(out.messages[1], { role: 'assistant', content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'Read', arguments: '{}' } }] });
+  assert.deepEqual(out.messages[2], { role: 'tool', tool_call_id: 'a', content: 'kept' });
 });
 
 test('a long chat goes through in one piece', async () => {

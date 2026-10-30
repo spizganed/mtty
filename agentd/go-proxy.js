@@ -13,35 +13,45 @@ const textOf = content => typeof content === 'string' ? content : (content || []
 /** An Anthropic request body as an OpenAI chat completions body. */
 export function toChat(body) {
   const messages = [];
+  // The ids of the tool calls that are in the list. A result for any other id has no call before it, and OpenAI rejects it.
+  const called = new Set();
   const system = textOf(body.system);
   if (system) messages.push({ role: 'system', content: system });
   for (const m of body.messages || []) {
-    if (typeof m.content === 'string') { messages.push({ role: m.role, content: m.content }); continue; }
-    const blocks = m.content || [];
-    if (m.role === 'assistant') {
-      const calls = blocks.filter(b => b.type === 'tool_use').map(b => ({
-        id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) },
-      }));
-      const msg = { role: 'assistant', content: textOf(blocks) };
-      if (calls.length) {
-        msg.tool_calls = calls;
-        // DeepSeek wants its own reasoning back in a turn that has tool calls. Other turns do not need it.
-        const thinking = blocks.filter(b => b.type === 'thinking' && b.thinking).map(b => b.thinking).join('\n');
-        if (thinking) msg.reasoning_content = thinking;
+    if (typeof m.content === 'string') messages.push({ role: m.role, content: m.content });
+    else {
+      const blocks = m.content || [];
+      if (m.role === 'assistant') {
+        const calls = blocks.filter(b => b.type === 'tool_use').map(b => ({
+          id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) },
+        }));
+        const text = textOf(blocks);
+        // A turn with nothing in it gives nothing. It is in a history that was cut or resumed, and OpenAI rejects it.
+        if (text || calls.length) {
+          calls.forEach(c => called.add(c.id));
+          const msg = { role: 'assistant', content: text || (calls.length ? null : '') };
+          if (calls.length) {
+            msg.tool_calls = calls;
+            // DeepSeek wants its own reasoning back in a turn that has tool calls. Other turns do not need it.
+            const thinking = blocks.filter(b => b.type === 'thinking' && b.thinking).map(b => b.thinking).join('\n');
+            if (thinking) msg.reasoning_content = thinking;
+          }
+          messages.push(msg);
+        }
+        continue;
       }
-      messages.push(msg);
-      continue;
+      // A tool result is a message of its own and must follow the assistant message with the call, so it goes first.
+      // A result whose call is gone (a resumed or cut history) is left out: OpenAI answers 400 for an unknown id.
+      for (const b of blocks.filter(b => b.type === 'tool_result' && called.has(b.tool_use_id))) {
+        messages.push({ role: 'tool', tool_call_id: b.tool_use_id, content: (b.is_error ? 'Error: ' : '') + textOf(b.content) });
+      }
+      const parts = blocks.flatMap(b => {
+        if (b.type === 'text') return [{ type: 'text', text: b.text }];
+        if (b.type === 'image' && b.source?.type === 'base64') return [{ type: 'image_url', image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }];
+        return [];
+      });
+      if (parts.length) messages.push({ role: 'user', content: parts.every(p => p.type === 'text') ? parts.map(p => p.text).join('\n') : parts });
     }
-    // A tool result is a message of its own and must follow the assistant message with the call, so it goes first.
-    for (const b of blocks.filter(b => b.type === 'tool_result')) {
-      messages.push({ role: 'tool', tool_call_id: b.tool_use_id, content: (b.is_error ? 'Error: ' : '') + textOf(b.content) });
-    }
-    const parts = blocks.flatMap(b => {
-      if (b.type === 'text') return [{ type: 'text', text: b.text }];
-      if (b.type === 'image' && b.source?.type === 'base64') return [{ type: 'image_url', image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }];
-      return [];
-    });
-    if (parts.length) messages.push({ role: 'user', content: parts.every(p => p.type === 'text') ? parts.map(p => p.text).join('\n') : parts });
   }
   const out = { model: body.model, messages };
   if (body.max_tokens) out.max_tokens = body.max_tokens;
@@ -217,13 +227,16 @@ export function startGoProxy({ port, anthropicUrl, chatUrl, routeOf, log = () =>
         if (up.body) for await (const c of up.body) res.write(c);
         return res.end();
       }
+      const sent = toChat(body);
       const up = await fetch(`${chatUrl}/chat/completions`, {
         method: 'POST', headers: { ...goHeaders(req, body, key), 'content-type': 'application/json' },
-        body: JSON.stringify(toChat(body)), signal: abort.signal,
+        body: JSON.stringify(sent), signal: abort.signal,
       });
       if (!up.ok) {
         const text = await up.text();
-        log(`chat ${body.model}: ${up.status} ${text.slice(0, 300)}`);
+        // The rejected request goes in the log too: its shape says what the provider did not accept.
+        const shape = sent.messages.map(m => m.role + (m.tool_calls ? `(${m.tool_calls.length})` : '') + (typeof m.content === 'string' && m.content ? '' : '[]')).join(' ');
+        log(`chat ${body.model}: ${up.status} ${text.slice(0, 2000)}\n  request: ${shape}`);
         return sendError(res, up.status, text.slice(0, 2000) || `The model route answered ${up.status}`);
       }
       if (!body.stream) {
