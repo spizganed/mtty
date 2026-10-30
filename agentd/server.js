@@ -651,10 +651,12 @@ function chatHead(file, firstText, bytes = 65536) {
   return title && cwd && !local ? { cwd, title } : null;
 }
 
+// A message can hold system reminders (the instructions and the memory of the project) around what the user typed. They are not the title.
+const withoutReminders = text => text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
 const claudeText = e => {
   if (e.type !== 'user' || e.isSidechain || e.isMeta) return null;
   const c = e.message?.content;
-  return userText(typeof c === 'string' ? c : (c || []).filter(x => x.type === 'text').map(x => x.text).join('\n'));
+  return userText(withoutReminders(typeof c === 'string' ? c : (c || []).filter(x => x.type === 'text').map(x => x.text).join('\n')));
 };
 const codexText = e => {
   const p = e.type === 'response_item' ? e.payload : null;
@@ -676,7 +678,7 @@ function chatHistory(limit = 60) {
     for (const d of safeList(root)) {
       for (const f of safeList(join(root, d)).filter(f => f.endsWith('.jsonl'))) {
         const file = join(root, d, f);
-        try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
+        try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText, bytes: 400_000 }); } catch {} // a chat that began with the reminders and a long paste has its first message late
       }
     }
   }
