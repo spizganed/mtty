@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
+import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, codexItems, codexUsage, cut, indent, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -108,52 +109,11 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
 const isPi = harness => /pi-coding-agent/.test(HARNESS[harness] || '');
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
 
-// OpenCode keeps its sessions in SQLite. `opencode session export <id>` gives a JSON document we can turn into chat items.
-const OC_TOOL_NAMES = { write: 'Write', bash: 'Bash', read: 'Read', edit: 'Edit', glob: 'Glob', grep: 'Grep', webfetch: 'WebFetch', websearch: 'WebSearch' };
-function opencodeItems(data) {
-  const items = [];
-  for (const m of data.messages || []) {
-    if (m.type === 'user') {
-      if (m.text) items.push({ id: m.id, kind: 'user', text: String(m.text).replace(/^"|"$/g, ''), ts: m.time?.created });
-    } else if (m.type === 'assistant') {
-      for (const c of m.content || []) {
-        if (c.type === 'text' && c.text?.trim()) items.push({ id: c.id || m.id, kind: 'text', text: c.text, ts: m.time?.created });
-        else if (c.type === 'tool') {
-          const input = c.state?.input || {};
-          const fields = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
-          const name = OC_TOOL_NAMES[String(c.name || '').toLowerCase()] || (String(c.name || '').charAt(0).toUpperCase() + String(c.name || '').slice(1));
-          items.push({ id: c.id, kind: 'tool', name, input: fields, ts: c.time?.created || m.time?.created });
-          const resultText = (c.state?.content || []).map(x => x.text).filter(Boolean).join('\n');
-          if (resultText) items.push({ id: `${c.id}.result`, kind: 'result', tool: c.id, error: c.state?.status !== 'completed', text: cut(resultText), images: [], ts: c.time?.completed || m.time?.completed });
-        }
-      }
-    }
-  }
-  return items;
-}
-
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
 const ocState = new Map();
 const ocResume = new Map(); // session.opencode -> the OpenCode chat id that the window resumed
 const cxResume = new Map(); // session -> the Codex chat id that the window resumed
-/** The model pill of an OpenCode window: the model OpenCode reports, or the one picked in the app until OpenCode reports another. */
-/** The model that the prompt footer shows ("Build · GPT-6 Luna OpenCode Go"), for a window that has no message yet. */
-function ocFooterModel(text) {
-  const line = text.split('\n').find(l => /^\s*┃\s+(?:Build|Plan)\s+·\s+/.test(l));
-  if (!line) return null;
-  let name = line.replace(/^\s*┃\s+(?:Build|Plan)\s+·\s+/, '').trim();
-  // With an effort set the footer reads "Claude Haiku 5.5 · high".
-  let effort = null;
-  const v = name.match(/\s+·\s+(none|low|medium|high|xhigh|max)$/);
-  if (v) { effort = v[1]; name = name.slice(0, -v[0].length).trim(); }
-  let label = null;
-  for (const l of Object.values(OC_PROVIDER_LABEL).sort((a, b) => b.length - a.length)) {
-    if (name.endsWith(` ${l}`)) { label = l; name = name.slice(0, -l.length - 1).trim(); break; }
-  }
-  const entry = [...ocModelNames].find(([id, n]) => n === name && (!label || OC_PROVIDER_LABEL[id.split('/')[0]] === label));
-  return { modelId: entry?.[0] || null, model: name, effort };
-}
 
 function ocUsage(send, st, session, mdl, foot, info) {
   const c = ocChosen.get(session);
@@ -202,7 +162,7 @@ async function opencodeRead(send, session, cwd) {
         st.sessionId = (out || '').match(/\bses_[A-Za-z0-9]+/)?.[0] || null;
       }
     }
-    if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); ocUsage(send, st, session, null, ocFooterModel(await screen(session))); return; }
+    if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); ocUsage(send, st, session, null, ocFooterModel(await screen(session), ocModelNames)); return; }
     const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
     const data = JSON.parse(out);
     const items = opencodeItems(data);
@@ -345,101 +305,6 @@ const SPINNER = /⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\.\.\.|Working \
 // The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
 const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
 const MODE_LINE = /(?:⏵⏵|⏸)\s+(manual mode|accept edits|plan mode|auto mode|bypass permissions) on/;
-// Claude Code: "Enter to confirm". Codex: "Press enter to confirm or esc to cancel" and "Press esc to go back".
-const PROMPT_FOOT = /enter to confirm|esc to cancel|esc to go back/i;
-// The selected option: Claude Code marks it with ❯, Codex with › (and > on its sign-in menu).
-const SELECTOR = '[❯›>]';
-
-// Logo art and the banner on the screen: block characters, or lines of only dots and stars.
-const ART = /[█▓▒░▀▄▌▐▖▗▘▝▚▞▙▛▜▟▮■▪]|^[\s.*·•]+$|^[.*·•\s]{3,}[^\w]*$|^Welcome to Claude Code/;
-
-const indent = line => line.search(/\S/);
-
-/**
- * A Claude Code choice on the screen: a permission, the folder trust, a question from the agent.
- * The options are the lines at one indent around the "❯" line, above a foot line such as "Esc to cancel".
- * Returns { question, detail, options, selected } or null.
- */
-/** Joins the lines that the screen width cut: a line near the longest length goes on in the next one. */
-function joinWrapped(list, width) {
-  const out = [];
-  list.forEach((l, i) => (i && list[i - 1].length >= width - 14 ? (out[out.length - 1] += ' ' + l) : out.push(l)));
-  return out;
-}
-
-function parsePrompt(text) {
-  const lines = text.split('\n').map(l => l.trimEnd());
-  let foot = -1;
-  for (let i = lines.length - 1; i >= 0 && foot < 0; i--) if (PROMPT_FOOT.test(lines[i])) foot = i;
-  if (foot < 0) {
-    // Some menus (the login and theme choices) have no foot line: a "❯ 1." or "❯ ✔" option marks them.
-    let end = lines.length;
-    while (end > 0 && !lines[end - 1].trim()) end--;
-    for (let i = end - 1; i >= Math.max(0, end - 40); i--) if (new RegExp(`^\\s*${SELECTOR}\\s+(?:\\d+\\.|[✔✓])\\s+\\S`).test(lines[i])) { foot = end; break; }
-    // A screen that waits for Enter (login done, security notes) gets one Continue button.
-    const c = lines.findLastIndex(l => /Press Enter to continue/i.test(l));
-    if (foot < 0 && c >= 0 && c >= end - 3) return continuePrompt(lines, c);
-  }
-  if (foot < 0) return null;
-  let sel = -1;
-  for (let i = foot - 1; i >= Math.max(0, foot - 40) && sel < 0; i--) if (new RegExp(`^\\s*${SELECTOR}\\s+\\S`).test(lines[i])) sel = i;
-  if (sel < 0) return null;
-  const mark = lines[sel].match(/[❯›>]\s*(?:[✔✓]\s*)?/);
-  const col = lines[sel].search(/[❯›>]/) + mark[0].length;
-  const isOption = l => l.trim() && (indent(l) === col || (/^\s*[❯›✔✓]/.test(l) && l.search(/[❯›✔✓]/) < col));
-  // The first option above the selected line, then every option and its wrapped lines down to the foot.
-  // Codex lines of text sit at the option indent: there only the numbered lines are options, and deeper lines continue them.
-  const numbered = !lines[sel].includes('❯') && /^\s*[›>]\s*\d+\.\s/.test(lines[sel]);
-  const isNumbered = l => /^\s*(?:[›>]\s*)?\d+\.\s/.test(l);
-  const optionLine = l => (numbered ? isNumbered(l) : isOption(l));
-  let top = sel;
-  for (let i = sel - 1; i >= 0; i--) {
-    if (optionLine(lines[i])) top = i;
-    else if (numbered ? false : (!lines[i].trim() || indent(lines[i]) < col)) break;
-  }
-  const options = [];
-  let selected = 0;
-  for (let i = top; i < foot; i++) {
-    const l = lines[i];
-    if (!l.trim()) continue;
-    if (optionLine(l)) {
-      if (i === sel) selected = options.length;
-      options.push(l.replace(/^\s*(?:[❯›>]\s*)?(?:[✔✓]\s*)?/, '').replace(/^\d+\.\s+/, '').replace(/\s+\([a-z]+\)$/, ''));
-    } else if (numbered) {
-      continue; // the description under a Codex option: the pane wraps it without the indent, so it is not kept
-    } else if (indent(l) > col && options.length) {
-      options[options.length - 1] += ' ' + l.trim();
-    } else break;
-  }
-  // The question is the text line above the options; the detail is the text above it, up to a rule line.
-  const above = [];
-  for (let i = top - 1; i >= 0 && above.length < 12; i--) {
-    const l = lines[i].trim().replace(/^│\s*|\s*│$/g, '');
-    if (/^─{8,}/.test(l)) break;
-    if (l && !/^╌{8,}/.test(l) && !ART.test(l)) above.unshift(l);
-  }
-  if (!options.length) return null;
-  const para = joinWrapped(above, Math.max(0, ...lines.map(l => l.length)));
-  const q = para.findLastIndex(l => /[?:]$/.test(l) || /^(Choose|Select|Pick)\b/.test(l));
-  const question = q >= 0 ? para.splice(q, 1)[0] : '';
-  return { question, detail: para.slice(-6).join('\n'), options, selected };
-}
-
-/** A screen that waits for Enter ("Press Enter to continue"): the text above it, and one Continue button. */
-function continuePrompt(lines, c) {
-  const own = lines[c].replace(/\s*Press Enter to continue.*$/i, '').trim();
-  const raw = [];
-  for (let i = c - 1; i >= 0 && raw.length < 24; i--) {
-    const l = lines[i].trim();
-    if (ART.test(l)) break;
-    if (l) raw.unshift(l);
-  }
-  const text = joinWrapped(raw, Math.max(0, ...lines.map(l => l.length)));
-  const head = own ? -1 : text.findIndex(l => /:$/.test(l));
-  const question = own || (head >= 0 ? text[head] : '');
-  const detail = (head >= 0 ? text.slice(head + 1) : text).join('\n');
-  return { question, detail, options: ['Continue'], selected: 0 };
-}
 
 async function screen(session) {
   try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
@@ -755,9 +620,6 @@ async function upload(session, name, b64) {
 
 // Reader: the Claude Code transcript JSONL as chat items for the app.
 // An item is { id, kind: 'user' | 'text' | 'tool' | 'result', ... }. A result names its tool in `tool`.
-const MAX_FIELD = 4000;
-const cut = s => (s.length > MAX_FIELD ? s.slice(0, MAX_FIELD) + '\n…' : s);
-
 function resultText(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -944,68 +806,6 @@ function piSend(path, message) {
   c.write(JSON.stringify(message) + '\n');
 }
 
-// pi keeps the session of a window in the folder given by --session-dir: the newest .jsonl below it.
-// Reader: the Codex rollout JSONL (~/.codex/sessions/Y/M/D/rollout-*.jsonl) as chat items. Codex names its tools exec_command, shell and apply_patch.
-const CODEX_HIDDEN = /^\s*<(environment_context|user_instructions|turn_aborted|permissions)|^# AGENTS\.md/;
-function codexCommandText(args) {
-  let a = args;
-  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { return a; } }
-  const c = a?.cmd ?? a?.command;
-  return Array.isArray(c) ? c.join(' ').replace(/^(?:bash|sh) -lc /, '') : String(c ?? '');
-}
-// An apply_patch body as one Edit: the removed lines and the added lines.
-function codexPatch(input) {
-  const files = [...input.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)].map(m => m[1]);
-  const old = [], add = [];
-  for (const l of input.split('\n')) {
-    if (l.startsWith('+') && !l.startsWith('+++')) add.push(l.slice(1));
-    else if (l.startsWith('-') && !l.startsWith('---')) old.push(l.slice(1));
-  }
-  return { file_path: files.join(', '), old_string: cut(old.join('\n')), new_string: cut(add.join('\n')) };
-}
-function codexItems(line) {
-  let e;
-  try { e = JSON.parse(line); } catch { return []; }
-  const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
-  const p = e.payload || {};
-  if (e.type === 'event_msg' && p.type === 'error') return [{ id: `err.${ts}`, kind: 'error', text: cut(p.message || 'Codex reported an error'), ts }];
-  if (e.type !== 'response_item') return [];
-  const id = p.id || p.call_id || `${e.type}.${ts}`;
-  if (p.type === 'message') {
-    const text = (p.content || []).map(c => c.text || '').join('\n').trim();
-    if (!text) return [];
-    if (p.role === 'user') return CODEX_HIDDEN.test(text) ? [] : [{ id, kind: 'user', text, ts }];
-    if (p.role === 'assistant') return [{ id, kind: 'text', text, ts }];
-    return [];
-  }
-  if (p.type === 'reasoning') {
-    const text = (p.summary || []).map(c => c.text || '').join('\n').trim();
-    return text ? [{ id, kind: 'thinking', text: cut(text), ts }] : [];
-  }
-  if (p.type === 'function_call' || p.type === 'local_shell_call') {
-    return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(codexCommandText(p.arguments ?? p.action)) }, ts }];
-  }
-  if (p.type === 'custom_tool_call') {
-    const input = String(p.input || '');
-    if (p.name === 'apply_patch' || input.startsWith('*** Begin Patch')) return [{ id: p.call_id || id, kind: 'tool', name: 'Edit', input: codexPatch(input), ts }];
-    // The "exec" tool takes a small script that calls tools.exec_command({ cmd: "..." }): show the command.
-    const cmd = input.match(/\bcmd:\s*("(?:[^"\\]|\\.)*")/)?.[1];
-    let command = input;
-    if (cmd) { try { command = JSON.parse(cmd); } catch {} }
-    return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(command) }, ts }];
-  }
-  if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
-    let out = p.output;
-    if (Array.isArray(out)) out = out.map(c => c.text || '').join('');
-    if (typeof out === 'string' && out.startsWith('Script completed')) out = out.replace(/^Script completed\nWall time [^\n]*\nOutput:\n/, '');
-    if (typeof out === 'string') { try { const j = JSON.parse(out); if (j && typeof j === 'object' && 'output' in j) out = j.output; } catch {} }
-    else if (out && typeof out === 'object') out = out.content ?? out.output ?? JSON.stringify(out);
-    const text = String(out ?? '');
-    return [{ id: `${p.call_id}.out`, kind: 'result', tool: p.call_id, error: /^(?:error|Exited \(status [1-9])/.test(text), text: cut(text), images: [], ts }];
-  }
-  return [];
-}
-
 // The rollout of one Codex window: the newest file for the folder that began after the window did.
 function newestCodexSession(cwd, since) {
   const root = join(HOME, '.codex', 'sessions');
@@ -1043,34 +843,7 @@ function codexResumeFile(id) {
   return found;
 }
 
-// The model, effort and context use of a Codex window, from the last lines of its rollout.
-function codexUsage(file) {
-  let model = null, effort = null, window = null, used = null, rate = null;
-  try {
-    const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
-    for (let i = lines.length - 1; i >= 0 && (!model || used == null); i--) {
-      const e = JSON.parse(lines[i]);
-      if (!model && e.type === 'turn_context') { model = e.payload.model; effort = e.payload.effort || null; }
-      if (used == null && e.type === 'event_msg' && e.payload?.type === 'token_count' && e.payload.info) {
-        window = e.payload.info.model_context_window; used = e.payload.info.last_token_usage?.total_tokens ?? null;
-        rate = e.payload.rate_limits || null;
-      }
-    }
-  } catch {}
-  if (!model) return null;
-  const usage = { fiveHour: null, sevenDay: null, windows: [], model, modelId: model, effort,
-    context: used != null && window ? { used_percentage: Math.min(100, (used / window) * 100), total_input_tokens: used, context_window_size: window } : null };
-  // Codex names each limit by its window in minutes: 300 is 5 hours, 10080 is 7 days; a plan can have another (30 days on the free plan).
-  for (const w of [rate?.primary, rate?.secondary]) {
-    if (!w || w.used_percent == null) continue;
-    const limit = { used_percentage: w.used_percent, resets_at: w.resets_at };
-    if (w.window_minutes <= 360) usage.fiveHour = limit;
-    else if (w.window_minutes === 10080) usage.sevenDay = limit;
-    else usage.windows.push({ label: w.window_minutes % 1440 === 0 ? `${w.window_minutes / 1440} days` : `${Math.round(w.window_minutes / 60)} hours`, ...limit });
-  }
-  return usage;
-}
-
+// pi keeps the session of a window in the folder given by --session-dir: the newest .jsonl below it.
 function newestPiSession(dir) {
   let best = null;
   const walk = (d, depth) => {
@@ -2007,8 +1780,6 @@ const ocModelIds = async () => {
   return ocModelCache.ids;
 };
 const OC_GROUPS = { 'opencode-go': 'Go plan', opencode: 'OpenCode Zen' };
-// The name each provider shows in the OpenCode screen, after the model in the prompt footer.
-const OC_PROVIDER_LABEL = { 'opencode-go': 'OpenCode Go', opencode: 'OpenCode' };
 // The effort levels of OpenCode are "variants". Not every model has them.
 const OC_VARIANTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ocModelNames = new Map(); // "provider/model" -> the name on the screen

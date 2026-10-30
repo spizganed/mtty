@@ -1,0 +1,133 @@
+// Run: node --test agentd/parsers.test.js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { codexItems, codexUsage, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
+
+const line = (o) => JSON.stringify(o);
+const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
+
+test('parsePrompt: a Claude Code choice', () => {
+  const p = parsePrompt([
+    ' Do you want to create a.txt?',
+    '',
+    ' ❯ 1. Yes',
+    '   2. Yes, and do not ask again',
+    '   3. No, and tell Claude what to do differently',
+    '',
+    ' Esc to cancel',
+  ].join('\n'));
+  assert.equal(p.question, 'Do you want to create a.txt?');
+  assert.deepEqual(p.options, ['Yes', 'Yes, and do not ask again', 'No, and tell Claude what to do differently']);
+  assert.equal(p.selected, 0);
+});
+
+test('parsePrompt: a Codex choice with numbers and ›', () => {
+  const p = parsePrompt([
+    '  Would you like to run the following command?',
+    '',
+    '  › 1. Yes, proceed',
+    '    2. Yes, and do not ask again',
+    '    3. No, and tell Codex what to do differently',
+    '',
+    '  Press enter to confirm or esc to cancel',
+  ].join('\n'));
+  assert.equal(p.question, 'Would you like to run the following command?');
+  assert.deepEqual(p.options, ['Yes, proceed', 'Yes, and do not ask again', 'No, and tell Codex what to do differently']);
+  assert.equal(p.selected, 0);
+});
+
+test('parsePrompt: a screen that waits for Enter, and plain text', () => {
+  const p = parsePrompt(' Login successful.\n Press Enter to continue');
+  assert.deepEqual(p, { question: '', detail: 'Login successful.', options: ['Continue'], selected: 0 });
+  assert.equal(parsePrompt('just an answer\nand more'), null);
+});
+
+test('codexItems: messages, reasoning, a command and its output', () => {
+  assert.deepEqual(codexItems(codex({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hello' }] })).map(i => [i.kind, i.text]), [['user', 'hello']]);
+  // The instructions of the environment are not a chat message.
+  assert.deepEqual(codexItems(codex({ type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>phone</environment_context>' }] })), []);
+  assert.deepEqual(codexItems(codex({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] })).map(i => [i.kind, i.text]), [['text', 'hi']]);
+  assert.deepEqual(codexItems(codex({ type: 'reasoning', summary: [{ type: 'summary_text', text: 'think' }] })).map(i => [i.kind, i.text]), [['thinking', 'think']]);
+  assert.deepEqual(codexItems(codex({ type: 'function_call', name: 'exec_command', arguments: line({ cmd: ['bash', '-lc', 'ls -l'] }), call_id: 'c1' })).map(i => [i.kind, i.name, i.input.command]), [['tool', 'Bash', 'ls -l']]);
+  const out = codexItems(codex({ type: 'function_call_output', call_id: 'c1', output: 'Script completed\nWall time 0.1 seconds\nOutput:\nfile.txt' }));
+  assert.deepEqual(out.map(i => [i.kind, i.text, i.error]), [['result', 'file.txt', false]]);
+  const bad = codexItems(codex({ type: 'function_call_output', call_id: 'c2', output: 'error: no such file' }));
+  assert.equal(bad[0].error, true);
+  const json = codexItems(codex({ type: 'function_call_output', call_id: 'c3', output: line({ output: 'bye' }) }));
+  assert.equal(json[0].text, 'bye');
+});
+
+test('codexItems: an apply_patch becomes one Edit', () => {
+  const patch = '*** Begin Patch\n*** Update File: a.txt\n-old\n+new\n*** End Patch';
+  const items = codexItems(codex({ type: 'custom_tool_call', name: 'apply_patch', input: patch, call_id: 'p1' }));
+  assert.equal(items[0].kind, 'tool');
+  assert.equal(items[0].name, 'Edit');
+  assert.equal(items[0].input.file_path, 'a.txt');
+  assert.equal(items[0].input.old_string, 'old');
+  assert.equal(items[0].input.new_string, 'new');
+});
+
+test('codexItems: an error event and a broken line', () => {
+  assert.deepEqual(codexItems(codex({ type: 'error', message: 'stream error' }, 'event_msg')).map(i => [i.kind, i.text]), [['error', 'stream error']]);
+  assert.deepEqual(codexItems('{not json'), []);
+});
+
+test('codexUsage: the model, the context and the limits by window', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'meowtty-parsers-'));
+  try {
+    const file = join(dir, 'rollout-x.jsonl');
+    writeFileSync(file, [
+      line({ type: 'turn_context', payload: { model: 'gpt-5-codex', effort: 'medium' } }),
+      line({ type: 'event_msg', payload: {
+        type: 'token_count',
+        info: { model_context_window: 200000, last_token_usage: { total_tokens: 50000 } },
+        rate_limits: {
+          primary: { used_percent: 12.5, window_minutes: 300, resets_at: 100 },
+          secondary: { used_percent: 40, window_minutes: 10080, resets_at: 200 },
+        },
+      } }),
+    ].join('\n'));
+    const u = codexUsage(file);
+    assert.equal(u.model, 'gpt-5-codex');
+    assert.equal(u.modelId, 'gpt-5-codex');
+    assert.equal(u.effort, 'medium');
+    assert.equal(u.context.used_percentage, 25);
+    assert.deepEqual(u.fiveHour, { used_percentage: 12.5, resets_at: 100 });
+    assert.deepEqual(u.sevenDay, { used_percentage: 40, resets_at: 200 });
+    assert.deepEqual(u.windows, []);
+
+    // A plan with another window (30 days on the free plan) gets its own row.
+    writeFileSync(file, line({ type: 'turn_context', payload: { model: 'm' } }) + '\n' + line({ type: 'event_msg', payload: {
+      type: 'token_count', info: { model_context_window: 100, last_token_usage: { total_tokens: 10 } },
+      rate_limits: { primary: { used_percent: 5, window_minutes: 43200, resets_at: 300 } },
+    } }));
+    assert.deepEqual(codexUsage(file).windows, [{ label: '30 days', used_percentage: 5, resets_at: 300 }]);
+
+    assert.equal(codexUsage(join(dir, 'missing.jsonl')), null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('ocFooterModel: the model of the prompt footer', () => {
+  const names = new Map([['opencode-go/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash']]);
+  const text = 'a line\n┃ Build · DeepSeek V4.1 Flash OpenCode Go\nanother line';
+  assert.deepEqual(ocFooterModel(text, names), { modelId: 'opencode-go/deepseek-v4.1-flash', model: 'DeepSeek V4.1 Flash', effort: null });
+  // With an effort set the footer reads "Claude Haiku 5.5 · high".
+  assert.deepEqual(ocFooterModel('┃ Build · Claude Haiku 5.5 · high'), { modelId: null, model: 'Claude Haiku 5.5', effort: 'high' });
+  assert.equal(ocFooterModel('no footer here'), null);
+});
+
+test('opencodeItems: a chat, a tool and its result', () => {
+  const items = opencodeItems({ messages: [
+    { type: 'user', id: 'u1', text: '"hi"', time: { created: 1 } },
+    { type: 'assistant', id: 'a1', time: { created: 2 }, content: [
+      { type: 'text', id: 't1', text: 'hello' },
+      { type: 'tool', id: 'c1', name: 'bash', state: { input: { command: 'ls' }, status: 'completed', content: [{ type: 'text', text: 'file.txt' }] }, time: { created: 3, completed: 4 } },
+    ] },
+  ] });
+  assert.deepEqual(items.map(i => [i.kind, i.text ?? i.name]), [['user', 'hi'], ['text', 'hello'], ['tool', 'Bash'], ['result', 'file.txt']]);
+  assert.equal(items[3].tool, 'c1');
+  assert.equal(items[3].error, false);
+});

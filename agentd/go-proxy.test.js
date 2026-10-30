@@ -40,6 +40,105 @@ function upstream(handler) {
     const s = createServer(handler).listen(0, '127.0.0.1', () => resolve(s));
   });
 }
+const bodyOf = req => new Promise(r => { let s = ''; req.on('data', c => s += c); req.on('end', () => r(s)); });
+
+test('toChat: an image becomes an image_url part; text alone stays a string', () => {
+  const out = toChat({ model: 'm', messages: [{ role: 'user', content: [
+    { type: 'text', text: 'what is this?' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAB' } },
+  ] }] });
+  assert.deepEqual(out.messages[0].content, [
+    { type: 'text', text: 'what is this?' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAB' } },
+  ]);
+  const text = toChat({ model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }] });
+  assert.equal(text.messages[0].content, 'a\nb');
+});
+
+test('toChat: a failed tool result says Error', () => {
+  const out = toChat({ model: 'm', messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'boom' }] }] });
+  assert.deepEqual(out.messages[0], { role: 'tool', tool_call_id: 't', content: 'Error: boom' });
+});
+
+test('a long chat goes through in one piece', async () => {
+  let seen;
+  const chat = await upstream(async (req, res) => {
+    seen = JSON.parse(await bodyOf(req));
+    sse(res, [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }]);
+  });
+  const port = 38700 + Math.floor(Math.random() * 100);
+  const proxy = startGoProxy({ port, anthropicUrl: 'http://127.0.0.1:1', chatUrl: `http://127.0.0.1:${chat.address().port}`, routeOf: async () => 'chat' });
+  await new Promise(r => proxy.on('listening', r));
+  try {
+    const fill = 'x'.repeat(2000);
+    const messages = Array.from({ length: 3000 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `${i} ${fill}` }));
+    const ev = await events(await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'K' }, body: JSON.stringify({ model: 'm', stream: true, messages }) }));
+    assert.equal(seen.messages.length, 3000);
+    assert.equal(seen.messages[2999].content, `2999 ${fill}`);
+    assert.equal(ev.at(-1).event, 'message_stop');
+  } finally { proxy.close(); chat.close(); }
+});
+
+test('a request without stream returns one message', async () => {
+  const chat = await upstream(async (req, res) => {
+    const body = JSON.parse(await bodyOf(req));
+    assert.equal(body.stream, undefined);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      choices: [{ message: { content: 'ok', tool_calls: [{ id: 'c', function: { name: 'Read', arguments: '{"path":"a"}' } }] }, finish_reason: 'tool_calls' }],
+      usage: { prompt_tokens: 2, completion_tokens: 1 },
+    }));
+  });
+  const port = 38800 + Math.floor(Math.random() * 100);
+  const proxy = startGoProxy({ port, anthropicUrl: 'http://127.0.0.1:1', chatUrl: `http://127.0.0.1:${chat.address().port}`, routeOf: async () => 'chat' });
+  await new Promise(r => proxy.on('listening', r));
+  try {
+    const msg = await (await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'K' }, body: JSON.stringify({ model: 'm', messages: [] }) })).json();
+    assert.equal(msg.type, 'message');
+    assert.deepEqual(msg.content.map(b => b.type), ['text', 'tool_use']);
+    assert.equal(msg.stop_reason, 'tool_use');
+    assert.deepEqual(msg.usage, { input_tokens: 2, output_tokens: 1 });
+  } finally { proxy.close(); chat.close(); }
+});
+
+test('a stream that ends early still ends cleanly', async () => {
+  // The route closes without a finish reason and without [DONE], as a cut connection does.
+  const chat = await upstream((req, res) => sse(res, [{ choices: [{ delta: { content: 'half' } }] }]));
+  const port = 38900 + Math.floor(Math.random() * 90);
+  const proxy = startGoProxy({ port, anthropicUrl: 'http://127.0.0.1:1', chatUrl: `http://127.0.0.1:${chat.address().port}`, routeOf: async () => 'chat' });
+  await new Promise(r => proxy.on('listening', r));
+  try {
+    const ev = await events(await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'K' }, body: JSON.stringify({ model: 'm', stream: true, messages: [] }) }));
+    assert.deepEqual(ev.map(e => e.event), ['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+    assert.equal(ev.at(-2).data.delta.stop_reason, 'end_turn');
+  } finally { proxy.close(); chat.close(); }
+});
+
+test('a stop in the middle of a stream aborts the route request', async () => {
+  let routeClosed = false;
+  const chat = await upstream((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'part' } }] })}\n\n`);
+    res.on('close', () => { routeClosed = true; });
+    // No end: the client stops first.
+  });
+  const port = 38500 + Math.floor(Math.random() * 90);
+  const proxy = startGoProxy({ port, anthropicUrl: 'http://127.0.0.1:1', chatUrl: `http://127.0.0.1:${chat.address().port}`, routeOf: async () => 'chat' });
+  await new Promise(r => proxy.on('listening', r));
+  try {
+    const ac = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+      method: 'POST', headers: { 'x-api-key': 'K' }, signal: ac.signal,
+      body: JSON.stringify({ model: 'm', stream: true, messages: [{ role: 'user', content: 'hi' }] }),
+    });
+    await res.body.getReader().read();
+    ac.abort();
+    await new Promise((resolve, reject) => {
+      const t = setInterval(() => { if (routeClosed) { clearInterval(t); resolve(); } }, 20);
+      setTimeout(() => { clearInterval(t); reject(new Error('the route request was not aborted')); }, 3000);
+    });
+  } finally { proxy.closeAllConnections?.(); proxy.close(); chat.closeAllConnections?.(); chat.close(); }
+});
 const sse = (res, chunks) => {
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for (const c of chunks) res.write(`data: ${typeof c === 'string' ? c : JSON.stringify(c)}\n\n`);
