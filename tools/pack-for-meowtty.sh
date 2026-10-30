@@ -27,7 +27,7 @@ mem "$T-QuickBuds" -root-projects-QuickBuds
 
 # projects, without build output
 COPY='--exclude=./build --exclude=./app/build --exclude=./.gradle --exclude=./target --exclude=./local.properties'
-for pair in "$HOME/projects/Purrminal:MeowTTY" "$HOME/projects/litterboxADB:litterboxADB" "$HOME/QuickBuds:QuickBuds"; do
+for pair in "$HOME/projects/Purrminal:MeowTTY" "$HOME/projects/whiskerADB:whiskerADB" "$HOME/projects/whiskerADB-meowtty:whiskerADB-meowtty" "$HOME/QuickBuds:QuickBuds"; do
   src=${pair%%:*}; dst=${pair##*:}
   mkdir -p "$S/projects/$dst"
   # shellcheck disable=SC2086

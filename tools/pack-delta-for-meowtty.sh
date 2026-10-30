@@ -22,7 +22,7 @@ tar -ch -f "$S/delta.tar" --newer-mtime="$SINCE" \
   --transform='s,^\./QuickBuds,./projects/QuickBuds,' \
   --transform="s,^\./.claude/projects/$T-projects-Purrminal/memory,./.claude/projects/-root-projects-MeowTTY/memory," \
   --transform="s,^\./.claude/projects/$T-QuickBuds/memory,./.claude/projects/-root-projects-QuickBuds/memory," \
-  ./projects/Purrminal ./projects/litterboxADB ./QuickBuds ./claude-config ./.claude/skills \
+  ./projects/Purrminal ./projects/whiskerADB ./projects/whiskerADB-meowtty ./QuickBuds ./claude-config ./.claude/skills \
   ./.claude/projects/$T-projects-Purrminal/memory ./.claude/projects/$T-QuickBuds/memory
 tar -r -f "$S/delta.tar" -C "$S" .claude
 gzip -c "$S/delta.tar" > "$OUT"
