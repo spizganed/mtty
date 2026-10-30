@@ -649,6 +649,8 @@ function userText(text) {
   const cmd = text.match(/<command-name>([^<]*)<\/command-name>/);
   if (cmd) return [cmd[1], text.match(/<command-args>([^<]*)<\/command-args>/)?.[1]].filter(Boolean).join(' ');
   if (text.startsWith('<')) return null; // command output and other tool frames
+  // A stopped turn ends with a note from Claude Code: it is not a message of the user.
+  if (/^\[Request interrupted by user[^\]]*\]$/.test(text.trim())) return null;
   return text;
 }
 

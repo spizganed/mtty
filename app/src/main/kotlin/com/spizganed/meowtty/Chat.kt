@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Terminal
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.provider.MediaStore
@@ -433,6 +434,64 @@ private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: B
             CopyButton(text, "Copy reply")
             ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp)) }
             speed?.let { Text("${"%.1f".format(it)} tok/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp)) }
+        }
+    }
+}
+
+/** The command of a Bash tool in one line, for the chip and the sheet. */
+private fun shellName(t: ChatItem.Tool) =
+    (t.input["description"] ?: t.input["command"] ?: "").lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "Bash" }
+
+/** One chip next to the model and the mode: the shells that Claude runs. A tap lists them. */
+@Composable
+internal fun ShellPill(shells: List<ChatItem.Tool>, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Terminal, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (shells.size == 1) shellName(shells.first()) else "${shells.size} shells",
+            color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The shells of the session: the Bash tools that run now, and the ones that Claude left in the background. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ShellSheet(shells: List<ChatItem.Tool>, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Shells that Claude runs", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(8.dp))
+            if (shells.isEmpty()) Text("No shell runs now.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            shells.forEach { t ->
+                val running = t.result == null
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text(shellName(t), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (running) listOfNotNull("Running", toolElapsed(t.ts)).joinToString(" · ") else "In the background",
+                            color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                        )
+                    }
+                    Text(
+                        "$ ${t.input["command"] ?: ""}", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    )
+                    t.result?.let { r ->
+                        Text(r, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
 }

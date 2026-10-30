@@ -55,6 +55,11 @@ internal fun ColumnScope.SessionPane(
         if (draft.isBlank()) { draft = text; agentd.restore(text) }
         agentd.takenBack.value = null
     }
+    // The Bash tools that run now, and the ones that Claude left in the background.
+    val shells = chat.filterIsInstance<ChatItem.Tool>().filter {
+        it.name == "Bash" && (it.result == null || it.input["run_in_background"] == "true")
+    }
+    var shellsOpen by remember { mutableStateOf(false) }
     val attachments = remember { mutableStateListOf<String>() }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -104,12 +109,14 @@ internal fun ColumnScope.SessionPane(
             androidx.compose.material3.Text("Accounts and models", fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp))
         }
     }
-    AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+    AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null || shells.isNotEmpty()), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             usage?.takeIf { it.model != null }?.let { ModelPill(it) { onModel() } }
             current?.mode?.let { m -> ModeButton(m) { onModel() } }
+            if (shells.isNotEmpty()) ShellPill(shells, Modifier.weight(1f, fill = false)) { shellsOpen = true }
         }
     }
+    if (shellsOpen) ShellSheet(shells) { shellsOpen = false }
     // The terminal tab has no chat box: keys and typing go straight to the terminal.
     val busy = current?.busy == true || current?.ready != true
     if (!terminal && wanted != null) Composer(
