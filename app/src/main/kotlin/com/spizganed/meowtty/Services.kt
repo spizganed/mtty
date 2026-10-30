@@ -265,7 +265,7 @@ class Services(private val context: Context, private val userland: Userland) {
             val code = runCatching { p.waitFor() }.getOrDefault(-1)
             synchronized(tail) { tail.addLast("— stopped (exit $code) —") }
             logs.value = logs.value + (id to synchronized(tail) { tail.toList() })
-            procs.remove(id)
+            if (procs[id] === p) procs.remove(id)
             val again = list.value.firstOrNull { it.id == id }?.restart == true && id !in stopped
             if (code == 0) setState(id, SvcState.Stopped) else setState(id, SvcState.Failed)
             notifyState()
@@ -283,7 +283,7 @@ class Services(private val context: Context, private val userland: Userland) {
         runCatching { p.destroy() }
         Thread {
             if (!p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) runCatching { p.destroyForcibly() }
-            procs.remove(id)
+            if (procs[id] === p) procs.remove(id)
             setState(id, SvcState.Stopped)
             notifyState()
         }.start()
@@ -291,7 +291,12 @@ class Services(private val context: Context, private val userland: Userland) {
 
     fun restart(id: String) {
         stop(id)
-        Thread { Thread.sleep(800); start(id) }.start()
+        // The old process can take a moment to go: the entry leaves the map first, so the new one starts for sure.
+        Thread {
+            Thread.sleep(1200)
+            procs.remove(id)
+            start(id)
+        }.start()
     }
 
     fun stopAll() { for (id in procs.keys.toList()) stop(id) }

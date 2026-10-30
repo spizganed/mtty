@@ -22,6 +22,7 @@ class LinkService : Service() {
         if (running && intent?.action != ACTION_EXIT) return START_STICKY
         if (intent?.action == ACTION_EXIT) {
             running = false
+            (application as App).services.stopAll()
             (application as App).agentd.close()
             (application as App).userland.stopAgentd()
             stopSelf()

@@ -68,12 +68,13 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SvcEntry?>(null) }
+    var editingNew by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<SvcEntry?>(null) }
     var removing by remember { mutableStateOf<SvcEntry?>(null) }
     var logOf by remember { mutableStateOf<SvcEntry?>(null) }
 
     editing?.let { s ->
-        ServiceEditScreen(s, onSave = { services.save(it); editing = null }, onBack = { editing = null })
+        ServiceEditScreen(s, editingNew, list.map { it.id }.toSet(), onSave = { services.save(it); editing = null }, onBack = { editing = null })
         return
     }
     logOf?.let { s -> ServiceLogs(services, s, onBack = { logOf = null }); return }
@@ -94,7 +95,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                     onOpen = { s.port?.let { p ->
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } },
-                    onRename = { renaming = s }, onEdit = { editing = s }, onLogs = { logOf = s }, onRemove = { removing = s },
+                    onRename = { renaming = s }, onEdit = { editingNew = false; editing = s }, onLogs = { logOf = s }, onRemove = { removing = s },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -102,7 +103,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     }
 
     if (adding) {
-        PresetPicker(onPick = { adding = false; editing = it }, onClose = { adding = false })
+        PresetPicker(onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false })
     }
     renaming?.let { s ->
         var name by remember(s.id) { mutableStateOf(s.label) }
@@ -231,7 +232,7 @@ private fun Preset(title: String, detail: String, onClick: () -> Unit) {
 
 /** The form of one service. A new one gets its id from its name. */
 @Composable
-private fun ServiceEditScreen(s: SvcEntry, onSave: (SvcEntry) -> Unit, onBack: () -> Unit) {
+private fun ServiceEditScreen(s: SvcEntry, isNew: Boolean, taken: Set<String>, onSave: (SvcEntry) -> Unit, onBack: () -> Unit) {
     var label by remember(s.id) { mutableStateOf(s.label) }
     var command by remember(s.id) { mutableStateOf(s.command) }
     var cwd by remember(s.id) { mutableStateOf(s.cwd) }
@@ -239,10 +240,18 @@ private fun ServiceEditScreen(s: SvcEntry, onSave: (SvcEntry) -> Unit, onBack: (
     var autostart by remember(s.id) { mutableStateOf(s.autostart) }
     var restart by remember(s.id) { mutableStateOf(s.restart) }
     var env by remember(s.id) { mutableStateOf(s.env.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
-    val new = remember(s.id) { s.command.isBlank() && s.label == "My script" || s.label == "My service" }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val id = remember(s.id, label) { if (new) slug(label) else s.id }
-    ScreenFrame(if (new) "New service" else "Edit service", onBack, action = {
+    // A new entry gets its id from its name, and never takes the id of an entry that is there.
+    val id = remember(s.id, label, isNew) {
+        if (!isNew) s.id else {
+            val base = slug(label)
+            var id = base
+            var n = 2
+            while (id in taken) id = "$base-$n".also { n++ }
+            id
+        }
+    }
+    ScreenFrame(if (isNew) "New service" else "Edit service", onBack, action = {
         TextButton({ onSave(s.copy(id = id, label = label.ifBlank { id }, command = command, cwd = cwd.ifBlank { "/root" }, port = port.toIntOrNull(), autostart = autostart, restart = restart, env = parseEnv(env))) }) { Text("Save") }
     }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
