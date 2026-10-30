@@ -521,6 +521,10 @@ private fun Main(
 
     usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
     run {
+        // The list can be old: a harness that was installed or signed in since the start adds its models now.
+        LaunchedEffect(modelOpen, current?.window) {
+            if (modelOpen) current?.window?.let { agentd.send("models", "harness" to it) }
+        }
         if (modelOpen) ModelSheet(
             current?.window,
             models[current?.window],

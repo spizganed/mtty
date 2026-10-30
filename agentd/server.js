@@ -1999,13 +1999,19 @@ function reader(send, images) {
       const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
       if (want) {
         let usage = codexUsage(want);
+        // The pill shows the name of the model ("Luna 6.0"), as every other harness reports it, not its id.
+        if (usage) usage = { ...usage, model: codexOwnModels().find(m => m.id === usage.modelId)?.name || usage.model };
         // The model picked in the app shows until a new turn reports its own.
         const c = cxChosen.get(session);
         if (c && usage) {
           const reported = `${usage.modelId}|${usage.effort}`;
           c.base ??= reported;
           if (reported !== c.base) cxChosen.delete(session);
-          else usage = { ...usage, ...(c.modelId ? { modelId: c.modelId, model: c.modelId } : {}), effort: c.effort ?? usage.effort };
+          else usage = {
+            ...usage,
+            ...(c.modelId ? { modelId: c.modelId, model: codexOwnModels().find(m => m.id === c.modelId)?.name || c.modelId } : {}),
+            effort: c.effort ?? usage.effort,
+          };
         }
         const sig = JSON.stringify(usage);
         if (usage) cxLast.set(session, usage);
