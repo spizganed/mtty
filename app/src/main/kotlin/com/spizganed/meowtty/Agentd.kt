@@ -140,7 +140,7 @@ data class Account(
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
-private const val PENDING = "pending-"
+internal const val PENDING = "pending-"
 private var liveSeq = 0
 
 /** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
