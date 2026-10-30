@@ -108,5 +108,6 @@ The status JSON gives the transcript path. A window from before agentd set this 
 
 `local` lists the installed models: LFM3 1.7B (`lfm3`, port 8081, CPU on the fast cores) and LFM2.5 1.2B (`lfm2.5`, port 8082). `lfm2.5` runs on the Adreno GPU through OpenCL when agentd runs in Termux. The linux userland has no GPU access, so it runs on the CPU there. Each runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone. The first install builds llama.cpp, installs pi and downloads the model (0.7 to 1 GB). pi writes no Claude transcript: agentd reads the pi session files for the chat view.
 `claude`, `opencodeGO`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
+A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: it has its own login and chats, and shares `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`. Example for a second subscription: `{ "claude2": "CLAUDE_CONFIG_DIR=$HOME/.claude-b claude" }`. `models` reports `ready: false` for it until it is signed in. agentd reads the file at start.
 agentd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
 A window starts clean, as a new Termux session does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.

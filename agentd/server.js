@@ -534,8 +534,8 @@ const piText = e => {
 // The chats of this machine, newest first. Claude Code keeps them by config folder, pi in the kept session files.
 function chatHistory(limit = 60) {
   const found = [];
-  for (const [harness, base] of [['claude', '.claude'], ['opencodeGO', '.claude-go'], ['openrouter', '.claude-or']]) {
-    const root = join(HOME, base, 'projects');
+  for (const harness of harnessList().filter(h => h !== 'shell' && isClaude(h))) {
+    const root = join(CONFIG_DIR(harness), 'projects');
     for (const d of safeList(root)) {
       for (const f of safeList(join(root, d)).filter(f => f.endsWith('.jsonl'))) {
         const file = join(root, d, f);
@@ -1915,13 +1915,13 @@ async function ocSwitchEffort(session, level) {
 }
 
 // A Claude Code window without a login shows the sign-in screen, and a message sent into it is lost.
-function claudeSignedIn() {
+function claudeSignedIn(harness = 'claude') {
   if (process.env.ANTHROPIC_API_KEY) return true;
   try {
-    const settings = readJson(join(CONFIG_DIR('claude'), 'settings.json'));
+    const settings = readJson(join(CONFIG_DIR(harness), 'settings.json'));
     if (settings.env?.ANTHROPIC_AUTH_TOKEN || settings.env?.ANTHROPIC_API_KEY) return true;
   } catch {}
-  return !!readJson(join(CONFIG_DIR('claude'), '.credentials.json')).claudeAiOauth?.accessToken;
+  return !!readJson(join(CONFIG_DIR(harness), '.credentials.json')).claudeAiOauth?.accessToken;
 }
 
 async function modelList(harness) {
@@ -1953,7 +1953,7 @@ async function modelList(harness) {
   }
   if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
   if (isClaude(harness)) {
-    return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: harness !== 'claude' || claudeSignedIn() };
+    return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: claudeSignedIn(harness) };
   }
   return { list: [], efforts: [], ready: true };
 }
