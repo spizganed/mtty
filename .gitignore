@@ -5,3 +5,4 @@ local.properties
 *.apk
 app/src/main/jniLibs/
 app/src/main/assets/agentd.tar
+.kotlin/
