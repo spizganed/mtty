@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
-import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, codexItems, codexUsage, cut, indent, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
+import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, codexItems, codexUsage, cut, indent, liveReply, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -300,7 +300,7 @@ function tmuxInput(input, ...args) {
 
 // While Claude Code works, its screen has a spinner line such as "✢ Thinking… (4s · ↓ 253 tokens".
 // The title is no signal: it keeps ✳ while busy.
-const SPINNER = /⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\.\.\.|Working \(\d+[ms]/u;
+const SPINNER = /⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\.\.\.|Working \(\d+[ms]|^[ \t]*[·✢✳✶✻✽]\s+\p{L}+…\s*\(/mu;
 
 // The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
 const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
@@ -308,6 +308,11 @@ const MODE_LINE = /(?:⏵⏵|⏸)\s+(manual mode|accept edits|plan mode|auto mod
 
 async function screen(session) {
   try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
+}
+
+// The pane with the lines above it: a long answer scrolls its start out of the visible part.
+async function screenHistory(session) {
+  try { return await tmux('capture-pane', '-p', '-S', '-40', '-t', session); } catch { return ''; }
 }
 
 /**
@@ -1894,6 +1899,20 @@ async function switchModel(session, model) {
 function reader(send, images) {
   let key = '', file, offset = 0, rest = '', statusMtime = 0, sentUsage;
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
+  const live = new Map(); // session -> { at, text }: the answer text last sent from the screen
+  // Claude Code writes a text block to the transcript only when it ends. The screen has the text while it streams.
+  async function liveClaude(session) {
+    const st = live.get(session) ?? { at: 0, text: null };
+    live.set(session, st);
+    if (Date.now() - st.at < 600) return;
+    st.at = Date.now();
+    const pane = await screenHistory(session);
+    if (!screenState(pane, 'claude').busy) return; // a finished turn: the transcript has the answer
+    const text = liveReply(pane);
+    if (!text || text === st.text) return;
+    st.text = text;
+    send({ t: 'chat', items: [{ id: 'live', kind: 'text', text }] });
+  }
   return function check(session, harness, cwd) {
     const pi = isPi(harness);
     const oc = harness === 'opencode';
@@ -1967,6 +1986,7 @@ function reader(send, images) {
       } });
     }
 
+    liveClaude(session);
     return follow(statusTranscript !== undefined
       ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
       : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images));

@@ -99,6 +99,43 @@ export function continuePrompt(lines, c) {
   return { question, detail, options: ['Continue'], selected: 0 };
 }
 
+// Claude Code writes its answer to the transcript only when a text block ends. The screen shows the text while it streams.
+// liveReply takes the last block of answer text above the input box, or null. Tool lines (⎿) and the spinner are not text.
+const LIVE_NOISE = /^\s*(?:⎿|[✻✳✢✽·⏺]|Tip:)|^\s*[─━]{8,}\s*$/;
+export function liveReply(text) {
+  const lines = text.split('\n').map(l => l.trimEnd());
+  // The input box at the foot: the "❯" prompt, else the last rule line.
+  let cut = lines.findLastIndex(l => /^❯/.test(l));
+  if (cut < 0) cut = lines.findLastIndex(l => /^\s*[─━]{20,}\s*$/.test(l));
+  if (cut < 0) cut = lines.length;
+  // A tool block is the "⎿" line and the deeper lines under it. A diff line ("  12 + code") is a tool block too.
+  let tool = false;
+  const kind = lines.map(l => {
+    if (!l.trim()) { tool = false; return 'blank'; }
+    const ind = l.length - l.trimStart().length;
+    if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
+    if (tool && ind >= 4) return 'noise';
+    tool = false;
+    if (LIVE_NOISE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
+    return 'text';
+  });
+  let i = cut - 1;
+  while (i >= 0 && kind[i] !== 'text') i--;
+  if (i < 0) return null;
+  const block = [];
+  for (; i >= 0 && kind[i] === 'text'; i--) block.unshift(lines[i]);
+  // The first line carries the marker and the timer: "● Write the parser · 12s".
+  block[0] = block[0]
+    .replace(/^\s*[●⏺]\s?/, '')
+    .replace(/\s+·\s+\d+[hms](?:\s+\d+[ms])*$/, '')
+    .replace(/\s*\(esc to interrupt\)\s*$/, '');
+  // A tool call has no marker: its name comes first, in front of a parenthesis.
+  if (/^\s*(?:Bash|Read|Edit|Write|Grep|Glob|WebFetch|WebSearch|Task|NotebookEdit)\(/.test(block[0])) return null;
+  const width = Math.max(0, ...lines.map(l => l.length));
+  const out = joinWrapped(block.map(l => l.trim()), width).join('\n').trim();
+  return out || null;
+}
+
 // The model pill of an OpenCode window: the model that the prompt footer shows ("Build · GPT-6 Luna OpenCode Go"),
 // for a window that has no message yet. `names` maps "provider/model" to the name on the screen.
 export function ocFooterModel(text, names = new Map()) {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexItems, codexUsage, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
+import { codexItems, codexUsage, liveReply, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -117,6 +117,36 @@ test('ocFooterModel: the model of the prompt footer', () => {
   // With an effort set the footer reads "Claude Haiku 5.5 · high".
   assert.deepEqual(ocFooterModel('┃ Build · Claude Haiku 5.5 · high'), { modelId: null, model: 'Claude Haiku 5.5', effort: 'high' });
   assert.equal(ocFooterModel('no footer here'), null);
+});
+
+// The screens below are copies of a real Claude Code pane at 48 columns.
+const BOX = ['────────────────────────────────────────────────', '❯ ', '────────────────────────────────────────────────', '', '  ⏵⏵ auto mode on (shift+tab to cycle)'].join('\n');
+
+test('liveReply: the answer text above a tool result', () => {
+  const pane = [
+    '      125 +  ok(/unknown message/.test(m.',
+    '           error), m.error);',
+    '  ⎿  Allowed by auto mode',
+    '',
+    '● Capturing my own session pane · 2s',
+    '  ⎿  $ tmux -L meowtty capture-pane -p -t',
+    '     MeowTTY:0 | tail -32',
+    '',
+    '✻ Embellishing… (29m 2s · ↓ 50.7k tokens)',
+    '  ⎿  Tip: Use /btw to ask a quick side question',
+    '     without interrupting Claude\'s current work',
+    '',
+    BOX,
+  ].join('\n');
+  assert.equal(liveReply(pane), 'Capturing my own session pane');
+});
+
+test('liveReply: wrapped text joins, a tool call and an empty screen give null', () => {
+  const wrapped = ['● The parser reads the screen and joins the lines', '  that the width cut into two', '✽ Embellishing… (3s)', '', BOX].join('\n');
+  assert.equal(liveReply(wrapped), 'The parser reads the screen and joins the lines that the width cut into two');
+  const tool = ['● Bash(tmux -L meowtty capture-pane)', '  ⎿  output', '✻ Embellishing… (2s)', '', BOX].join('\n');
+  assert.equal(liveReply(tool), null);
+  assert.equal(liveReply(BOX), null);
 });
 
 test('opencodeItems: a chat, a tool and its result', () => {
