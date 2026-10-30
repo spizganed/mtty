@@ -9,7 +9,7 @@ Settings, Services. One row for each entry: the name, a dot (green running, grey
 A row with a port has an **Open** button that opens `http://127.0.0.1:<port>/`.
 The menu of a row has **Rename**, **Edit**, **Logs** and **Remove**.
 
-**Add** offers four presets: Syncthing, SSH server, Run a script, Custom. A preset fills the form; nothing starts
+**Add** offers five presets: Syncthing, QuickBuds dashboard, SSH server, Run a script, Custom. A preset fills the form; nothing starts
 before you save it.
 
 The form has: name, command, working folder, port, "Start with the app", "Start again when it stops" and the
@@ -25,12 +25,12 @@ the CPU on while a service runs.
 ```toml
 [service.dashboard]
 label = "QuickBuds dashboard"
-command = "python3 serve.py"
-cwd = "/root/projects/QuickBuds/local/dashboard"
-port = 8766
+command = "node /opt/meowtty/agentd/dashboard/dashboard.mjs"
+cwd = "/root"
+port = 48766
 autostart = true
 restart = true
-env = { QB_DASH_PORT = "8766" }
+env = { QB_DASH_PORT = "48766" }
 ```
 
 Rules:
@@ -77,3 +77,9 @@ The Dev app and the release app have their own Linux systems, so the same port n
 
 - A service runs only while the MeowTTY app process lives. Quit stops every service.
 - The app reads the screen of a service only through its log file. A program that writes nothing has an empty log.
+
+## The QuickBuds dashboard
+
+The app carries the dashboard (`/opt/meowtty/agentd/dashboard`, unpacked with agentd). The preset needs no install and no
+copy. One manual step: put the Cloudflare read-only D1 token in `~/.config/cloudflare/d1-token` of the Linux system.
+The last data stays in `~/.config/meowtty/dashboard-data.json`; the Update button reads the database again.

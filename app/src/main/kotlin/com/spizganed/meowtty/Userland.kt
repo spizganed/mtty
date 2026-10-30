@@ -576,9 +576,12 @@ class Userland(private val context: Context) {
         return prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", script))).redirectErrorStream(true).start()
     }
 
-    /** Stops every process of the service [id]. pkill reaches only the app's own processes. */
+    /**
+     * Stops every process of the service [id]. pkill reaches only the app's own processes. The command line holds the id in
+     * quotes (see [serviceProcess]), and proot ignores SIGTERM: SIGKILL on proot ends its children (--kill-on-exit).
+     */
     fun killService(id: String) {
-        runCatching { ProcessBuilder("/system/bin/pkill", "-f", "MEOWTTY_SVC=$id").start().waitFor() }
+        runCatching { ProcessBuilder("/system/bin/pkill", "-9", "-f", "MEOWTTY_SVC='$id'").start().waitFor() }
     }
 
     private fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"

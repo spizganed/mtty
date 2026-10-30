@@ -181,7 +181,7 @@ private fun ServiceRow(
     }
 }
 
-/** The four presets. A preset fills the form; nothing starts until the user saves it. */
+/** The five presets. A preset fills the form; nothing starts until the user saves it. */
 @Composable
 private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
     val sync = SvcEntry(
@@ -204,6 +204,16 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
         restart = true,
         env = emptyMap(),
     )
+    val dash = SvcEntry(
+        id = "dashboard",
+        label = "QuickBuds dashboard",
+        command = "node /opt/meowtty/agentd/dashboard/dashboard.mjs",
+        cwd = "/root",
+        port = 48766,
+        autostart = false,
+        restart = true,
+        env = mapOf("QB_DASH_PORT" to "48766"),
+    )
     val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
     val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
     AlertDialog(
@@ -212,6 +222,7 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
         text = {
             Column {
                 Preset("Syncthing", "Sync folders between your machines") { onPick(sync) }
+                Preset("QuickBuds dashboard", "Report stats in the browser (needs the token file)") { onPick(dash) }
                 Preset("SSH server", "Open a shell from a computer (needs sshd)") { onPick(ssh) }
                 Preset("Run a script", "A command that keeps running") { onPick(script) }
                 Preset("Custom", "Fill in every field yourself") { onPick(custom) }
