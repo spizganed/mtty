@@ -45,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -133,11 +132,12 @@ private fun stateText(s: SvcState) = when (s) {
     SvcState.Stopped -> "Stopped"
 }
 
+@Composable
 private fun stateColor(s: SvcState) = when (s) {
-    SvcState.Running -> Color(0xFF4CAF50)
-    SvcState.Starting -> Color(0xFFFFB300)
-    SvcState.Failed -> Color(0xFFE53935)
-    SvcState.Stopped -> Color(0xFF757575)
+    SvcState.Running -> StateColor.ok
+    SvcState.Starting -> StateColor.warn
+    SvcState.Failed -> MaterialTheme.colorScheme.error
+    SvcState.Stopped -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 @Composable
@@ -165,7 +165,7 @@ private fun ServiceRow(
                 },
                 color = if (s.error != null) MaterialTheme.colorScheme.error else muted, fontSize = 12.sp,
             )
-            if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = Color(0xFFFFB300), fontSize = 12.sp)
+            if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = 12.sp)
         }
         if (s.port != null) TextButton(onOpen) { Text("Open") }
         Switch(state == SvcState.Running || state == SvcState.Starting, onToggle, enabled = s.error == null)

@@ -261,6 +261,26 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
     }
 }
 
+/** One place where agentd can run. The place in use has a check; a tap on the other one switches. */
+@Composable
+private fun ConnectionRow(icon: ImageVector, title: String, summary: String, on: Boolean, onClick: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(24.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (on) Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
 /**
  * Settings: a list of pages (accounts, terminal and windows, models, Local AI, cloud providers, connection, guides, about).
  * A tap opens the page; Back goes to the list.
@@ -410,15 +430,19 @@ fun SettingsScreen(
                 SettingsPage.Connection -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (inApp) "agentd runs in the app's Linux system. Developers can use agentd in Termux instead."
-                        else "The app talks to agentd with a token. Forget it to connect to an agentd with a new token.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp,
+                        "agentd is the background part of MeowTTY: it runs the agents and their terminal. It runs in one place at a time.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onForget) { Text(if (inApp) "Use agentd in Termux" else "Forget token", color = MaterialTheme.colorScheme.error) }
-                    onInApp?.let { OutlinedButton(it) { Text("Use the app's Linux system") } }
-
+                    Spacer(Modifier.height(12.dp))
+                    // The place in use has a check. A tap on the other one switches.
+                    if (inApp || onInApp != null) {
+                        ConnectionRow(Icons.Rounded.Memory, "In the app", "The app starts agentd in its own Linux system.", on = inApp, onClick = onInApp)
+                    }
+                    ConnectionRow(Icons.Rounded.Terminal, "In Termux", "You start agentd in Termux. The app asks for its token.", on = !inApp, onClick = if (inApp) onForget else null)
+                    if (!inApp) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onForget) { Text("Forget the token", color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             }
         }

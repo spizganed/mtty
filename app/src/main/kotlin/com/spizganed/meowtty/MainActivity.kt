@@ -155,6 +155,12 @@ internal val Colors = darkColorScheme(
     error = Color(0xFFFF6B6B),
 )
 
+/** The state colours that the Material scheme has no name for: a running service, a warning. */
+internal object StateColor {
+    val ok = Color(0xFF4CAF50)
+    val warn = Color(0xFFFFB300)
+}
+
 /** Shared motion. Press 100 ms, small change 180 ms, screen change 250 ms. Settle: about 0.5 s with a small overshoot. */
 internal object Motion {
     const val PRESS = 100
