@@ -546,6 +546,7 @@ private fun LocalAiSettings(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // Live stats: ask agentd every 2 s while Settings is open.
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
+    Spacer(Modifier.height(8.dp))
     Text(
         "Runs a small model on this phone with the pi agent. No account, no network after the download. " +
             "The first install builds llama.cpp, which takes several minutes. Pi is the best agent for these models: it sends a short prompt (about 1,300 tokens). " +
