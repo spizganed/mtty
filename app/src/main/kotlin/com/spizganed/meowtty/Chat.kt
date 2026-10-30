@@ -15,15 +15,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import android.os.SystemClock
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -198,12 +193,12 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     if (empty) {
         if (!ready) { StartingUp(); return@Crossfade }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            LogoHead(120)
+            LogoDisc(300)
             Spacer(Modifier.height(16.dp))
             Text("No messages yet. Write one below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) {
                 Spacer(Modifier.height(16.dp))
-                TypingDots()
+                WorkingSpinner(22)
             }
         }
         return@Crossfade
@@ -214,7 +209,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             Box(Modifier.animateItem(fadeInSpec = tween(Motion.SMALL), fadeOutSpec = null, placementSpec = Motion.settle())) {
             when (item) {
                 is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
-                is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live", typing = busy && item === items.last())
+                is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live")
                 is ChatItem.Image -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
                     ChatImage(item.src, "Image you sent")
                 }
@@ -225,12 +220,11 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             }
         }
         item(key = "working") {
-            // A reply at the end shows its own dots, so the row only shows when the newest item is not a reply.
-            // The spinner of the window always shows: its word, the time of the turn and the tokens.
-            val quiet = items.lastOrNull() !is ChatItem.Reply && !(items.lastOrNull() is ChatItem.Thinking && items.last().id == "live-think")
-            AnimatedVisibility(busy && (working != null || quiet), exit = fadeOut(tween(Motion.PRESS))) {
+            // One working row for every harness, below the chats. No bubble shows its own spinner.
+            // The row carries the word of the spinner, the time of the turn, the tokens or the speed.
+            AnimatedVisibility(busy, exit = fadeOut(tween(Motion.PRESS))) {
                 Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TypingDots()
+                    WorkingSpinner()
                     val speed = localStats.values.firstOrNull { it.running }
                     val speedSuffix = if (speed != null && speed.genTps > 0) "  ${"%.1f".format(speed.genTps)} tok/s" else ""
                     val label = when {
@@ -249,24 +243,14 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     }
 }
 
-/** Three dots that jump in a wave: the model is still typing. Still dots when the system animations are off. */
+/** The spinner of a working turn: one style for every harness and every place. */
 @Composable
-internal fun TypingDots(color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    val still = Motion.reduced()
-    val phase by rememberInfiniteTransition(label = "dots").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(Motion.WAVE, easing = LinearEasing)), label = "dots-phase",
+internal fun WorkingSpinner(size: Int = 18) {
+    CircularProgressIndicator(
+        Modifier.size(size.dp).semantics { contentDescription = "Working" },
+        strokeWidth = 2.dp,
+        color = MaterialTheme.colorScheme.primary,
     )
-    Row(Modifier.height(20.dp).semantics { contentDescription = "Typing" }, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(3) { i ->
-            // Each dot jumps once a cycle, a little after the one before it.
-            val p = (phase - i * 0.14f + 1f) % 1f
-            val lift = if (still || p > 0.4f) 0f else kotlin.math.sin(p / 0.4f * Math.PI).toFloat()
-            Box(
-                Modifier.size(6.dp).graphicsLayer { translationY = -5.dp.toPx() * lift; alpha = 0.45f + 0.55f * lift }
-                    .clip(CircleShape).background(color),
-            )
-        }
-    }
 }
 
 /**
@@ -329,17 +313,17 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
     }
 }
 
-/** The agent is loading. The dots wave and one line says what happens. */
+/** The agent is loading. The spinner turns and one line says what happens. */
 @Composable
 private fun StartingUp() {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        LogoHead(120)
+        LogoDisc(300)
         Spacer(Modifier.height(20.dp))
         Text("Waking up the agent", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         Spacer(Modifier.height(4.dp))
         Text("You can write as soon as it is ready.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
-        TypingDots()
+        WorkingSpinner(28)
     }
 }
 
@@ -358,8 +342,8 @@ private fun Modifier.revealOnOpen(open: Boolean): Modifier {
 }
 
 /**
- * The thinking of the model, folded like a tool card. While it streams the card shows the waving dots, and the open card
- * shows the new characters fading in like a reply does.
+ * The thinking of the model, folded like a tool card. The working row below the list shows the spinner while it
+ * streams, so the card does not repeat it. The open card shows the new characters fading in like a reply does.
  */
 @Composable
 private fun ThinkingCard(text: String, live: Boolean) {
@@ -377,7 +361,6 @@ private fun ThinkingCard(text: String, live: Boolean) {
                 if (live) "" else "${text.trim().split(Regex("\\s+")).size} words",
                 Modifier.weight(1f), color = muted, fontSize = 13.sp, maxLines = 1,
             )
-            if (live) TypingDots()
             Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Open", Modifier.padding(start = 4.dp).size(20.dp).rotate(turn), tint = muted)
         }
         AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)),
@@ -437,20 +420,14 @@ private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false)
 }
 
 @Composable
-private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: Boolean = false, typing: Boolean = false) {
+private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
+            // The spinner of a working turn stays in the row below the chats, never inside a bubble.
             Markdown(text, live)
-            // The dots stay at the end of the newest reply while the agent is busy.
-            AnimatedVisibility(live || typing, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-                Column {
-                    Spacer(Modifier.height(8.dp))
-                    TypingDots()
-                }
-            }
         }
         if (!live) Row(verticalAlignment = Alignment.CenterVertically) {
             CopyButton(text, "Copy reply")

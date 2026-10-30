@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
-import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, codexItems, codexUsage, cut, indent, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -593,6 +593,7 @@ async function selectWindow(session, harness, opts) {
 const queues = new Map();
 let queueSeq = 0;
 const queueOf = session => queues.get(session) || [];
+const lastSent = new Map(); // session -> the text of its newest prompt, for a Stop that gives it back
 
 // Only the connection that shows the session gets its queue: another session's queue is not its news.
 function tellQueue(session) {
@@ -622,6 +623,7 @@ async function send(session, text) {
   await tmuxInput(text, 'load-buffer', '-b', 'pm', '-');
   await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
   await tmux('send-keys', '-t', session, 'Enter');
+  lastSent.set(session, text);
 }
 
 async function upload(session, name, b64) {
@@ -2441,9 +2443,22 @@ function serve(key, checkLimits) {
         if (q.length) queues.set(s, q); else queues.delete(s);
         tellQueue(s);
       },
-      stop: m => {
+      stop: async m => {
+        const s = m.session || session;
         // Esc stops the turn; the queued messages go in after it.
-        return tmux('send-keys', '-t', m.session || session, 'Escape');
+        await tmux('send-keys', '-t', s, 'Escape');
+        // A cancel that comes before the turn ran puts the prompt back in the input box of Claude Code.
+        // The app moves that text from its bubble to its own chat box, so the user can edit it there.
+        const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
+        const last = lastSent.get(s);
+        if (!isClaude(win) || !last) return;
+        await new Promise(r => setTimeout(r, 400));
+        const box = inputBox(await screen(s));
+        const norm = x => x.replace(/\s+/g, ' ').trim();
+        if (box && norm(box) === norm(last)) {
+          lastSent.delete(s);
+          reply({ t: 'taken-back', session: s, text: last });
+        }
       },
       capture: async m => reply({
         t: 'capture',

@@ -84,7 +84,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                     val uri = LocalUriHandler.current
                     if (a.code == null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TypingDots()
+                            WorkingSpinner()
                             Spacer(Modifier.width(10.dp))
                             Text("Asking ${a.name} for a code…", color = muted, fontSize = 13.sp)
                         }
@@ -100,7 +100,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TypingDots()
+                            WorkingSpinner()
                             Spacer(Modifier.width(10.dp))
                             Text("Waiting for you…", color = muted, fontSize = 13.sp)
                         }
@@ -108,7 +108,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                     TextButton({ agentd.send("account-cancel", "id" to a.id) }) { Text("Cancel") }
                 }
                 a.state == "working" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    TypingDots()
+                    WorkingSpinner()
                     Spacer(Modifier.width(10.dp))
                     Text("Signing in…", color = muted, fontSize = 13.sp)
                 }

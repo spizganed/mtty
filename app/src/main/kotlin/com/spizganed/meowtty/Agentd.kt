@@ -233,6 +233,10 @@ class Agentd(private val url: String) {
     val ocAuth = MutableStateFlow<OcAuth?>(null)
     val ocAccounts = MutableStateFlow<List<String>?>(null)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
+    /** The text of a prompt that a Stop gave back to the chat box. The screen takes it and clears it. */
+    val takenBack = MutableStateFlow<String?>(null)
+    /** The text of the bubble that moved back to the chat box: a late transcript line of it is not shown. */
+    private var takenBackText: String? = null
     /** The spinner of a working window: the flavour text, the time and the tokens. Null when no window works. */
     val working = MutableStateFlow<Working?>(null)
     /** The messages that wait for the running turn to end, in the order they go in. */
@@ -408,6 +412,7 @@ class Agentd(private val url: String) {
                 chat.value = items
                 if (m.has("available")) chatAvailable.value = m.getBoolean("available")
             }
+            "taken-back" -> takenBack.value = m.getString("text")
             "queue" -> {
                 val list = m.getJSONArray("list")
                 queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text")) } }
@@ -499,10 +504,17 @@ class Agentd(private val url: String) {
     private fun merge(items: List<ChatItem>, o: JSONObject): List<ChatItem> = when (o.getString("kind")) {
         "user" -> {
             val user = ChatItem.User(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
-            // The transcript line replaces the bubble shown at send time: the one with the same text, else the oldest.
-            val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) }
-            val sent = pending.firstOrNull { (it as ChatItem.User).text.trim() == user.text.trim() } ?: pending.firstOrNull()
-            if (sent != null) items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key) else it } else items + user
+            // A prompt that a Stop gave back to the chat box is not a bubble when its late transcript line comes.
+            val back = takenBackText
+            if (back != null && user.text.trim() == back.trim()) {
+                takenBackText = null
+                items
+            } else {
+                // The transcript line replaces the bubble shown at send time: the one with the same text, else the oldest.
+                val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) }
+                val sent = pending.firstOrNull { (it as ChatItem.User).text.trim() == user.text.trim() } ?: pending.firstOrNull()
+                if (sent != null) items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key) else it } else items + user
+            }
         }
         "text" -> {
             val id = o.getString("id")
@@ -569,7 +581,16 @@ class Agentd(private val url: String) {
 
     /** Shows a message you sent at once. The transcript line replaces it when the agent writes it. */
     fun echo(text: String) {
+        takenBackText = null
         chat.value = chat.value + ChatItem.User("$PENDING${pendingSeq++}", text, System.currentTimeMillis())
+    }
+
+    /** Moves a cancelled prompt out of the chat and back to the chat box: its bubble goes, a late line stays out. */
+    fun restore(text: String) {
+        takenBackText = text
+        val list = chat.value.toMutableList()
+        val i = list.indexOfLast { it is ChatItem.User && it.text.trim() == text.trim() }
+        if (i >= 0) { list.removeAt(i); chat.value = list }
     }
 
     private var pendingSeq = 0

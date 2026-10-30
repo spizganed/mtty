@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SPINNER, codexItems, codexUsage, durationMs, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { SPINNER, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -166,6 +166,21 @@ test('liveReply: wrapped text joins, a tool call and an empty screen give null',
   const tool = ['● Bash(tmux -L meowtty capture-pane)', '  ⎿  output', '✻ Embellishing… (2s)', '', BOX].join('\n');
   assert.equal(liveReply(tool), null);
   assert.equal(liveReply(BOX), null);
+});
+
+test('liveReply: the prompt of the user is not an answer', () => {
+  // The screen shows the user's own message above the spinner until the answer starts.
+  const pane = ['● An older answer', '', '❯ my own message', '  and its wrapped part', '', '✻ Thinking… (2s)', '', BOX].join('\n');
+  assert.equal(liveReply(pane), null);
+});
+
+test('inputBox: the prompt that Claude Code put back', () => {
+  assert.equal(inputBox(BOX), null);
+  const rule = '─'.repeat(40);
+  assert.equal(inputBox([rule, '❯ hello there', rule, '', '  ⏵⏵ auto mode on'].join('\n')), 'hello there');
+  // A wrapped prompt comes back as lines.
+  assert.equal(inputBox([rule, '❯ one two', '  three', rule].join('\n')), 'one two\nthree');
+  assert.equal(inputBox('no box here'), null);
 });
 
 test('opencodeItems: a chat, a tool and its result', () => {

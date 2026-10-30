@@ -193,13 +193,17 @@ def drawables():
     head_fg = svg_paths("head-fg")
     orange = "#%02x%02x%02x" % PALETTE["orange"]
     # Adaptive icon, 108 dp: the head cut out in black on the orange background layer. The eyes are
-    # holes, so the orange shows through them. The head is 74 dp wide and centred.
+    # holes, so the orange shows through them. The head is 74 dp wide and centred. The monochrome
+    # layer of a themed icon uses the same shape and the same place.
     hx, hy, hw, hh = 170, 120, 684, 580
     scale = 74 / hw
-    vector("ic_launcher_foreground", mono, 108, 108, scale,
-           (54 - scale * (hx + hw / 2), 54 - scale * (hy + hh / 2)), "#FF171918")
-    vector("ic_launcher_monochrome", mono, 108, 108, 72 / SIZE, 18, "#FFFFFFFF")
-    vector("ic_notify", mono, 24, 24, 24 / SIZE, 0, "#FFFFFFFF")
+    centre = (54 - scale * (hx + hw / 2), 54 - scale * (hy + hh / 2))
+    vector("ic_launcher_foreground", mono, 108, 108, scale, centre, "#FF171918")
+    vector("ic_launcher_monochrome", mono, 108, 108, scale, centre, "#FFFFFFFF")
+    # The notification icon is the same head, 20 dp wide and centred in 24 dp, so the ears and the
+    # eyes show. The whole picture scaled down sat high and small.
+    ns = 20 / hw
+    vector("ic_notify", mono, 24, 24, ns, (12 - ns * (hx + hw / 2), 12 - ns * (hy + hh / 2)), "#FFFFFFFF")
     vector("logo_head", head, 96, SIZE, 1, 0)
     vector("logo_cat", cat, 160, SIZE, 1, 0)
     # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.

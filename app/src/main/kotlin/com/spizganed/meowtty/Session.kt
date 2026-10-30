@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -46,6 +47,14 @@ internal fun ColumnScope.SessionPane(
 ) {
     val commands by agentd.commands.collectAsState()
     var draft by remember { mutableStateOf("") }
+    // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box;
+    // the app moves the text from its bubble to its chat box, so the user can edit it there.
+    val takenBack by agentd.takenBack.collectAsState()
+    LaunchedEffect(takenBack) {
+        val text = takenBack ?: return@LaunchedEffect
+        if (draft.isBlank()) { draft = text; agentd.restore(text) }
+        agentd.takenBack.value = null
+    }
     val attachments = remember { mutableStateListOf<String>() }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current

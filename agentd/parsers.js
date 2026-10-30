@@ -194,9 +194,12 @@ export function liveReply(text) {
   if (cut < 0) cut = lines.findLastIndex(l => /^\s*[─━]{20,}\s*$/.test(l));
   if (cut < 0) cut = lines.length;
   // A tool block is the "⎿" line and the deeper lines under it. A diff line ("  12 + code") is a tool block too.
-  let tool = false;
+  // A prompt of the user starts with "❯" and wraps under it: it is not an answer.
+  let tool = false, user = false;
   const kind = lines.map(l => {
-    if (!l.trim()) { tool = false; return 'blank'; }
+    if (!l.trim()) { tool = false; user = false; return 'blank'; }
+    if (/^\s*❯/.test(l)) { user = true; return 'user'; }
+    if (user) return 'user';
     const ind = l.length - l.trimStart().length;
     if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
     if (tool && ind >= 4) return 'noise';
@@ -205,8 +208,8 @@ export function liveReply(text) {
     return 'text';
   });
   let i = cut - 1;
-  while (i >= 0 && kind[i] !== 'text') i--;
-  if (i < 0) return null;
+  while (i >= 0 && kind[i] !== 'text' && kind[i] !== 'user') i--;
+  if (i < 0 || kind[i] === 'user') return null;
   const block = [];
   for (; i >= 0 && kind[i] === 'text'; i--) block.unshift(lines[i]);
   // The first line carries the marker and the timer: "● Write the parser · 12s".
@@ -219,6 +222,22 @@ export function liveReply(text) {
   const width = Math.max(0, ...lines.map(l => l.length));
   const out = joinWrapped(block.map(l => l.trim()), width).join('\n').trim();
   return out || null;
+}
+
+/**
+ * The text in the input box at the foot of a Claude Code screen, or null when the box is empty.
+ * The box is the "❯" line and the lines under it, above the last rule line.
+ */
+export function inputBox(text) {
+  const lines = text.split('\n').map(l => l.trimEnd());
+  let foot = lines.findLastIndex(l => /^\s*[─━]{20,}\s*$/.test(l));
+  if (foot < 0) foot = lines.length;
+  let start = -1;
+  for (let i = foot - 1; i >= 0; i--) if (/^\s*❯/.test(lines[i])) { start = i; break; }
+  if (start < 0) return null;
+  const out = [lines[start].replace(/^\s*❯\s?/, '')];
+  for (let i = start + 1; i < foot; i++) out.push(lines[i].trim());
+  return out.join('\n').trim() || null;
 }
 
 // The model pill of an OpenCode window: the model that the prompt footer shows ("Build · GPT-6 Luna OpenCode Go"),

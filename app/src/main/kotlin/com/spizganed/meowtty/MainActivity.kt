@@ -167,8 +167,7 @@ internal object Motion {
     const val SMALL = 180
     const val SCREEN = 250
     const val FADE_IN = 220 // a new character of a streaming reply
-    const val WAVE = 1000 // one cycle of the typing dots
-    /** True when the system animations are off. The typing dots stand still and the text does not fade. */
+    /** True when the system animations are off. The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {
         val r = androidx.compose.ui.platform.LocalContext.current.contentResolver
@@ -350,10 +349,10 @@ internal fun LogoBadge(size: Int) {
     }
 }
 
-/** The full cat, for the empty main screen only. */
+/** The coloured head on its orange disc, for the screens that have no session yet. */
 @Composable
-internal fun LogoCat(size: Int) {
-    Image(painterResource(R.drawable.logo_cat), null, Modifier.size(size.dp))
+internal fun LogoDisc(size: Int) {
+    Image(painterResource(R.drawable.logo_head), null, Modifier.size(size.dp))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -648,38 +647,40 @@ private fun TopBar(
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
         val brand = harness?.let(::brandOfHarness)
         val accent = MaterialTheme.colorScheme.primary
-        if (harness == null) {
-            // One orange pill: the head cut out in black, then the name.
-            Spacer(Modifier.width(6.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(start = 12.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(26.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(title, color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
-                }
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+        // The mark of the app stays in the bar: the head cut out in black, then the name. A session does not replace it.
+        Spacer(Modifier.width(4.dp))
+        Column(verticalArrangement = Arrangement.Center) {
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(accent).padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp))
+                Spacer(Modifier.width(7.dp))
+                // The name of the mark, not the name of the build: the Dev app shows "MeowTTY Dev" in the drawer only.
+                Text("MeowTTY", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 14.sp)
             }
+            if (harness == null && !connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+        }
+        if (harness == null) {
+            Spacer(Modifier.weight(1f))
         } else {
-            // One pill: black with an orange outline, the icon of the agent in its own colour, then the project name.
+            // The open session sits next to the mark: the icon of the agent in its own colour, then the project name.
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(Color.Black).border(1.5.dp, accent, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color.Black).border(1.5.dp, accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // An agent with no brand mark gets the terminal symbol.
-                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
-                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp), tint = Color(0xFFE8E8E8))
-                    Spacer(Modifier.width(8.dp))
-                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 16.dp)
+                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = Color(0xFFE8E8E8))
+                    Spacer(Modifier.width(7.dp))
+                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    BusyDot(busy)
                 }
                 if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }
         }
-        BusyDot(busy)
         if (canChat) {
             IconButton(onView) {
                 AnimatedContent(terminal, transitionSpec = { fadeIn(tween(Motion.SMALL)) togetherWith fadeOut(tween(Motion.PRESS)) }, label = "view") { t ->
@@ -900,7 +901,7 @@ private fun EmptyState(
             Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-        LogoCat(320)
+        LogoDisc(320)
         Spacer(Modifier.height(20.dp))
         if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -982,23 +983,28 @@ private fun SessionDrawer(
             .mapValues { (_, l) -> l.sortedBy { it.prompt == null } }
     }
     ModalDrawerSheet(drawerContainerColor = Color.Black) {
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LogoBadge(40)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = cs.onSurface, fontWeight = FontWeight.Bold)
-                val working = sessions.count { it.busy && it.prompt == null }
-                val waiting = sessions.count { it.prompt != null }
-                Text(
-                    if (sessions.isEmpty()) "No sessions yet" else "${sessions.size} open" +
-                        (if (waiting > 0) " · $waiting waiting for you" else "") + (if (working > 0) " · $working working" else ""),
-                    color = if (waiting > 0 || working > 0) cs.primary else cs.onSurfaceVariant, fontSize = 13.sp,
-                )
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)) {
+            // The same filled pill as the top bar, a little bigger: the sessions screen carries the mark.
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(cs.primary).padding(start = 14.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.app_name), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
+            val working = sessions.count { it.busy && it.prompt == null }
+            val waiting = sessions.count { it.prompt != null }
+            Text(
+                if (sessions.isEmpty()) "No sessions yet" else "${sessions.size} open" +
+                    (if (waiting > 0) " · $waiting waiting for you" else "") + (if (working > 0) " · $working working" else ""),
+                color = if (waiting > 0 || working > 0) cs.primary else cs.onSurfaceVariant, fontSize = 13.sp,
+                modifier = Modifier.padding(start = 14.dp, top = 6.dp),
+            )
         }
         if (sessions.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                LogoHead(120)
+                LogoDisc(240)
                 Spacer(Modifier.height(16.dp))
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
@@ -1055,7 +1061,8 @@ private fun SessionDrawer(
                             .clickable { onPick(s.name) }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                        // The disc takes the grey of the row, not black: the marks sit on the same surface as the rest.
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
                             brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 18.dp) }
                         }
                         Spacer(Modifier.width(12.dp))

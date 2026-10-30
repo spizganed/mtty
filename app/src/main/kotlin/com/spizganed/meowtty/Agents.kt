@@ -51,7 +51,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
                 }
                 Text(a.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 when {
-                    a.busy != null -> TypingDots()
+                    a.busy != null -> WorkingSpinner()
                     a.installed -> OutlinedButton({ removing = a }) { Text("Remove") }
                     else -> Button({ agentd.send("agent-install", "id" to a.id) }) { Text("Install") }
                 }
@@ -70,7 +70,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
         if (system.running) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TypingDots()
+                WorkingSpinner()
                 Spacer(Modifier.width(10.dp))
                 Text(system.line, color = muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
