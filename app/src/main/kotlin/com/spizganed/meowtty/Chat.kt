@@ -48,6 +48,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -81,6 +83,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -182,6 +185,7 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
 
 @Composable
 private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true) {
+    val agentd = LocalAgentd.current
     val list = rememberLazyListState()
     var seen by remember { mutableIntStateOf(0) }
     LaunchedEffect(items.size) {
@@ -211,7 +215,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
             Box(Modifier.animateItem(fadeInSpec = tween(Motion.SMALL), fadeOutSpec = null, placementSpec = Motion.settle())) {
             when (item) {
-                is ChatItem.User -> UserBubble(item.text, item.ts)
+                is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
                 is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live", typing = busy && item === items.last())
                 is ChatItem.Image -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
                     ChatImage(item.src, "Image you sent")
@@ -234,6 +238,9 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                         Spacer(Modifier.width(10.dp))
                         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    Spacer(Modifier.weight(1f))
+                    // Esc in the window stops the agent's turn. Every harness here takes it.
+                    TextButton({ agentd?.send("stop") }) { Text("Stop") }
                 }
             }
         }
@@ -371,7 +378,7 @@ private fun FailureCard(text: String, ts: Long? = null) {
 }
 
 @Composable
-private fun UserBubble(text: String, ts: Long? = null) {
+private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false) {
     Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), contentAlignment = Alignment.CenterEnd) {
         Column(horizontalAlignment = Alignment.End) {
             SelectionContainer {
@@ -383,7 +390,15 @@ private fun UserBubble(text: String, ts: Long? = null) {
                     fontSize = 15.sp,
                 )
             }
-            ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, end = 4.dp)) }
+            // A mark says whether the agent has the message yet: a clock while it is on its way, a check after that.
+            Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (pending) Icons.Rounded.Schedule else Icons.Rounded.Check, if (pending) "Sending" else "Sent",
+                    Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(if (pending) "Sending" else ts?.let { formatTime(it) } ?: "Sent", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            }
         }
     }
 }
@@ -872,23 +887,6 @@ fun UsageRing(usage: Usage, onClick: () -> Unit) {
             drawArc(track, 0f, 360f, false, style = stroke)
             drawArc(color, -90f, 360f * sweep.coerceIn(0f, 1f), false, style = stroke)
         }
-    }
-}
-
-/** A thin bar with the used part of the context window. A tap opens the usage sheet. */
-@Composable
-fun ContextBar(context: Context, onClick: () -> Unit) {
-    val part by animateFloatAsState(context.percent / 100f, Motion.settle(), label = "context")
-    val color by animateColorAsState(levelColor(context.percent), tween(Motion.SMALL), label = "context-color")
-    val track = MaterialTheme.colorScheme.outline
-    Canvas(
-        Modifier.fillMaxWidth().height(12.dp).clickable(onClick = onClick).padding(horizontal = 12.dp)
-            .semantics { contentDescription = "Context ${context.percent.toInt()} percent used" },
-    ) {
-        val y = size.height / 2
-        val w = 3.dp.toPx()
-        drawLine(track, Offset(0f, y), Offset(size.width, y), w, StrokeCap.Round)
-        drawLine(color, Offset(0f, y), Offset(size.width * part.coerceIn(0f, 1f), y), w, StrokeCap.Round)
     }
 }
 

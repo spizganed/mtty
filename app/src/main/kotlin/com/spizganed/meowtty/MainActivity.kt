@@ -474,9 +474,6 @@ private fun Main(
                 onUsage = { usageOpen = true },
                 onShell = { agentd.send("window", "harness" to "shell") },
             )
-            AnimatedVisibility(usage?.context != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-                usage?.context?.let { ContextBar(it) { usageOpen = true } }
-            }
             SessionPane(
                 agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
                 onModel = { modelOpen = true },
