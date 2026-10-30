@@ -99,6 +99,56 @@ export function continuePrompt(lines, c) {
   return { question, detail, options: ['Continue'], selected: 0 };
 }
 
+/**
+ * The "What's new in 2.x" dialog that OpenCode 2 shows after an update. It covers the prompt until Esc: one Close button.
+ * Returns a prompt with `escape: true` (the answer sends Esc, not Enter), or null.
+ */
+export function opencodeNews(text) {
+  const lines = text.split('\n');
+  // A narrow window wraps the title: "esc" can sit on the next line.
+  const i = lines.findIndex((l, k) => /What's new in [\d.]+(?:\s+esc)?\s*$/.test(l) && (/\sesc\s*$/.test(l) || lines[k + 1]?.trim() === 'esc'));
+  if (i < 0) return null;
+  const detail = [];
+  for (let j = i + 1; j < lines.length && detail.length < 10; j++) {
+    if (lines[j].includes('┃')) break; // the prompt box starts under the dialog text
+    const t = lines[j].trim();
+    if (t && t !== 'esc') detail.push(t);
+  }
+  return { question: lines[i].replace(/\s+esc\s*$/, '').trim(), detail: detail.join('\n'), options: ['Close'], selected: 0, escape: true };
+}
+
+
+export function ocAuthState(text) {
+  const lines = text.split('\n').map(l => l.replace(/\s+$/, ''));
+  const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));
+  const failure = lines.findLast(l => /^■\s+/.test(l));
+  if (exit) {
+    const ok = exit === '[exit 0]' && !failure;
+    return { kind: ok ? 'done' : 'error', text: ok ? 'Connected' : (failure || 'The sign-in did not finish').replace(/^■\s+/, '') };
+  }
+  const q = lines.findLastIndex(l => /^◆\s+/.test(l));
+  if (q >= 0) {
+    const title = lines[q].replace(/^◆\s+/, '');
+    const options = [];
+    let selected = 0;
+    for (const l of lines.slice(q + 1)) {
+      const m = l.match(/^│\s+([●○◻◼])\s+(.*)$/);
+      if (!m) continue;
+      if (m[1] === '●' || m[1] === '◼') selected = options.length;
+      options.push(m[2].trim());
+    }
+    if (options.length) return { kind: 'choice', title, options, selected };
+    return { kind: 'text', title, secret: /key|token|secret|password/i.test(title) };
+  }
+  const url = lines.map(l => l.match(/https?:\/\/\S+/)?.[0]).find(Boolean);
+  if (url) {
+    const code = text.match(/Enter code:\s*([A-Z0-9-]{4,})/)?.[1];
+    const hint = lines.find(l => /Complete authorization|Waiting for authorization/.test(l))?.replace(/^[●◇]\s+/, '');
+    return { kind: 'link', url, code, hint: hint || null };
+  }
+  return { kind: 'wait' };
+}
+
 // Claude Code writes its answer to the transcript only when a text block ends. The screen shows the text while it streams.
 // liveReply takes the last block of answer text above the input box, or null. Tool lines (⎿) and the spinner are not text.
 const LIVE_NOISE = /^\s*(?:⎿|[✻✳✢✽·⏺]|Tip:)|^\s*[─━]{8,}\s*$/;

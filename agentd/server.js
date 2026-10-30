@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
-import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, codexItems, codexUsage, cut, indent, liveReply, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
+import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, codexItems, codexUsage, cut, indent, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -315,24 +315,6 @@ async function screenHistory(session) {
   try { return await tmux('capture-pane', '-p', '-S', '-40', '-t', session); } catch { return ''; }
 }
 
-/**
- * The "What's new in 2.x" dialog that OpenCode 2 shows after an update. It covers the prompt until Esc: one Close button.
- * Returns a prompt with `escape: true` (the answer sends Esc, not Enter), or null.
- */
-function opencodeNews(text) {
-  const lines = text.split('\n');
-  // A narrow window wraps the title: "esc" can sit on the next line.
-  const i = lines.findIndex((l, k) => /What's new in [\d.]+(?:\s+esc)?\s*$/.test(l) && (/\sesc\s*$/.test(l) || lines[k + 1]?.trim() === 'esc'));
-  if (i < 0) return null;
-  const detail = [];
-  for (let j = i + 1; j < lines.length && detail.length < 10; j++) {
-    if (lines[j].includes('┃')) break; // the prompt box starts under the dialog text
-    const t = lines[j].trim();
-    if (t && t !== 'esc') detail.push(t);
-  }
-  return { question: lines[i].replace(/\s+esc\s*$/, '').trim(), detail: detail.join('\n'), options: ['Close'], selected: 0, escape: true };
-}
-
 // The Codex screen of an empty chat is a picture of dots, braille characters like a spinner. Codex says "Working (3s" while it works.
 const CODEX_WORKING = /Working\.\.\.|Working \(\d+[ms]/;
 
@@ -408,37 +390,6 @@ async function ocAuthStart(action, target) {
  * The state of the hidden window as one card: a choice, a text box (secret for a key), a link with a code, a result.
  * The joined capture (-J) gives a long link whole.
  */
-function ocAuthState(text) {
-  const lines = text.split('\n').map(l => l.replace(/\s+$/, ''));
-  const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));
-  const failure = lines.findLast(l => /^■\s+/.test(l));
-  if (exit) {
-    const ok = exit === '[exit 0]' && !failure;
-    return { kind: ok ? 'done' : 'error', text: ok ? 'Connected' : (failure || 'The sign-in did not finish').replace(/^■\s+/, '') };
-  }
-  const q = lines.findLastIndex(l => /^◆\s+/.test(l));
-  if (q >= 0) {
-    const title = lines[q].replace(/^◆\s+/, '');
-    const options = [];
-    let selected = 0;
-    for (const l of lines.slice(q + 1)) {
-      const m = l.match(/^│\s+([●○◻◼])\s+(.*)$/);
-      if (!m) continue;
-      if (m[1] === '●' || m[1] === '◼') selected = options.length;
-      options.push(m[2].trim());
-    }
-    if (options.length) return { kind: 'choice', title, options, selected };
-    return { kind: 'text', title, secret: /key|token|secret|password/i.test(title) };
-  }
-  const url = lines.map(l => l.match(/https?:\/\/\S+/)?.[0]).find(Boolean);
-  if (url) {
-    const code = text.match(/Enter code:\s*([A-Z0-9-]{4,})/)?.[1];
-    const hint = lines.find(l => /Complete authorization|Waiting for authorization/.test(l))?.replace(/^[●◇]\s+/, '');
-    return { kind: 'link', url, code, hint: hint || null };
-  }
-  return { kind: 'wait' };
-}
-
 async function ocAuthRead() {
   let text = '';
   try { text = await tmux('capture-pane', '-p', '-J', '-t', OC_AUTH); } catch { return { kind: 'none' }; }

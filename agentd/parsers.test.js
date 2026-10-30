@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexItems, codexUsage, liveReply, ocFooterModel, opencodeItems, parsePrompt } from './parsers.js';
+import { codexItems, codexUsage, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -117,6 +117,25 @@ test('ocFooterModel: the model of the prompt footer', () => {
   // With an effort set the footer reads "Claude Haiku 5.5 · high".
   assert.deepEqual(ocFooterModel('┃ Build · Claude Haiku 5.5 · high'), { modelId: null, model: 'Claude Haiku 5.5', effort: 'high' });
   assert.equal(ocFooterModel('no footer here'), null);
+});
+
+test('opencodeNews: the "What is new" dialog closes with Esc', () => {
+  const pane = ["What's new in 2.2.1  esc", '', 'Faster sessions', 'A new model list', '', '┃ Build · DeepSeek V4.1 Flash'].join('\n');
+  assert.deepEqual(opencodeNews(pane), { question: "What's new in 2.2.1", detail: 'Faster sessions\nA new model list', options: ['Close'], selected: 0, escape: true });
+  assert.equal(opencodeNews('┃ Build · DeepSeek V4.1 Flash\n❯ '), null);
+});
+
+test('ocAuthState: a choice, a key, a link, the end and a wait', () => {
+  assert.deepEqual(ocAuthState('◆ How do you want to sign in?\n│ ● API key\n│ ○ Device code'), { kind: 'choice', title: 'How do you want to sign in?', options: ['API key', 'Device code'], selected: 0 });
+  assert.deepEqual(ocAuthState('◆ Paste your API key'), { kind: 'text', title: 'Paste your API key', secret: true });
+  const link = ocAuthState('Open https://opencode.ai/auth and enter the code\nEnter code: ABCD-1234\n● Waiting for authorization');
+  assert.equal(link.kind, 'link');
+  assert.equal(link.url, 'https://opencode.ai/auth');
+  assert.equal(link.code, 'ABCD-1234');
+  assert.equal(link.hint, 'Waiting for authorization');
+  assert.deepEqual(ocAuthState('Connected\n[exit 0]'), { kind: 'done', text: 'Connected' });
+  assert.deepEqual(ocAuthState('[exit 1]\n■ That key is not valid'), { kind: 'error', text: 'That key is not valid' });
+  assert.deepEqual(ocAuthState(''), { kind: 'wait' });
 });
 
 // The screens below are copies of a real Claude Code pane at 48 columns.
