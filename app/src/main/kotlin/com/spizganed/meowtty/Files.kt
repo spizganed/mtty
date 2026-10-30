@@ -74,7 +74,7 @@ private fun lineCount(f: FileView): String {
 /** The projects folder inside the Linux system. */
 private const val PROJECTS_ROOT = "projects"
 
-private fun sizeText(bytes: Long) = when {
+internal fun sizeText(bytes: Long) = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
     else -> "${bytes / (1024 * 1024)} MB"

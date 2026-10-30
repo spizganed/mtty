@@ -70,12 +70,15 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
@@ -131,10 +134,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.viewinterop.AndroidView
@@ -349,12 +355,6 @@ internal fun LogoBadge(size: Int) {
     }
 }
 
-/** The coloured head on its orange disc, for the screens that have no session yet. */
-@Composable
-internal fun LogoDisc(size: Int) {
-    Image(painterResource(R.drawable.logo_head), null, Modifier.size(size.dp))
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Main(
@@ -468,6 +468,9 @@ private fun Main(
                 filesTarget = null
                 screen = Screen.Files
                 scope.launch { drawer.close() }
+            }, onSystem = {
+                screen = Screen.System
+                scope.launch { drawer.close() }
             }, onSettings = {
                 agentd.send("shells")
                 agentd.harness.value.forEach { h ->
@@ -494,8 +497,6 @@ private fun Main(
                 onMenu = { scope.launch { drawer.open() } },
                 onView = { terminalWanted = !terminalWanted },
                 onUsage = { usageOpen = true },
-                // A shell of its own, in the folder of the open session: a window in the same session would hide the chat.
-                onShell = { agentd.send("new", "cwd" to current?.path, "harness" to "shell") },
             )
             SessionPane(
                 agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
@@ -599,6 +600,7 @@ private fun Main(
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
             Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })
             Screen.History -> HistoryScreen(agentd, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
+            Screen.System -> SystemScreen(onBack = { screen = Screen.Main })
             Screen.Files -> {
                 val t = filesTarget
                 // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
@@ -641,7 +643,6 @@ private fun TopBar(
     onMenu: () -> Unit,
     onView: () -> Unit,
     onUsage: () -> Unit,
-    onShell: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
@@ -688,7 +689,6 @@ private fun TopBar(
                 }
             }
         }
-        IconButton(onShell, enabled = connected) { Icon(Icons.Rounded.Add, "Open a shell", tint = MaterialTheme.colorScheme.onSurface) }
         if (usage?.fiveHour != null || usage?.context != null) UsageRing(usage, onUsage)
     }
 }
@@ -788,6 +788,7 @@ internal fun Composer(
     onDraft: (String) -> Unit,
     commands: List<Command>,
     attachments: MutableList<String>,
+    agentd: Agentd? = null,
     busy: Boolean,
     enabled: Boolean,
     onUpload: (String, ByteArray) -> Unit,
@@ -809,22 +810,27 @@ internal fun Composer(
         AnimatedVisibility(draft.startsWith("/") && ' ' !in draft) {
             SlashHints(draft, commands, onDraft)
         }
+        var preview by remember { mutableStateOf<String?>(null) }
         AnimatedVisibility(attachments.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
+                    val name = path.substringAfterLast('/')
                     Row(
                         Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(start = 12.dp),
+                            .clickable(enabled = agentd != null) { preview = path }.padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(path.substringAfterLast('/'), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 1)
+                        AttachmentMark(path)
+                        Spacer(Modifier.width(8.dp))
+                        Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 1)
                         IconButton({ attachments.remove(path) }, Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Close, "Remove ${path.substringAfterLast('/')}", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Rounded.Close, "Remove $name", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         }
+        preview?.let { path -> agentd?.let { AttachmentPreview(it, path) { preview = null } } }
         // The messages that wait for the running turn. Each has an X: a tap takes it out of the queue.
         AnimatedVisibility(queued.isNotEmpty()) {
             Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -890,6 +896,81 @@ internal fun Composer(
     }
 }
 
+/** The extensions that agentd shows as an image. Every other file is text or a name only. */
+private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+
+/** The icon of an attachment: a picture for an image, a sheet for every other file. */
+@Composable
+private fun AttachmentMark(path: String) {
+    val image = path.substringAfterLast('.', "").lowercase() in IMAGE_EXT
+    Icon(
+        if (image) Icons.Rounded.Image else Icons.Rounded.Description,
+        null,
+        Modifier.size(16.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/**
+ * An attachment of the chat box, full screen.
+ * An image shows as a picture, a text file as its text, and any other file as its name and its size.
+ */
+@Composable
+private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit) {
+    val name = path.substringAfterLast('/')
+    val ext = path.substringAfterLast('.', "").lowercase()
+    val image = ext in IMAGE_EXT
+    val file by agentd.file.collectAsState()
+    // The text of this file only. A file that the Files screen read before must not show here.
+    LaunchedEffect(path) {
+        if (!image) {
+            agentd.file.value = null
+            agentd.send("cat", "path" to path)
+        }
+    }
+    if (image) LaunchedEffect(path) { agentd.image(path) }
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                IconButton(onClose) { Icon(Icons.Rounded.Close, "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            val text = file?.takeUnless { image }
+            when {
+                image -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                    when (val pic = agentd.images[path] ?: Pic.Loading) {
+                        Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                        is Pic.Failed -> PreviewNote("Cannot show this image: ${pic.error}")
+                        is Pic.Ready -> Image(pic.bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
+                }
+                text == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                }
+                text.binary -> PreviewNote("$name · ${sizeText(text.size)}. This file is not text, so the app shows its name only.")
+                else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    item {
+                        Text(text.text, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                    if (text.truncated) item {
+                        Text("The rest of the file is not shown.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(bottom = 24.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewNote(text: String) {
+    Text(
+        text,
+        Modifier.padding(24.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 14.sp,
+    )
+}
+
 @Composable
 private fun EmptyState(
     connected: Boolean, showAgents: Boolean, onAgents: () -> Unit, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit,
@@ -900,8 +981,6 @@ private fun EmptyState(
             Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-        LogoDisc(320)
-        Spacer(Modifier.height(20.dp))
         if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onHistory) { Text("Open a session") }
@@ -964,6 +1043,7 @@ private fun SessionDrawer(
     onHistory: () -> Unit,
     onFiles: () -> Unit,
     onSettings: () -> Unit,
+    onSystem: () -> Unit,
     bubbles: Boolean,
     onBubble: (Session) -> Unit,
 ) {
@@ -1003,8 +1083,6 @@ private fun SessionDrawer(
         }
         if (sessions.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                LogoDisc(240)
-                Spacer(Modifier.height(16.dp))
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             }
@@ -1096,7 +1174,10 @@ private fun SessionDrawer(
             Text("New session", fontWeight = FontWeight.Bold)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((icon, label, act) in listOf(Triple(Icons.Rounded.History, "History", onHistory), Triple(Icons.Rounded.Folder, "Files", onFiles), Triple(Icons.Rounded.Settings, "Settings", onSettings))) {
+            for ((icon, label, act) in listOf(
+                Triple(Icons.Rounded.History, "History", onHistory), Triple(Icons.Rounded.Folder, "Files", onFiles),
+                Triple(Icons.Rounded.Memory, "System", onSystem), Triple(Icons.Rounded.Settings, "Settings", onSettings),
+            )) {
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(cs.surface)
                         .clickable(onClick = act).padding(vertical = 8.dp),

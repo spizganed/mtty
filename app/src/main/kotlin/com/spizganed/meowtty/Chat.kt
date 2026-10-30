@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Terminal
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -189,13 +190,18 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         seen = items.size
     }
+    // A reset with no items can come for a moment: a status write, a transcript that is not written yet. The rows
+    // stay for 600 ms, so the chat does not blink to the mark and back.
+    var shown by remember { mutableStateOf(items) }
+    LaunchedEffect(items) {
+        if (items.isEmpty()) delay(600)
+        shown = items
+    }
     // The empty screen and the list cross-fade, so the first message does not snap.
-    androidx.compose.animation.Crossfade(items.isEmpty(), animationSpec = tween(Motion.SCREEN), label = "chat-empty") { empty ->
+    androidx.compose.animation.Crossfade(shown.isEmpty(), animationSpec = tween(Motion.SCREEN), label = "chat-empty") { empty ->
     if (empty) {
         if (!ready) { StartingUp(); return@Crossfade }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            LogoDisc(300)
-            Spacer(Modifier.height(16.dp))
             Text("No messages yet. Write one below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) {
                 Spacer(Modifier.height(16.dp))
@@ -205,7 +211,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         return@Crossfade
     }
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        items(items, key = { it.key }) { item ->
+        items(shown, key = { it.key }) { item ->
             // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
             Box(Modifier.animateItem(fadeInSpec = tween(Motion.SMALL), fadeOutSpec = null, placementSpec = Motion.settle())) {
             when (item) {
@@ -318,8 +324,6 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
 @Composable
 private fun StartingUp() {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        LogoDisc(300)
-        Spacer(Modifier.height(20.dp))
         Text("Waking up the agent", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         Spacer(Modifier.height(4.dp))
         Text("You can write as soon as it is ready.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -549,6 +553,13 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             // A Bash tool with run_in_background keeps its shell after the turn: the card says so.
             if (tool.input["run_in_background"] == "true") {
                 Text("background", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
+            }
+            // An image that the tool returned shows in the folded row, so the user sees it without opening the card.
+            if (tool.images.isNotEmpty()) Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Image, "Images", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (tool.images.size > 1) {
+                    Text("${tool.images.size}", Modifier.padding(start = 3.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
             }
             // The spinner and the time of a running turn stay in the row below the chats, never in a card.
             if (!running && tool.error) Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)

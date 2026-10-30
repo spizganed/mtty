@@ -39,8 +39,15 @@ function listDir(path) {
 
 function isDir(p) { try { return statSync(p).isDirectory(); } catch { return false; } }
 
-function readTextFile(path) {
-  const file = resolve(HOME, path);
+/** A path of a reply is absolute, from the home folder (~/...), or relative to the folder of the session. */
+async function filePath(p, session) {
+  if (p.startsWith('/')) return p;
+  if (p.startsWith('~/')) return join(HOME, p.slice(2));
+  return join(session ? await sessionPath(session) : HOME, p);
+}
+
+async function readTextFile(path, session) {
+  const file = await filePath(path, session);
   const size = statSync(file).size;
   const fd = openSync(file, 'r');
   const buf = Buffer.alloc(Math.min(size, MAX_FILE));
@@ -2061,7 +2068,8 @@ function reader(send, images) {
       const m = statSync(sf).mtimeMs;
       if (m !== statusMtime) { statusMtime = m; status = readJson(sf); }
     } catch {}
-    if (status) statusTranscript = status.transcript_path || null;
+    // A status write without the path (a turn that just started) keeps the chat of the window on screen.
+    if (status?.transcript_path) statusTranscript = status.transcript_path;
     if (status?.model) {
       send({ t: 'usage', usage: {
         fiveHour: status.rate_limits?.five_hour || null,
@@ -2081,6 +2089,8 @@ function reader(send, images) {
 
   // Sends the new items of [want], or all of them after a change of file.
   function follow(session, want, parse) {
+    // The transcript of the window is gone for a moment, or its status write lost the path: keep the chat.
+    if (want === null && file) return;
     if (want !== file) {
       file = want; offset = 0; rest = '';
       answers.delete(session);
@@ -2194,8 +2204,7 @@ async function image(src, images, session) {
   }
   const mime = IMAGE_TYPES[(src || '').split('.').pop().toLowerCase()];
   if (!mime) throw new Error('not an image file');
-  const path = src.startsWith('/') ? src : join(session ? await sessionPath(session) : HOME, src.replace(/^~\//, HOME + '/'));
-  const file = src.startsWith('~/') ? join(HOME, src.slice(2)) : path;
+  const file = await filePath(src, session);
   if (statSync(file).size > MAX_IMAGE) throw new Error('image larger than 15 MB');
   return { mime, data: readFileSync(file).toString('base64') };
 }
@@ -2498,7 +2507,7 @@ function serve(key, checkLimits) {
         await run('git', ['init', '-q', '-b', 'main', path]);
       },
       ls: m => reply({ t: 'dir', ...listDir(m.path) }),
-      cat: m => reply({ t: 'file', ...readTextFile(m.path) }),
+      cat: async m => reply({ t: 'file', ...(await readTextFile(m.path, session)) }),
       // Resolves a path that an agent named in a reply (relative to the session folder, ~ or absolute, with an optional :line).
       open: m => {
         const raw = String(m.path || '').replace(/:\d+(?::\d+)?$/, '');

@@ -286,9 +286,10 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keys row of the terminal tab. */
     val keys = KeysPrefs(prefs)
 
-    /** Null: Claude Code uses its own default. */
-    val mode = MutableStateFlow(prefs.getString(MODE, null))
-    val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, false))
+    /** Bypass is the default of a new window: the agent runs every command with no question. Null: Claude Code's own mode. */
+    val mode = MutableStateFlow(prefs.getString(MODE, "bypassPermissions"))
+    /** Bypass stays in the Shift+Tab cycle, so a window can go back to it after another mode. */
+    val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, true))
     /** The program of the shell harness. Null: agentd uses its own default. */
     val shell = MutableStateFlow(prefs.getString(SHELL, null))
     /** The keyboard suggests and corrects words in the terminal. Off by default: the keyboard then sends each key at once. */
@@ -383,7 +384,7 @@ fun PermissionSettings(launch: LaunchPrefs) {
     Text("Permission mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip("Default", mode == null) { launch.setMode(null) }
+        Chip("Claude's own", mode == null) { launch.setMode(null) }
         PERMISSION_MODES.forEach { (id, name) -> Chip(name, mode == id) { launch.setMode(id) } }
     }
     Spacer(Modifier.height(12.dp))
