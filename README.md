@@ -34,7 +34,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 
 **Chat**
 - The agent's conversation as native UI: Markdown, code blocks with a copy button, tool cards, diffs, images, error cards.
-- Live replies: the text streams into one bubble, with three jumping dots while the model is still typing.
+- Live replies: the text streams into one bubble, with one spinner below the chat while the agent works.
 - Your message shows the moment you send it.
 - Slash command hints that match the agent in front (Claude Code, pi, OpenCode).
 - Attach files and images.
@@ -50,7 +50,8 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 
 **Sessions**
 - Many sessions. The drawer lists all that still run. The app reopens the one you used last.
-- Close a session with the X button. You tap it twice, so a slip cannot end your work.
+- Close a session with a slow swipe to the left. A fast flick closes the drawer instead, so a slip cannot end your
+  work.
 - **History:** reopen an old Claude Code, Codex, OpenCode or pi chat and continue it.
 - Notifications when an agent finishes or waits for your answer, with a Reply button and answer buttons.
 - A session list with search, folding groups and swipe to close.
@@ -93,7 +94,8 @@ Be aware of what proot cannot do:
 Tested on a Nothing Phone 3a with Claude Code, pi (a cloud model and a local model) and the Debian userland:
 chat, live replies, History, the session list, the keys row editor, Guides, rendered Markdown and syntax colours, slash hints for pi.
 
-Built but not yet tested on a phone with a real account: the GitHub and GitLab sign-in. Not done yet: a chat view that streams for Claude Code and OpenCode, resume for local-model chats, a desktop (see [docs/PLAN.md](docs/PLAN.md)).
+Built but not yet tested on a phone with a real account: the GitHub and GitLab sign-in. Built but not seen in the app:
+the live text of a Claude Code window. Not done yet: resume for local-model chats, a desktop (see [docs/PLAN.md](docs/PLAN.md)).
 
 ## Parts
 

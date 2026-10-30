@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.HapticFeedbackConstants
@@ -101,6 +102,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -994,6 +996,8 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
             usage.sevenDay?.let { UsageRow("7 days", it.percent, "resets in ${left(it.resetsAt)}") }
             usage.windows.forEach { UsageRow(it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}") }
             usage.context?.let { UsageRow("Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)} tokens") }
+            // The memory of the phone: the sessions of the app are what uses it most.
+            MemoryRow()
             // What the chat cost so far: OpenCode and pi report it. A plan or a free model shows $0.
             usage.cost?.let { cost ->
                 Column {
@@ -1020,9 +1024,28 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
     }
 }
 
+/** The memory of the phone in use, read again while the sheet shows. */
 @Composable
-private fun UsageRow(label: String, percent: Float, detail: String) {
-    val color = levelColor(percent)
+private fun MemoryRow() {
+    val context = LocalContext.current
+    val am = remember { context.getSystemService(ActivityManager::class.java) }
+    var used by remember { mutableStateOf<Long?>(null) }
+    var total by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            used = mem.totalMem - mem.availMem
+            total = mem.totalMem
+            delay(2000)
+        }
+    }
+    val u = used ?: return
+    val gb = { bytes: Long -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0) }
+    UsageRow("Memory", 100f * u / total.coerceAtLeast(1), "${gb(u)} of ${gb(total)} in use", MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun UsageRow(label: String, percent: Float, detail: String, color: Color = levelColor(percent)) {
     val track = MaterialTheme.colorScheme.outline
     Column {
         Row(verticalAlignment = Alignment.Bottom) {

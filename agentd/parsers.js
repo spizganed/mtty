@@ -186,7 +186,10 @@ export function spinnerStatus(text) {
 
 // Claude Code writes its answer to the transcript only when a text block ends. The screen shows the text while it streams.
 // liveReply takes the last block of answer text above the input box, or null. Tool lines (⎿) and the spinner are not text.
-const LIVE_NOISE = /^\s*(?:⎿|[✻✳✢✽·⏺]|Tip:)|^\s*[─━]{8,}\s*$/;
+// The spinner frame changes many times a second ("✶ Coalescing… (12s · ↓ 253 tokens)"): every frame of SPINNER_FRAME
+// counts, else a frame that is not listed lands in the bubble and the word shows twice, there and below the chat.
+const SPINNER_TEXT = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*\\(`, 'u');
+const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
 export function liveReply(text) {
   const lines = text.split('\n').map(l => l.trimEnd());
   // The input box at the foot: the "❯" prompt, else the last rule line.
@@ -204,7 +207,7 @@ export function liveReply(text) {
     if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
     if (tool && ind >= 4) return 'noise';
     tool = false;
-    if (LIVE_NOISE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
+    if (LIVE_NOISE.test(l) || SPINNER_TEXT.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
     return 'text';
   });
   let i = cut - 1;

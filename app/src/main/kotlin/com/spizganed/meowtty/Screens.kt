@@ -109,7 +109,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
-enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Guides, Services, System }
+enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Guides, Services }
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)?) {

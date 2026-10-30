@@ -174,6 +174,14 @@ test('liveReply: the prompt of the user is not an answer', () => {
   assert.equal(liveReply(pane), null);
 });
 
+test('liveReply: no spinner frame lands in the bubble', () => {
+  // The word of the spinner shows below the chat. A frame that is not in the list put it in the bubble too.
+  for (const frame of ['✶', '*', '·', '✢', '✳', '✻', '✽']) {
+    const pane = ['● Coalescing…', `${frame} Coalescing… (12s · ↓ 253 tokens · esc to interrupt)`, '  ⎿  Tip: one line', '', BOX].join('\n');
+    assert.equal(liveReply(pane), 'Coalescing…', `frame ${frame}`);
+  }
+});
+
 test('inputBox: the prompt that Claude Code put back', () => {
   assert.equal(inputBox(BOX), null);
   const rule = '─'.repeat(40);

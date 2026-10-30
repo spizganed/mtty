@@ -128,6 +128,12 @@ internal fun ColumnScope.SessionPane(
         busy = busy,
         queued = agentd.queue.collectAsState().value,
         onUnqueue = { agentd.send("unqueue", "id" to it) },
+        // A tap on a queued chip does what the Up key does in Claude Code: the message goes back to the chat box to
+        // edit, and the queue drops it. Send queues it again if the turn still runs.
+        onTakeBack = { q ->
+            agentd.send("unqueue", "id" to q.id)
+            draft = if (draft.isBlank()) q.text else "$draft\n${q.text}"
+        },
         enabled = connected && wanted != null && (current?.ready == true),
         onUpload = { name, bytes ->
             agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))

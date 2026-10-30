@@ -68,9 +68,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -79,6 +77,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
@@ -468,9 +467,6 @@ private fun Main(
                 filesTarget = null
                 screen = Screen.Files
                 scope.launch { drawer.close() }
-            }, onSystem = {
-                screen = Screen.System
-                scope.launch { drawer.close() }
             }, onSettings = {
                 agentd.send("shells")
                 agentd.harness.value.forEach { h ->
@@ -600,7 +596,6 @@ private fun Main(
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
             Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })
             Screen.History -> HistoryScreen(agentd, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
-            Screen.System -> SystemScreen(onBack = { screen = Screen.Main })
             Screen.Files -> {
                 val t = filesTarget
                 // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
@@ -797,6 +792,7 @@ internal fun Composer(
     onVoice: (() -> Unit)? = null,
     queued: List<Queued> = emptyList(),
     onUnqueue: (String) -> Unit = {},
+    onTakeBack: (Queued) -> Unit = {},
 ) {
     val context = LocalView.current.context
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -831,13 +827,14 @@ internal fun Composer(
             }
         }
         preview?.let { path -> agentd?.let { AttachmentPreview(it, path) { preview = null } } }
-        // The messages that wait for the running turn. Each has an X: a tap takes it out of the queue.
+        // The messages that wait for the running turn. A tap takes one back to the chat box, as the Up key does in
+        // Claude Code; the X drops it. Both take the message out of the queue of the window.
         AnimatedVisibility(queued.isNotEmpty()) {
             Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 queued.forEach { q ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(start = 12.dp),
+                            .clickable { onTakeBack(q) }.padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Rounded.Schedule, "Queued", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1043,7 +1040,6 @@ private fun SessionDrawer(
     onHistory: () -> Unit,
     onFiles: () -> Unit,
     onSettings: () -> Unit,
-    onSystem: () -> Unit,
     bubbles: Boolean,
     onBubble: (Session) -> Unit,
 ) {
@@ -1154,9 +1150,10 @@ private fun SessionDrawer(
                             )
                         }
                         BusyDot(s.busy || s.prompt != null)
-                        // A session pops out as its own bubble over any app.
+                        // A session pops out as its own bubble over any app. The mark is the picture-in-picture one,
+                        // in the accent: a frame with a small filled frame in the corner.
                         if (bubbles) IconButton({ onBubble(s) }) {
-                            Icon(Icons.Rounded.ChatBubbleOutline, "Open ${s.name} as a bubble", tint = cs.onSurfaceVariant)
+                            Icon(Icons.Rounded.PictureInPicture, "Open ${s.name} as a bubble", tint = cs.primary)
                         }
                     }
                   }
@@ -1176,7 +1173,7 @@ private fun SessionDrawer(
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((icon, label, act) in listOf(
                 Triple(Icons.Rounded.History, "History", onHistory), Triple(Icons.Rounded.Folder, "Files", onFiles),
-                Triple(Icons.Rounded.Memory, "System", onSystem), Triple(Icons.Rounded.Settings, "Settings", onSettings),
+                Triple(Icons.Rounded.Settings, "Settings", onSettings),
             )) {
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(cs.surface)
