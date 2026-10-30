@@ -171,7 +171,7 @@ def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None):
         vw, vh, sx, sy, wdp = w, h, -x0, -y0, size_dp * w / h
     else:
         vw = vh = viewport
-        sx = sy = shift
+        sx, sy = shift if isinstance(shift, tuple) else (shift, shift)
         wdp = size_dp
     groups = []
     for color, transform, d in paths:
@@ -192,10 +192,12 @@ def drawables():
     head, cat, mono = svg_paths("head"), svg_paths("cat"), svg_paths("head-mono")
     head_fg = svg_paths("head-fg")
     orange = "#%02x%02x%02x" % PALETTE["orange"]
-    # Adaptive icon, 108 dp: the disc of 1024 px goes into the 72 dp middle. The orange disc is the
-    # background layer, so the foreground leaves it out; the eyes are holes that show the same orange.
-    # The foreground is the cat alone (no rim of the disc) and its chest runs on past the disc.
-    vector("ic_launcher_foreground", [p for p in head_fg if p[0] != orange], 108, 108, 72 / SIZE, 18)
+    # Adaptive icon, 108 dp: the head cut out in black on the orange background layer. The eyes are
+    # holes, so the orange shows through them. The head is 74 dp wide and centred.
+    hx, hy, hw, hh = 170, 120, 684, 580
+    scale = 74 / hw
+    vector("ic_launcher_foreground", mono, 108, 108, scale,
+           (54 - scale * (hx + hw / 2), 54 - scale * (hy + hh / 2)), "#FF171918")
     vector("ic_launcher_monochrome", mono, 108, 108, 72 / SIZE, 18, "#FFFFFFFF")
     vector("ic_notify", mono, 24, 24, 24 / SIZE, 0, "#FFFFFFFF")
     vector("logo_head", head, 96, SIZE, 1, 0)

@@ -195,7 +195,7 @@ async function shells() {
 const withShell = (harness, cmd) => (harness === 'shell' ? cmd : `${cmd}; exec "\${SHELL:-bash}"`);
 
 // `shell` picks the program of the shell harness; it must be one of SHELLS.
-function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } = {}) {
+function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd } = {}) {
   const cmd = HARNESS[harness];
   if (harness === 'shell' && shell) {
     if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
@@ -207,6 +207,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume } 
   if (harness === 'local' && model) return localCommand(model);
   if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
   if (!isClaude(harness)) return cmd;
+  claudeOnboard(harness, cwd || HOME);
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   const sandbox = process.getuid?.() === 0 && (mode === 'bypassPermissions' || bypass) ? 'IS_SANDBOX=1 ' : '';
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
@@ -428,6 +429,26 @@ async function setup() {
   }
 }
 
+/**
+ * Claude Code asks for a theme, the security notes and trust in the folder the first time it opens one.
+ * A message sent into those screens is lost, so agentd answers them and the user gets a ready prompt.
+ */
+const CLAUDE_FIRST_RUN = [
+  [/Press Enter to continue/i, 'Enter'],
+  [/Do you trust this folder\?/i, 'Down Enter'],
+  [/Auto \(match terminal\)|Choose the text style/i, 'Enter'],
+];
+async function settleClaude(session) {
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 700));
+    const text = await screen(session);
+    if (!text) return;
+    const hit = CLAUDE_FIRST_RUN.find(([re]) => re.test(text));
+    if (hit) { await tmux('send-keys', '-t', session, ...hit[1].split(' ')); continue; }
+    if (/^\s*[❯>]\s*$/m.test(text)) return; // the empty prompt is there: the window is ready
+  }
+}
+
 async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort, resume }) {
   const cmd = HARNESS[harness];
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
@@ -439,7 +460,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
-  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume }));
+  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir }));
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
@@ -451,10 +472,12 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
       const names = (await tmux('list-windows', '-t', id, '-F', '#{window_name}')).split('\n');
       if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
       await tmux('new-window', '-t', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness, restore), command);
+      if (isClaude(harness)) settleClaude(id);
       return id;
     }
   }
   await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness, restore), command);
+  if (isClaude(harness)) settleClaude(id);
   return id;
 }
 
@@ -561,7 +584,7 @@ async function selectWindow(session, harness, opts) {
   if (!names.includes(harness)) {
     if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
-    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, opts)));
+    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir })));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
 }
@@ -885,6 +908,33 @@ function shareClaudeConfig(harness) {
   };
   for (const name of ['CLAUDE.md', 'skills', 'commands', 'agents']) link(join(main, name), join(dir, name));
   for (const slug of safeList(join(main, 'projects'))) link(join(main, 'projects', slug, 'memory'), join(dir, 'projects', slug, 'memory'));
+}
+
+/**
+ * Claude Code asks three things on its first start in a folder: the theme, the security notes and trust in the
+ * folder. A message sent into those screens is lost. The app answers them here, before the window starts.
+ */
+function claudeOnboard(harness, cwd) {
+  const dir = CONFIG_DIR(harness);
+  try {
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, '.claude.json');
+    const cfg = readJson(path);
+    let changed = false;
+    if (cfg.hasCompletedOnboarding !== true) { cfg.hasCompletedOnboarding = true; changed = true; }
+    // Claude Code asks for the theme at a window with no theme in this file, whatever settings.json holds.
+    if (!cfg.theme) { cfg.theme = 'dark'; changed = true; }
+    const known = cfg.projects?.[cwd];
+    if (known?.hasTrustDialogAccepted !== true) {
+      cfg.projects = { ...(cfg.projects || {}), [cwd]: { ...(known || {}), hasTrustDialogAccepted: true } };
+      changed = true;
+    }
+    if (changed) writeFileSync(path, JSON.stringify(cfg, null, 2));
+    // The theme lives in settings.json, which the picker asks for at a window with no theme.
+    const settingsPath = join(dir, 'settings.json');
+    const settings = readJson(settingsPath);
+    if (!settings.theme) writeFileSync(settingsPath, JSON.stringify({ ...settings, theme: 'dark' }, null, 2) + '\n', { mode: 0o600 });
+  } catch (e) { console.error(`claude onboarding: ${e.message}`); }
 }
 
 const MAX_HISTORY = 400; // items sent on a reset
@@ -1842,6 +1892,16 @@ async function ocSwitchEffort(session, level) {
   else ocChosen.set(session, { modelId: null, model: null, effort: level === 'default' ? null : level });
 }
 
+// A Claude Code window without a login shows the sign-in screen, and a message sent into it is lost.
+function claudeSignedIn() {
+  if (process.env.ANTHROPIC_API_KEY) return true;
+  try {
+    const settings = readJson(join(CONFIG_DIR('claude'), 'settings.json'));
+    if (settings.env?.ANTHROPIC_AUTH_TOKEN || settings.env?.ANTHROPIC_API_KEY) return true;
+  } catch {}
+  return !!readJson(join(CONFIG_DIR('claude'), '.credentials.json')).claudeAiOauth?.accessToken;
+}
+
 async function modelList(harness) {
   if (harness === 'opencode') {
     const ids = await ocModelIds();
@@ -1870,7 +1930,9 @@ async function modelList(harness) {
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
   }
   if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
-  if (isClaude(harness)) return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: true };
+  if (isClaude(harness)) {
+    return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: harness !== 'claude' || claudeSignedIn() };
+  }
   return { list: [], efforts: [], ready: true };
 }
 
@@ -1888,6 +1950,7 @@ function reader(send, images) {
   let key = '', file, offset = 0, rest = '', statusMtime = 0, sentUsage;
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
+  const answers = new Map(); // session -> the answer that the transcript sent last: the screen copy of it is not new
   // Claude Code writes a text block to the transcript only when it ends. The screen has the text while it streams.
   async function liveClaude(session) {
     const st = live.get(session) ?? { at: 0, text: null, sig: 'null' };
@@ -1906,7 +1969,9 @@ function reader(send, images) {
     const sig = status ? `${status.verb}|${status.tokens}` : 'null';
     if (sig !== st.sig) { st.sig = sig; send({ t: 'working', working: status }); }
     const text = liveReply(await screenHistory(session));
-    if (!text || text === st.text) return;
+    // The transcript writes a text block when it ends: until then the screen shows the same text.
+    const known = answers.get(session);
+    if (!text || text === st.text || (known && (known.startsWith(text) || text.startsWith(known)))) return;
     st.text = text;
     send({ t: 'chat', items: [{ id: 'live', kind: 'text', text }] });
   }
@@ -1946,7 +2011,7 @@ function reader(send, images) {
         if (usage) cxLast.set(session, usage);
         if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
       }
-      return follow(want, codexItems);
+      return follow(session, want, codexItems);
     }
     const k = `${session}.${harness}`;
     if (k !== key) {
@@ -1969,7 +2034,7 @@ function reader(send, images) {
       if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
       if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
       const piFile = newestPiSession(`${sf}.pi`);
-      return follow(piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
+      return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
     }
     try {
       const m = statSync(sf).mtimeMs;
@@ -1988,22 +2053,32 @@ function reader(send, images) {
     }
 
     liveClaude(session);
-    return follow(statusTranscript !== undefined
+    return follow(session, statusTranscript !== undefined
       ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
       : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images));
   };
 
   // Sends the new items of [want], or all of them after a change of file.
-  function follow(want, parse) {
+  function follow(session, want, parse) {
     if (want !== file) {
       file = want; offset = 0; rest = '';
+      answers.delete(session);
       const items = file ? readNew(parse) : [];
+      remember(session, items);
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
       return;
     }
     if (!file) return;
     const items = readNew(parse);
-    if (items.length) send({ t: 'chat', items });
+    if (!items.length) return;
+    remember(session, items);
+    send({ t: 'chat', items });
+  }
+
+  // The last reply of the transcript, so the screen copy of it is not sent as new text.
+  function remember(session, items) {
+    const text = items.filter(i => i.kind === 'text' && i.id !== 'live').map(i => i.text).pop();
+    if (text) answers.set(session, text);
   }
 
   // Reads the bytes after offset. A part line waits for the next check.

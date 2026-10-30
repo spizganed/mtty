@@ -137,7 +137,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
     val context = LocalContext.current
     val free = remember { freeMb(context) }
     SetupFrame("Continue", enabled = free >= needMb(distro), onAction = onNext) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoCat(200) }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoHead(100) }
         Spacer(Modifier.height(16.dp))
         Title("Welcome to MeowTTY")
         Body("MeowTTY runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")

@@ -321,6 +321,8 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val lastProject: String? get() = prefs.getString(LAST_PROJECT, null)
     val lastHarness: String? get() = prefs.getString(LAST_HARNESS, null)
     val lastModel: String? get() = prefs.getString(LAST_MODEL, null)
+    /** The harness that served the last model: Claude Code and its Go variant list the same ids. */
+    val lastSource: String? get() = prefs.getString(LAST_SOURCE, null)
     val lastEffort: String? get() = prefs.getString(LAST_EFFORT, null)
 
     /** The session in front when the app closed: the app opens it again. */
@@ -328,8 +330,9 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
 
     fun saveSession(name: String) { prefs.edit().putString(LAST_SESSION, name).apply() }
 
-    fun saveLast(project: String?, harness: String, model: String?, effort: String?) {
-        prefs.edit().putString(LAST_PROJECT, project).putString(LAST_HARNESS, harness).putString(LAST_MODEL, model).putString(LAST_EFFORT, effort).apply()
+    fun saveLast(project: String?, harness: String, model: String?, effort: String?, source: String? = null) {
+        prefs.edit().putString(LAST_PROJECT, project).putString(LAST_HARNESS, harness).putString(LAST_MODEL, model)
+            .putString(LAST_EFFORT, effort).putString(LAST_SOURCE, source).apply()
     }
 
     fun setSuggestions(on: Boolean) {
@@ -364,6 +367,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val LAST_PROJECT = "last.project"
         const val LAST_HARNESS = "last.harness"
         const val LAST_MODEL = "last.model"
+        const val LAST_SOURCE = "last.source"
         const val LAST_EFFORT = "last.effort"
         const val LAST_SESSION = "last.session"
         const val ACCOUNTS_HINT_DONE = "accounts.hint.done"

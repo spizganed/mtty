@@ -162,10 +162,10 @@ fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
     paint.color = 0xFF111111.toInt()
     canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
     paint.color = (BRAND_COLORS[brand] ?: 0xFFE8E8E8).toInt()
-    val d = BRAND_PATHS[brand]
-    if (d != null) {
-        // Compose's parser reads the compact arc flags of these paths ("0 00-1.4"); the Android one does not.
-        val path = PathParser().parsePathString(d).toPath().asAndroidPath()
+    // Compose's parser reads the compact arc flags of these paths ("0 00-1.4"); the Android one does not.
+    // A mark that fails to parse is left out: an alert must never crash the app.
+    val path = BRAND_PATHS[brand]?.let { runCatching { PathParser().parsePathString(it).toPath().asAndroidPath() }.getOrNull() }
+    if (path != null) {
         path.fillType = if (brand in EVEN_ODD) android.graphics.Path.FillType.EVEN_ODD else android.graphics.Path.FillType.WINDING
         canvas.save()
         canvas.translate(size * 0.22f, size * 0.22f)

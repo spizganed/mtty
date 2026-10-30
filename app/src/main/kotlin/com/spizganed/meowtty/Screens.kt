@@ -589,6 +589,8 @@ fun NewSessionScreen(
     var harness by remember { mutableStateOf(launch.lastHarness ?: "claude") }
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
     var model by remember { mutableStateOf(launch.lastModel) }
+    // The source of the picked model: the same id can belong to two harnesses, and the tap says which one.
+    var modelSource by remember { mutableStateOf(launch.lastSource) }
     var effort by remember { mutableStateOf(launch.lastEffort) }
     var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
@@ -670,6 +672,7 @@ fun NewSessionScreen(
                     Chip(harnessLabel(h), h == harness, brandOfHarness(h)) {
                         harness = h
                         model = null
+                        modelSource = null
                         effort = null
                     }
                 }
@@ -683,16 +686,20 @@ fun NewSessionScreen(
             if (harness != "shell") {
                 // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
                 val sources = when (harness) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
-                // The same id in two sources (Claude Haiku 5.5 is a Claude model and an OpenCode Go model) shows once, for the first source.
+                // The same id can sit in two sources (Claude Haiku 5.5 is a Claude model and an OpenCode Go model).
+                // Both show, each under its own source, so a tap says which harness serves it.
                 val picks = sources.flatMap { h ->
                     models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it }
-                }.distinctBy { it.second.id }
+                }
                 // Codex has its own default model, so it shows the effort even with no OpenCode Go model.
                 if (picks.isNotEmpty() || harness == "codex") {
                   if (picks.isNotEmpty()) {
                     SectionTitle("Model")
                     var open by remember { mutableStateOf(false) }
-                    val picked = picks.firstOrNull { it.second.id == model }?.second
+                    // One row is the picked one: the source of the tap, else the first source that has the model.
+                    val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == modelSource }
+                        ?: picks.firstOrNull { it.second.id == model })?.first
+                    val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
                     // The picked model is one row. A tap opens the list of all models.
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
@@ -727,7 +734,7 @@ fun NewSessionScreen(
                             if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val listScroll = rememberScrollState()
                             Column(Modifier.heightIn(max = 360.dp).fadeEdges(listScroll, false).verticalScroll(listScroll)) {
-                                ModelRow("Default", null, model == null) { model = null; open = false }
+                                ModelRow("Default", null, model == null) { model = null; modelSource = null; open = false }
                                 val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
                                 bySource.entries.forEach { (label, rows) ->
                                     if (bySource.size > 1) Row(Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -738,7 +745,10 @@ fun NewSessionScreen(
                                         }
                                         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                                     }
-                                    rows.forEach { (_, m) -> ModelRow(m.name, brandOfModel(m.id + " " + m.name), m.id == model) { model = m.id; open = false } }
+                                    rows.forEach { (h, m) ->
+                                        val on = m.id == model && h == pickedSource
+                                        ModelRow(m.name, brandOfModel(m.id + " " + m.name), on) { model = m.id; modelSource = h; open = false }
+                                    }
                                 }
                             }
                         }
@@ -761,8 +771,8 @@ fun NewSessionScreen(
         }
         Button(
             {
-                launch.saveLast(project, harness, model, effort)
-                val real = realHarness(harness, model, models)
+                launch.saveLast(project, harness, model, effort, modelSource)
+                val real = modelSource ?: realHarness(harness, model, models)
                 // A level kept from another harness is not valid here: agentd would refuse it.
                 val level = effort?.takeIf { it in effortsFor(real, model, models) }
                 onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields()))
@@ -820,7 +830,9 @@ private fun sourceLabel(harness: String, m: Model) = when (harness) {
 /** The harness that agentd starts: the chip names the agent, the model says which source runs it. */
 private fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
     val sources = when (chip) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
-    return sources.firstOrNull { h -> models[h]?.list.orEmpty().any { it.id == model } } ?: chip
+    val found = sources.filter { h -> models[h]?.list.orEmpty().any { it.id == model } }
+    // A model id can live in more than one harness (Claude Code lists the Go ids too): take the one with a login.
+    return found.firstOrNull { models[it]?.ready == true } ?: found.firstOrNull() ?: chip
 }
 
 /** One box for the OpenRouter key. It unlocks the free OpenRouter models in Claude Code and the OpenRouter provider in pi. */

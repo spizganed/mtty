@@ -123,6 +123,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
@@ -241,9 +242,9 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                    // The system splash icon is a small circle, so the app draws the big cat itself and fades it out.
+                    // The system splash icon is a small circle, so the app draws the mark itself and fades it out.
                     AnimatedVisibility(splash, exit = fadeOut(tween(Motion.SCREEN))) {
-                        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { LogoCat(290) }
+                        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { LogoBadge(240) }
                     }
                 }
             }
@@ -298,7 +299,7 @@ private fun TokenScreen(onDone: (String) -> Unit) {
         Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        LogoCat(200)
+        LogoHead(100)
         Spacer(Modifier.height(24.dp))
         Text("Connect to agentd", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
@@ -322,13 +323,28 @@ private fun TokenScreen(onDone: (String) -> Unit) {
     }
 }
 
-/** The cat head on its orange disc. Decorative: the text next to it names the screen. */
+/**
+ * The mark of the app: the head cut out, with the eyes as holes. It is the same shape in the top bar pill,
+ * on the launcher icon and in the notifications. The height sets the size; the width follows the picture.
+ */
 @Composable
-internal fun LogoSpot(size: Int) {
-    Image(painterResource(R.drawable.logo_head), null, Modifier.size(size.dp))
+internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSurface) {
+    Image(
+        painterResource(R.drawable.logo_head_cut), null,
+        Modifier.height(height.dp),
+        colorFilter = ColorFilter.tint(tint),
+    )
 }
 
-/** The full cat, for the empty and first-start screens. */
+/** The head in black on a disc of the cat orange, as on the launcher icon. Decorative. */
+@Composable
+internal fun LogoBadge(size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+        LogoHead((size * 0.58f).toInt(), Color.Black)
+    }
+}
+
+/** The full cat, for the empty main screen only. */
 @Composable
 internal fun LogoCat(size: Int) {
     Image(painterResource(R.drawable.logo_cat), null, Modifier.size(size.dp))
@@ -846,26 +862,18 @@ internal fun Composer(
             if (onVoice != null) IconButton(onVoice, enabled = enabled) {
                 Icon(Icons.Rounded.Mic, "Speak a message", tint = MaterialTheme.colorScheme.onSurface)
             }
-            AnimatedContent(
+            // A message sent while the agent works waits for the turn to end, as in Claude Code.
+            // The square sits next to Send and stops the turn.
+            IconButton(onSend, enabled = enabled && (draft.isNotBlank() || attachments.isNotEmpty())) {
+                Icon(Icons.AutoMirrored.Rounded.Send, if (busy) "Queue the message" else "Send", tint = MaterialTheme.colorScheme.primary)
+            }
+            AnimatedVisibility(
                 busy,
-                transitionSpec = {
-                    (fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f)) togetherWith
-                        (fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f))
-                },
-                label = "send-stop",
-            ) { running ->
-                if (running) {
-                    // A message sent now waits for the turn to end, as in Claude Code. The square stops the turn.
-                    IconButton(onSend, enabled = enabled && (draft.isNotBlank() || attachments.isNotEmpty())) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, "Queue the message", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onStop, enabled = enabled) {
-                        Icon(Icons.Rounded.Stop, "Stop (Esc)", tint = MaterialTheme.colorScheme.error)
-                    }
-                } else {
-                    IconButton(onSend, enabled = enabled && (draft.isNotBlank() || attachments.isNotEmpty())) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, "Send", tint = MaterialTheme.colorScheme.primary)
-                    }
+                enter = fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f),
+                exit = fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f),
+            ) {
+                IconButton(onStop, enabled = enabled) {
+                    Icon(Icons.Rounded.Stop, "Stop (Esc)", tint = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -965,7 +973,7 @@ private fun SessionDrawer(
     }
     ModalDrawerSheet(drawerContainerColor = Color.Black) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LogoSpot(40)
+            LogoBadge(40)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = cs.onSurface, fontWeight = FontWeight.Bold)
@@ -980,7 +988,7 @@ private fun SessionDrawer(
         }
         if (sessions.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                LogoCat(240)
+                LogoHead(120)
                 Spacer(Modifier.height(16.dp))
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
