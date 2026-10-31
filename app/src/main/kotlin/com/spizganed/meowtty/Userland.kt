@@ -27,6 +27,9 @@ enum class Distro(val label: String, val line: String, val size: Int) {
     Arch("Arch Linux ARM", "The newest packages, updated all the time.", 790),
 }
 
+/** What [Userland.copyHome] copies. */
+enum class CopyWhat { Everything, Projects, Logins }
+
 /** One step of the install. [progress] is 0 to 1, or null when the step cannot measure it. */
 data class Step(val name: String, val state: State = State.Waiting, val progress: Float? = null, val detail: String = "") {
     enum class State { Waiting, Running, Done, Failed }
@@ -70,21 +73,35 @@ class Userland(private val context: Context) {
     }
 
     /**
-     * Copies the projects, or the agent logins and git settings, from the home of [from] into the home of [to].
+     * Copies a part of the home of [from] into the home of [to]: everything (the whole setup, but not ~/.cache),
+     * the projects, or the agent logins and git settings. Programs installed with the package manager are not copied.
      * The copy runs in [from], so proot gives its hard links (link2symlink) as files; the target is bound in.
      * Existing files in [to] are replaced. Returns an error text, or null.
      */
-    suspend fun copyHome(from: Distro, to: Distro, logins: Boolean, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
-        val parts = if (logins) ".claude .claude-* .claude.json .codex .config/opencode .local/share/opencode .config/gh .config/glab-cli .gitconfig .ssh"
-        else "projects"
+    suspend fun copyHome(from: Distro, to: Distro, what: CopyWhat, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        val parts = when (what) {
+            CopyWhat.Logins -> ".claude .claude-* .claude.json .codex .config/opencode .local/share/opencode .config/gh .config/glab-cli .gitconfig .ssh"
+            CopyWhat.Projects -> "projects"
+            // Every entry of the home folder. The caches are not part of a setup.
+            CopyWhat.Everything -> "$(ls -A | grep -vx -e .cache -e .npm)"
+        }
+        // The token and the port of the running agentd stay those of the target: the app holds them.
         val script = """
             cd /root
-            for p in $parts; do
-              [ -e "${'$'}p" ] || continue
-              echo "Copying ~/${'$'}p"
-              d="/mnt/meowtty-to/${'$'}(dirname "${'$'}p")"
-              mkdir -p "${'$'}d"
-              cp -dR --preserve=mode,timestamps "${'$'}p" "${'$'}d/"
+            keep=/tmp/meowtty-keep; mkdir -p ${'$'}keep
+            for k in token agentd.port; do
+              if [ -e /mnt/meowtty-to/.config/meowtty/${'$'}k ]; then cp -p /mnt/meowtty-to/.config/meowtty/${'$'}k ${'$'}keep/; fi
+            done
+            set --
+            for p in $parts; do [ -e "${'$'}p" ] && set -- "${'$'}@" "${'$'}p"; done
+            echo "Copying: ${'$'}*"
+            # tar, not cp: proot shows a hard link as a link to a path of this system, which the target cannot follow.
+            # --hard-dereference stores each hard link as a file, symlinks stay links, and the .l2s helper files of proot stay out.
+            if [ ${'$'}# -gt 0 ]; then
+              tar --hard-dereference --exclude='.l2s.*' -cf - "${'$'}@" | tar -xpf - -C /mnt/meowtty-to
+            fi
+            for k in token agentd.port; do
+              if [ -e ${'$'}keep/${'$'}k ]; then cp -p ${'$'}keep/${'$'}k /mnt/meowtty-to/.config/meowtty/; fi
             done
             echo Done
         """.trimIndent()

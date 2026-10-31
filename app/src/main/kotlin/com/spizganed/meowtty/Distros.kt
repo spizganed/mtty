@@ -39,6 +39,7 @@ private sealed interface DistroAsk {
     data class Install(val d: Distro) : DistroAsk
     data class Use(val d: Distro) : DistroAsk
     data class Remove(val d: Distro) : DistroAsk
+    data class Copy(val from: Distro, val what: CopyWhat) : DistroAsk
 }
 
 /**
@@ -107,20 +108,15 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     if (others.isNotEmpty() && target != null) {
         SectionTitle("Copy files")
         Text(
-            "Copy files from another installed system into ${target.label}. Files with the same name are replaced.",
+            "Move your setup into ${target.label}: the files of the home folder, the projects, the agent logins and the settings. " +
+                "Programs that you installed with the package manager are not copied: install them again here.",
             color = muted, fontSize = TextSize.small,
         )
         others.forEach { from ->
-            Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                listOf(false to "Projects from ${from.label}", true to "Agent logins").forEach { (logins, label) ->
-                    OutlinedButton({
-                        copyBusy = true
-                        scope.launch {
-                            val error = userland.copyHome(from, target, logins) { copyLine = it }
-                            copyLine = error ?: "Done."
-                            copyBusy = false
-                        }
-                    }, enabled = !copyBusy) { Text(label) }
+            Text("From ${from.label}", Modifier.padding(top = Space.md), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxWidth().padding(top = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                listOf(CopyWhat.Everything to "The whole setup", CopyWhat.Projects to "Projects only", CopyWhat.Logins to "Agent logins only").forEach { (what, label) ->
+                    OutlinedButton({ ask = DistroAsk.Copy(from, what) }, Modifier.fillMaxWidth(), enabled = !copyBusy) { Text(label) }
                 }
             }
         }
@@ -140,6 +136,11 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                 "Use and restart",
             )
             is DistroAsk.Remove -> Triple("Remove ${a.d.label}?", "All its files are deleted, also the projects in it.", "Remove")
+            is DistroAsk.Copy -> Triple(
+                when (a.what) { CopyWhat.Everything -> "Copy the whole setup?"; CopyWhat.Projects -> "Copy the projects?"; CopyWhat.Logins -> "Copy the agent logins?" },
+                "From ${a.from.label} into ${inUse?.label}. Files with the same name in ${inUse?.label} are replaced. Close the sessions first: an agent that runs can write over a copied file.",
+                "Copy",
+            )
         }
         AlertDialog(
             onDismissRequest = { ask = null },
@@ -160,6 +161,15 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                             restartApp(context)
                         }
                         is DistroAsk.Remove -> scope.launch { userland.remove(a.d); changes++ }
+                        is DistroAsk.Copy -> {
+                            val to = inUse ?: return@TextButton
+                            copyBusy = true
+                            scope.launch {
+                                val error = userland.copyHome(a.from, to, a.what) { copyLine = it }
+                                copyLine = error ?: "Done. Open a new session to use the copied files."
+                                copyBusy = false
+                            }
+                        }
                     }
                 }) { Text(ok) }
             },
