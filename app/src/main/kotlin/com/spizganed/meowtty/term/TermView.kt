@@ -448,6 +448,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private var selEnd: Pair<Long, Int>? = null
     private var actionMode: ActionMode? = null
     private var dragging = 0 // 0 none, 1 the start handle, 2 the end handle.
+
+    /** From the finger to the point the handle marks (the cell edge, at the middle of its row), while it drags. */
+    private var grabDx = 0f
+    private var grabDy = 0f
     private val handleRadius get() = HANDLE_DP * resources.displayMetrics.density
 
     val hasSelection get() = selStart != null
@@ -520,7 +524,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
             val vr = viewRowOf(t, p.first) ?: return false
             val hx = (p.second + dx) * cellWidth
             val hy = (vr + 1) * cellHeight + handleRadius
-            return abs(x - hx) < r && abs(y - hy) < r
+            if (abs(x - hx) >= r || abs(y - hy) >= r) return false
+            grabDx = hx - x
+            grabDy = (vr + 0.5f) * cellHeight - y
+            return true
         }
         return when {
             near(a, 0) -> { selStart = a; selEnd = b; 1 }
@@ -661,11 +668,15 @@ class TermView(context: Context, private val client: Client) : View(context) {
         val t = terminal
         if (t != null && hasSelection) {
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> dragging = handleAt(t, e.x, e.y)
+                MotionEvent.ACTION_DOWN -> {
+                    dragging = handleAt(t, e.x, e.y)
+                    // A touch on a handle is only a drag: the gesture detector must not see it as a long press.
+                    if (dragging != 0) return true
+                }
                 MotionEvent.ACTION_MOVE -> if (dragging != 0) {
-                    // The finger is on the handle, under the row: aim one row up.
-                    val col = (e.x / cellWidth).roundToInt().coerceIn(0, columns)
-                    val vr = ((e.y - handleRadius) / cellHeight).toInt().coerceIn(0, rows - 1)
+                    // The finger holds the dot under the row: move the point the handle marks by the same amount.
+                    val col = ((e.x + grabDx) / cellWidth).roundToInt().coerceIn(0, columns)
+                    val vr = ((e.y + grabDy) / cellHeight).toInt().coerceIn(0, rows - 1)
                     val line = lineOf(t, vr)
                     if (dragging == 1) selStart = line to col.coerceAtMost(columns - 1)
                     else selEnd = line to (col - 1).coerceAtLeast(0)
