@@ -28,11 +28,8 @@ enum class Distro(val label: String, val line: String, val size: Int) {
     Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates.", 35),
 }
 
-/** A desktop of the desktop module. [probe] is a file that exists when it is installed; [script] starts it. */
-enum class DesktopKind(val label: String, val line: String, val sizeMb: Int, val probe: String, val script: String) {
-    Plasma("KDE Plasma", "The full KDE desktop. Heavier.", 1500, "usr/bin/kwin_x11", "desktop-plasma.sh"),
-    Xfce("XFCE", "A light desktop. Fast.", 500, "usr/bin/xfwm4", "desktop-xfce.sh"),
-}
+/** A desktop of the desktop module. It is a folder of files in the Linux system (see assets/desktops/README.txt). */
+data class DesktopDef(val id: String, val label: String, val line: String, val sizeMb: Int, val probe: String)
 
 /** What [Userland.copyHome] copies. */
 enum class CopyWhat { Everything, Projects, Logins }
@@ -705,63 +702,86 @@ class Userland(private val context: Context) {
         runCatching { ProcessBuilder("/system/bin/pkill", "-9", "-f", "MEOWTTY_SVC='$id'").start().waitFor() }
     }
 
-    // The desktop module: Xvnc and XFCE in the Linux system, shown by Desktop.kt ---------------------------------
+    // The desktop module: a desktop is a folder of files in the Linux system, shown by Desktop.kt ---------------------
 
-    /** The desktops the module can install in [d]. KDE Plasma needs an X11 session of KWin: Debian and Ubuntu have one, Arch Linux ARM has none (Plasma 6.8 is Wayland only). */
-    fun desktopKinds(d: Distro): List<DesktopKind> = if (d != Distro.Arch) listOf(DesktopKind.Plasma, DesktopKind.Xfce) else listOf(DesktopKind.Xfce)
+    private fun desktopsDir(d: Distro) = File(root(d), "root/.config/meowtty/desktops")
 
-    /** The desktop the user chose. It is one of [desktopKinds] of the Linux system in use. */
-    fun desktopKind(): DesktopKind {
-        val kinds = desktopKinds(installed.value ?: Distro.Arch)
-        return kinds.firstOrNull { it.name == prefs.getString("desktopKind", null) } ?: kinds.first()
+    /**
+     * Copies the built-in desktops (assets/desktops) into the Linux system. A built-in folder has a `.default` file: the app
+     * replaces it at each start. A folder with no `.default` file is the user's own and stays as it is.
+     */
+    private fun seedDesktops(d: Distro) {
+        val assets = context.assets
+        File(desktopsDir(d), "README.txt").apply { parentFile?.mkdirs(); writeBytes(assets.open("desktops/README.txt").readBytes()) }
+        for (id in assets.list("desktops").orEmpty().filter { assets.list("desktops/$it").orEmpty().isNotEmpty() }) {
+            val dir = File(desktopsDir(d), id)
+            if (dir.exists() && !File(dir, ".default").exists()) continue
+            dir.mkdirs()
+            for (name in assets.list("desktops/$id").orEmpty()) File(dir, name).writeBytes(assets.open("desktops/$id/$name").readBytes())
+            File(dir, ".default").writeText("")
+        }
     }
 
-    fun setDesktopKind(k: DesktopKind) { prefs.edit().putString("desktopKind", k.name).apply() }
+    /** The desktops that fit the Linux system in use: the built-in ones and the user's own folders. */
+    fun desktopDefs(): List<DesktopDef> {
+        val d = installed.value ?: return emptyList()
+        runCatching { seedDesktops(d) }
+        fun text(dir: File, name: String) = File(dir, name).takeIf { it.isFile }?.readText()?.trim()
+        return desktopsDir(d).listFiles().orEmpty().filter { it.isDirectory && File(it, "start.sh").isFile }
+            .filter { dir -> text(dir, "distros")?.split(Regex("\\s+"))?.contains(d.name.lowercase()) ?: true }
+            .sortedBy { text(it, "order")?.toIntOrNull() ?: 50 }
+            .map { DesktopDef(it.name, text(it, "label") ?: it.name, text(it, "line") ?: "", text(it, "size")?.toIntOrNull() ?: 0, text(it, "probe") ?: "") }
+    }
+
+    /** The desktop the user chose: one of [desktopDefs]. */
+    fun desktopDef(): DesktopDef? = desktopDefs().let { l -> l.firstOrNull { it.id == prefs.getString("desktopId", null) } ?: l.firstOrNull() }
+
+    fun setDesktopDef(k: DesktopDef) { prefs.edit().putString("desktopId", k.id).apply() }
 
     /** True when the programs of the desktop [k] are installed in the Linux system in use. */
-    fun desktopInstalled(k: DesktopKind = desktopKind()): Boolean = installed.value?.let { File(root(it), k.probe).exists() } ?: false
+    fun desktopInstalled(k: DesktopDef): Boolean = installed.value?.let { k.probe.isNotBlank() && File(root(it), k.probe).exists() } ?: false
 
     /** True when the desktop answers on its port. */
     fun desktopRunning(): Boolean = runCatching {
         java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_PORT), 250) }; true
     }.getOrDefault(false)
 
+    /** The logs of the last install and of the last start of a desktop: the end of each file. */
+    fun desktopLog(): String {
+        val d = installed.value ?: return ""
+        fun tail(name: String) = File(root(d), "tmp/$name").takeIf { it.isFile }?.readLines()?.takeLast(60)?.joinToString("\n").orEmpty()
+        return "== install\n" + tail("meowtty-desktop-install.log") + "\n\n== start\n" + tail("meowtty-desktop.log")
+    }
+
     /**
-     * Installs Xvnc and the desktop [k] with the package manager of the Linux system. [onLine] gets the output.
-     * Returns an error text, or null.
+     * Runs `install.sh` of the desktop [k] in the Linux system. [onLine] gets the output; the whole output goes to
+     * /tmp/meowtty-desktop-install.log. Returns an error text, or null.
      */
-    suspend fun installDesktop(k: DesktopKind, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+    suspend fun installDesktop(k: DesktopDef, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext "No Linux system is installed."
         runCatching {
-            val script = when (d) {
-                Distro.Arch -> "pacman -Syu --noconfirm --needed tigervnc xfce4 xfce4-terminal gnome-themes-extra"
-                else -> {
-                    val packages = when (k) {
-                        DesktopKind.Plasma -> "plasma-desktop kwin-x11 plasma-workspace konsole dolphin breeze"
-                        DesktopKind.Xfce -> "xfce4 xfce4-terminal"
-                    }
-                    "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -y install --no-install-recommends tigervnc-standalone-server dbus-x11 xfonts-base adwaita-icon-theme gnome-themes-extra $packages"
-                }
-            }
-            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+            val log = File(root(d), "tmp/meowtty-desktop-install.log").apply { parentFile?.mkdirs(); writeText("") }
+            val p = prootEnv(ProcessBuilder(proot(d, "/bin/sh", "/root/.config/meowtty/desktops/${k.id}/install.sh"))).redirectErrorStream(true).start()
             var last = ""
-            p.inputStream.bufferedReader().forEachLine { line -> line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; onLine(it.take(120)) } }
-            if (p.waitFor() != 0) last.ifBlank { "The install failed." } else null
+            p.inputStream.bufferedReader().forEachLine { line ->
+                log.appendText(line + "\n")
+                line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; onLine(it.take(120)) }
+            }
+            if (p.waitFor() != 0) last.ifBlank { "The install failed." } + " (see the log)" else null
         }.getOrElse { it.message ?: it.toString() }
     }
 
-    /** Starts the chosen desktop and waits until its port answers. Returns false when it does not. */
-    suspend fun startDesktop(): Boolean = withContext(Dispatchers.IO) {
+    /** Starts `start.sh` of the desktop [k] and waits until its port answers. The output goes to /tmp/meowtty-desktop.log. */
+    suspend fun startDesktop(k: DesktopDef): Boolean = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext false
         if (desktopRunning()) return@withContext true
-        File(root(d), "root/.local/bin").mkdirs()
         // GTK (Arch, Ubuntu 26.04) starts bwrap to load icons, and bwrap does not run under proot: a stand-in runs the loader with no sandbox.
         File(root(d), "usr/local/bin").mkdirs()
         File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
         File(root(d), "root/.local/share/meowtty").mkdirs()
         File(root(d), "root/.local/share/meowtty/wallpaper.png").writeBytes(context.assets.open("wallpaper.png").readBytes())
-        File(root(d), "root/.local/bin/meowtty-desktop").apply { writeBytes(context.assets.open(desktopKind().script).readBytes()); setExecutable(true, false) }
-        val p = serviceProcess(SvcEntry("desktop", "Desktop", "sh /root/.local/bin/meowtty-desktop", "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
+        val cmd = "sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
+        val p = serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
         Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
         for (i in 0 until 90) { if (desktopRunning()) return@withContext true; Thread.sleep(500) }
         false

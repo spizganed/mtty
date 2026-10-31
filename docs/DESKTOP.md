@@ -1,31 +1,28 @@
 # Desktop module
 
-One tap installs and starts a desktop. Both desktops start dark, with a black wallpaper and the MeowTTY logo (`assets/wallpaper.png`, made from `art/head.svg`). Two desktops: KDE Plasma (X11, where the distro has `kwin-x11`: Debian 13 and Ubuntu 26.04; Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself) and XFCE (light, all distros). Arch Linux ARM has no X11 KWin, so Arch offers XFCE only. The app picks Plasma first when it can. The code is in `Desktop.kt` and `Userland.kt` (`DesktopKind`, `installDesktop`, `startDesktop`); the start scripts are `app/src/main/assets/desktop-plasma.sh` and `desktop-xfce.sh`.
+One tap installs and starts a desktop. Both desktops start dark, with a black wallpaper and the MeowTTY logo (`assets/wallpaper.png`, made from `art/head.svg`). Two desktops: KDE Plasma (X11, where the distro has `kwin-x11`: Debian 13 and Ubuntu 26.04; Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself) and XFCE (light, all distros). Arch Linux ARM has no X11 KWin, so Arch offers XFCE only. The app picks Plasma first when it can. The code is in `Desktop.kt` and `Userland.kt` (`DesktopDef`, `desktopDefs`, `installDesktop`, `startDesktop`).
 
 Settings, System, Desktop shows a Linux desktop full screen. The app has its own VNC client (`Desktop.kt`): no other app is involved.
 
-## Start the desktop in the Linux system
+## A desktop is a folder
 
-Install on Arch: `pacman -S tigervnc xfce4`. Then run this script. Xvnc listens on 127.0.0.1:5902 only, with no login.
+Each desktop is a folder of plain files in `~/.config/meowtty/desktops/<id>/` inside the Linux system. The app copies its built-in desktops there (`app/src/main/assets/desktops/`). To add a desktop, make a new folder. No rebuild of the app is needed.
 
-```sh
-#!/bin/sh
-export DISPLAY=:2 LIBGL_ALWAYS_SOFTWARE=1 XDG_RUNTIME_DIR=/tmp/xdg
-mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
-pgrep Xvnc >/dev/null || { Xvnc :2 -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport 5902 & sleep 3; }
-eval $(dbus-launch --sh-syntax)
-xfwm4 --compositor=off &
-sleep 2
-xfdesktop &
-xfce4-panel &
-sleep 3
-xfce4-terminal &
-wait
-```
+| File | Meaning |
+|---|---|
+| `label`, `line` | The name and one line of text on the Desktop page. |
+| `size` | The install size in MB (a hint). |
+| `probe` | A path from the root of the system. It exists when the desktop is installed. |
+| `order` | A number. A lower number comes first. Optional. |
+| `distros` | The distro ids this desktop is for, for example `debian ubuntu`. No file: all distros. |
+| `install.sh` | Installs the programs. It runs as root in the Linux system. It reads `/etc/os-release` and picks the package manager. |
+| `start.sh` | Starts Xvnc on 127.0.0.1:5902 (`-SecurityTypes None -localhost yes`) and the desktop. |
 
-The app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` when it starts the desktop (`app/src/main/assets/bwrap`; by hand: `cp` it there and `chmod +x`). GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04); bwrap does not work under proot, and without the stand-in xfce4-panel and xfdesktop crash.
+A built-in folder holds a file named `.default`: the app replaces the folder at each start. Delete `.default` to keep your own changes. Settings, System, Desktop has "Reload the list" and "Show the log". The logs are `/tmp/meowtty-desktop-install.log` and `/tmp/meowtty-desktop.log`.
 
-Do not use `dbus-run-session xfce4-session`: it exits after about 10 s under proot.
+The app also puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/meowtty/wallpaper.png` before it starts a desktop. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04); bwrap does not run under proot.
+
+Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after about 10 s under proot.
 
 ## Controls (trackpad style)
 

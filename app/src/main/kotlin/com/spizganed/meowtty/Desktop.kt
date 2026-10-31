@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
@@ -333,11 +335,13 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     val userland = (LocalContext.current.applicationContext as App).userland
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
-    var kind by remember { mutableStateOf(userland.desktopKind()) }
-    var installed by remember { mutableStateOf(userland.desktopInstalled(kind)) }
+    var defs by remember { mutableStateOf(userland.desktopDefs()) }
+    var kind by remember { mutableStateOf(userland.desktopDef()) }
+    var installed by remember { mutableStateOf(kind?.let { userland.desktopInstalled(it) } ?: false) }
     var running by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var log by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(open, busy) { running = withContext(Dispatchers.IO) { userland.desktopRunning() } }
     Column {
         Spacer(Modifier.height(Space.sm))
@@ -348,47 +352,68 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         Spacer(Modifier.height(Space.md))
-        val kinds = userland.desktopKinds(userland.installed.value ?: Distro.Arch)
-        if (kinds.size > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                kinds.forEach { k ->
-                    Chip(k.label, kind == k) {
-                        if (busy.isEmpty()) {
-                            if (running) { scope.launch { userland.stopDesktop() }; running = false }
-                            kind = k; userland.setDesktopKind(k); installed = userland.desktopInstalled(k)
+        val k = kind
+        if (k == null) {
+            Text("No desktop fits this Linux system. Add a folder in ~/.config/meowtty/desktops (see README.txt there).", color = MaterialTheme.colorScheme.onSurface)
+        } else {
+            if (defs.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    defs.forEach { def ->
+                        Chip(def.label, k.id == def.id) {
+                            if (busy.isEmpty()) {
+                                if (running) { scope.launch { userland.stopDesktop() }; running = false }
+                                kind = def; userland.setDesktopDef(def); installed = userland.desktopInstalled(def)
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(Space.xs))
+                Text(k.line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                Spacer(Modifier.height(Space.md))
             }
-            Spacer(Modifier.height(Space.xs))
-            Text(kind.line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            Spacer(Modifier.height(Space.md))
-        }
-        if (!installed) {
-            Text("${kind.label} is not installed. It adds about ${kind.sizeMb} MB to the Linux system.", color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(Space.sm))
-            Button({
-                error = null; busy = "Installing…"
-                scope.launch {
-                    error = userland.installDesktop(kind) { busy = it }
-                    installed = userland.desktopInstalled(kind); busy = ""
-                }
-            }, enabled = busy.isEmpty()) { Text("Install ${kind.label}") }
-        } else {
-            Button({
-                error = null; busy = "Starting the desktop…"
-                scope.launch {
-                    if (userland.startDesktop()) open = true else error = "The desktop did not start."
-                    busy = ""
-                }
-            }, enabled = busy.isEmpty()) { Text("Open the desktop") }
-            if (running) {
+            if (!installed) {
+                Text("${k.label} is not installed." + if (k.sizeMb > 0) " It adds about ${k.sizeMb} MB to the Linux system." else "", color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(Space.sm))
-                TextButton({ running = false; scope.launch { userland.stopDesktop() } }) { Text("Stop the desktop") }
+                Button({
+                    error = null; busy = "Installing…"
+                    scope.launch {
+                        error = userland.installDesktop(k) { busy = it }
+                        installed = userland.desktopInstalled(k); busy = ""
+                    }
+                }, enabled = busy.isEmpty()) { Text("Install ${k.label}") }
+            } else {
+                Button({
+                    error = null; busy = "Starting the desktop…"
+                    scope.launch {
+                        if (userland.startDesktop(k)) open = true else error = "The desktop did not start."
+                        busy = ""
+                    }
+                }, enabled = busy.isEmpty()) { Text("Open the desktop") }
+                if (running) {
+                    Spacer(Modifier.height(Space.sm))
+                    TextButton({ running = false; scope.launch { userland.stopDesktop() } }) { Text("Stop the desktop") }
+                }
             }
         }
         if (busy.isNotEmpty()) { Spacer(Modifier.height(Space.sm)); Text(busy, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
         error?.let { Spacer(Modifier.height(Space.sm)); Text(it, color = MaterialTheme.colorScheme.error) }
+        Spacer(Modifier.height(Space.md))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            TextButton({ log = userland.desktopLog() }) { Text("Show the log") }
+            TextButton({ defs = userland.desktopDefs(); kind = userland.desktopDef(); installed = kind?.let { userland.desktopInstalled(it) } ?: false }) { Text("Reload the list") }
+        }
+        Text(
+            "To add a desktop, make a folder in ~/.config/meowtty/desktops with an install.sh and a start.sh (README.txt there). No rebuild of the app is needed.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+        )
+    }
+    log?.let { text ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { log = null },
+            title = { Text("Desktop log") },
+            text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton({ log = null }) { Text("Close") } },
+        )
     }
     if (open) DesktopScreen(port) { open = false }
 }
