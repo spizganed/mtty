@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The services widget: the OLED look of the app. Theme.kt holds the same values for the screens. -->
+<resources>
+  <color name="widget_ground">#111312</color>
+  <color name="widget_row">#232627</color>
+  <color name="widget_text">#E8E4DE</color>
+  <color name="widget_muted">#9A958E</color>
+  <color name="widget_accent">#C88814</color>
+  <color name="widget_on_accent">#000000</color>
+  <color name="widget_ok">#6CC08B</color>
+  <color name="widget_failed">#F06A6A</color>
+</resources>

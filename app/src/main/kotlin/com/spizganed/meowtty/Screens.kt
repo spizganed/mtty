@@ -367,7 +367,7 @@ fun SettingsScreen(
                     SettingsGroup("System") {
                         SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
-                        SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing between your machines (temporary)") { page = SettingsPage.Sync }
+                        SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing: folders and computers") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
@@ -1312,7 +1312,7 @@ private fun SyncSettings() {
     }
     Text(
         "Syncthing keeps folders equal on your phone and your computers. It runs in the Linux system of this app and starts with the app. " +
-            "Open the Syncthing page to add folders and computers. A computer must add the device ID shown here. A folder can sync with Termux or with this app, not with both.",
+            "Add computers and accept their folders here. Each computer must also add the device ID of this phone.",
         color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(16.dp))
@@ -1339,14 +1339,12 @@ private fun SyncSettings() {
                 scope.launch(Dispatchers.IO) { if (on) app.services.start("syncthing") else app.services.stop("syncthing") }
             })
         }
-        id?.let { device ->
-            SectionTitle("This device")
-            Text(device, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption)
-            CopyText("Copy device ID", device)
-            Spacer(Modifier.height(8.dp))
-            Button({
+        if (id != null) {
+            val api = remember(distro) { SyncApi(java.io.File(userland.root(distro), "root/.config/syncthing/config.xml")) }
+            SyncPanel(api)
+            TextButton({
                 context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://127.0.0.1:$SYNC_PORT")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }) { Text("Open the Syncthing page") }
+            }, Modifier.padding(top = 16.dp)) { Text("Open the Syncthing web page (advanced)") }
         }
     }
     line?.let {

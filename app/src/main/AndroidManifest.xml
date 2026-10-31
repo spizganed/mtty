@@ -35,6 +35,20 @@
         android:documentLaunchMode="always"
         android:windowSoftInputMode="adjustResize" />
     <receiver android:name=".NotifyReceiver" android:exported="false" />
+    <receiver android:name=".ServicesWidget" android:exported="false" android:label="Servers and services">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/services_widget" />
+    </receiver>
+    <!-- A tap in the services widget: starts or stops a service, or opens its page. It shows nothing. -->
+    <activity
+        android:name=".WidgetAction"
+        android:exported="false"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:taskAffinity=""
+        android:theme="@android:style/Theme.NoDisplay" />
     <service
         android:name=".LinkService"
         android:exported="false"
