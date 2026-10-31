@@ -48,8 +48,11 @@ class TermView(context: Context, private val client: Client) : View(context) {
         /** A long press on the cell. Return true if the client used it; else the view selects the word. */
         fun onLongPress(column: Int, row: Int): Boolean
 
-        /** A pinch. Return the scale the view keeps for the next event (1 after the client changed the text size). */
-        fun onScale(scale: Float): Float
+        /** The scales a pinch can reach from the current text size: the smallest and the largest text size. */
+        fun scaleRange(): ClosedFloatingPointRange<Float>
+
+        /** A pinch ended with this scale: set the new text size once. */
+        fun onScaleEnd(scale: Float)
 
         /** Ctrl and Alt from the app's key row, as [Keys] modifier bits. */
         fun latchedModifiers(): Int
@@ -131,7 +134,36 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (c == columns && r == rows) return
         columns = c
         rows = r
+        freeze()
         client.onResize(c, r)
+    }
+
+    // ---- No flash on a resize ----
+
+    /**
+     * After a resize the program redraws the screen (tmux clears it first). Until that output stops, the view
+     * keeps the last frame, so the user does not see a half-drawn screen. At most FREEZE_MS.
+     */
+    private var frozen = false
+    private var frozenAt = 0L
+    private var frozenCellHeight = 0
+    private val unfreeze = Runnable { frozen = false; heldScale = 1f; invalidate() }
+
+    /** The scale of the pinch that caused the resize: the frozen frame keeps it, so the text does not jump back. */
+    private var heldScale = 1f
+
+    private fun freeze() {
+        if (!frozen) { frozenAt = System.currentTimeMillis(); frozenCellHeight = drawnCellHeight }
+        frozen = true
+        removeCallbacks(unfreeze)
+        postDelayed(unfreeze, FREEZE_MS)
+    }
+
+    /** Output came while frozen: wait until it is quiet for QUIET_MS, but not past FREEZE_MS in all. */
+    private fun outputWhileFrozen() {
+        removeCallbacks(unfreeze)
+        val left = FREEZE_MS - (System.currentTimeMillis() - frozenAt)
+        if (left <= 0) unfreeze.run() else postDelayed(unfreeze, minOf(QUIET_MS, left))
     }
 
     // ---- Output ----
@@ -171,6 +203,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** Call after new output. Keeps a scrolled-back view on the same text, and waits for synchronized output. */
     fun onScreenUpdated() {
         restartBlink()
+        if (frozen) outputWhileFrozen()
         val t = terminal ?: return
         val added = t.scrolledRows - lastScrolled
         lastScrolled = t.scrolledRows
@@ -195,11 +228,34 @@ class TermView(context: Context, private val client: Client) : View(context) {
         invalidate()
     }
 
+    /** The cell height of the last full frame: a frozen frame draws its rows at that height. */
+    private var drawnCellHeight = 0
+
     override fun onDraw(canvas: Canvas) {
         val t = terminal ?: return
         val start = System.nanoTime()
         val top = -scrollRows
         val useNodes = Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated
+        if (frozen && useNodes && nodes.isNotEmpty()) {
+            // The last frame as it was: the cached rows, not recorded again.
+            canvas.save()
+            if (heldScale != 1f) canvas.scale(heldScale, heldScale, pinchX, pinchY)
+            for (y in nodes.indices) {
+                val node = nodes[y] ?: continue
+                canvas.save()
+                canvas.translate(0f, (y * frozenCellHeight).toFloat())
+                canvas.drawRenderNode(node)
+                canvas.restore()
+            }
+            canvas.restore()
+            return
+        }
+        drawnCellHeight = cellHeight
+        if (pinch != 1f) {
+            // A pinch in progress: scale the drawing around the fingers. The text size changes once, at the end.
+            canvas.save()
+            canvas.scale(pinch, pinch, pinchX, pinchY)
+        }
         if (useNodes && nodes.size != rows) {
             nodes = arrayOfNulls(rows); nodeKeys = arrayOfNulls(rows); nodeVersions = LongArray(rows)
         }
@@ -230,6 +286,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
         drawSelection(canvas, t)
         drawCursor(canvas, t)
+        if (pinch != 1f) canvas.restore()
         if (TermPerf.enabled) TermPerf.render(System.nanoTime() - start)
     }
 
@@ -615,13 +672,32 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
     })
 
+    /** The scale of a pinch in progress (1 when there is none), and its center. */
+    private var pinch = 1f
+    private var pinchX = 0f
+    private var pinchY = 0f
+
     private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        private var scale = 1f
-        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { scale = 1f; return true }
-        override fun onScale(detector: ScaleGestureDetector): Boolean {
-            scale *= detector.scaleFactor
-            scale = client.onScale(scale)
+        private var range = 1f..1f
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            range = client.scaleRange()
+            pinch = 1f
             return true
+        }
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            pinch = (pinch * detector.scaleFactor).coerceIn(range)
+            pinchX = detector.focusX
+            pinchY = detector.focusY
+            invalidate()
+            return true
+        }
+        override fun onScaleEnd(detector: ScaleGestureDetector) {
+            val s = pinch
+            pinch = 1f
+            heldScale = s
+            if (abs(s - 1f) > 0.02f) client.onScaleEnd(s)
+            if (!frozen) heldScale = 1f
+            invalidate()
         }
     })
 
@@ -806,6 +882,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     companion object {
         private const val SYNC_MS = 150L
+        private const val FREEZE_MS = 300L
+        private const val QUIET_MS = 40L
         private const val BLINK_MS = 530L
         private const val HANDLE_DP = 9f
         private const val SELECTION_ALPHA = 0x66 shl 24
