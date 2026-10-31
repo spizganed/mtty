@@ -10,7 +10,8 @@ Rules for every screen. Read the `ui-ux` skill too. Values are for Material 3 on
 - `LocalAppColors` holds the colours with no Material name: state (ok, warn), diff lines, code tones, and the terminal ground (always dark: the terminal text is white).
 - The splash theme XML has one style for each theme (`Theme.MeowTTY.*`); the app sets the one for the next start with `setSplashScreenTheme`.
 - `SettingsCard` (Screens.kt) groups related settings on the surface colour.
-- No typography, shape or spacing tokens yet. Screens write `13.sp`, `12.sp` and `.dp` values by hand (about 200 `sp` and 460 `dp` literals, most in `Screens.kt`, `MainActivity.kt` and `Chat.kt`).
+- `TextSize` (Theme.kt) names every text size: caption 12, small 13, body 14, reading 15 (chat), title 16, heading 17, brand 20, code 24. A screen writes `fontSize = TextSize.small`, never an sp value. Line heights still use sp values.
+- No shape or spacing tokens yet. Screens write `.dp` values by hand (about 460, most in `Screens.kt`, `MainActivity.kt` and `Chat.kt`).
 - Raw colours remain only in `Theme.kt`, `Brands.kt` (brand marks) and the image viewer of `Chat.kt` (black on purpose).
 
 ## Rules

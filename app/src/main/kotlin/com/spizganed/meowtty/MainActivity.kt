@@ -299,7 +299,7 @@ private fun TokenScreen(onDone: (String) -> Unit) {
             "In Termux, run agentd, then copy its token:\ntermux-clipboard-set < ~/.config/meowtty/token",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
+            fontSize = TextSize.small,
         )
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(text, { text = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true)
@@ -630,9 +630,9 @@ private fun TopBar(
                     Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
                     Spacer(Modifier.width(7.dp))
                     // The name of the mark, not the name of the build: the Dev app shows "MeowTTY Dev" in the drawer only.
-                    Text("MeowTTY", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 14.sp)
+                    Text("MeowTTY", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = TextSize.body)
                 }
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }
             Spacer(Modifier.weight(1f))
         } else {
@@ -646,10 +646,10 @@ private fun TopBar(
                     if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 16.dp)
                     else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(7.dp))
-                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.body, modifier = Modifier.weight(1f))
                     BusyDot(busy)
                 }
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }
         }
         if (canChat) {
@@ -689,7 +689,7 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
             BrandIcon(brand!!, ink, 15.dp, onAccent = selected)
             Spacer(Modifier.width(8.dp))
         }
-        Text(label, color = ink, fontSize = 13.sp)
+        Text(label, color = ink, fontSize = TextSize.small)
     }
 }
 
@@ -746,7 +746,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, onClick: () ->
         Text(
             label,
             color = if (latched) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            fontSize = 14.sp,
+            fontSize = TextSize.body,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
         )
@@ -794,7 +794,7 @@ internal fun Composer(
                     ) {
                         AttachmentMark(path)
                         Spacer(Modifier.width(8.dp))
-                        Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 1)
+                        Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 1)
                         IconButton({ attachments.remove(path) }, Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.Close, "Remove $name", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -815,7 +815,7 @@ internal fun Composer(
                     ) {
                         Icon(Icons.Rounded.Schedule, "Queued", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(8.dp))
-                        Text(q.text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(q.text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         IconButton({ onUnqueue(q.id) }, Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.Close, "Remove from the queue", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -841,10 +841,10 @@ internal fun Composer(
                 },
                 Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp).padding(vertical = 14.dp),
                 enabled = enabled,
-                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
+                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { inner ->
-                    if (draft.isEmpty()) Text("Message", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                    if (draft.isEmpty()) Text("Message", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
                     inner()
                 },
             )
@@ -905,7 +905,7 @@ private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit)
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 IconButton(onClose) { Icon(Icons.Rounded.Close, "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val text = file?.takeUnless { image }
@@ -923,10 +923,10 @@ private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit)
                 text.binary -> PreviewNote("$name · ${sizeText(text.size)}. This file is not text, so the app shows its name only.")
                 else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     item {
-                        Text(text.text, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 8.dp))
+                        Text(text.text, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 8.dp))
                     }
                     if (text.truncated) item {
-                        Text("The rest of the file is not shown.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(bottom = 24.dp))
+                        Text("The rest of the file is not shown.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(bottom = 24.dp))
                     }
                 }
             }
@@ -940,7 +940,7 @@ private fun PreviewNote(text: String) {
         text,
         Modifier.padding(24.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 14.sp,
+        fontSize = TextSize.body,
     )
 }
 
@@ -962,7 +962,7 @@ private fun EmptyState(
         // Earlier chats: one tap continues one.
         AnimatedVisibility(connected && recent.isNotEmpty(), enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
             Column(Modifier.padding(top = 28.dp, start = 24.dp, end = 24.dp).fillMaxWidth()) {
-                Text("Continue where you left off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp, start = 4.dp))
+                Text("Continue where you left off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, modifier = Modifier.padding(bottom = 6.dp, start = 4.dp))
                 recent.forEach { e -> HistoryRow(e) { onResume(e) } }
             }
         }
@@ -972,11 +972,11 @@ private fun EmptyState(
                 Modifier.padding(top = 32.dp, start = 24.dp, end = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surface).padding(16.dp),
             ) {
-                Text("Choose your agents", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text("Choose your agents", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "No agent is installed yet. Pick the ones you want: Claude Code, pi, OpenCode or Codex. You can add or remove them later in Settings.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                 )
                 Spacer(Modifier.height(8.dp))
                 Button(onAgents) { Text("Choose agents") }
@@ -988,11 +988,11 @@ private fun EmptyState(
                 Modifier.padding(top = 32.dp, start = 24.dp, end = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surface).padding(16.dp),
             ) {
-                Text("Connect GitHub and GitLab", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text("Connect GitHub and GitLab", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Then agents can clone, push and open pull requests for you. The gh and glab tools are ready in the Linux system.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1042,21 +1042,21 @@ private fun SessionDrawer(
             ) {
                 Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
                 Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
             }
             val working = sessions.count { it.busy && it.prompt == null }
             val waiting = sessions.count { it.prompt != null }
             Text(
                 if (sessions.isEmpty()) "No sessions yet" else "${sessions.size} open" +
                     (if (waiting > 0) " · $waiting waiting for you" else "") + (if (working > 0) " · $working working" else ""),
-                color = if (waiting > 0 || working > 0) cs.primary else cs.onSurfaceVariant, fontSize = 13.sp,
+                color = if (waiting > 0 || working > 0) cs.primary else cs.onSurfaceVariant, fontSize = TextSize.small,
                 modifier = Modifier.padding(start = 14.dp, top = 6.dp),
             )
         }
         if (sessions.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
+                Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             }
         } else Column(Modifier.weight(1f)) {
         if (sessions.size >= 5) OutlinedTextField(
@@ -1080,10 +1080,10 @@ private fun SessionDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(8.dp)) }
-                        Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                        Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                         // A folded group still shows that a session in it waits for you.
                         if (!open && list.any { it.prompt != null }) { BusyDot(true); Spacer(Modifier.width(8.dp)) }
-                        Text("${list.size}", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                        Text("${list.size}", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
                         val turn by animateFloatAsState(if (open) 0f else -90f, tween(Motion.SMALL), label = "fold")
                         Icon(Icons.Rounded.ExpandMore, if (open) "Fold $label" else "Unfold $label", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
                     }
@@ -1121,7 +1121,7 @@ private fun SessionDrawer(
                             Text(
                                 (if (s.prompt != null) "Waiting for you" else if (s.busy) "Working" else "Idle") +
                                     (if (s.window == "local") " · on this phone" else "") + " · $folder",
-                                color = if (s.prompt != null || s.busy) cs.primary else cs.onSurfaceVariant, fontSize = 12.sp,
+                                color = if (s.prompt != null || s.busy) cs.primary else cs.onSurfaceVariant, fontSize = TextSize.caption,
                                 fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                             )
                         }
@@ -1157,7 +1157,7 @@ private fun SessionDrawer(
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(icon, null, tint = cs.onSurface)
-                    Text(label, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                    Text(label, color = cs.onSurfaceVariant, fontSize = TextSize.caption)
                 }
             }
         }
@@ -1200,7 +1200,7 @@ internal fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit)
                                     r.description.ifBlank { null },
                                 ).joinToString(" · "),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
+                                fontSize = TextSize.caption,
                                 maxLines = 2,
                             )
                         }

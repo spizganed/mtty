@@ -63,7 +63,7 @@ fun ModeButton(mode: String, onClick: () -> Unit) {
         }.padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+        Text(PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small)
     }
 }
 
@@ -78,7 +78,7 @@ fun ModelPill(usage: Usage, onClick: () -> Unit) {
         Text(
             listOfNotNull(usage.model, usage.effort).joinToString(" · "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
+            fontSize = TextSize.small,
         )
         Icon(Icons.Rounded.ExpandMore, "Change model", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -151,13 +151,13 @@ fun ModelSheet(
                 if (!bypassAllowed) {
                     Text(
                         "Bypass is off. Turn on \"Allow bypass permissions\" in Settings and start a new session to use it.",
-                        color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                        color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
             if (models != null && usage != null && harness != "pi" && harness != "local" && harness != "opencode" && harness != "codex") {
                 Spacer(Modifier.height(16.dp))
-                Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = 13.sp)
+                Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = TextSize.small)
             }
         }
     }
@@ -189,7 +189,7 @@ private fun OptionRow(title: String, help: String, on: Boolean, brand: String? =
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            if (help.isNotEmpty()) Text(help, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            if (help.isNotEmpty()) Text(help, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
         if (on) Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
     }
@@ -263,9 +263,9 @@ fun SlashHints(draft: String, commands: List<Command>, onPick: (String) -> Unit)
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick("/${c.name} ") }.padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("/${c.name}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("/${c.name}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = TextSize.body)
                 Spacer(Modifier.width(10.dp))
-                Text(c.description, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1,
+                Text(c.description, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
         }
@@ -404,7 +404,7 @@ fun PermissionSettings(launch: LaunchPrefs) {
             Text(
                 "Puts Bypass in the Shift+Tab cycle and in the mode chips. In Bypass, the agent runs every command with no question.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
+                fontSize = TextSize.caption,
             )
         }
         Switch(bypass, { launch.setBypass(it) })
@@ -434,7 +434,7 @@ fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
         if (prompt.detail.isNotBlank()) {
             Text(
                 prompt.detail, Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
             )
             Spacer(Modifier.height(6.dp))
         }
@@ -454,7 +454,7 @@ fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
                         }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 14.sp,
+                    fontSize = TextSize.body,
                 )
             }
         }
@@ -478,7 +478,7 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
         Text(login.title ?: "Sign in to Claude", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         Text(
             login.hint ?: "Open the page, sign in, then paste the code it shows.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         // A one-time code that the page asks for: big, and one tap copies it.
         login.shown?.let { shown ->
@@ -490,8 +490,8 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
                 }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(shown, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-                Text("Tap to copy", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Text(shown, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.code, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                Text("Tap to copy", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
             }
         }
         login.url?.let { url ->

@@ -81,10 +81,10 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     ScreenFrame("Services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }) {
         Text(
             "Services run in the Linux system while the app is open. Agents can change the list in ~/.config/meowtty/services.toml.",
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = muted, fontSize = 13.sp,
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = muted, fontSize = TextSize.small,
         )
         if (list.isEmpty()) {
-            Text("No services yet. Tap Add.", Modifier.padding(16.dp), color = muted, fontSize = 14.sp)
+            Text("No services yet. Tap Add.", Modifier.padding(16.dp), color = muted, fontSize = TextSize.body)
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(list, key = { it.id }) { s ->
@@ -165,15 +165,15 @@ private fun ServiceRow(
                     append(stateText(state))
                     s.port?.let { append(" · 127.0.0.1:$it") }
                 },
-                color = if (s.error != null) MaterialTheme.colorScheme.error else muted, fontSize = 12.sp,
+                color = if (s.error != null) MaterialTheme.colorScheme.error else muted, fontSize = TextSize.caption,
             )
-            if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = 12.sp)
+            if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = TextSize.caption)
             // Autostart is not the switch at the end of the row: that switch starts and stops the service now.
             // A boolean is a switch, so this one has its own name next to it.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(s.autostart, onAutostart)
                 Spacer(Modifier.width(8.dp))
-                Text("Start with the app", color = muted, fontSize = 12.sp)
+                Text("Start with the app", color = muted, fontSize = TextSize.caption)
             }
         }
         if (s.port != null) TextButton(onOpen) { Text("Open") }
@@ -235,7 +235,7 @@ private fun Preset(title: String, detail: String, onClick: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
         Text(title, color = MaterialTheme.colorScheme.onSurface)
-        Text(detail, color = muted, fontSize = 12.sp)
+        Text(detail, color = muted, fontSize = TextSize.caption)
     }
 }
 
@@ -268,7 +268,7 @@ private fun ServiceEditScreen(s: SvcEntry, isNew: Boolean, taken: Set<String>, o
             Field("Command", command, { command = it }, mono = true)
             Field("Working folder", cwd, { cwd = it }, mono = true)
             Field("Port (optional)", port, { port = it.filter { c -> c.isDigit() } }, number = true)
-            Text("The Open button opens http://127.0.0.1:<port>/ in the browser.", color = muted, fontSize = 12.sp)
+            Text("The Open button opens http://127.0.0.1:<port>/ in the browser.", color = muted, fontSize = TextSize.caption)
             Spacer(Modifier.height(12.dp))
             Toggle("Start with the app", autostart) { autostart = it }
             Toggle("Start again when it stops", restart) { restart = it }
@@ -319,10 +319,10 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
     LaunchedEffect(live[s.id]) { lines = live[s.id] ?: lines }
     ScreenFrame("${s.label} log", onBack, action = { TextButton({ load() }) { Text("Refresh") } }) {
         if (lines.isEmpty()) {
-            Text("No lines yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text("No lines yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

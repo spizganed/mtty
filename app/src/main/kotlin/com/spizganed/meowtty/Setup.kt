@@ -124,7 +124,7 @@ private fun Title(text: String) =
 
 @Composable
 private fun Body(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+    Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.body)
 
 /** Free space in the app's files, in MB. */
 private fun freeMb(context: Context) = context.filesDir.usableSpace shr 20
@@ -153,7 +153,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(d.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text("${d.line} ${d.size} MB download.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text("${d.line} ${d.size} MB download.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
                     }
                     if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
                 }
@@ -203,7 +203,7 @@ private fun KeepAlive(onNext: () -> Unit) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Chat bubbles (optional)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text("An alert shows as a floating bubble. You can answer an agent from any app. Change it later in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text("An alert shows as a floating bubble. You can answer an agent from any app. Change it later in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             androidx.compose.material3.Switch(bubbles, { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() })
         }
@@ -229,7 +229,7 @@ private fun KeepAlive(onNext: () -> Unit) {
                     "adb shell device_config set_sync_disabled_for_tests persistent\n" +
                         "adb shell device_config put activity_manager max_phantom_processes 2147483647",
                     Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
-                    color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption,
                 )
             }
         }
@@ -245,7 +245,7 @@ private fun Permission(title: String, text: String, done: Boolean?, button: Stri
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         }
         if (done == true) Icon(Icons.Rounded.Check, "Done", tint = MaterialTheme.colorScheme.primary)
         else if (button != null) OutlinedButton(onClick) { Text(button) }
@@ -291,7 +291,7 @@ private fun StepRow(s: Step) {
                 Text(
                     s.detail, Modifier.padding(top = 4.dp), maxLines = 3,
                     color = if (s.state == Step.State.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
+                    fontSize = TextSize.caption,
                 )
             }
         }

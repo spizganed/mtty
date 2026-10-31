@@ -155,7 +155,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         // The top right corner shows the number of lines of a text file.
         ScreenFrame(
             open.path.substringAfterLast('/'), { viewing = false },
-            action = if (open.binary) null else ({ Text(lineCount(open), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }),
+            action = if (open.binary) null else ({ Text(lineCount(open), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, fontFamily = FontFamily.Monospace) }),
         ) { FileViewer(open) }
         return
     }
@@ -171,7 +171,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
             OutlinedButton({ importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Import") }
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         }
-        message?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        message?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(16.dp)).clickable(enabled = up != null) { up?.let { agentd.send("ls", "path" to it) } },
@@ -181,7 +181,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
             Spacer(Modifier.width(12.dp))
             Text(
                 dir.path.replace(Regex("^/root"), "~"), Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 13.sp, maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small, maxLines = 1,
             )
         }
         if (dir.entries.isEmpty()) {
@@ -211,7 +211,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
                         e.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (!e.dir) Text(sizeText(e.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    if (!e.dir) Text(sizeText(e.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
                     if (distro != null) androidx.compose.foundation.layout.Box {
                         IconButton({ menuFor = e.name }) { Icon(Icons.Rounded.MoreVert, "Actions for ${e.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                         DropdownMenu(menuFor == e.name, { menuFor = null }) {
@@ -254,7 +254,7 @@ private fun FileDialogs(
                     )
                     OutlinedTextField(
                         text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = 8.dp),
-                        label = { Text("Text") }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                        label = { Text("Text") }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = TextSize.small),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                 }
@@ -308,7 +308,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             f.path.replace(Regex("^/root"), "~"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         CopyText("Copy path", f.path)
         if (!f.binary) CopyText("Copy all", f.text)
@@ -334,13 +334,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
                         (1..lines).joinToString("\n"),
                         Modifier.padding(start = 12.dp, end = 10.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                     )
                     SelectionContainer {
                         Text(
                             styled,
                             Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp),
-                            color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, softWrap = false,
+                            color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 17.sp, softWrap = false,
                         )
                     }
                 }

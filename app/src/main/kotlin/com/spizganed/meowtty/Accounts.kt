@@ -50,7 +50,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
     Spacer(Modifier.height(8.dp))
     Text(
         "Connect your accounts so agents can clone, push and open pull requests. The gh and glab tools in this Linux system use them.",
-        color = muted, fontSize = 13.sp,
+        color = muted, fontSize = TextSize.small,
     )
     val missing = accounts.any { !it.installed }
     if (missing) {
@@ -60,9 +60,9 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
             if (installing) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Installing gh and glab…", color = muted, fontSize = 13.sp)
+                Text("Installing gh and glab…", color = muted, fontSize = TextSize.small)
             } else {
-                Text("gh and glab are not installed here yet.", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                Text("gh and glab are not installed here yet.", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
                 Button({ agentd.send("account-install") }) { Text("Install") }
             }
         }
@@ -71,11 +71,11 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
         Column(
             Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
         ) {
-            Text(a.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-            Text(a.host, color = muted, fontSize = 12.sp)
+            Text(a.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
+            Text(a.host, color = muted, fontSize = TextSize.caption)
             Spacer(Modifier.height(12.dp))
             when {
-                !a.installed -> Text("Not available until gh and glab are installed.", color = muted, fontSize = 13.sp)
+                !a.installed -> Text("Not available until gh and glab are installed.", color = muted, fontSize = TextSize.small)
                 a.user != null -> {
                     Text("Signed in as ${a.user}", color = MaterialTheme.colorScheme.onSurface)
                     TextButton({ agentd.send("account-logout", "id" to a.id) }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
@@ -86,13 +86,13 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WorkingSpinner()
                             Spacer(Modifier.width(10.dp))
-                            Text("Asking ${a.name} for a code…", color = muted, fontSize = 13.sp)
+                            Text("Asking ${a.name} for a code…", color = muted, fontSize = TextSize.small)
                         }
                     } else {
-                        Text("Type this code at ${a.url?.removePrefix("https://")}", color = muted, fontSize = 13.sp)
+                        Text("Type this code at ${a.url?.removePrefix("https://")}", color = muted, fontSize = TextSize.small)
                         Text(
                             a.code, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary,
-                            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 28.sp,
+                            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = TextSize.code,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             a.url?.let { u -> Button({ uri.openUri(u) }) { Text("Open ${a.name}") } }
@@ -102,7 +102,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WorkingSpinner()
                             Spacer(Modifier.width(10.dp))
-                            Text("Waiting for you…", color = muted, fontSize = 13.sp)
+                            Text("Waiting for you…", color = muted, fontSize = TextSize.small)
                         }
                     }
                     TextButton({ agentd.send("account-cancel", "id" to a.id) }) { Text("Cancel") }
@@ -110,7 +110,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 a.state == "working" -> Row(verticalAlignment = Alignment.CenterVertically) {
                     WorkingSpinner()
                     Spacer(Modifier.width(10.dp))
-                    Text("Signing in…", color = muted, fontSize = 13.sp)
+                    Text("Signing in…", color = muted, fontSize = TextSize.small)
                 }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (a.id == "github") Button({ agentd.send("account-login", "id" to a.id) }) { Text("Connect with a code") }
@@ -120,7 +120,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
             }
             a.error?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                Text(it, color = MaterialTheme.colorScheme.error, fontSize = TextSize.small)
             }
         }
     }
@@ -133,12 +133,12 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
             title = { Text("${a.name} token") },
             text = {
                 Column {
-                    Text("Make a token with the button below. Then paste it here. It stays in this Linux system.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text("Make a token with the button below. Then paste it here. It stays in this Linux system.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                     Spacer(Modifier.height(8.dp))
                     if (a.id == "gitlab") {
                         Text(
                             "GitLab sets the token to expire in 30 days. Pick a later date in the form, or the sign-in stops working then.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                         )
                         Spacer(Modifier.height(8.dp))
                     }

@@ -40,7 +40,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
     Spacer(Modifier.height(8.dp))
     Text(
         "Add a second Claude subscription. Pick the account for each session in New session. The app remembers the last pick.",
-        color = muted, fontSize = 13.sp,
+        color = muted, fontSize = TextSize.small,
     )
     accounts.forEach { a ->
         Row(
@@ -52,7 +52,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
                 Text(a.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 Text(
                     if (a.signedIn) "Signed in" else "Not signed in. Start a session on it to sign in.",
-                    color = if (a.signedIn) MaterialTheme.colorScheme.primary else muted, fontSize = 12.sp,
+                    color = if (a.signedIn) MaterialTheme.colorScheme.primary else muted, fontSize = TextSize.caption,
                 )
             }
             if (a.id != "main") TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) }

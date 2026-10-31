@@ -62,10 +62,10 @@ internal fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
         Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Text(e.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+        Text(e.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = TextSize.reading)
         Text(
             "${e.cwd.substringAfterLast('/')} · ${harnessLabel(e.harness)} · ${ago(e.modified)}",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1,
         )
     }
 }

@@ -122,14 +122,14 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ScreenFrame("Keys row", onBack) {
         Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
-            Text("The row shows 8 keys in each line, in this order. Ctrl and Alt hold for the next key you type.", color = muted, fontSize = 13.sp)
+            Text("The row shows 8 keys in each line, in this order. Ctrl and Alt hold for the next key you type.", color = muted, fontSize = TextSize.small)
             Spacer(Modifier.height(12.dp))
             list.forEachIndexed { i, k ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(k.label, Modifier.width(64.dp), color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(
                         when (k.latch) { "ctrl" -> "Holds Ctrl"; "alt" -> "Holds Alt"; else -> k.send },
-                        Modifier.weight(1f), color = muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1,
+                        Modifier.weight(1f), color = muted, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, maxLines = 1,
                     )
                     IconButton({ prefs.set(list.toMutableList().apply { add(i - 1, removeAt(i)) }) }, enabled = i > 0) {
                         Icon(Icons.Rounded.KeyboardArrowUp, "Move ${k.label} up", tint = if (i > 0) MaterialTheme.colorScheme.onSurface else muted.copy(alpha = 0.3f))

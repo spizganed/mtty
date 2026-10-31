@@ -163,7 +163,7 @@ private fun SuggestionSettings(launch: LaunchPrefs) {
             Text("Suggestions in the terminal", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "The keyboard suggests and corrects words in the terminal tab. A corrected word replaces the typed one on the screen.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
         Switch(on, { launch.setSuggestions(it) })
@@ -197,7 +197,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
         Text(
             "An alert comes when an agent waits for you or finishes, and only while the app is not in front. " +
                 "With bubbles on, each session is its own bubble with the mark of its agent. You can also open any session as a bubble from the session list.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         BubbleSettings(launch) { if (it && !allowed) openSystem(true) }
         if (bubblesOn && !allowed) {
@@ -206,7 +206,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Android blocks bubbles for MeowTTY", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text("Open the Android page and choose \"All conversations can bubble\".", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text("Open the Android page and choose \"All conversations can bubble\".", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                 Button({ openSystem(true) }) { Text("Open bubble settings") }
             }
         }
@@ -226,7 +226,7 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
             Text("Chat bubbles", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "An alert shows as a floating bubble. A tap opens the chat over any app, and you can answer in it.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
         Switch(on, { launch.setBubbles(it); onChange(it) })
@@ -245,7 +245,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
             Text("Voice input", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "A microphone button in the message box. Speak, and the text comes into the box. The speech service of the phone does the work.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
         Switch(on, { launch.setVoice(it) })
@@ -269,7 +269,7 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -289,7 +289,7 @@ private fun ConnectionRow(icon: ImageVector, title: String, summary: String, on:
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (on) Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
     }
@@ -401,10 +401,10 @@ fun SettingsScreen(
                         }
                         if (!shown) {
                             val on = m.list.count { it.id !in hidden[harness].orEmpty() }
-                            Text("$on of ${m.list.size} models in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            Text("$on of ${m.list.size} models in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                         } else {
-                            if (m.info.isNotEmpty()) Text(m.info, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                            Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            if (m.info.isNotEmpty()) Text(m.info, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                            Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                             m.list.groupBy { it.group }.forEach { (group, models) ->
                                 if (group.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
@@ -425,7 +425,7 @@ fun SettingsScreen(
                                             Text(model.name, color = MaterialTheme.colorScheme.onSurface)
                                             Text(
                                                 listOf(model.id, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
                                             )
                                         }
                                     }
@@ -450,7 +450,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "agentd is the background part of MeowTTY: it runs the agents and their terminal. It runs in one place at a time.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                     )
                     Spacer(Modifier.height(12.dp))
                     // The place in use has a check. A tap on the other one switches.
@@ -477,7 +477,7 @@ private fun InstalledBadge() {
     ) {
         Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
         Spacer(Modifier.width(6.dp))
-        Text("Installed", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("Installed", color = MaterialTheme.colorScheme.onPrimary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -496,7 +496,7 @@ private fun AboutRow(brand: String?, title: String, summary: String, onClick: ()
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -530,7 +530,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Text("Version ${build.version} (${build.code})", color = muted)
             Spacer(Modifier.height(8.dp))
             Text("A terminal and chat app for coding agents on your phone. Free and open source.", color = MaterialTheme.colorScheme.onSurface)
-            Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = 4.dp), color = muted, fontSize = 13.sp)
+            Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = 4.dp), color = muted, fontSize = TextSize.small)
 
             SectionTitle("Links")
             AboutRow("github", "GitHub", "The code, the issues and the releases") { links.openUri("https://github.com/spizganed/MeowTTY") }
@@ -538,7 +538,7 @@ fun AboutScreen(onBack: () -> Unit) {
             AboutRow(null, "Licence", "GNU AGPL v3.0 or later: the full text") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
 
             SectionTitle("Support")
-            Text("MeowTTY is free. If you like it, you can support the work.", color = muted, fontSize = 13.sp)
+            Text("MeowTTY is free. If you like it, you can support the work.", color = muted, fontSize = TextSize.small)
             Spacer(Modifier.height(8.dp))
             AboutRow("kofi", "Support on Ko-fi", "A one-time tip, or a cup each month") { links.openUri("https://ko-fi.com/spizganed") }
 
@@ -546,7 +546,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Text(
                 "The terminal comes from Termux (Apache License 2.0). The Linux system runs with proot. " +
                     "Claude Code, Codex, OpenCode and pi are the agents of other makers.",
-                color = muted, fontSize = 13.sp,
+                color = muted, fontSize = TextSize.small,
             )
         }
     }
@@ -562,7 +562,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
     var keyFor by remember { mutableStateOf<PiProvider?>(null) }
     Text(
         "Use pi with a cloud provider. A key is an API key from the provider. Pi lists the models of each provider that has a key.",
-        color = muted, fontSize = 13.sp,
+        color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(8.dp))
     when {
@@ -570,7 +570,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
         pi.installing -> {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            Text(pi.line, color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(pi.line, color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         !pi.installed -> OutlinedButton(onInstall) { Text("Install pi") }
         else -> pi.list.forEach { p ->
@@ -581,7 +581,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
                 }
                 Column(Modifier.weight(1f)) {
                     Text(p.name, color = MaterialTheme.colorScheme.onSurface)
-                    Text(if (p.hasKey) "Key set" else "No key", color = muted, fontSize = 12.sp)
+                    Text(if (p.hasKey) "Key set" else "No key", color = muted, fontSize = TextSize.caption)
                 }
                 if (p.hasKey) TextButton({ onKey(p.id, "") }) { Text("Remove") }
                 OutlinedButton({ keyFor = p }) { Text(if (p.hasKey) "Change" else "Set key") }
@@ -618,7 +618,7 @@ private fun LocalAiSettings(
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
     Text(
         "A small model runs on this phone with pi. The first install builds llama.cpp: several minutes.",
-        color = muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+        color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
     )
     local.forEach { (id, m) ->
         Row(
@@ -645,7 +645,7 @@ private fun LocalAiSettings(
                 }
                 Text(
                     "${m.size} · $state" + (if (m.gpu) " · GPU in Termux" else ""),
-                    color = if (m.state == "failed") MaterialTheme.colorScheme.error else muted, fontSize = 12.sp,
+                    color = if (m.state == "failed") MaterialTheme.colorScheme.error else muted, fontSize = TextSize.caption,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -754,7 +754,7 @@ fun NewSessionScreen(
                                     else -> "${p.branch} · ${p.changed} changed"
                                 },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
+                                fontSize = TextSize.caption,
                             )
                         }
                         if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
@@ -778,7 +778,7 @@ fun NewSessionScreen(
                     }
                 }
             }
-            Text(harnessHint(harness), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(harnessHint(harness), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
 
             if (harness == "claude" && claudeAccounts.size > 1) {
                 SectionTitle("Account")
@@ -790,7 +790,7 @@ fun NewSessionScreen(
 
             if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
                 // Pi starts without a model: it lists no model until a provider has a key or a Local AI model is installed.
-                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Pi also has /login.", Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Pi also has /login.", Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             if (harness != "shell") {
                 // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
@@ -852,7 +852,7 @@ fun NewSessionScreen(
                                             BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
                                             Spacer(Modifier.width(6.dp))
                                         }
-                                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                                     }
                                     rows.forEach { (h, m) ->
                                         val on = m.id == model && h == pickedSource
@@ -954,7 +954,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
     var asking by remember { mutableStateOf(false) }
     Text(
         "One key for many models, with free ones. Get a key at openrouter.ai. The free models that can call tools show in the Claude Code model list.",
-        color = muted, fontSize = 13.sp,
+        color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1068,17 +1068,17 @@ private fun BackupSettings() {
 
     Spacer(Modifier.height(8.dp))
     if (distro == null) {
-        Text("Install the Linux system first (it starts at the first launch). Then import.", color = muted, fontSize = 13.sp)
+        Text("Install the Linux system first (it starts at the first launch). Then import.", color = muted, fontSize = TextSize.small)
         return
     }
     Text(
         "One encrypted file with your projects, chats, logins, keys and app settings. The agents and caches download again.",
-        color = muted, fontSize = 13.sp,
+        color = muted, fontSize = TextSize.small,
     )
 
     SettingsCard(Modifier.padding(top = 16.dp)) {
         Text("Export", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Text("Keep the passphrase: nobody can recover it.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        Text("Keep the passphrase: nobody can recover it.", color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = 4.dp))
         OutlinedTextField(
             pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !busy,
             label = { Text("Passphrase") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
@@ -1093,7 +1093,7 @@ private fun BackupSettings() {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Include Local AI models", color = MaterialTheme.colorScheme.onSurface)
-                Text("1 to 5 GB for each model.", color = muted, fontSize = 12.sp)
+                Text("1 to 5 GB for each model.", color = muted, fontSize = TextSize.caption)
             }
             Switch(withModels, { withModels = it }, enabled = !busy)
         }
@@ -1108,7 +1108,7 @@ private fun BackupSettings() {
         Text("Import", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
             "Puts the files of a backup into this install and replaces files with the same name. All sessions stop.",
-            color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+            color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = 4.dp),
         )
         OutlinedButton(
             { importPass = ""; import.launch(arrayOf("*/*")) },
@@ -1188,13 +1188,13 @@ private fun SyncSettings() {
     }
     Spacer(Modifier.height(8.dp))
     if (distro == null) {
-        Text("Install the Linux system first.", color = muted, fontSize = 13.sp)
+        Text("Install the Linux system first.", color = muted, fontSize = TextSize.small)
         return
     }
     Text(
         "Syncthing keeps folders equal on your phone and your computers. It runs in the Linux system of this app and starts with the app. " +
             "Open the Syncthing page to add folders and computers. A computer must add the device ID shown here. A folder can sync with Termux or with this app, not with both.",
-        color = muted, fontSize = 13.sp,
+        color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(16.dp))
     if (!installedNow) {
@@ -1212,7 +1212,7 @@ private fun SyncSettings() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Run Syncthing", color = MaterialTheme.colorScheme.onSurface)
-                Text(if (id != null) "Running" else if (wanted) "Starting…" else "Stopped", color = muted, fontSize = 12.sp)
+                Text(if (id != null) "Running" else if (wanted) "Starting…" else "Stopped", color = muted, fontSize = TextSize.caption)
             }
             Switch(wanted, { on ->
                 wanted = on
@@ -1222,7 +1222,7 @@ private fun SyncSettings() {
         }
         id?.let { device ->
             SectionTitle("This device")
-            Text(device, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text(device, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption)
             CopyText("Copy device ID", device)
             Spacer(Modifier.height(8.dp))
             Button({
@@ -1235,7 +1235,7 @@ private fun SyncSettings() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             if (busy) Spacer(Modifier.width(12.dp))
-            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
         }
     }
 }
@@ -1266,13 +1266,13 @@ private fun TailscaleSettings() {
     }
     Spacer(Modifier.height(8.dp))
     if (distro == null) {
-        Text("Install the Linux system first.", color = muted, fontSize = 13.sp)
+        Text("Install the Linux system first.", color = muted, fontSize = TextSize.small)
         return
     }
     Text(
         "This runs Tailscale inside the Linux system, with no VPN of Android. Programs there, such as Syncthing, git and ssh, reach your tailnet through a proxy " +
             "(socks5://127.0.0.1:$TS_SOCKS). Other apps do not: for them, keep the Tailscale app. The device joins your tailnet as a new device.",
-        color = muted, fontSize = 13.sp,
+        color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(16.dp))
     if (!installedNow) {
@@ -1296,7 +1296,7 @@ private fun TailscaleSettings() {
                         status?.state == "Running" -> "Connected"
                         status?.state == "NeedsLogin" -> "Needs sign-in"
                         else -> status?.state ?: ""
-                    }, color = muted, fontSize = 12.sp,
+                    }, color = muted, fontSize = TextSize.caption,
                 )
             }
             Switch(wanted, { on ->
@@ -1315,7 +1315,7 @@ private fun TailscaleSettings() {
                 }
             }) { Text("Sign in") }
             loginUrl?.let { url ->
-                Text("Open the link, sign in, and approve the device.", color = muted, fontSize = 13.sp)
+                Text("Open the link, sign in, and approve the device.", color = muted, fontSize = TextSize.small)
                 Spacer(Modifier.height(8.dp))
                 Button({ context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open the sign-in page") }
                 CopyText("Copy link", url)
@@ -1323,10 +1323,10 @@ private fun TailscaleSettings() {
         }
         status?.takeIf { it.state == "Running" }?.let { st ->
             SectionTitle("This device")
-            st.name?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
-            st.ip?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
+            st.name?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
+            st.ip?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
             Spacer(Modifier.height(8.dp))
-            Text("Syncthing uses this connection after you switch Syncthing off and on.", color = muted, fontSize = 12.sp)
+            Text("Syncthing uses this connection after you switch Syncthing off and on.", color = muted, fontSize = TextSize.caption)
         }
     }
     line?.let {
@@ -1334,7 +1334,7 @@ private fun TailscaleSettings() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             if (busy) Spacer(Modifier.width(12.dp))
-            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
         }
     }
 }

@@ -39,7 +39,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
     LaunchedEffect(Unit) { agentd.send("system") }
     var removing by remember { mutableStateOf<Agent?>(null) }
     Spacer(Modifier.height(8.dp))
-    Text("Choose the agents you want. Each one downloads on its own. You can remove one at any time. Pi is the best fit for models on this phone.", color = muted, fontSize = 13.sp)
+    Text("Choose the agents you want. Each one downloads on its own. You can remove one at any time. Pi is the best fit for models on this phone.", color = muted, fontSize = TextSize.small)
     agents.forEach { a ->
         Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -49,7 +49,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
                         Spacer(Modifier.width(10.dp))
                     }
                 }
-                Text(a.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Text(a.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
                 when {
                     a.busy != null -> WorkingSpinner()
                     a.installed -> OutlinedButton({ removing = a }) { Text("Remove") }
@@ -57,13 +57,13 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(a.about, color = muted, fontSize = 13.sp)
+            Text(a.about, color = muted, fontSize = TextSize.small)
             if (a.busy != null) Text(
                 (if (a.busy == "install") "Installing: " else "Removing: ") + a.line, Modifier.padding(top = 6.dp),
-                color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            if (a.installed && a.busy == null) Text("Installed", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
-            a.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            if (a.installed && a.busy == null) Text("Installed", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption)
+            a.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
     }
     // Update everything: the distro packages and each installed agent.
@@ -72,11 +72,11 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 WorkingSpinner()
                 Spacer(Modifier.width(10.dp))
-                Text(system.line, color = muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(system.line, color = muted, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         } else {
             OutlinedButton({ agentd.send("system-update") }, Modifier.fillMaxWidth()) { Text("Update the Linux system and the agents") }
-            system.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            system.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
     }
     removing?.let { a ->

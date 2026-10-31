@@ -240,7 +240,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                     }
                     if (label.isNotEmpty()) {
                         Spacer(Modifier.width(10.dp))
-                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     // The Stop button is the icon in the chat box: it takes the place of Send while the agent works.
                 }
@@ -324,9 +324,9 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
 @Composable
 private fun StartingUp() {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Waking up the agent", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text("Waking up the agent", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
         Spacer(Modifier.height(4.dp))
-        Text("You can write as soon as it is ready.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Text("You can write as soon as it is ready.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         Spacer(Modifier.height(16.dp))
         WorkingSpinner(28)
     }
@@ -360,11 +360,11 @@ private fun ThinkingCard(text: String, live: Boolean) {
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Thinking", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("Thinking", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
             Spacer(Modifier.width(8.dp))
             Text(
                 if (live) "" else "${text.trim().split(Regex("\\s+")).size} words",
-                Modifier.weight(1f), color = muted, fontSize = 13.sp, maxLines = 1,
+                Modifier.weight(1f), color = muted, fontSize = TextSize.small, maxLines = 1,
             )
             Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Open", Modifier.padding(start = 4.dp).size(20.dp).rotate(turn), tint = muted)
         }
@@ -374,7 +374,7 @@ private fun ThinkingCard(text: String, live: Boolean) {
                 Text(
                     if (live) fadeIn(AnnotatedString(text), muted) else AnnotatedString(text),
                     Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                    color = muted, fontSize = 13.sp, lineHeight = 19.sp, fontStyle = FontStyle.Italic,
+                    color = muted, fontSize = TextSize.small, lineHeight = 19.sp, fontStyle = FontStyle.Italic,
                 )
             }
         }
@@ -390,10 +390,10 @@ private fun FailureCard(text: String, ts: Long? = null) {
             Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, red.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(14.dp),
         ) {
-            Text("The model returned an error", color = red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("The model returned an error", color = red, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
             Spacer(Modifier.height(4.dp))
-            Text(text, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-            ts?.let { Spacer(Modifier.height(4.dp)); Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
+            Text(text, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
+            ts?.let { Spacer(Modifier.height(4.dp)); Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption) }
         }
     }
 }
@@ -408,7 +408,7 @@ private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false)
                     Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 15.sp,
+                    fontSize = TextSize.reading,
                 )
             }
             // A mark says whether the agent has the message yet: a clock while it is on its way, a check after that.
@@ -418,7 +418,7 @@ private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false)
                     Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(if (pending) "Sending" else ts?.let { formatTime(it) } ?: "Sent", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(if (pending) "Sending" else ts?.let { formatTime(it) } ?: "Sent", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
             }
         }
     }
@@ -436,8 +436,8 @@ private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: B
         }
         if (!live) Row(verticalAlignment = Alignment.CenterVertically) {
             CopyButton(text, "Copy reply")
-            ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp)) }
-            speed?.let { Text("${"%.1f".format(it)} tok/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp)) }
+            ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(start = 4.dp)) }
+            speed?.let { Text("${"%.1f".format(it)} tok/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(start = 4.dp)) }
         }
     }
 }
@@ -458,7 +458,7 @@ internal fun ShellPill(shells: List<ChatItem.Tool>, modifier: Modifier = Modifie
         Spacer(Modifier.width(6.dp))
         Text(
             if (shells.size == 1) shellName(shells.first()) else "${shells.size} shells",
-            color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -481,18 +481,18 @@ internal fun ShellSheet(shells: List<ChatItem.Tool>, onDismiss: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text(shellName(t), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shellName(t), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             if (running) listOfNotNull("Running", toolElapsed(t.ts)).joinToString(" · ") else "In the background",
-                            color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                            color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
                         )
                     }
                     Text(
                         "$ ${t.input["command"] ?: ""}", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurface,
-                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     )
                     t.result?.let { r ->
-                        Text(r, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        Text(r, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 6, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -540,25 +540,25 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(tool.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(tool.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
             Spacer(Modifier.width(8.dp))
             Text(
                 summary(tool, cwd),
                 Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
+                fontSize = TextSize.small,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             // A Bash tool with run_in_background keeps its shell after the turn: the card says so.
             if (tool.input["run_in_background"] == "true") {
-                Text("background", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
+                Text("background", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(end = 8.dp))
             }
             // An image that the tool returned shows in the folded row, so the user sees it without opening the card.
             if (tool.images.isNotEmpty()) Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Image, "Images", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (tool.images.size > 1) {
-                    Text("${tool.images.size}", Modifier.padding(start = 3.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text("${tool.images.size}", Modifier.padding(start = 3.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
                 }
             }
             // The spinner and the time of a running turn stay in the row below the chats, never in a card.
@@ -629,7 +629,7 @@ private fun DiffLine(text: String, bg: Color) {
         Modifier.background(bg).padding(horizontal = 8.dp).widthIn(min = 600.dp),
         color = MaterialTheme.colorScheme.onSurface,
         fontFamily = FontFamily.Monospace,
-        fontSize = 12.sp,
+        fontSize = TextSize.caption,
         softWrap = false,
     )
 }
@@ -643,7 +643,7 @@ private fun Mono(text: String, color: Color) {
                 .background(MaterialTheme.colorScheme.surfaceVariant).verticalScroll(rememberScrollState()).padding(8.dp),
             color = color,
             fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
+            fontSize = TextSize.caption,
         )
     }
 }
@@ -721,23 +721,23 @@ internal fun Markdown(md: String, live: Boolean = false) {
                 is Block.Code -> CodeBlock(b.text, b.lang)
                 is Block.Heading -> LinkText(
                     inline(b.text), color = color, fontWeight = FontWeight.SemiBold,
-                    fontSize = if (b.level <= 2) 17.sp else 15.sp,
+                    fontSize = if (b.level <= 2) TextSize.heading else TextSize.reading,
                 )
                 is Block.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
-                    Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-                    LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = 15.sp)
+                    Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
+                    LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = TextSize.reading)
                 }
                 is Block.Quote -> LinkText(
                     inline(b.text),
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading,
                 )
                 is Block.Table -> Text(
                     b.text,
                     Modifier.horizontalScroll(rememberScrollState()),
-                    color = color, fontFamily = FontFamily.Monospace, fontSize = 12.sp, softWrap = false,
+                    color = color, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, softWrap = false,
                 )
-                is Block.Para -> LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = 15.sp, lineHeight = 22.sp)
+                is Block.Para -> LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = TextSize.reading, lineHeight = 22.sp)
                 Block.Rule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
             }
@@ -820,9 +820,9 @@ private fun inline(text: String): AnnotatedString {
                 val g = m.groupValues
                 when {
                     g[1].isNotEmpty() && looksLikePath(g[1]) -> withLink(LinkAnnotation.Url(FILE_SCHEME + g[1], link)) {
-                        withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = 13.sp)) { append(g[1]) }
+                        withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(g[1]) }
                     }
-                    g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = 13.sp)) { append(g[1]) }
+                    g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(g[1]) }
                     g[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(g[2]) }
                     g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[4], link)) { append(g[3]) }
                     g[7].isNotEmpty() -> withLink(LinkAnnotation.Url(g[7], link)) { append(g[7]) }
@@ -852,7 +852,7 @@ private fun ChatImage(src: String, label: String) {
         is Pic.Failed -> Text(
             "Cannot show $src: ${pic.error}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
+            fontSize = TextSize.small,
         )
         is Pic.Ready -> {
             Image(
@@ -907,7 +907,7 @@ private fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) 
                     ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous image", enabled = pager.currentPage > 0) {
                         scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
                     }
-                    Text("${pager.currentPage + 1} / ${sources.size}", color = Color.White, fontSize = 14.sp)
+                    Text("${pager.currentPage + 1} / ${sources.size}", color = Color.White, fontSize = TextSize.body)
                     ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next image", enabled = pager.currentPage < sources.lastIndex) {
                         scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                     }
@@ -949,7 +949,7 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
 private fun CodeBlock(code: String, lang: String) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
             CopyButton(code, "Copy code")
         }
         Text(
@@ -957,7 +957,7 @@ private fun CodeBlock(code: String, lang: String) {
             Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
             color = MaterialTheme.colorScheme.onSurface,
             fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
+            fontSize = TextSize.small,
             softWrap = false,
         )
     }
@@ -1003,15 +1003,15 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
                         Text("Cost of this chat", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(if (cost >= 0.01 || cost == 0.0) "$${"%.2f".format(cost)}" else "$${"%.4f".format(cost)}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
-                    usage.tokens?.let { Text("${tokens(it)} tokens", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
+                    usage.tokens?.let { Text("${tokens(it)} tokens", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
                 }
             }
             val stats = usage.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
             stats?.let { s ->
                 if (s.running) {
                     Spacer(Modifier.height(8.dp))
-                    Text("Speed: read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    Text("Memory: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text("Speed: read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                    Text("Memory: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                 }
             }
             if (usage.fiveHour == null && usage.sevenDay == null && usage.windows.isEmpty() && usage.cost == null) {
@@ -1057,7 +1057,7 @@ private fun UsageRow(label: String, percent: Float, detail: String, color: Color
             drawLine(color, Offset(0f, y), Offset(size.width * (percent / 100f).coerceIn(0f, 1f), y), size.height, StrokeCap.Round)
         }
         Spacer(Modifier.height(6.dp))
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
     }
 }
 

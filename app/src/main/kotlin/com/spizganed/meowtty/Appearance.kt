@@ -68,7 +68,7 @@ fun AppearancePanel() {
             ThemeMode.Dark -> "Dark grey surfaces, softer than pure black."
             ThemeMode.Light -> "Light surfaces. The terminal stays dark."
         },
-        Modifier.padding(top = 8.dp), color = muted, fontSize = 13.sp,
+        Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.small,
     )
 
     SectionTitle("Accent")
@@ -137,7 +137,7 @@ private fun Color.luminanceIsLight() = (0.299f * red + 0.587f * green + 0.114f *
 @Composable
 private fun GradientSlider(label: String, value: Float, colors: List<Color>, onChange: (Float) -> Unit) {
     Column(Modifier.padding(top = 16.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(16.dp).clip(RoundedCornerShape(50))

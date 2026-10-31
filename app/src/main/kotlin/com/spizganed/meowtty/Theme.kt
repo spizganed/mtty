@@ -25,6 +25,23 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
+
+/**
+ * The text sizes of the app. A screen names one of these and writes no sp value. Nothing is under 12 sp.
+ * Body text is 14; the chat reads at 15; secondary text is 13; time stamps and badges are 12.
+ */
+object TextSize {
+    val caption = 12.sp
+    val small = 13.sp
+    val body = 14.sp
+    val reading = 15.sp
+    val title = 16.sp
+    val heading = 17.sp
+    val brand = 20.sp
+    /** A one-time code to type or copy. */
+    val code = 24.sp
+}
 
 /** The look the user picks. System follows the phone: OLED in dark mode, Light in light mode. */
 enum class ThemeMode(val label: String) { System("System"), Oled("OLED"), Dark("Dark"), Light("Light") }

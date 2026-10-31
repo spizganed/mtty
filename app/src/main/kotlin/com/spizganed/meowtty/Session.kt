@@ -107,7 +107,7 @@ internal fun ColumnScope.SessionPane(
     // OpenCode lists the models of the accounts that are connected: its sessions get a way to the accounts page.
     if (!terminal && current?.window == "opencode" && onAccounts != null) {
         androidx.compose.material3.TextButton(onAccounts, Modifier.padding(horizontal = 4.dp)) {
-            androidx.compose.material3.Text("Accounts and models", fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp))
+            androidx.compose.material3.Text("Accounts and models", fontSize = TextSize.small)
         }
     }
     AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null || shells.isNotEmpty()), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {

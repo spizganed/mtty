@@ -89,12 +89,12 @@ fun GuidesScreen(onBack: () -> Unit) {
                     Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface).padding(16.dp),
                 ) {
-                    Text(g.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    Text(g.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
                     Spacer(Modifier.height(4.dp))
-                    Text(g.gives, color = muted, fontSize = 13.sp)
+                    Text(g.gives, color = muted, fontSize = TextSize.small)
                     Spacer(Modifier.height(12.dp))
                     g.steps.forEachIndexed { i, step ->
-                        Text("${i + 1}. $step", Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                        Text("${i + 1}. $step", Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
                     }
                     Spacer(Modifier.height(4.dp))
                     CopyText("Copy prompt", g.prompt, wide = true)
