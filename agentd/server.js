@@ -1769,6 +1769,7 @@ function localRemove(id) {
   run('pkill', ['-f', '--', `--alias ${id} `]).catch(() => {});
   rmSync(join(LOCAL_DIR, 'lfm3', m.file), { force: true });
   rmSync(join(LOCAL_DIR, 'lfm3', m.file + '.part'), { force: true });
+  rmSync(join(LOCAL_DIR, 'lfm3', `server-${id}.log`), { force: true }); // the log of its llama.cpp server
   if (!BUILTIN_LOCAL.has(id)) {
     const custom = readCustomLocal();
     delete custom[id];
