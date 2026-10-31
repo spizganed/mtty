@@ -21,10 +21,12 @@ xfce4-terminal &
 wait
 ```
 
+Install the stand-in for bubblewrap first: `cp docs/bwrap-proot.sh /usr/local/bin/bwrap; chmod +x /usr/local/bin/bwrap`. GTK 4 and libwnck load icons through glycin, which starts `bwrap`; bwrap does not work under proot, and without the stand-in xfce4-panel and xfdesktop crash.
+
 Do not use `dbus-run-session xfce4-session`: it exits after about 10 s under proot.
 
 ## Seen (2026-10-31, Dev app, Arch)
 
 - The picture shows in the app. A tap clicks. The Type button sends text. Enter sends Enter: `uname -m` ran in the desktop terminal.
-- Not working: xfce4-panel and xfdesktop do not stay up. Raw updates only: the speed is not measured.
+- With the bwrap stand-in, the full XFCE desktop runs: panel, dock, wallpaper, terminal. Raw updates only: the speed is not measured.
 - Not done: start from the app, resize to the screen, right click, scroll, clipboard, hardware keys, GPU.
