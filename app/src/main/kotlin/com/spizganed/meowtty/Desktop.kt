@@ -174,10 +174,10 @@ class RfbClient(private val port: Int) {
             0 -> {
                 val bytes = ByteArray(w * h * 4).also { input.readFully(it) }
                 this.bytes += bytes.size
-                val px = IntArray(w * h) { i ->
-                    val j = i * 4
-                    0xFF shl 24 or ((bytes[j + 2].toInt() and 255) shl 16) or ((bytes[j + 1].toInt() and 255) shl 8) or (bytes[j].toInt() and 255)
-                }
+                // Little endian, red shift 16: each int is 0x00RRGGBB. Read them in one call, then set the alpha byte.
+                val px = IntArray(w * h)
+                java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(px)
+                for (i in px.indices) px[i] = px[i] or -0x1000000
                 bitmap?.setPixels(px, 0, w, x, y, w, h)
             }
             1 -> {
@@ -282,6 +282,7 @@ class RfbClient(private val port: Int) {
     fun release() { mask = 0; sendPointer() }
     fun click(button: Int = 1) { sendPointer(button); sendPointer(0) }
     fun rightClick() = click(4)
+    fun middleClick() = click(2)
     /** Button 4 scrolls up, button 5 scrolls down. */
     fun wheel(up: Boolean) = click(if (up) 8 else 16)
 
@@ -289,7 +290,17 @@ class RfbClient(private val port: Int) {
         send(byteArrayOf(4, if (down) 1 else 0, 0, 0, (keysym shr 24).toByte(), (keysym shr 16).toByte(), (keysym shr 8).toByte(), keysym.toByte()))
     }
 
-    fun tap(keysym: Int) { key(keysym, true); key(keysym, false) }
+    /** The Ctrl and Alt buttons: they apply to the next key, then let go. */
+    var ctrl by mutableStateOf(false)
+    var alt by mutableStateOf(false)
+
+    fun tap(keysym: Int) {
+        val mods = listOfNotNull(if (ctrl) KEY_CONTROL else null, if (alt) KEY_ALT else null)
+        mods.forEach { key(it, true) }
+        key(keysym, true); key(keysym, false)
+        mods.forEach { key(it, false) }
+        if (mods.isNotEmpty()) { ctrl = false; alt = false }
+    }
 
     fun type(text: String) {
         for (c in text.codePoints().toArray()) {
@@ -307,6 +318,12 @@ class RfbClient(private val port: Int) {
         const val KEY_TAB = 0xff09
         const val KEY_ENTER = 0xff0d
         const val KEY_ESCAPE = 0xff1b
+        const val KEY_CONTROL = 0xffe3
+        const val KEY_ALT = 0xffe9
+        const val KEY_LEFT = 0xff51
+        const val KEY_UP = 0xff52
+        const val KEY_RIGHT = 0xff53
+        const val KEY_DOWN = 0xff54
     }
 }
 
@@ -337,7 +354,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
                 kinds.forEach { k ->
                     Chip(k.label, kind == k) {
                         if (busy.isEmpty()) {
-                            if (running) { userland.stopDesktop(); running = false }
+                            if (running) { scope.launch { userland.stopDesktop() }; running = false }
                             kind = k; userland.setDesktopKind(k); installed = userland.desktopInstalled(k)
                         }
                     }
@@ -367,7 +384,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             }, enabled = busy.isEmpty()) { Text("Open the desktop") }
             if (running) {
                 Spacer(Modifier.height(Space.sm))
-                TextButton({ userland.stopDesktop(); running = false }) { Text("Stop the desktop") }
+                TextButton({ running = false; scope.launch { userland.stopDesktop() } }) { Text("Stop the desktop") }
             }
         }
         if (busy.isNotEmpty()) { Spacer(Modifier.height(Space.sm)); Text(busy, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
@@ -428,6 +445,7 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                                 var last = down.position
                                 var mode = 0 // 0 waits, 1 moves, 2 holds a button, 3 scrolls
                                 var two = false
+                                var three = false
                                 var twoMoved = false
                                 var acc = 0f
                                 val deadline = System.currentTimeMillis() + HOLD_MS
@@ -438,7 +456,7 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                                     if (fingers == 0) {
                                         when {
                                             mode == 2 -> client.release()
-                                            two -> if (!twoMoved) client.rightClick()
+                                            two -> if (!twoMoved) { if (three) client.middleClick() else client.rightClick() }
                                             mode == 0 -> {
                                                 client.click()
                                                 if (client.textCursor) { keyboard = true; showKeyboard++ } else keyboard = false
@@ -448,6 +466,7 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                                     }
                                     if (fingers >= 2 && mode != 2) {
                                         two = true; mode = 3
+                                        if (fingers >= 3) three = true
                                         val dy = e.changes.filter { it.pressed }.map { it.position.y - it.previousPosition.y }.average().toFloat()
                                         if (kotlin.math.abs(dy) > 1f) twoMoved = true
                                         acc += dy
@@ -511,6 +530,12 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                 TextButton({ keyboard = !keyboard }) { Text("Keyboard") }
                 TextButton({ client.tap(RfbClient.KEY_ESCAPE) }) { Text("Esc") }
                 TextButton({ client.tap(RfbClient.KEY_TAB) }) { Text("Tab") }
+                TextButton({ client.ctrl = !client.ctrl }) { Text("Ctrl", color = if (client.ctrl) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton({ client.alt = !client.alt }) { Text("Alt", color = if (client.alt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton({ client.tap(RfbClient.KEY_LEFT) }) { Text("←") }
+                TextButton({ client.tap(RfbClient.KEY_UP) }) { Text("↑") }
+                TextButton({ client.tap(RfbClient.KEY_DOWN) }) { Text("↓") }
+                TextButton({ client.tap(RfbClient.KEY_RIGHT) }) { Text("→") }
                 TextButton({ client.tap(RfbClient.KEY_ENTER) }) { Text("Enter") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClose) { Text("Close") }

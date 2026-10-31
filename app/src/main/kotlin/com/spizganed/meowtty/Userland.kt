@@ -767,7 +767,11 @@ class Userland(private val context: Context) {
         false
     }
 
-    fun stopDesktop() = killService("desktop")
+    /** Stops the desktop and waits until its port is closed: a new start must not find the old one. */
+    suspend fun stopDesktop() = withContext(Dispatchers.IO) {
+        killService("desktop")
+        for (i in 0 until 20) { if (!desktopRunning()) break; Thread.sleep(250) }
+    }
 
     private fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
