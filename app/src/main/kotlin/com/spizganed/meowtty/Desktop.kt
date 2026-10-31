@@ -16,6 +16,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -74,8 +79,24 @@ class RfbClient(private val port: Int) {
     private var out: OutputStream? = null
     private val writer = Executors.newSingleThreadExecutor()
     private var mask = 0
-    private var px = 0
-    private var py = 0
+    /** The pointer position in picture pixels. The app draws the pointer itself, so it moves with no delay. */
+    var px by mutableIntStateOf(0)
+        private set
+    var py by mutableIntStateOf(0)
+        private set
+    /** The pointer shape of the desktop, and the hot spot inside it. */
+    @Volatile var cursor: Bitmap? = null
+        private set
+    @Volatile var hotX = 0
+        private set
+    @Volatile var hotY = 0
+        private set
+    /** True when the pointer shape is a text cursor: a tap then opens the Android keyboard. */
+    @Volatile var textCursor = false
+        private set
+    private var updates = 0
+    private var bytes = 0L
+    private var statsAt = System.nanoTime()
     private var screenId = -1
     private var screenFlags = 0
     private var wantW = 0
@@ -119,8 +140,8 @@ class RfbClient(private val port: Int) {
         px = w / 2; py = h / 2
         // SetPixelFormat: 32 bpp, depth 24, little endian, true colour, red shift 16, green 8, blue 0.
         send(byteArrayOf(0, 0, 0, 0, 32, 24, 0, 1, 0, 255.toByte(), 0, 255.toByte(), 0, 255.toByte(), 16, 8, 0, 0, 0, 0))
-        // SetEncodings: CopyRect (1), Raw (0), DesktopSize (-223), ExtendedDesktopSize (-308).
-        send(byteArrayOf(2, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x21, 0xFF.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0xCC.toByte()))
+        // SetEncodings: CopyRect (1), Raw (0), DesktopSize (-223), ExtendedDesktopSize (-308), Cursor (-239).
+        send(byteArrayOf(2, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x21, 0xFF.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0xCC.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x11))
         request(false)
         status = ""
         while (true) {
@@ -130,6 +151,8 @@ class RfbClient(private val port: Int) {
                     var full = false
                     repeat(input.readUnsignedShort()) { if (rect(input)) full = true }
                     tick++
+                    updates++
+                    stats()
                     request(!full)
                 }
                 1 -> { // colour map: not used with true colour; skip it
@@ -150,6 +173,7 @@ class RfbClient(private val port: Int) {
         when (val enc = input.readInt()) {
             0 -> {
                 val bytes = ByteArray(w * h * 4).also { input.readFully(it) }
+                this.bytes += bytes.size
                 val px = IntArray(w * h) { i ->
                     val j = i * 4
                     0xFF shl 24 or ((bytes[j + 2].toInt() and 255) shl 16) or ((bytes[j + 1].toInt() and 255) shl 8) or (bytes[j].toInt() and 255)
@@ -162,6 +186,7 @@ class RfbClient(private val port: Int) {
                 bitmap?.getPixels(px, 0, w, sx, sy, w, h)
                 bitmap?.setPixels(px, 0, w, x, y, w, h)
             }
+            -239 -> cursorShape(input, x, y, w, h)
             -223 -> return resize(w, h)
             -308 -> { // x is the reason, y is the status (0 is good)
                 val count = input.readUnsignedByte(); input.skipBytes(3)
@@ -175,6 +200,35 @@ class RfbClient(private val port: Int) {
             else -> error("Unknown picture encoding $enc")
         }
         return false
+    }
+
+    /** Reads the pointer shape: the pixels, then one bit per pixel for the shape. Finds out if it is a text cursor. */
+    private fun cursorShape(input: DataInputStream, hx: Int, hy: Int, w: Int, h: Int) {
+        val bytes = ByteArray(w * h * 4).also { input.readFully(it) }
+        val rowBytes = (w + 7) / 8
+        val mask = ByteArray(rowBytes * h).also { input.readFully(it) }
+        if (w * h == 0) { cursor = null; textCursor = false; return }
+        var minX = w; var maxX = -1; var minY = h; var maxY = -1
+        val px = IntArray(w * h) { i ->
+            val x = i % w; val y = i / w
+            val on = (mask[y * rowBytes + x / 8].toInt() shr (7 - x % 8)) and 1 == 1
+            if (on) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y }
+            val j = i * 4
+            if (on) 0xFF shl 24 or ((bytes[j + 2].toInt() and 255) shl 16) or ((bytes[j + 1].toInt() and 255) shl 8) or (bytes[j].toInt() and 255) else 0
+        }
+        cursor = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        hotX = hx; hotY = hy
+        // A text cursor is a tall thin shape and its hot spot is in the middle. An arrow has its hot spot at a corner.
+        val bw = maxX - minX + 1; val bh = maxY - minY + 1
+        textCursor = bw > 0 && bh >= bw * 1.6 && kotlin.math.abs(hx - minX - bw / 2.0) <= bw * 0.35 && hy >= minY + bh * 0.25 && hy <= minY + bh * 0.75
+        if (BuildConfig.DEBUG) android.util.Log.d("Desktop", "cursor ${w}x$h box ${bw}x$bh hot $hx,$hy text=$textCursor")
+    }
+
+    private fun stats() {
+        val now = System.nanoTime()
+        if (now - statsAt < 2_000_000_000L) return
+        if (BuildConfig.DEBUG) android.util.Log.d("Desktop", "%.1f updates/s, %.1f MB/s".format(updates * 1e9 / (now - statsAt), bytes / 1048576.0 * 1e9 / (now - statsAt)))
+        updates = 0; bytes = 0; statsAt = now
     }
 
     private fun resize(w: Int, h: Int): Boolean {
@@ -256,21 +310,51 @@ class RfbClient(private val port: Int) {
     }
 }
 
-/** The Desktop page of Settings: opens the desktop of the Linux system full screen. */
+/** The Desktop page of Settings: installs the desktop, starts it and opens it full screen. */
 @Composable
 fun DesktopSettings(port: Int = DESKTOP_PORT) {
+    val userland = (LocalContext.current.applicationContext as App).userland
+    val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
+    var installed by remember { mutableStateOf(userland.desktopInstalled()) }
+    var running by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(open, busy) { running = withContext(Dispatchers.IO) { userland.desktopRunning() } }
     Column {
         Spacer(Modifier.height(Space.sm))
         Text(
-            "A desktop runs in the Linux system as Xvnc on 127.0.0.1:$port. This screen shows it. " +
-                "Drag to move the pointer, tap to click, tap twice to double click, hold and drag to move a window, " +
-                "drag with two fingers to scroll, tap with two fingers to right click. " +
-                "Start the desktop with the script in docs/DESKTOP.md.",
+            "A Linux desktop (XFCE) runs in the Linux system. Drag to move the pointer, tap to click, tap twice to double click, " +
+                "hold and drag to move a window, drag with two fingers to scroll, tap with two fingers to right click. " +
+                "A tap on a text field opens the Android keyboard. The screen turns with the phone.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         Spacer(Modifier.height(Space.md))
-        Button({ open = true }) { Text("Open the desktop") }
+        if (!installed) {
+            Text("The desktop is not installed. It adds about 500 MB to the Linux system.", color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(Space.sm))
+            Button({
+                error = null; busy = "Installing…"
+                scope.launch {
+                    error = userland.installDesktop { busy = it }
+                    installed = userland.desktopInstalled(); busy = ""
+                }
+            }, enabled = busy.isEmpty()) { Text("Install the desktop") }
+        } else {
+            Button({
+                error = null; busy = "Starting the desktop…"
+                scope.launch {
+                    if (userland.startDesktop()) open = true else error = "The desktop did not start."
+                    busy = ""
+                }
+            }, enabled = busy.isEmpty()) { Text("Open the desktop") }
+            if (running) {
+                Spacer(Modifier.height(Space.sm))
+                TextButton({ userland.stopDesktop(); running = false }) { Text("Stop the desktop") }
+            }
+        }
+        if (busy.isNotEmpty()) { Spacer(Modifier.height(Space.sm)); Text(busy, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
+        error?.let { Spacer(Modifier.height(Space.sm)); Text(it, color = MaterialTheme.colorScheme.error) }
     }
     if (open) DesktopScreen(port) { open = false }
 }
@@ -291,17 +375,33 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
     val client = remember { RfbClient(port).also { it.start() } }
     DisposableEffect(Unit) { onDispose { client.stop() } }
     var keyboard by remember { mutableStateOf(false) }
+    var showKeyboard by remember { mutableIntStateOf(0) }
+    // The screen turns with the phone while the desktop is open (the app is portrait only otherwise).
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        var c = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        val activity = c as? android.app.Activity
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    }
     val focus = remember { FocusRequester() }
     val ime = LocalSoftwareKeyboardController.current
-    LaunchedEffect(keyboard) { if (keyboard) { focus.requestFocus(); ime?.show() } else ime?.hide() }
+    LaunchedEffect(keyboard, showKeyboard) { if (keyboard) { focus.requestFocus(); ime?.show() } else ime?.hide() }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-                var sized by remember { mutableStateOf(false) }
-                // The desktop takes the size of this box once. The picture still fits the box if the sizes differ.
-                LaunchedEffect(box) { if (!sized && box.width > 0) { sized = true; client.requestSize(box.width, box.height) } }
-                fun scale() = minOf(box.width / client.width.coerceAtLeast(1).toFloat(), box.height / client.height.coerceAtLeast(1).toFloat())
+                var lastW by remember { mutableIntStateOf(0) }
+                // The desktop takes the size of this box. The Android keyboard changes the height only: ignore that.
+                LaunchedEffect(box) {
+                    if (box.width > 0 && (box.width != lastW || !keyboard)) { lastW = box.width; client.requestSize(box.width, box.height) }
+                }
+                // With the Android keyboard up the picture keeps its width and pans to the pointer; without it the picture fits the box.
+                fun scale(): Float {
+                    val byWidth = box.width / client.width.coerceAtLeast(1).toFloat()
+                    return if (keyboard) byWidth else minOf(byWidth, box.height / client.height.coerceAtLeast(1).toFloat())
+                }
                 Canvas(
                     Modifier.fillMaxSize()
                         .onSizeChanged { box = it }
@@ -322,7 +422,10 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                                         when {
                                             mode == 2 -> client.release()
                                             two -> if (!twoMoved) client.rightClick()
-                                            mode == 0 -> client.click()
+                                            mode == 0 -> {
+                                                client.click()
+                                                if (client.textCursor) { keyboard = true; showKeyboard++ } else keyboard = false
+                                            }
                                         }
                                         break
                                     }
@@ -353,11 +456,16 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                     val bmp = client.bitmap ?: return@Canvas
                     val s = scale()
                     drawIntoCanvas { c ->
-                        val dst = android.graphics.RectF(
-                            (size.width - bmp.width * s) / 2, (size.height - bmp.height * s) / 2,
-                            (size.width + bmp.width * s) / 2, (size.height + bmp.height * s) / 2,
-                        )
+                        val pictureH = bmp.height * s
+                        val top = if (pictureH <= size.height) (size.height - pictureH) / 2
+                        else (size.height / 2 - client.py * s).coerceIn(size.height - pictureH, 0f)
+                        val dst = android.graphics.RectF((size.width - bmp.width * s) / 2, top, (size.width + bmp.width * s) / 2, top + pictureH)
                         c.nativeCanvas.drawBitmap(bmp, null, dst, null)
+                        client.cursor?.let { cur ->
+                            val ox = dst.left + (client.px - client.hotX) * s
+                            val oy = dst.top + (client.py - client.hotY) * s
+                            c.nativeCanvas.drawBitmap(cur, null, android.graphics.RectF(ox, oy, ox + cur.width * s, oy + cur.height * s), null)
+                        }
                     }
                 }
                 if (client.status.isNotEmpty()) {

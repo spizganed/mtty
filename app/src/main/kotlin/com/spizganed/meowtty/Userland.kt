@@ -699,6 +699,52 @@ class Userland(private val context: Context) {
         runCatching { ProcessBuilder("/system/bin/pkill", "-9", "-f", "MEOWTTY_SVC='$id'").start().waitFor() }
     }
 
+    // The desktop module: Xvnc and XFCE in the Linux system, shown by Desktop.kt ---------------------------------
+
+    /** True when the programs of the desktop are installed in the Linux system in use. */
+    fun desktopInstalled(): Boolean = installed.value?.let { File(root(it), "usr/bin/xfwm4").exists() } ?: false
+
+    /** True when the desktop answers on its port. */
+    fun desktopRunning(): Boolean = runCatching {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_PORT), 250) }; true
+    }.getOrDefault(false)
+
+    /**
+     * Installs Xvnc, XFCE and a terminal with the package manager of the Linux system. [onLine] gets the output.
+     * Returns an error text, or null. Arch also gets a stand-in for bubblewrap: GTK starts bwrap to load icons, and bwrap does not run under proot.
+     */
+    suspend fun installDesktop(onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext "No Linux system is installed."
+        runCatching {
+            if (d == Distro.Arch) {
+                File(root(d), "usr/local/bin").mkdirs()
+                File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
+            }
+            val script = when (d) {
+                Distro.Arch -> "pacman -S --noconfirm --needed tigervnc xfce4 xfce4-terminal"
+                else -> "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -y install --no-install-recommends tigervnc-standalone-server xfce4 xfce4-terminal dbus-x11 xfonts-base adwaita-icon-theme"
+            }
+            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+            var last = ""
+            p.inputStream.bufferedReader().forEachLine { line -> line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; onLine(it.take(120)) } }
+            if (p.waitFor() != 0) last.ifBlank { "The install failed." } else null
+        }.getOrElse { it.message ?: it.toString() }
+    }
+
+    /** Starts the desktop and waits until its port answers. Returns false when it does not. */
+    suspend fun startDesktop(): Boolean = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext false
+        if (desktopRunning()) return@withContext true
+        File(root(d), "root/.local/bin").mkdirs()
+        File(root(d), "root/.local/bin/meowtty-desktop").apply { writeBytes(context.assets.open("desktop.sh").readBytes()); setExecutable(true, false) }
+        val p = serviceProcess(SvcEntry("desktop", "Desktop", "sh /root/.local/bin/meowtty-desktop", "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
+        Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
+        for (i in 0 until 60) { if (desktopRunning()) return@withContext true; Thread.sleep(500) }
+        false
+    }
+
+    fun stopDesktop() = killService("desktop")
+
     private fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     private companion object {
