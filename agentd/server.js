@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
+import { parseStyled, rowText } from './screen.js';
 import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const require = createRequire(import.meta.url);
@@ -113,6 +114,7 @@ How the user sees you
 
 Servers, services and scripts
 - The user can ask you to host something: a website, a game server (Minecraft), an API, a script that keeps running. Add it as an entry in ~/.config/meowtty/services.toml; the app shows it at once in Settings, "Servers, services and scripts". The user starts, stops and watches it there.
+- The command meowtty-screen reads the screen of a session (a shell where a dev server runs, another agent): "meowtty-screen <session>" prints it, "meowtty-screen last <session>" prints the output and exit code of the last command of a shell session, --json gives colors and styles too. "meowtty-screen list" names the sessions.
 - The command meowtty-svc (no arguments) prints its usage: list, status, start, stop, restart, logs. One entry: [service.<id>] with label, command, cwd, port, autostart, restart and env. Prepare the files first (install, download, config), then add the entry, then start it with meowtty-svc.
 - Ports below 1024 do not work. Pick a free port from 1024 up. With Tailscale on, the user's other devices reach the port at http://<name>:<port>; the name of this device is in "tailscale --socket=/root/.local/share/tailscale/tailscaled.sock status".
 - Java is available through apt (openjdk). For Minecraft, use Paper; ask the user to accept the Minecraft EULA before you write eula=true.
@@ -227,13 +229,28 @@ async function shells() {
 // When the agent ends, the window becomes a shell: the user can work in the userland by hand, and the terminal does not show [exited].
 const withShell = (harness, cmd) => (harness === 'shell' ? cmd : `${cmd}; exec "\${SHELL:-bash}"`);
 
+// The shell hooks of MeowTTY (agentd/shell): OSC 133 marks and the command log that `commands` reads.
+const SHELL_DIR = join(dirname(fileURLToPath(import.meta.url)), 'shell');
+
+/** The command that starts the shell with the MeowTTY hooks. A shell with no hooks (dash, sh) starts as it is. */
+function withIntegration(shell) {
+  const name = basename(shell);
+  if (name === 'bash') return `${shell} --rcfile '${SHELL_DIR}/bashrc'`;
+  if (name === 'zsh') return `ZDOTDIR='${SHELL_DIR}/zsh' ${shell}`;
+  if (name === 'fish') return `${shell} -C "source '${SHELL_DIR}/integration.fish'"`;
+  return shell;
+}
+
 // `shell` picks the program of the shell harness; it must be one of SHELLS.
 function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd } = {}) {
   const cmd = HARNESS[harness];
   if (harness === 'shell' && shell) {
     if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
-    return shell;
+    return withIntegration(shell);
   }
+  // The default shell gets the hooks; a shell command from harness.json stays as the user wrote it.
+  const defaultShell = process.env.SHELL || 'bash';
+  if (harness === 'shell' && cmd.endsWith(` ${defaultShell}`)) return cmd.slice(0, -defaultShell.length) + withIntegration(defaultShell);
   if (harness === 'opencode') return opencodeCommand(model, effort, resume);
   if (harness === 'codex') return codexCommand(model, effort, mode, resume);
   if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
@@ -2659,12 +2676,70 @@ function trashProject(name) {
   return to;
 }
 
-// The CLI of the Services screen: the same file for every install, and /usr/local/bin/meowtty-svc runs it.
+// The CLIs for shells and agents: the same files for every install, and /usr/local/bin runs them.
 function installSvcCli() {
-  try {
-    const script = join(dirname(fileURLToPath(import.meta.url)), 'meowtty-svc.mjs');
-    if (existsSync(script)) writeFileSync('/usr/local/bin/meowtty-svc', `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
-  } catch {}
+  for (const name of ['meowtty-svc', 'meowtty-screen']) {
+    try {
+      const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
+      if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
+    } catch {}
+  }
+}
+
+// ---- The screen as data (for agents, pt and the app) ----
+
+const MAX_OUTPUT = 64 * 1024;
+
+/**
+ * The visible screen of a session (its active pane) as rows of styled runs, with the cursor and the modes.
+ * history: also that many rows of tmux history above the screen.
+ */
+async function paneScreen(session, history = 0) {
+  const fmt = ['pane_width', 'pane_height', 'cursor_x', 'cursor_y', 'cursor_flag', 'alternate_on', 'pane_in_mode', 'history_size', 'pane_current_command', 'pane_title']
+    .map(f => `#{${f}}`).join('\t');
+  const info = (await tmux('display', '-p', '-t', session, fmt)).replace(/\n$/, '').split('\t');
+  const [cols, rows, cx, cy, cursor, alt, mode, hist] = info.slice(0, 8).map(Number);
+  const n = Math.max(0, Math.min(Number(history) || 0, 10000));
+  const text = await tmux('capture-pane', '-p', '-e', '-t', session, ...(n ? ['-S', `-${n}`] : []));
+  const parsed = parseStyled(text);
+  return {
+    session, cols, rows, history: Math.min(n, hist),
+    cursor: { x: cx, y: cy, visible: cursor === 1 },
+    alternate: alt === 1, copyMode: mode === 1, command: info[8], title: info[9],
+    lines: parsed.map(r => ({ text: rowText(r).trimEnd(), runs: r })),
+  };
+}
+
+/**
+ * The commands of a shell session from its command log (agentd/shell writes it), newest last. Each one has
+ * cmd, exit, time, seconds, and for the last `outputs` commands the output text (cut at 64 KB).
+ */
+async function paneCommands(session, count = 20, outputs = 1) {
+  let log = '';
+  try { log = readFileSync(`${statusFile(session, 'shell')}.cmds`, 'utf8'); } catch {}
+  const list = [];
+  for (const line of log.split('\n')) {
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if ('start' in e) list.push({ cmd: e.cmd, start: e.start, time: e.time });
+    else if ('end' in e && list.length && !('end' in list[list.length - 1])) Object.assign(list[list.length - 1], { end: e.end, exit: e.exit, seconds: e.time - list[list.length - 1].time });
+  }
+  const last = list.slice(-Math.max(1, Math.min(Number(count) || 20, 500)));
+  const hist = Number((await tmux('display', '-p', '-t', session, '#{history_size}').catch(() => '0')).trim());
+  const withOutput = Math.max(0, Math.min(Number(outputs) || 0, last.length));
+  for (const c of last.slice(last.length - withOutput)) {
+    // Absolute lines (history plus screen row) to tmux lines (0 = the top of the screen, negative = history).
+    const end = c.end ?? hist + 10000;
+    if (c.start < 0 || end <= c.start) { c.output = ''; continue; }
+    const from = c.start - hist;
+    const to = end - 1 - hist;
+    try {
+      const text = (await tmux('capture-pane', '-p', '-J', '-t', session, '-S', String(from), '-E', String(to))).replace(/\s+$/, '');
+      c.output = text.length > MAX_OUTPUT ? text.slice(-MAX_OUTPUT) : text;
+      if (text.length > MAX_OUTPUT) c.cut = true;
+    } catch { c.output = null; }
+  }
+  return last.map(({ start, end, ...rest }) => ({ ...rest, running: end === undefined }));
 }
 
 function serve(key, checkLimits) {
@@ -2763,6 +2838,14 @@ function serve(key, checkLimits) {
           lastSent.delete(s);
           reply({ t: 'taken-back', session: s, text: last });
         }
+      },
+      screen: async m => {
+        try { reply({ t: 'screen', ...(await paneScreen(m.session || session, m.history)) }); }
+        catch (e) { reply({ t: 'screen', session: m.session || session, error: e.message }); }
+      },
+      'shell-commands': async m => {
+        try { reply({ t: 'shell-commands', session: m.session || session, list: await paneCommands(m.session || session, m.count, m.outputs) }); }
+        catch (e) { reply({ t: 'shell-commands', session: m.session || session, error: e.message }); }
       },
       capture: async m => reply({
         t: 'capture',

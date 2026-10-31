@@ -21,6 +21,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `unqueue` | `id` | Takes a message out of the queue of the session. Replies `queue` |
 | `stop` | | Sends Esc. The queue goes in when the turn ends. A prompt that comes back to the Claude Code input box replies `taken-back` |
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
+| `screen` | `session`, `history` (optional, rows of history, 10000 max) | Replies `screen`: the active pane as data |
+| `shell-commands` | `session`, `count` (20), `outputs` (1) | Replies `shell-commands`: the commands that the shell hooks logged, with the output of the last `outputs` ones |
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
@@ -56,6 +58,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `created` | `session` |
 | `status` | `session`: one session, sent when it changes (1 s check) |
 | `capture` | `text` |
+| `screen` | `cols`, `rows`, `history`, `cursor` {`x`, `y`, `visible`}, `alternate`, `copyMode`, `command`, `title`, `lines`: [{`text`, `runs`: [{`text`, style}]}]. A style has only the values that are not default: `bold`, `dim`, `italic`, `underline` (`single`, `double`, `curly`, `dotted`, `dashed`), `blink`, `inverse`, `hidden`, `strike`, `overline`, `fg`, `bg`, `underlineColor` (a palette index or `#rrggbb`), `link`. `error` if the session is not there |
+| `shell-commands` | `list`: [{`cmd`, `exit`, `time`, `seconds`, `running`, `output`, `cut`}], newest last |
 | `uploaded` | `path`, relative to the session folder |
 | `detached` | `session` |
 | `killed` | `session` |
@@ -114,3 +118,9 @@ The status JSON gives the transcript path. A window from before agentd set this 
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: it has its own login and chats, and shares `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
 agentd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
 A window starts clean, as a new Termux session does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.
+
+## Shell hooks and the command log
+
+agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's own rc file runs first. The hooks send OSC 133 marks (tmux keeps them: copy mode can jump from prompt to prompt) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end. A command that clears the screen (`clear`) moves the lines, so its output can be wrong.
+
+`meowtty-screen` (in `/usr/local/bin`) uses `screen` and `shell-commands` from a shell or an agent: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
