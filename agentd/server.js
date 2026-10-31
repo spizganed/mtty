@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir, hostname } from 'node:os';
+import { homedir, hostname, totalmem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -108,6 +108,12 @@ How the user sees you
 - To show an image file, put Markdown on its own line: ![short description](path). The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
 - The user may be away from the phone. Say what you did, and say what you need from them.
 - If the user asks where you are or what you can do, answer from this text.
+
+Servers, services and scripts
+- The user can ask you to host something: a website, a game server (Minecraft), an API, a script that keeps running. Add it as an entry in ~/.config/meowtty/services.toml; the app shows it at once in Settings, "Servers, services and scripts". The user starts, stops and watches it there.
+- The command meowtty-svc (no arguments) prints its usage: list, status, start, stop, restart, logs. One entry: [service.<id>] with label, command, cwd, port, autostart, restart and env. Prepare the files first (install, download, config), then add the entry, then start it with meowtty-svc.
+- Ports below 1024 do not work. Pick a free port from 1024 up. With Tailscale on, the user's other devices reach the port at http://<name>:<port>; the name of this device is in "tailscale --socket=/root/.local/share/tailscale/tailscaled.sock status".
+- Java is available through apt (openjdk). For Minecraft, use Paper; ask the user to accept the Minecraft EULA before you write eula=true.
 
 Other agents
 - You can start other agents from the shell, for example "claude -p task", "pi -p task", "opencode run task" or "codex exec task", if that agent is installed and signed in. Use this to hand a part of the work to another model. Say in your reply what you started.
@@ -1406,11 +1412,16 @@ const LOCAL_MODELS = {
     url: 'https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf',
   },
 };
-const LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
+// Models the user added from Hugging Face. They live in local-models.json and join the list above.
+const CUSTOM_LOCAL = join(homedir(), '.config', 'meowtty', 'local-models.json');
+const BUILTIN_LOCAL = new Set(Object.keys(LOCAL_MODELS));
+const readCustomLocal = () => { try { return JSON.parse(readFileSync(CUSTOM_LOCAL, 'utf8')); } catch { return {}; } };
+Object.assign(LOCAL_MODELS, readCustomLocal());
+let LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
 
 // The script builds llama.cpp, installs pi and loads the model on the first start, then starts the server if it does not run.
 // Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server. The model `pi` installs only pi.
-const LOCAL_SCRIPT = `set -e
+const localScript = () => `set -e
 D="$HOME/.local/share/meowtty/lfm3"
 mkdir -p "$D"
 ONLYPI=0
@@ -1499,7 +1510,7 @@ function localCommand(model = 'lfm3') {
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
 function setupLocal() {
   mkdirSync(PI_DIR, { recursive: true });
-  writeFileSync(join(CONF, 'local-lfm.sh'), LOCAL_SCRIPT);
+  writeFileSync(join(CONF, 'local-lfm.sh'), localScript());
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
   const piHome = join(HOME, '.local', 'share', 'meowtty', 'pi');
   mkdirSync(piHome, { recursive: true });
@@ -1675,7 +1686,65 @@ const readyModels = () => LOCAL_ENTRIES.filter(([id]) => localReady(id));
 const localInstalls = new Map(); // model -> { line } of a running install
 
 // A `local` message: the model, with its name and size for the Settings row.
-const localMsg = (model, state, line) => ({ model, name: LOCAL_MODELS[model].name, size: LOCAL_MODELS[model].size, gpu: LOCAL_MODELS[model].gpu, state, line });
+const localMsg = (model, state, line) => ({ model, name: LOCAL_MODELS[model].name, size: LOCAL_MODELS[model].size, gpu: LOCAL_MODELS[model].gpu, state, line, custom: !BUILTIN_LOCAL.has(model) });
+
+// Hugging Face: search GGUF models, list the GGUF files of one repo, add one file as a local model.
+const HF = 'https://huggingface.co';
+const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
+async function hfSearch(q) {
+  const url = `${HF}/api/models?search=${encodeURIComponent(q)}&filter=gguf&sort=downloads&direction=-1&limit=25`;
+  const list = await (await fetch(url, { signal: AbortSignal.timeout(15000) })).json();
+  return list.map(m => ({ repo: m.id, downloads: m.downloads || 0, likes: m.likes || 0 }));
+}
+async function hfFiles(repo) {
+  const res = await fetch(`${HF}/api/models/${repo}/tree/main?recursive=true`, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(res.status === 404 ? 'No such model on Hugging Face.' : `Hugging Face answered ${res.status}.`);
+  // The vision projector (mmproj) is not a model of its own. A model split in parts (-00001-of-00003) is too big for a phone anyway.
+  return (await res.json())
+    .filter(e => e.type === 'file' && /\.gguf$/i.test(e.path) && !/mmproj/i.test(e.path) && !/-\d{5}-of-\d{5}/.test(e.path))
+    .map(e => ({ name: e.path, size: e.lfs?.size || e.size || 0 }))
+    .sort((a, b) => a.size - b.size);
+}
+// A link to a repo or to one file: https://huggingface.co/<owner>/<repo>[/resolve|blob/<rev>/<file>]. Also a bare "owner/repo".
+function hfParse(text) {
+  const t = text.trim().replace(/^hf\.co\//, `${HF}/`).replace(/\?.*$/, '');
+  const m = t.match(/^(?:https?:\/\/(?:www\.)?huggingface\.co\/)?([\w.-]+\/[\w.-]+)(?:\/(?:resolve|blob)\/[^/]+\/(.+\.gguf))?\/?$/i);
+  return m ? { repo: m[1], file: m[2] ? decodeURIComponent(m[2]) : null } : null;
+}
+function hfAdd(repo, file, size) {
+  const base = basename(file).replace(/\.gguf$/i, '');
+  const id = base.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'model';
+  if (!LOCAL_MODELS[id]) {
+    const used = new Set(Object.values(LOCAL_MODELS).map(m => m.port));
+    let port = 8090; while (used.has(port)) port++;
+    const entry = { name: base, port, gpu: false, size: size ? gb(size) : '?', file: basename(file), url: `${HF}/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`, repo };
+    const custom = readCustomLocal();
+    custom[id] = entry;
+    writeFileSync(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
+    LOCAL_MODELS[id] = entry;
+    LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
+    setupLocal();
+  }
+  installLocal(id);
+  return id;
+}
+// Removes the model file. A model from Hugging Face also leaves the list.
+function localRemove(id) {
+  const m = LOCAL_MODELS[id];
+  if (!m || localInstalls.has(id)) return false;
+  run('pkill', ['-f', '--', `--alias ${id} `]).catch(() => {});
+  rmSync(join(LOCAL_DIR, 'lfm3', m.file), { force: true });
+  rmSync(join(LOCAL_DIR, 'lfm3', m.file + '.part'), { force: true });
+  if (!BUILTIN_LOCAL.has(id)) {
+    const custom = readCustomLocal();
+    delete custom[id];
+    writeFileSync(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
+    delete LOCAL_MODELS[id];
+    LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
+    setupLocal();
+  }
+  return true;
+}
 const localStatus = model => (localInstalls.has(model)
   ? localMsg(model, 'installing', localInstalls.get(model).line)
   : localMsg(model, localReady(model) ? 'ready' : 'none'));
@@ -2611,6 +2680,29 @@ function serve(key, checkLimits) {
       'pi-install': () => { installPi(); reply(piStatus()); },
       'pi-key': m => { savePiKey(m.provider, m.key); tellPi(); },
       'local-install': m => { installLocal(m.model); reply({ t: 'local', ...localStatus(m.model) }); },
+      'local-remove': m => {
+        const custom = LOCAL_MODELS[m.model] && !BUILTIN_LOCAL.has(m.model);
+        if (!localRemove(m.model)) return;
+        for (const c of clients) c(custom ? { t: 'local-gone', model: m.model } : { t: 'local', ...localStatus(m.model) });
+      },
+      'hf-search': async m => {
+        // A pasted link goes straight to its files, or adds the one file it names.
+        const link = /huggingface\.co|hf\.co|^[\w.-]+\/[\w.-]+$/.test(m.q.trim()) ? hfParse(m.q) : null;
+        try {
+          if (link?.file) { const id = hfAdd(link.repo, link.file, 0); reply({ t: 'hf-added', model: id }); for (const c of clients) c({ t: 'local', ...localStatus(id) }); return; }
+          if (link) { reply({ t: 'hf-files', repo: link.repo, files: await hfFiles(link.repo), ram: totalmem() }); return; }
+          reply({ t: 'hf-results', q: m.q, models: await hfSearch(m.q) });
+        } catch (e) { reply({ t: 'hf-error', text: e.message || String(e) }); }
+      },
+      'hf-files': async m => {
+        try { reply({ t: 'hf-files', repo: m.repo, files: await hfFiles(m.repo), ram: totalmem() }); }
+        catch (e) { reply({ t: 'hf-error', text: e.message || String(e) }); }
+      },
+      'hf-add': m => {
+        const id = hfAdd(m.repo, m.file, m.size || 0);
+        reply({ t: 'hf-added', model: id });
+        for (const c of clients) c({ t: 'local', ...localStatus(id) });
+      },
       shells: async () => reply({ t: 'shells', list: await shells() }),
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),

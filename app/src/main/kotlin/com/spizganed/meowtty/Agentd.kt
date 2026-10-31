@@ -118,7 +118,13 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
-data class LocalAi(val name: String, val size: String, val gpu: Boolean, val state: String, val line: String = "")
+data class LocalAi(val name: String, val size: String, val gpu: Boolean, val state: String, val line: String = "", val custom: Boolean = false)
+
+/** A Hugging Face repo with GGUF files, from a search. */
+data class HfModel(val repo: String, val downloads: Long, val likes: Long)
+data class HfFile(val name: String, val size: Long)
+/** The GGUF files of one repo, smallest first. [ram] is the memory of the phone in bytes. */
+data class HfFiles(val repo: String, val files: List<HfFile>, val ram: Long)
 
 /** The pi harness for cloud providers: [installed], a running install ([installing], [line]) and the provider keys. */
 data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
@@ -269,6 +275,11 @@ class Agentd(private val url: String) {
 
     /** The Local AI models by id, in the order agentd sends them. */
     val local = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
+
+    /** The Hugging Face search: results, the files of one repo, and the last error. */
+    val hfResults = MutableStateFlow<List<HfModel>?>(null)
+    val hfFiles = MutableStateFlow<HfFiles?>(null)
+    val hfError = MutableStateFlow<String?>(null)
 
     /** The state of the pi harness; null until agentd answers. */
     val pi = MutableStateFlow<PiProviders?>(null)
@@ -465,10 +476,23 @@ class Agentd(private val url: String) {
             }
             "local" -> {
                 local.value += m.getString("model") to LocalAi(
-                    m.getString("name"), m.getString("size"), m.getBoolean("gpu"), m.getString("state"), m.optString("line"),
+                    m.getString("name"), m.getString("size"), m.getBoolean("gpu"), m.getString("state"), m.optString("line"), m.optBoolean("custom"),
                 )
                 if (m.getString("state") == "ready") send("models", "harness" to "local")
             }
+            "local-gone" -> { local.value -= m.getString("model"); send("models", "harness" to "local") }
+            "hf-results" -> {
+                val l = m.getJSONArray("models")
+                hfError.value = null
+                hfResults.value = (0 until l.length()).map { i -> l.getJSONObject(i).let { HfModel(it.getString("repo"), it.optLong("downloads"), it.optLong("likes")) } }
+            }
+            "hf-files" -> {
+                val l = m.getJSONArray("files")
+                hfError.value = null
+                hfFiles.value = HfFiles(m.getString("repo"), (0 until l.length()).map { i -> l.getJSONObject(i).let { HfFile(it.getString("name"), it.optLong("size")) } }, m.optLong("ram"))
+            }
+            "hf-added" -> { hfFiles.value = null; hfResults.value = null }
+            "hf-error" -> hfError.value = m.getString("text")
             "pi-providers" -> {
                 val l = m.getJSONArray("list")
                 pi.value = PiProviders(

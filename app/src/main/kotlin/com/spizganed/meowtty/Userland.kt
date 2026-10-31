@@ -514,18 +514,32 @@ class Userland(private val context: Context) {
     }
 
     /** What `tailscale status` says: the backend state ("NeedsLogin", "Running" ...), the address and the name; null when tailscaled does not answer. */
-    data class TsStatus(val state: String, val ip: String?, val name: String?)
+    data class TsStatus(val state: String, val ip: String?, val name: String?, val ssh: Boolean)
+
+    fun tailscaleRunning() = tailscaled?.isAlive == true
+
+    /** Switches Tailscale SSH on or off: `ssh root@<name>` from the tailnet opens a shell in the Linux system. Returns an error text, or null. */
+    suspend fun tailscaleSsh(on: Boolean): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext "The Linux system is not installed."
+        runCatching {
+            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli set --ssh=$on 2>&1"))).redirectErrorStream(true).start()
+            val text = p.inputStream.bufferedReader().readText().trim()
+            if (p.waitFor() != 0) text.ifEmpty { "tailscale set failed" } else null
+        }.getOrElse { it.message }
+    }
 
     suspend fun tailscaleStatus(): TsStatus? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         if (tailscaled?.isAlive != true) return@withContext null
         runCatching {
-            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null"))).redirectErrorStream(true).start()
+            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null; echo; echo '#prefs'; $tsCli debug prefs 2>/dev/null"))).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText()
             p.waitFor()
-            val j = org.json.JSONObject(text)
+            val (status, prefs) = text.split("#prefs").let { it[0] to it.getOrElse(1) { "" } }
+            val j = org.json.JSONObject(status)
             val self = j.optJSONObject("Self")
-            TsStatus(j.optString("BackendState"), self?.optJSONArray("TailscaleIPs")?.optString(0)?.ifEmpty { null }, self?.optString("DNSName")?.trimEnd('.'))
+            val ssh = runCatching { org.json.JSONObject(prefs).optBoolean("RunSSH") }.getOrDefault(false)
+            TsStatus(j.optString("BackendState"), self?.optJSONArray("TailscaleIPs")?.optString(0)?.ifEmpty { null }, self?.optString("DNSName")?.trimEnd('.'), ssh)
         }.getOrNull()
     }
 

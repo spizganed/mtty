@@ -201,7 +201,15 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(host, token) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 if (host == "termux") agentd.open(token) else app.userland.startAgentd()?.let { agentd.open(it) }
-                                if (prefs.getBoolean("ts", false)) app.userland.startTailscale()
+                                if (prefs.getBoolean("ts", false)) {
+                                    app.userland.startTailscale()
+                                    // SSH follows its own start choice. tailscaled needs a moment before it takes the setting.
+                                    val ssh = prefs.getBoolean("ts.ssh", false)
+                                    launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        for (i in 0 until 10) { if (app.userland.tailscaleStatus() != null) break; kotlinx.coroutines.delay(1500) }
+                                        app.userland.tailscaleSsh(ssh)
+                                    }
+                                }
                                 // Syncthing is a service now: the Services screen starts the entries that ask for it.
                                 app.services.ensureSyncthing()
                                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -279,6 +287,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         app.foreground = true
         Notify.clearAlerts(this)
+        Notify.hideBackgroundBubbles(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // The app left the screen (Home, another app), not a rotation: the open sessions float as bubbles.
+        if (!isChangingConfigurations && !isFinishing && Build.VERSION.SDK_INT >= 30 &&
+            getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(Notify.BUBBLES, false)
+        ) Notify.showBackgroundBubbles(this, agentd.sessions.value)
     }
 
     override fun onPause() {

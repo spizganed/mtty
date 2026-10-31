@@ -133,6 +133,37 @@ object Notify {
         context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), b.build())
     }
 
+    private const val BACKGROUND = "bg"
+
+    /**
+     * The app went to the background: each open agent session floats as a bubble, folded, with no entry in the shade.
+     * [hideBackgroundBubbles] removes them when the app is in front again.
+     */
+    @androidx.annotation.RequiresApi(30)
+    fun showBackgroundBubbles(context: Context, sessions: List<Session>) {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        sessions.filter { it.window != "shell" }.forEach { s ->
+            // A session that has its own bubble already (a new one, or an alert) keeps it.
+            if (nm.activeNotifications.any { it.id == s.name.hashCode() && it.tag == null }) return@forEach
+            val text = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; else -> "Idle" }
+            val b = Notification.Builder(context, OPENED)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(s.name)
+                .setContentText(text)
+                .setContentIntent(open(context, s.name))
+            runCatching {
+                bubble(context, b, s.name, text, s.window, suppress = true)
+                nm.notify(BACKGROUND, s.name.hashCode(), b.build())
+            }.onFailure { android.util.Log.e("Notify", "background bubble failed", it) }
+        }
+    }
+
+    fun hideBackgroundBubbles(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.tag == BACKGROUND }.forEach { nm.cancel(BACKGROUND, it.id) }
+    }
+
     /**
      * The user is back in the app: the alerts are old news. A bubble stays: it is the open conversation of a session,
      * and the user comes back to it from the floating button.
@@ -189,7 +220,7 @@ object Notify {
 
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
     @androidx.annotation.RequiresApi(30)
-    private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false) {
+    private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand) {
         // Each session is a person of its own: its name, and the mark of its harness as the face.
         val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(brandBitmap(brandOfHarness(harness ?: ""), 288))
         val person = android.app.Person.Builder().setKey(session).setName(session).setIcon(icon).build()
@@ -210,7 +241,7 @@ object Notify {
         // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.
         b.setBubbleMetadata(
             Notification.BubbleMetadata.Builder(intent, icon)
-                .setDesiredHeight(4000).setAutoExpandBubble(expand).setSuppressNotification(expand).build(),
+                .setDesiredHeight(4000).setAutoExpandBubble(expand).setSuppressNotification(suppress).build(),
         )
     }
 }

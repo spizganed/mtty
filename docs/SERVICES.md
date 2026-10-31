@@ -8,11 +8,11 @@ it lives in `~/.config/meowtty/services.toml`, and a public build carries no ent
 
 ## The screen
 
-Settings, Services. One row for each entry: the name, a dot (green running, grey stopped, red failed) and a switch.
+Settings, "Servers, services and scripts" (the screen title is "Servers and services"). One row for each entry: the name, a dot (green running, grey stopped, red failed) and a switch.
 A row with a port has an **Open** button that opens `http://127.0.0.1:<port>/`.
 The menu of a row has **Rename**, **Edit**, **Logs** and **Remove**.
 
-**Add** offers four presets: Syncthing, SSH server, Run a script, Custom. A preset fills the form; nothing starts
+**Add** offers five presets: Syncthing, Website (npx http-server on 8080), Minecraft server (Paper on 25565, needs paper.jar), Run a script, Custom. SSH now comes from Tailscale SSH (Settings, Tailscale). A preset fills the form; nothing starts
 before you save it.
 
 The form has: name, command, working folder, port, "Start with the app", "Start again when it stops" and the

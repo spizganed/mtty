@@ -102,7 +102,9 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
     }
 
     val open = file?.takeIf { viewing }
-    val up = listing?.parent
+    // The Projects tab stops at the projects folder: Up and Back do not leave it. The System tab goes up to /.
+    val atProjectsRoot = listing?.path?.trimEnd('/')?.let { !it.contains("/projects/") } == true
+    val up = listing?.parent?.takeUnless { !system && atProjectsRoot }
 
     // Import, export, delete and new file work on the files of the Linux system in the app's storage.
     val context = LocalContext.current

@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
@@ -364,7 +366,7 @@ fun SettingsScreen(
                     }
                     SettingsGroup("System") {
                         SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
-                        SettingsRow(Icons.Rounded.Dns, "Services", "Background services, from services.toml", onServices)
+                        SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
                         SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing between your machines (temporary)") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
@@ -453,7 +455,7 @@ fun SettingsScreen(
                     }
 
                 }
-                SettingsPage.Local -> LocalAiSettings(local, onLocalInstall, localStats, onPollLocalStats)
+                SettingsPage.Local -> LocalAiSettings(agentd, local, onLocalInstall, localStats, onPollLocalStats)
                 SettingsPage.Providers -> {
                     SectionTitle("OpenRouter")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
@@ -626,6 +628,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
 /** The optional Local AI models. Nothing is in the app: a button downloads the model and builds llama.cpp, once. */
 @Composable
 private fun LocalAiSettings(
+    agentd: Agentd,
     local: Map<String, LocalAi>,
     onInstall: (String) -> Unit,
     stats: Map<String, LocalStats>,
@@ -638,6 +641,18 @@ private fun LocalAiSettings(
         "A small model runs on this phone with pi. The first install builds llama.cpp: several minutes.",
         color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
     )
+    HuggingFaceSearch(agentd)
+    var removing by remember { mutableStateOf<String?>(null) }
+    removing?.let { id ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${local[id]?.name ?: id}?") },
+            text = { Text(if (local[id]?.custom == true) "The model file is deleted and the model leaves the list." else "The model file is deleted. You can install it again.") },
+            confirmButton = { TextButton({ agentd.send("local-remove", "model" to id); removing = null }) { Text("Remove") } },
+            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+        )
+    }
+    SectionTitle("Models")
     local.forEach { (id, m) ->
         Row(
             Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
@@ -668,12 +683,98 @@ private fun LocalAiSettings(
                 )
             }
             when (m.state) {
-                "ready" -> InstalledBadge()
+                "ready" -> IconButton({ removing = id }) { Icon(Icons.Rounded.Delete, "Remove ${m.name}", tint = muted) }
                 "installing" -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else -> TextButton({ onInstall(id) }) { Text(if (m.state == "failed") "Try again" else "Install") }
             }
         }
     }
+}
+
+/**
+ * Search Hugging Face for GGUF models, or paste a link. A result shows its files with their sizes; a tap on a file
+ * downloads it and adds it to the list below. A file bigger than half the memory of the phone is marked.
+ */
+@Composable
+private fun HuggingFaceSearch(agentd: Agentd) {
+    val cs = MaterialTheme.colorScheme
+    val results by agentd.hfResults.collectAsState()
+    val files by agentd.hfFiles.collectAsState()
+    val error by agentd.hfError.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    LaunchedEffect(results, files, error) { searching = false }
+    DisposableEffect(Unit) { onDispose { agentd.hfResults.value = null; agentd.hfFiles.value = null; agentd.hfError.value = null } }
+    SectionTitle("Add from Hugging Face")
+    OutlinedTextField(
+        query, { query = it }, Modifier.fillMaxWidth(),
+        placeholder = { Text("Search, or paste a link") }, singleLine = true,
+        trailingIcon = {
+            if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else IconButton({ if (query.isNotBlank()) { searching = true; agentd.hfFiles.value = null; agentd.send("hf-search", "q" to query.trim()) } }) {
+                Icon(Icons.Rounded.Search, "Search")
+            }
+        },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+            if (query.isNotBlank()) { searching = true; agentd.hfFiles.value = null; agentd.send("hf-search", "q" to query.trim()) }
+        }),
+    )
+    error?.let { Text(it, Modifier.padding(top = 8.dp), color = cs.error, fontSize = TextSize.small) }
+    val f = files
+    if (f != null) {
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(f.repo, Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TextButton({ agentd.hfFiles.value = null }) { Text("Back") }
+        }
+        if (f.files.isEmpty()) Text("This repo has no GGUF file.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
+        Text("A Q4 file is the usual pick: small and still good.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+        f.files.forEach { file ->
+            val big = f.ram > 0 && file.size > f.ram / 2
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(cs.surface)
+                    .clickable { agentd.send("hf-add", "repo" to f.repo, "file" to file.name, "size" to file.size) }.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text(file.name.substringAfterLast('/'), color = cs.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "%.1f GB".format(file.size / 1e9) + if (big) " · too big for this phone" else "",
+                        color = if (big) cs.error else cs.onSurfaceVariant, fontSize = TextSize.caption,
+                    )
+                }
+                Icon(Icons.Rounded.Download, "Download ${file.name}", tint = if (big) cs.onSurfaceVariant else cs.primary)
+            }
+        }
+    } else results?.let { list ->
+        if (list.isEmpty()) Text("No GGUF model found.", Modifier.padding(top = 8.dp), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+        Spacer(Modifier.height(8.dp))
+        list.forEach { r ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(cs.surface)
+                    .clickable { searching = true; agentd.send("hf-files", "repo" to r.repo) }.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val brand = brandOfModel(r.repo)
+                Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+                    if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurfaceVariant, 20.dp)
+                    else Icon(Icons.Rounded.Memory, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text(r.repo.substringAfter('/'), color = cs.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("${r.repo.substringBefore('/')} · ${compactCount(r.downloads)} downloads", color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1)
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+private fun compactCount(n: Long) = when {
+    n >= 1_000_000 -> "%.1fM".format(n / 1e6)
+    n >= 1_000 -> "${n / 1000}k"
+    else -> "$n"
 }
 
 /**
@@ -1258,6 +1359,21 @@ private fun SyncSettings() {
     }
 }
 
+/** A setting with a title, one line about it, and a switch. The whole row toggles. */
+@Composable
+private fun SwitchRow(title: String, summary: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { onChange(!on) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+        }
+        Switch(on, onChange)
+    }
+}
+
 /** Tailscale in the app's Linux system: install, switch on, sign in, and the address. Programs in the Linux system use it through a proxy. */
 @Composable
 private fun TailscaleSettings() {
@@ -1268,7 +1384,10 @@ private fun TailscaleSettings() {
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var installedNow by remember { mutableStateOf(userland.tailscaleInstalled()) }
-    var wanted by remember { mutableStateOf(prefs.getBoolean("ts", false)) }
+    var wanted by remember { mutableStateOf(userland.tailscaleRunning()) }
+    var autoStart by remember { mutableStateOf(prefs.getBoolean("ts", false)) }
+    var sshAuto by remember { mutableStateOf(prefs.getBoolean("ts.ssh", false)) }
+    var sshBusy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<Userland.TsStatus?>(null) }
     var busy by remember { mutableStateOf(false) }
     var line by remember { mutableStateOf<String?>(null) }
@@ -1319,9 +1438,12 @@ private fun TailscaleSettings() {
             }
             Switch(wanted, { on ->
                 wanted = on
-                prefs.edit().putBoolean("ts", on).apply()
                 scope.launch(Dispatchers.IO) { if (on) userland.startTailscale() else userland.stopTailscale() }
             })
+        }
+        SwitchRow("Start with the app", "Tailscale starts each time MeowTTY starts.", autoStart) { on ->
+            autoStart = on
+            prefs.edit().putBoolean("ts", on).apply()
         }
         if (wanted && status?.state == "NeedsLogin") {
             Spacer(Modifier.height(8.dp))
@@ -1345,6 +1467,34 @@ private fun TailscaleSettings() {
             st.ip?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
             Spacer(Modifier.height(8.dp))
             Text("Syncthing uses this connection after you switch Syncthing off and on.", color = muted, fontSize = TextSize.caption)
+
+            SectionTitle("SSH")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Tailscale SSH", color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (st.ssh) "On" else "Off", color = muted, fontSize = TextSize.caption)
+                }
+                if (sshBusy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = 8.dp), strokeWidth = 2.dp)
+                Switch(st.ssh, { on ->
+                    sshBusy = true
+                    scope.launch {
+                        userland.tailscaleSsh(on)?.let { failed = true; line = it }
+                        status = userland.tailscaleStatus()
+                        sshBusy = false
+                    }
+                }, enabled = !sshBusy)
+            }
+            SwitchRow("Turn on at start", "SSH is on each time Tailscale starts with the app.", sshAuto) { on ->
+                sshAuto = on
+                prefs.edit().putBoolean("ts.ssh", on).apply()
+            }
+            val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
+            Text(
+                "From any device of your tailnet: ssh root@$host. It opens a shell in this Linux system. No keys, no port 22. " +
+                    "Your tailnet policy can ask for a browser check at the first connection.",
+                Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.caption,
+            )
+            CopyText("Copy the command", "ssh root@$host")
         }
     }
     line?.let {

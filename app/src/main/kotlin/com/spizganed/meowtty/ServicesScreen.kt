@@ -78,9 +78,11 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     }
     logOf?.let { s -> ServiceLogs(services, s, onBack = { logOf = null }); return }
 
-    ScreenFrame("Services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }) {
+    ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }) {
         Text(
-            "Services run in the Linux system while the app is open. Agents can change the list in ~/.config/meowtty/services.toml.",
+            "Websites, game servers and scripts that run on this phone. Ask your agent, for example \"host my site on localhost\" " +
+                "or \"set up a Minecraft server\": it adds the entry here. Then you start, stop and watch it here. " +
+                "With Tailscale on, your other devices reach a port at http://${BuildConfig.TS_HOSTNAME}:<port>.",
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = muted, fontSize = TextSize.small,
         )
         if (list.isEmpty()) {
@@ -190,7 +192,7 @@ private fun ServiceRow(
     }
 }
 
-/** The four presets. A preset fills the form; nothing starts until the user saves it. */
+/** The presets. A preset fills the form; nothing starts until the user saves it. */
 @Composable
 private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
     val sync = SvcEntry(
@@ -203,25 +205,20 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
         restart = true,
         env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1"),
     )
-    val ssh = SvcEntry(
-        id = "ssh",
-        label = "SSH server",
-        command = "sshd -D -e -p 2222",
-        cwd = "/root",
-        port = null,
-        autostart = false,
-        restart = true,
-        env = emptyMap(),
-    )
+    // A folder as a website. npx fetches the small http-server package at the first start.
+    val site = SvcEntry("website", "My website", "npx --yes http-server -p 8080 -c-1 .", "/root/projects", 8080, false, true, emptyMap())
+    // Paper, a fast Minecraft server. The folder needs paper.jar and an accepted eula.txt: an agent can set both up.
+    val minecraft = SvcEntry("minecraft", "Minecraft server", "java -Xms512M -Xmx2G -jar paper.jar --nogui", "/root/servers/minecraft", 25565, false, true, emptyMap())
     val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
     val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Add a service") },
+        title = { Text("Add") },
         text = {
             Column {
                 Preset("Syncthing", "Sync folders between your machines") { onPick(sync) }
-                Preset("SSH server", "Open a shell from a computer (needs sshd)") { onPick(ssh) }
+                Preset("Website", "Serve a folder on localhost") { onPick(site) }
+                Preset("Minecraft server", "Paper on port 25565. Needs paper.jar in the folder") { onPick(minecraft) }
                 Preset("Run a script", "A command that keeps running") { onPick(script) }
                 Preset("Custom", "Fill in every field yourself") { onPick(custom) }
             }
