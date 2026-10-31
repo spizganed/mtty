@@ -343,8 +343,11 @@ fun SettingsScreen(
     val claudeAccounts by agentd.claudeAccounts.collectAsState()
     val agents by agentd.agents.collectAsState()
     LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents"); agentd.send("claude-accounts") }
+    // The list keeps its place while a sub-page shows. Each sub-page starts at its top.
+    val listScroll = rememberScrollState()
+    val pageScroll = remember(page) { androidx.compose.foundation.ScrollState(0) }
     ScreenFrame(page?.title ?: "Settings", { if (page != null) page = null else onBack() }) {
-        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
+        Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (page == null) listScroll else pageScroll).padding(bottom = Space.xxl)) {
             when (page) {
                 null -> {
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
@@ -1132,10 +1135,11 @@ internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, 
 
 /** A vertical scroll that fades its edges. */
 @Composable
-internal fun Modifier.scrollFaded(): Modifier {
-    val state = rememberScrollState()
-    return fadeEdges(state, false).verticalScroll(state)
-}
+internal fun Modifier.scrollFaded(): Modifier = scrollFaded(rememberScrollState())
+
+/** A vertical scroll with faded edges on a state of the caller. */
+@Composable
+internal fun Modifier.scrollFaded(state: androidx.compose.foundation.ScrollState): Modifier = fadeEdges(state, false).verticalScroll(state)
 
 /** A horizontal scroll that fades its edges. */
 @Composable

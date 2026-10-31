@@ -126,6 +126,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
@@ -453,6 +454,8 @@ private fun Main(
     // The menu button opens the drawer. No edge drag: it fights the terminal swipe.
     ModalNavigationDrawer(
         drawerState = drawer,
+        // Settings and New session cover this screen: TalkBack must not read the chat under them.
+        modifier = if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier,
         gesturesEnabled = drawer.isOpen,
         drawerContent = {
             SessionDrawer(sessions, wanted, onPick = {

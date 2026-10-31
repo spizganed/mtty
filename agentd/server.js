@@ -167,8 +167,14 @@ function ocUsage(send, st, session, mdl, foot, info) {
 
 async function opencodeRead(send, session, cwd) {
   const key = `${session}.opencode`;
-  let st = ocState.get(key);
-  if (!st) { st = { inProgress: false, last: 0, sessionId: null }; ocState.set(key, st); }
+  // A new window with the name of a closed one has its own chat: its start time is part of the state key.
+  const stKey = `${key}.${createdAt.get(session) || 0}`;
+  let st = ocState.get(stKey);
+  if (!st) {
+    for (const k of ocState.keys()) if (k.startsWith(`${key}.`)) ocState.delete(k);
+    st = { inProgress: false, last: 0, sessionId: null, chat: new WeakMap() };
+    ocState.set(stKey, st);
+  }
   if (st.inProgress) return;
   if (Date.now() - st.last < 2000) return;
   st.inProgress = true;
@@ -187,11 +193,17 @@ async function opencodeRead(send, session, cwd) {
         st.sessionId = (out || '').match(/\bses_[A-Za-z0-9]+/)?.[0] || null;
       }
     }
-    if (!st.sessionId) { send({ t: 'chat', reset: true, items: [], available: true }); ocUsage(send, st, session, null, ocFooterModel(await screen(session), ocModelNames)); return; }
+    // The export runs every 2 s: send the chat to this link only when it changed.
+    const sendChat = items => {
+      const sig = JSON.stringify(items);
+      if (st.chat.get(send) === sig) return;
+      st.chat.set(send, sig);
+      send({ t: 'chat', reset: true, items, available: true });
+    };
+    if (!st.sessionId) { sendChat([]); ocUsage(send, st, session, null, ocFooterModel(await screen(session), ocModelNames)); return; }
     const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
     const data = JSON.parse(out);
-    const items = opencodeItems(data);
-    send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
+    sendChat(opencodeItems(data).slice(-MAX_HISTORY));
     ocUsage(send, st, session, data.info?.model, undefined, data.info);
   } catch (e) {
     if (st.error !== e.message) { st.error = e.message; try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} opencode chat read failed for ${session}: ${e.message}\n`); } catch {} }
@@ -2144,7 +2156,7 @@ function reader(send, images) {
       // A new OpenCode window shows no usage or model of the window before it.
       if (key !== `${session}.${harness}.${born}`) {
         key = `${session}.${harness}.${born}`;
-        ocState.get(`${session}.opencode`)?.sent?.delete(send);
+        for (const [k, st] of ocState) if (k.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
         send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
       }
       opencodeRead(send, session, cwd);

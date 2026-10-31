@@ -239,3 +239,22 @@ test('durationMs: hours, minutes and seconds, and nothing else', () => {
   assert.equal(durationMs('esc to interrupt'), null);
   assert.equal(durationMs('↓ 5.9k tokens'), null);
 });
+
+test('codexItems: an attached image is an image item, not tag text', () => {
+  const line = JSON.stringify({ timestamp: '2026-10-31T12:52:26.017Z', type: 'response_item', payload: { type: 'message', id: 'm1', role: 'user', content: [
+    { type: 'input_text', text: '<image name=[Image #1] path="/root/projects/cat.png">' },
+    { type: 'input_image', image_url: 'data:image/png;base64,AAAA' },
+    { type: 'input_text', text: '</image>' },
+    { type: 'input_text', text: '[Image #1] What animal is this?' },
+  ] } });
+  const items = codexItems(line);
+  assert.deepEqual(items.map(i => [i.kind, i.src || i.text]), [['image', '/root/projects/cat.png'], ['user', '[Image #1] What animal is this?']]);
+});
+
+test('opencodeItems: an attached image is an image item', () => {
+  const data = { messages: [{ id: 'msg_1', type: 'user', time: { created: 1 }, text: '[Image 1] What animal?', files: [
+    { mime: 'image/png', source: { type: 'uri', uri: 'file:///root/projects/cat.png' }, name: 'cat.png' },
+    { mime: 'text/plain', source: { type: 'uri', uri: 'file:///root/projects/a.txt' }, name: 'a.txt' },
+  ] }] };
+  assert.deepEqual(opencodeItems(data).map(i => [i.kind, i.src || i.text]), [['image', '/root/projects/cat.png'], ['user', '[Image 1] What animal?']]);
+});

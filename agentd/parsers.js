@@ -276,6 +276,11 @@ export function opencodeItems(data) {
   const items = [];
   for (const m of data.messages || []) {
     if (m.type === 'user') {
+      // An attached image: the app loads the file from its path.
+      (m.files || []).forEach((f, i) => {
+        const path = f.source?.uri?.startsWith('file://') ? decodeURIComponent(f.source.uri.slice(7)) : null;
+        if (path && /^image\//.test(f.mime || '')) items.push({ id: `${m.id}.img${i}`, kind: 'image', src: path, ts: m.time?.created });
+      });
       if (m.text) items.push({ id: m.id, kind: 'user', text: String(m.text).replace(/^"|"$/g, ''), ts: m.time?.created });
     } else if (m.type === 'assistant') {
       for (const c of m.content || []) {
@@ -321,9 +326,20 @@ export function codexItems(line) {
   if (e.type !== 'response_item') return [];
   const id = p.id || p.call_id || `${e.type}.${ts}`;
   if (p.type === 'message') {
-    const text = (p.content || []).map(c => c.text || '').join('\n').trim();
+    // An attached image comes as <image name=[Image #1] path="/x.png"> and </image> around the image block: show the file.
+    const pics = [];
+    const parts = (p.content || []).map(c => c.text || '').filter(t => {
+      const m = p.role === 'user' && t.match(/^<image\b[^>]*\bpath="([^"]+)"[^>]*>$/);
+      if (m) pics.push(m[1]);
+      return !m && !(p.role === 'user' && t === '</image>');
+    });
+    const text = parts.join('\n').trim();
+    if (p.role === 'user') {
+      if (CODEX_HIDDEN.test(text)) return [];
+      const images = pics.map((src, i) => ({ id: `${id}.img${i}`, kind: 'image', src, ts }));
+      return text ? [...images, { id, kind: 'user', text, ts }] : images;
+    }
     if (!text) return [];
-    if (p.role === 'user') return CODEX_HIDDEN.test(text) ? [] : [{ id, kind: 'user', text, ts }];
     if (p.role === 'assistant') return [{ id, kind: 'text', text, ts }];
     return [];
   }

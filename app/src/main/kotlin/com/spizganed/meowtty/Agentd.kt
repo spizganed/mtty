@@ -314,6 +314,9 @@ class Agentd(private val url: String) {
     private var token = ""
     private var closed = true
 
+    /** True after [open] and until [close]: the app wants this link up. */
+    val linkWanted get() = !closed
+
     /** Connects, unless the link is open already with this token. */
     fun open(token: String) {
         if (!closed && this.token == token) return

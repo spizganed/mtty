@@ -62,7 +62,8 @@ class App : Application() {
                     kotlinx.coroutines.delay(10_000)
                     val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
                     val host = prefs.getString("host", null) ?: if (prefs.contains("token")) "termux" else null
-                    if (host == "termux" || userland.installed.value == null || userland.running.value) continue
+                    // A closed link (Exit in the notification, a switch of host) stays closed.
+                    if (!agentd.linkWanted || host == "termux" || userland.installed.value == null || userland.running.value) continue
                     userland.startAgentd()?.let { agentd.open(it) }
                 }
             }
