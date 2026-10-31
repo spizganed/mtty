@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window grounds of the themes. Theme.kt holds the same values for the screens. -->
+<resources>
+  <color name="ground_oled">#000000</color>
+  <color name="ground_dark">#17191A</color>
+  <color name="ground_light">#F6F4F1</color>
+  <!-- The System theme: Light by day, OLED at night (values-night). -->
+  <color name="ground_system">#F6F4F1</color>
+</resources>

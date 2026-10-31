@@ -14,8 +14,8 @@ class SyntaxColors(val keyword: Color, val string: Color, val number: Color, val
 @Composable
 fun syntaxColors() = SyntaxColors(
     keyword = MaterialTheme.colorScheme.primary,
-    string = Color(0xFF9DB88F),
-    number = Color(0xFFD9A66B),
+    string = LocalAppColors.current.codeString,
+    number = LocalAppColors.current.codeNumber,
     comment = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 

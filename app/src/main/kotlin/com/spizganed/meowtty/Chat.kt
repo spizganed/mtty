@@ -137,8 +137,6 @@ private fun levelColor(percent: Float) = when {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-private val DiffAdd = Color(0xFF1E3A26)
-private val DiffRemove = Color(0xFF45201F)
 
 /** The link that loads images for the chat. */
 private val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
@@ -619,8 +617,8 @@ private fun ToolInput(tool: ChatItem.Tool) {
 private fun Diff(old: String, new: String) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).heightIn(max = 360.dp).verticalScroll(rememberScrollState())
         .horizontalScroll(rememberScrollState())) {
-        if (old.isNotEmpty()) old.lines().forEach { DiffLine("- $it", DiffRemove) }
-        new.lines().forEach { DiffLine("+ $it", DiffAdd) }
+        if (old.isNotEmpty()) old.lines().forEach { DiffLine("- $it", LocalAppColors.current.diffRemove) }
+        new.lines().forEach { DiffLine("+ $it", LocalAppColors.current.diffAdd) }
     }
 }
 

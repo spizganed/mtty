@@ -79,12 +79,13 @@ internal fun ColumnScope.SessionPane(
             AndroidView(
                 { term.view },
                 update = { it.visibility = if (terminal) View.VISIBLE else View.INVISIBLE },
-                modifier = if (terminal) Modifier.fillMaxSize().padding(horizontal = 4.dp)
+                // The terminal keeps a dark ground in every theme: its default text is white.
+                modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = 4.dp)
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                     .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = 4.dp),
             )
             androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ChatView(
                         agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value,
                         current?.ready == true, agentd.working.collectAsState().value,

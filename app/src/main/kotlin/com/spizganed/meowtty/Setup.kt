@@ -108,7 +108,7 @@ fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit, onTermux: () ->
 /** A setup page: black, in the safe area, the content scrolls, the main action is at the bottom. */
 @Composable
 private fun SetupFrame(action: String?, enabled: Boolean = true, onAction: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Column(Modifier.weight(1f).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp)) {
             content()
         }

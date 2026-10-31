@@ -1,0 +1,184 @@
+package com.spizganed.meowtty
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+
+/** The look the user picks. System follows the phone: OLED in dark mode, Light in light mode. */
+enum class ThemeMode(val label: String) { System("System"), Oled("OLED"), Dark("Dark"), Light("Light") }
+
+/** The cat orange (art/trace.py PALETTE): the default accent. */
+const val DEFAULT_ACCENT = 0xFFC88814.toInt()
+
+/** The theme choice of the user, kept in the app preferences. Both activities read the same state. */
+object AppTheme {
+    var mode by mutableStateOf(ThemeMode.System)
+        private set
+    var accent by mutableStateOf(DEFAULT_ACCENT)
+        private set
+    private var prefs: SharedPreferences? = null
+
+    fun load(context: Context) {
+        if (prefs != null) return
+        val p = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
+        prefs = p
+        mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: ThemeMode.System
+        accent = p.getInt(ACCENT, DEFAULT_ACCENT)
+    }
+
+    fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
+    fun pickAccent(argb: Int) { accent = argb or 0xFF000000.toInt(); prefs?.edit()?.putInt(ACCENT, accent)?.apply() }
+
+    private const val MODE = "theme.mode"
+    private const val ACCENT = "theme.accent"
+}
+
+/** The colours that the Material scheme has no name for. */
+class AppColors(
+    val ok: Color,
+    val warn: Color,
+    /** The terminal keeps a dark ground in every theme: its default text is white, and the agents use a dark theme. */
+    val terminal: Color,
+    val diffAdd: Color,
+    val diffRemove: Color,
+    val codeString: Color,
+    val codeNumber: Color,
+)
+
+val LocalAppColors = staticCompositionLocalOf { appColors(Style.Oled) }
+
+/** The state colours: a running service, a warning. */
+internal object StateColor {
+    val ok @Composable get() = LocalAppColors.current.ok
+    val warn @Composable get() = LocalAppColors.current.warn
+}
+
+internal enum class Style { Oled, Dark, Light }
+
+private fun appColors(style: Style) = when (style) {
+    Style.Light -> AppColors(
+        ok = Color(0xFF2E7D32), warn = Color(0xFFB26A00), terminal = Color.Black,
+        diffAdd = Color(0xFFD7F0DC), diffRemove = Color(0xFFF8D7D5),
+        codeString = Color(0xFF4E7A3E), codeNumber = Color(0xFFA0581C),
+    )
+    else -> AppColors(
+        ok = Color(0xFF4CAF50), warn = Color(0xFFFFB300),
+        terminal = if (style == Style.Dark) DARK_BACKGROUND else Color.Black,
+        diffAdd = Color(0xFF1E3A26), diffRemove = Color(0xFF45201F),
+        codeString = Color(0xFF9DB88F), codeNumber = Color(0xFFD9A66B),
+    )
+}
+
+private val DARK_BACKGROUND = Color(0xFF17191A)
+
+private fun contrast(a: Color, b: Color): Float {
+    val (hi, lo) = a.luminance().let { la -> b.luminance().let { lb -> if (la > lb) la to lb else lb to la } }
+    return (hi + 0.05f) / (lo + 0.05f)
+}
+
+/** The accent, moved toward white or black until it reads on [ground] (contrast 3:1, the level for large text and icons). */
+private fun readable(accent: Color, ground: Color): Color {
+    val toward = if (ground.luminance() < 0.5f) Color.White else Color.Black
+    var t = 0f
+    var c = accent
+    while (contrast(c, ground) < 3f && t < 1f) { t += 0.05f; c = lerp(accent, toward, t) }
+    return c
+}
+
+/** Black or white, the one that reads better on [c]. */
+private fun onColor(c: Color) = if (contrast(c, Color.Black) >= contrast(c, Color.White)) Color.Black else Color.White
+
+internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
+    val accent = Color(accentArgb)
+    return when (style) {
+        Style.Light -> {
+            val bg = Color(0xFFF6F4F1)
+            val primary = readable(accent, bg)
+            lightColorScheme(
+                background = bg, onBackground = Color(0xFF1C1B1A),
+                surface = Color(0xFFFFFFFF), surfaceVariant = Color(0xFFE9E6E1), surfaceContainerLow = Color(0xFFFFFFFF),
+                surfaceContainer = Color(0xFFF0EDE9), surfaceContainerHigh = Color(0xFFFFFFFF),
+                primary = primary, onPrimary = onColor(primary),
+                onSurface = Color(0xFF1C1B1A), onSurfaceVariant = Color(0xFF5E5F61),
+                outline = Color(0xFF8A8C8E), outlineVariant = Color(0xFFD3D0CB),
+                error = Color(0xFFC62828), onError = Color.White,
+            )
+        }
+        else -> {
+            val oled = style == Style.Oled
+            val bg = if (oled) Color.Black else DARK_BACKGROUND
+            val primary = readable(accent, bg)
+            darkColorScheme(
+                background = bg, onBackground = Color(0xFFE8E4DE),
+                surface = if (oled) Color(0xFF111312) else Color(0xFF222526),
+                surfaceVariant = if (oled) Color(0xFF232627) else Color(0xFF2F3334),
+                surfaceContainerLow = if (oled) Color(0xFF111312) else Color(0xFF222526),
+                surfaceContainer = if (oled) Color(0xFF1A1C1D) else Color(0xFF282B2C),
+                surfaceContainerHigh = if (oled) Color(0xFF232627) else Color(0xFF2F3334),
+                primary = primary, onPrimary = onColor(primary),
+                onSurface = Color(0xFFE8E4DE), onSurfaceVariant = Color(0xFF9A9C9E),
+                outline = Color(0xFF585C5F), outlineVariant = Color(0xFF34383A),
+                error = Color(0xFFFF6B6B), onError = Color.Black,
+            )
+        }
+    }
+}
+
+/** The app theme: the picked scheme, the extra colours, the system bars, the window ground and the next splash. */
+@Composable
+fun MeowTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    remember { AppTheme.load(context) }
+    val systemDark = isSystemInDarkTheme()
+    val style = when (AppTheme.mode) {
+        ThemeMode.System -> if (systemDark) Style.Oled else Style.Light
+        ThemeMode.Oled -> Style.Oled
+        ThemeMode.Dark -> Style.Dark
+        ThemeMode.Light -> Style.Light
+    }
+    val scheme = remember(style, AppTheme.accent) { schemeFor(style, AppTheme.accent) }
+    val activity = context as? ComponentActivity
+    LaunchedEffect(style, activity) {
+        activity ?: return@LaunchedEffect
+        val clear = android.graphics.Color.TRANSPARENT
+        activity.enableEdgeToEdge(
+            if (style == Style.Light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear),
+            if (style == Style.Light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear),
+        )
+        activity.window.setBackgroundDrawable(ColorDrawable(scheme.background.toArgb()))
+        // The splash comes before any code runs: Android keeps the theme for the next start.
+        if (Build.VERSION.SDK_INT >= 33) activity.splashScreen.setSplashScreenTheme(
+            when (AppTheme.mode) {
+                ThemeMode.System -> R.style.Theme_MeowTTY_System
+                ThemeMode.Oled -> R.style.Theme_MeowTTY
+                ThemeMode.Dark -> R.style.Theme_MeowTTY_Dark
+                ThemeMode.Light -> R.style.Theme_MeowTTY_Light
+            },
+        )
+    }
+    CompositionLocalProvider(LocalAppColors provides remember(style) { appColors(style) }) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}

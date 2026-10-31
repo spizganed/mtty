@@ -83,6 +83,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -125,7 +126,7 @@ private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable ()
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
 internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         ScreenBar(title, onBack, action)
         content()
     }
@@ -244,7 +245,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"),
+    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"),
 }
 
 /** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
@@ -328,6 +329,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
                     val have = agents.filter { it.installed }.map { it.name }
+                    SettingsRow(Icons.Rounded.Palette, "Appearance", "${AppTheme.mode.label} theme, accent colour") { page = SettingsPage.Appearance }
                     SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
                     SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
                     SettingsRow(Icons.Rounded.Person, "Claude Code accounts", if (claudeAccounts.size > 1) claudeAccounts.joinToString(" · ") { it.name } else "Use more than one Claude subscription") { page = SettingsPage.Claude }
@@ -345,6 +347,7 @@ fun SettingsScreen(
                     SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                     SettingsRow(Icons.Rounded.Info, "About", "Version, build, links and credits", onAbout)
                 }
+                SettingsPage.Appearance -> AppearancePanel()
                 SettingsPage.Agents -> AgentsPanel(agentd, agents)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)

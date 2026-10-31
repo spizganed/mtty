@@ -146,26 +146,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** OLED black, the cat's greys, and its orange as the one accent (art/trace.py PALETTE). */
-internal val Colors = darkColorScheme(
-    background = Color.Black,
-    surface = Color(0xFF111312),
-    surfaceVariant = Color(0xFF232627),
-    surfaceContainerLow = Color(0xFF111312),
-    primary = Color(0xFFC88814),
-    onPrimary = Color.Black,
-    onSurface = Color(0xFFE8E4DE),
-    onSurfaceVariant = Color(0xFF9A9C9E),
-    outline = Color(0xFF585C5F),
-    error = Color(0xFFFF6B6B),
-)
-
-/** The state colours that the Material scheme has no name for: a running service, a warning. */
-internal object StateColor {
-    val ok = Color(0xFF4CAF50)
-    val warn = Color(0xFFFFB300)
-}
-
 /** Shared motion. Press 100 ms, small change 180 ms, screen change 250 ms. Settle: about 0.5 s with a small overshoot. */
 internal object Motion {
     const val PRESS = 100
@@ -196,7 +176,7 @@ class MainActivity : ComponentActivity() {
         term.suggestions = launch.suggestions.value
         openFrom(intent)
         setContent {
-            MaterialTheme(colorScheme = Colors) {
+            MeowTheme {
                 // host: "userland" (the distro in the app) or "termux" (dev: agentd in Termux). An old install with a token is "termux".
                 var host by remember {
                     mutableStateOf(prefs.getString("host", null) ?: if (prefs.contains("token")) "termux" else null)
@@ -205,7 +185,7 @@ class MainActivity : ComponentActivity() {
                 val installed by app.userland.installed.collectAsState()
                 var splash by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) { delay(700); splash = false }
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     when {
                         host == "termux" && token.isEmpty() -> TokenScreen { t ->
                             prefs.edit().putString("token", t).apply()
@@ -252,9 +232,11 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                    // The system splash icon is a small circle, so the app draws the mark itself and fades it out.
+                    // The system splash hands over to the same picture at the same place and size, which then fades out.
                     AnimatedVisibility(splash, exit = fadeOut(tween(Motion.SCREEN))) {
-                        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { LogoBadge(240) }
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+                            Image(painterResource(R.drawable.splash_head), null, Modifier.size(288.dp))
+                        }
                     }
                 }
             }
@@ -344,14 +326,6 @@ internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSur
         Modifier.height(height.dp),
         colorFilter = ColorFilter.tint(tint),
     )
-}
-
-/** The head in black on a disc of the cat orange, as on the launcher icon. Decorative. */
-@Composable
-internal fun LogoBadge(size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-        LogoHead((size * 0.58f).toInt(), Color.Black)
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -481,7 +455,7 @@ private fun Main(
             })
         },
     ) {
-        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
             TopBar(
                 title = current?.path?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: "MeowTTY",
                 harness = current?.window,
@@ -651,10 +625,10 @@ private fun TopBar(
                     Modifier.clip(RoundedCornerShape(50)).background(accent).padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp))
+                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
                     Spacer(Modifier.width(7.dp))
                     // The name of the mark, not the name of the build: the Dev app shows "MeowTTY Dev" in the drawer only.
-                    Text("MeowTTY", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 14.sp)
+                    Text("MeowTTY", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 14.sp)
                 }
                 if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }
@@ -663,12 +637,12 @@ private fun TopBar(
             // The open session fills the bar: the icon of the agent in its own colour, then the project name.
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color.Black).border(1.5.dp, accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.background).border(1.5.dp, accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // An agent with no brand mark gets the terminal symbol.
                     if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 16.dp)
-                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = Color(0xFFE8E8E8))
+                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(7.dp))
                     Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     BusyDot(busy)
@@ -1057,16 +1031,16 @@ private fun SessionDrawer(
             .toSortedMap(compareBy { order.indexOf(it).let { i -> if (i < 0) order.size else i } })
             .mapValues { (_, l) -> l.sortedBy { it.prompt == null } }
     }
-    ModalDrawerSheet(drawerContainerColor = Color.Black) {
+    ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)) {
             // The same filled pill as the top bar, a little bigger: the sessions screen carries the mark.
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(cs.primary).padding(start = 14.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp))
+                Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
                 Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.app_name), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
             val working = sessions.count { it.busy && it.prompt == null }
             val waiting = sessions.count { it.prompt != null }
@@ -1121,7 +1095,7 @@ private fun SessionDrawer(
                     state = dismiss, modifier = Modifier.animateItem(), enableDismissFromStartToEnd = false,
                     backgroundContent = {
                         Box(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(cs.error.copy(alpha = 0.85f)), contentAlignment = Alignment.CenterEnd) {
-                            Text("Close", Modifier.padding(end = 20.dp), color = Color.Black, fontWeight = FontWeight.Bold)
+                            Text("Close", Modifier.padding(end = 20.dp), color = cs.onError, fontWeight = FontWeight.Bold)
                         }
                     },
                   ) {
@@ -1164,7 +1138,7 @@ private fun SessionDrawer(
         // The main action stays in reach at the bottom, above the small tools.
         Button(
             onNew, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
-            shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = Color.Black),
+            shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
         ) {
             Icon(Icons.Rounded.Add, null)
             Spacer(Modifier.width(8.dp))

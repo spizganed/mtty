@@ -12,13 +12,14 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher"
       android:label="@string/app_name"
-      android:theme="@style/Theme.MeowTTY"
+      android:theme="@style/Theme.MeowTTY.System"
       android:networkSecurityConfig="@xml/network"
       android:extractNativeLibs="true">
     <activity
         android:name=".MainActivity"
         android:exported="true"
         android:launchMode="singleTop"
+        android:screenOrientation="portrait"
         android:windowSoftInputMode="adjustResize"
         android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize|density|uiMode">
       <intent-filter>

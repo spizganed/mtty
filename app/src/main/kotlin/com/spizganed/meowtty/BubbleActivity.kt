@@ -61,7 +61,7 @@ class BubbleActivity : ComponentActivity() {
         val term = Term(this, agentd)
         term.suggestions = launch.suggestions.value
         setContent {
-            MaterialTheme(colorScheme = Colors) {
+            MeowTheme {
                 val connected by agentd.connected.collectAsState()
                 val chat by agentd.chat.collectAsState()
                 val chatAvailable by agentd.chatAvailable.collectAsState()
@@ -89,7 +89,7 @@ class BubbleActivity : ComponentActivity() {
                 val terminal = terminalWanted || !chatAvailable
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
                 LaunchedEffect(linkColor) { term.view.mLinkColor = linkColor; term.view.invalidate() }
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxSize().imePadding()) {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -122,7 +122,7 @@ class BubbleActivity : ComponentActivity() {
                         )
                     }
                     usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
-                    if (newOpen) Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    if (newOpen) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         NewSessionScreen(agentd, launch, hiddenModels, onStart = { fields ->
                             agentd.send("new", *fields)
                             newOpen = false

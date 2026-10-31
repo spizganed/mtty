@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asAndroidPath
@@ -88,12 +90,14 @@ private fun vector(brand: String): ImageVector? = BRAND_PATHS[brand]?.let { d ->
 fun hasBrandIcon(brand: String?) = brand != null && (brand in BRAND_PATHS || brand == "pi" || brand == "shell")
 
 /**
- * The mark of a brand in its own colour. "pi" is the letter and "shell" is the terminal symbol, both in soft white. [tint] is not used.
+ * The mark of a brand in its own colour. "pi" is the letter and "shell" is the terminal symbol. [tint] is not used.
  * [onAccent] is true on an orange background: the mark then sits on a small dark disc, so its colour stays visible.
  */
 @Composable
 fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, onAccent: Boolean = false) {
-    val color = BRAND_COLORS[brand]?.let { Color(it) } ?: Color(0xFFE8E8E8) // pi and the shell have no brand colour: a soft white, not the accent
+    // pi, the shell and the white marks take the text colour, so they show on a light theme too. On the dark disc they stay soft white.
+    val own = BRAND_COLORS[brand]?.let { Color(it) }?.takeIf { it.luminance() < 0.8f }
+    val color = own ?: if (onAccent) Color(0xFFE8E8E8) else MaterialTheme.colorScheme.onSurface
     val mark: @Composable (Dp) -> Unit = { s ->
         when (brand) {
             "pi" -> Text("\u03c0", color = color, fontSize = (s.value + 2).sp, fontWeight = FontWeight.Bold)

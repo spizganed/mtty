@@ -203,7 +203,7 @@ private fun SignInCard(
                 )
                 step.code?.let { code ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).clickable { copy(view, "Code", code) }.padding(12.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background).clickable { copy(view, "Code", code) }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(code, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)

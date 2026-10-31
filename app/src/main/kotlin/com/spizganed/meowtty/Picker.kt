@@ -483,7 +483,7 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
         // A one-time code that the page asks for: big, and one tap copies it.
         login.shown?.let { shown ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).clickable {
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background).clickable {
                     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Code", shown))
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                     android.widget.Toast.makeText(ctx, "Code copied", android.widget.Toast.LENGTH_SHORT).show()

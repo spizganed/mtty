@@ -1,11 +1,22 @@
 <resources>
+  <!-- The splash shows the coloured head on its disc (splash_head) on the ground of the theme. -->
   <style name="Theme.MeowTTY" parent="android:Theme.Material.NoActionBar">
-    <item name="android:windowBackground">@android:color/black</item>
-    <item name="android:statusBarColor">@android:color/black</item>
-    <item name="android:navigationBarColor">@android:color/black</item>
-    <item name="android:windowSplashScreenBackground">@android:color/black</item>
-    <!-- The orange head, big, with no disc behind it: the disc is the launcher icon and it looked small here. -->
+    <item name="android:windowBackground">@color/ground_oled</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:windowSplashScreenBackground">@color/ground_oled</item>
     <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_head</item>
-    <item name="android:windowSplashScreenIconBackgroundColor">@android:color/black</item>
+  </style>
+  <style name="Theme.MeowTTY.Dark">
+    <item name="android:windowBackground">@color/ground_dark</item>
+    <item name="android:windowSplashScreenBackground">@color/ground_dark</item>
+  </style>
+  <style name="Theme.MeowTTY.Light">
+    <item name="android:windowBackground">@color/ground_light</item>
+    <item name="android:windowSplashScreenBackground">@color/ground_light</item>
+  </style>
+  <style name="Theme.MeowTTY.System">
+    <item name="android:windowBackground">@color/ground_system</item>
+    <item name="android:windowSplashScreenBackground">@color/ground_system</item>
   </style>
 </resources>
