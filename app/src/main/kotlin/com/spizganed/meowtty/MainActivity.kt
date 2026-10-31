@@ -190,8 +190,6 @@ class MainActivity : ComponentActivity() {
                 }
                 var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
                 val installed by app.userland.installed.collectAsState()
-                var splash by remember { mutableStateOf(true) }
-                LaunchedEffect(Unit) { delay(700); splash = false }
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     when {
                         host == "termux" && token.isEmpty() -> TokenScreen { t ->
@@ -246,12 +244,6 @@ class MainActivity : ComponentActivity() {
                                 host = "termux"
                             },
                         )
-                    }
-                    // The system splash hands over to the same picture at the same place and size, which then fades out.
-                    AnimatedVisibility(splash, exit = fadeOut(tween(Motion.SCREEN))) {
-                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-                            Image(painterResource(R.drawable.splash_head), null, Modifier.size(288.dp))
-                        }
                     }
                 }
             }
