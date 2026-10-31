@@ -511,7 +511,8 @@ private fun Main(
                         showAgents = connected && agentList.isNotEmpty() && agentList.none { it.installed },
                         onAgents = { settingsStart = "agents"; screen = Screen.Settings },
                         onAccounts = { settingsStart = "accounts"; screen = Screen.Settings },
-                        onLater = { launch.accountsHintDone() },
+                        onLater = { launch.accountsHintLater() },
+                        onNever = { launch.accountsHintDone() },
                         recent = recentChats.take(3),
                         onResume = { e -> agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id) },
                         onHistory = { screen = Screen.History },
@@ -991,7 +992,7 @@ private fun PreviewNote(text: String) {
 
 @Composable
 private fun EmptyState(
-    connected: Boolean, showAgents: Boolean, onAgents: () -> Unit, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit,
+    connected: Boolean, showAgents: Boolean, onAgents: () -> Unit, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit, onNever: () -> Unit,
     recent: List<HistoryEntry>, onResume: (HistoryEntry) -> Unit, onHistory: () -> Unit, onNew: () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1036,13 +1037,15 @@ private fun EmptyState(
                 Text("Connect GitHub and GitLab", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
                 Spacer(Modifier.height(Space.xs))
                 Text(
-                    "Then agents can clone, push and open pull requests for you. The gh and glab tools are ready in the Linux system.",
+                    "Then agents can clone, push and open pull requests for you. The gh and glab tools are ready in the Linux system. " +
+                        "You can also connect later in Settings, GitHub and GitLab.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                 )
                 Spacer(Modifier.height(Space.sm))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
                     Button(onAccounts) { Text("Connect") }
                     TextButton(onLater) { Text("Not now") }
+                    TextButton(onNever) { Text("Don't ask again") }
                 }
             }
         }

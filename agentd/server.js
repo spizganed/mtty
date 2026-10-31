@@ -551,8 +551,9 @@ const claudeText = e => {
 const codexText = e => {
   const p = e.type === 'response_item' ? e.payload : null;
   if (p?.type !== 'message' || p.role !== 'user') return null;
-  const text = (p.content || []).map(c => c.text || '').join('\n').trim();
-  return CODEX_HIDDEN.test(text) ? null : text;
+  // An attached image comes as <image ...> and </image> text parts: they are not the message.
+  const text = (p.content || []).map(c => c.text || '').filter(t => !/^<image\b[^>]*>$|^<\/image>$/.test(t)).join('\n').trim();
+  return !text || CODEX_HIDDEN.test(text) ? null : text;
 };
 const piText = e => {
   const m = e.type === 'message' ? e.message : null;

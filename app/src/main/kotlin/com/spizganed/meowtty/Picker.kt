@@ -310,9 +310,13 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(Notify.BUBBLES, on).apply()
     }
 
-    /** True until the person has seen the "Connect your accounts" card and answered it. */
+    /** True until the person answers the "Connect GitHub and GitLab" card. */
     val accountsHint = MutableStateFlow(!prefs.getBoolean(ACCOUNTS_HINT_DONE, false))
 
+    /** "Not now": the card goes until the next start of the app. */
+    fun accountsHintLater() { accountsHint.value = false }
+
+    /** "Don't ask again", or an account is connected: the card never comes back. */
     fun accountsHintDone() {
         accountsHint.value = false
         prefs.edit().putBoolean(ACCOUNTS_HINT_DONE, true).apply()

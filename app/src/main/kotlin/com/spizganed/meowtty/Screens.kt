@@ -83,6 +83,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.MenuBook
@@ -258,6 +260,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
     Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"),
+    Linux("Linux systems"), Guide("Setup guide"),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -370,6 +373,7 @@ fun SettingsScreen(
                     }
                     SettingsGroup("System") {
                         SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
+                        if (inApp) SettingsRow(Icons.Rounded.Layers, "Linux systems", "Debian, Ubuntu, Arch: install, switch, copy files") { page = SettingsPage.Linux }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
                         SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing: folders and computers") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
@@ -377,6 +381,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
                     SettingsGroup("Help") {
+                        SettingsRow(Icons.Rounded.Checklist, "Setup guide", "Notifications, battery and process limits") { page = SettingsPage.Guide }
                         SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
                         SettingsRow(Icons.Rounded.Info, "About", "Version, build, links and credits", onAbout)
                     }
@@ -399,6 +404,8 @@ fun SettingsScreen(
                     OutlinedButton(onKeys) { Text("Keys row") }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
+                SettingsPage.Linux -> LinuxSystemsPanel()
+                SettingsPage.Guide -> SetupGuidePanel { page = SettingsPage.Linux }
                 SettingsPage.Models -> {
                     var open by remember { mutableStateOf(emptySet<String>()) }
                     models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->

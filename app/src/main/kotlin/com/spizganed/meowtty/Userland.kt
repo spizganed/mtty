@@ -52,6 +52,51 @@ class Userland(private val context: Context) {
 
     private fun mark(d: Distro, step: Int) = File(files, "${d.name.lowercase()}.step$step")
 
+    /** True when every install step of [d] is done. */
+    fun isInstalled(d: Distro) = mark(d, 3).exists()
+
+    /** Makes [d] the system in use at the next start of the app. The caller stops everything and restarts the app. */
+    fun use(d: Distro) {
+        prefs.edit().putString("distro", d.name).commit()
+    }
+
+    /** Deletes [d], which must not be in use. proot keeps folders without write access: rm of Android removes them. */
+    suspend fun remove(d: Distro) = withContext(Dispatchers.IO) {
+        if (d == installed.value) return@withContext
+        runCatching { ProcessBuilder("/system/bin/chmod", "-R", "u+rwX", root(d).path).start().waitFor() }
+        runCatching { ProcessBuilder("/system/bin/rm", "-rf", root(d).path).start().waitFor() }
+        for (i in 0..3) mark(d, i).delete()
+        tarball(d).delete(); File(tarball(d).path + ".part").delete()
+    }
+
+    /**
+     * Copies the projects, or the agent logins and git settings, from the home of [from] into the home of [to].
+     * The copy runs in [from], so proot gives its hard links (link2symlink) as files; the target is bound in.
+     * Existing files in [to] are replaced. Returns an error text, or null.
+     */
+    suspend fun copyHome(from: Distro, to: Distro, logins: Boolean, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        val parts = if (logins) ".claude .claude-* .claude.json .codex .config/opencode .local/share/opencode .config/gh .config/glab-cli .gitconfig .ssh"
+        else "projects"
+        val script = """
+            cd /root
+            for p in $parts; do
+              [ -e "${'$'}p" ] || continue
+              echo "Copying ~/${'$'}p"
+              d="/mnt/meowtty-to/${'$'}(dirname "${'$'}p")"
+              mkdir -p "${'$'}d"
+              cp -dR --preserve=mode,timestamps "${'$'}p" "${'$'}d/"
+            done
+            echo Done
+        """.trimIndent()
+        runCatching {
+            val p = prootEnv(ProcessBuilder(proot(from, "/bin/bash", "-c", "set -e\n$script", binds = listOf("${root(to).path}/root:/mnt/meowtty-to"))))
+                .redirectErrorStream(true).start()
+            var last = ""
+            p.inputStream.bufferedReader().forEachLine { last = it; onLine(it) }
+            if (p.waitFor() != 0) last.ifBlank { "The copy failed." } else null
+        }.getOrElse { it.message ?: it.toString() }
+    }
+
     /** Runs the install of [d]. Returns true when all steps are done. */
     suspend fun install(d: Distro): Boolean = withContext(Dispatchers.IO) {
         val work: List<Pair<String, (Int) -> Unit>> = listOf(
@@ -77,8 +122,11 @@ class Userland(private val context: Context) {
                 mark(d, i).createNewFile()
                 update(i) { it.copy(state = Step.State.Done, progress = 1f, detail = "") }
             }
-            prefs.edit().putString("distro", d.name).apply()
-            installed.value = d
+            // The first install is the one in use. A second one waits until the user picks it (Settings, Linux systems).
+            if (installed.value == null) {
+                prefs.edit().putString("distro", d.name).apply()
+                installed.value = d
+            }
             true
         } finally {
             running.value = false
@@ -284,11 +332,12 @@ class Userland(private val context: Context) {
     }
 
     /** The proot command line for [d]: the options of proot-distro. --kill-on-exit also stops gpg-agent. */
-    private fun proot(d: Distro, vararg cmd: String) = listOf(
+    private fun proot(d: Distro, vararg cmd: String, binds: List<String> = emptyList()) = listOf(
         "$nld/libproot.so", "--kill-on-exit", "--link2symlink", "--sysvipc", "-L", "-0", "-r", root(d).path, "-w", "/root",
         "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", "/proc/self/fd:/dev/fd",
         "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
         "-b", "${files.path}/shm:/dev/shm",
+    ) + binds.flatMap { listOf("-b", it) } + listOf(
         "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ) + cmd

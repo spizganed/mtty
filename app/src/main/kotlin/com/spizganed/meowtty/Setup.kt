@@ -173,6 +173,15 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
 /** Notifications, the battery exemption and the child process limit: without them Android stops the agents. */
 @Composable
 private fun KeepAlive(onNext: () -> Unit) {
+    SetupFrame("Install", onAction = onNext) {
+        Title("Keep the agents running")
+        KeepAliveItems()
+    }
+}
+
+/** The items of the keep-alive page. Settings, Help, Setup guide shows them again. */
+@Composable
+internal fun ColumnScope.KeepAliveItems() {
     val context = LocalContext.current
     val power = context.getSystemService(PowerManager::class.java)
     var notify by remember { mutableStateOf(notifyAllowed(context)) }
@@ -187,8 +196,7 @@ private fun KeepAlive(onNext: () -> Unit) {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notify = it }
 
-    SetupFrame("Install", onAction = onNext) {
-        Title("Keep the agents running")
+    run {
         Body("Agents work for minutes or hours. Android stops apps in the background to save power. Allow these, so an agent runs on with the screen off.")
         Spacer(Modifier.height(Space.sm))
         if (Build.VERSION.SDK_INT >= 33) {
@@ -265,7 +273,7 @@ private fun Install(steps: List<Step>, running: Boolean, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun StepRow(s: Step) {
+internal fun StepRow(s: Step) {
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             when (s.state) {
