@@ -259,7 +259,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"),
+    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"), Desktop("Desktop"),
     Linux("Linux systems"), Guide("Setup guide"),
 }
 
@@ -378,6 +378,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing: folders and computers") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                         SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
+                        if (inApp) SettingsRow(Icons.Rounded.Layers, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
                     SettingsGroup("Help") {
@@ -479,6 +480,7 @@ fun SettingsScreen(
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Storage -> StoragePanel(agentd)
+                SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Connection -> {
                     Spacer(Modifier.height(Space.sm))
                     Text(
