@@ -23,9 +23,9 @@ private const val SYNC_VERSION = "2.1.7"
 
 /** A distro the app can install. [size] is the download in MB. */
 enum class Distro(val label: String, val line: String, val size: Int) {
+    Arch("Arch Linux ARM", "The newest packages, updated all the time.", 201),
     Debian("Debian 13", "Stable and slow to change.", 50),
     Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates.", 35),
-    Arch("Arch Linux ARM", "The newest packages, updated all the time.", 201),
 }
 
 /** What [Userland.copyHome] copies. */

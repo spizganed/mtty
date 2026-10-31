@@ -78,7 +78,7 @@ fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit, onTermux: () ->
     val running by userland.running.collectAsState()
     val steps by userland.steps.collectAsState()
     var page by remember { mutableStateOf(if (running || steps.isNotEmpty()) Page.Install else Page.Welcome) }
-    var distro by remember { mutableStateOf(Distro.Debian) }
+    var distro by remember { mutableStateOf(Distro.Arch) }
     BackHandler(page == Page.KeepAlive) { page = Page.Welcome }
     BackHandler(page == Page.Install && !running) { page = Page.KeepAlive }
 
