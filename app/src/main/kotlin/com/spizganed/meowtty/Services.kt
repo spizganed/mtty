@@ -201,6 +201,12 @@ object ServicesToml {
 class Services(private val context: Context, private val userland: Userland) {
     val list = MutableStateFlow<List<SvcEntry>>(emptyList())
     val states = MutableStateFlow<Map<String, SvcState>>(emptyMap())
+    /** Why a service failed or waits to start again, in words for the row. Empty for a service that runs. */
+    val reasons = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Crashes in a row of each service that lived less than QUICK_MS: the restart waits longer each time. */
+    private val quickFails = mutableMapOf<String, Int>()
+
     /** The last lines of each log, for the Logs page. */
     val logs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
 
@@ -240,11 +246,17 @@ class Services(private val context: Context, private val userland: Userland) {
         }
     }
 
-    fun start(id: String) {
+    /** Starts the service. A start by the user (or the app) clears the crash count; a restart after a crash does not. */
+    fun start(id: String) = start(id, afterCrash = false)
+
+    private fun start(id: String, afterCrash: Boolean) {
         val s = list.value.firstOrNull { it.id == id } ?: return
         if (s.error != null) return
         if (procs[id]?.isAlive == true) return
         stopped.remove(id)
+        if (!afterCrash) quickFails.remove(id)
+        setReason(id, null)
+        val startedAt = System.currentTimeMillis()
         setState(id, SvcState.Starting)
         val p = runCatching { userland.serviceProcess(s) }.getOrNull()
         if (p == null) { setState(id, SvcState.Failed); notifyState(); return }
@@ -263,18 +275,47 @@ class Services(private val context: Context, private val userland: Userland) {
                 }
             }
             val code = runCatching { p.waitFor() }.getOrDefault(-1)
+            val lastLine = synchronized(tail) { tail.lastOrNull { it.isNotBlank() } }?.substringAfter(": line 1: ")?.trim()
             synchronized(tail) { tail.addLast("— stopped (exit $code) —") }
             logs.value = logs.value + (id to synchronized(tail) { tail.toList() })
             if (procs[id] === p) procs.remove(id)
-            val again = list.value.firstOrNull { it.id == id }?.restart == true && id !in stopped
-            if (code == 0) setState(id, SvcState.Stopped) else setState(id, SvcState.Failed)
+            val wantsRestart = list.value.firstOrNull { it.id == id }?.restart == true && id !in stopped
+            val quick = System.currentTimeMillis() - startedAt < QUICK_MS
+            val fails = if (quick) (quickFails[id] ?: 0) + 1 else 0
+            quickFails[id] = fails
+            when {
+                id in stopped || code == 0 -> setState(id, SvcState.Stopped)
+                // 126 and 127: the shell cannot run the command. Starting it again does not help.
+                code == 126 || code == 127 -> {
+                    setState(id, SvcState.Failed)
+                    setReason(id, lastLine ?: "The command is not installed")
+                }
+                !wantsRestart -> {
+                    setState(id, SvcState.Failed)
+                    setReason(id, "Stopped with exit $code" + (lastLine?.let { ": $it" } ?: ""))
+                }
+                fails >= MAX_QUICK_FAILS -> {
+                    setState(id, SvcState.Failed)
+                    setReason(id, "Crashed $fails times at once, so it stays off. Open Logs." )
+                }
+                else -> {
+                    // Wait 2, 4, 8 or 16 s after quick crashes. The state stays Starting: the switch does not jump.
+                    val wait = if (fails == 0) RESTART_MS else RESTART_MS shl (fails - 1)
+                    setState(id, SvcState.Starting)
+                    setReason(id, "Crashed (exit $code). Starts again in ${wait / 1000} s.")
+                    notifyState()
+                    Thread.sleep(wait)
+                    if (id !in stopped) start(id, afterCrash = true)
+                    return@Thread
+                }
+            }
             notifyState()
-            if (again) { Thread.sleep(2000); if (id !in stopped) start(id) }
         }.start()
     }
 
     fun stop(id: String) {
         stopped += id
+        setReason(id, null)
         val p = procs[id] ?: run {
             userland.killService(id)
             setState(id, SvcState.Stopped); notifyState(); return
@@ -405,6 +446,17 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     private fun setState(id: String, s: SvcState) { states.value = states.value + (id to s) }
+
+    private fun setReason(id: String, text: String?) {
+        reasons.value = if (text == null) reasons.value - id else reasons.value + (id to text)
+    }
+
+    private companion object {
+        /** A run shorter than this counts as a quick crash. */
+        const val QUICK_MS = 10_000L
+        const val RESTART_MS = 2_000L
+        const val MAX_QUICK_FAILS = 5
+    }
 
     private fun keepAwake() {
         val running = procs.values.any { it.isAlive }

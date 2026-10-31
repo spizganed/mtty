@@ -66,6 +66,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     val context = LocalContext.current
     val list by services.list.collectAsState()
     val states by services.states.collectAsState()
+    val reasons by services.reasons.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SvcEntry?>(null) }
@@ -93,7 +94,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize()) {
             items(list, key = { it.id }) { s ->
                 ServiceRow(
-                    s, states[s.id] ?: SvcState.Stopped,
+                    s, states[s.id] ?: SvcState.Stopped, reasons[s.id],
                     onToggle = { on -> if (on) services.start(s.id) else services.stop(s.id) },
                     onAutostart = { services.save(s.copy(autostart = it)) },
                     onOpen = { s.port?.let { p ->
@@ -149,6 +150,7 @@ private fun stateColor(s: SvcState) = when (s) {
 private fun ServiceRow(
     s: SvcEntry,
     state: SvcState,
+    reason: String?,
     onToggle: (Boolean) -> Unit,
     onAutostart: (Boolean) -> Unit,
     onOpen: () -> Unit,
@@ -165,11 +167,11 @@ private fun ServiceRow(
         Column(Modifier.weight(1f)) {
             Text(s.label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                s.error ?: buildString {
+                s.error ?: reason ?: buildString {
                     append(stateText(state))
                     s.port?.let { append(" · 127.0.0.1:$it") }
                 },
-                color = if (s.error != null) MaterialTheme.colorScheme.error else muted, fontSize = TextSize.caption,
+                color = if (s.error != null || state == SvcState.Failed) MaterialTheme.colorScheme.error else muted, fontSize = TextSize.caption,
             )
             // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
             val context = androidx.compose.ui.platform.LocalContext.current
