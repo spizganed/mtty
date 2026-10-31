@@ -327,7 +327,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
         Text(
             "A Linux desktop runs in the Linux system. Drag to move the pointer, tap to click, tap twice to double click, " +
                 "hold and drag to move a window, drag with two fingers to scroll, tap with two fingers to right click. " +
-                "A tap on a text field opens the Android keyboard. The screen turns with the phone.",
+                "A tap on a text field opens the Android keyboard. The desktop opens in landscape.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         Spacer(Modifier.height(Space.md))
@@ -393,13 +393,13 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
     DisposableEffect(Unit) { onDispose { client.stop() } }
     var keyboard by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableIntStateOf(0) }
-    // The screen turns with the phone while the desktop is open (the app is portrait only otherwise).
+    // The desktop is landscape only while it is open (the app is portrait only otherwise): fixed, no rotation.
     val context = LocalContext.current
     DisposableEffect(Unit) {
         var c = context
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         val activity = c as? android.app.Activity
-        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
     }
     val focus = remember { FocusRequester() }

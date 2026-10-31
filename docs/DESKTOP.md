@@ -33,7 +33,7 @@ Do not use `dbus-run-session xfce4-session`: it exits after about 10 s under pro
 - Hold, then drag: the button stays down (move a window). Lift the finger to let go.
 - Two fingers drag: scroll. Two fingers tap: right click.
 - The Keyboard button opens the Android keyboard. A hidden text field sends what you type. Esc, Tab and Enter are buttons.
-- The desktop takes the size of the screen when the page opens (RFB ExtendedDesktopSize).
+- The desktop opens in landscape only, with no rotation (user choice, 2026-10-31). It takes the size of the screen when it opens (RFB ExtendedDesktopSize). The app goes back to portrait when you close it.
 
 ## Seen (2026-10-31, Dev app, Arch)
 
