@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -198,7 +196,7 @@ class RfbClient(private val port: Int) {
 @Composable
 fun DesktopSettings(port: Int = DESKTOP_PORT) {
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column {
         Spacer(Modifier.height(Space.sm))
         Text(
             "A desktop runs in the Linux system as Xvnc on 127.0.0.1:$port. This screen shows it and sends touch and keys. " +
