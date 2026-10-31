@@ -4,10 +4,14 @@ Rules for every screen. Read the `ui-ux` skill too. Values are for Material 3 on
 
 ## Now
 
-- One dark color scheme: `Colors` in `MainActivity.kt`. Screens read it through `MaterialTheme.colorScheme`.
-- Palette: near-black surfaces (`#111312`, `#232627`), warm white text (`#E8E4DE`), orange accent (`#C88814`), error red (`#FF6B6B`). The cat art in `art/` gives these colors.
-- No light scheme. No typography, shape or spacing tokens. Screens write `13.sp`, `12.sp` and `.dp` values by hand (about 200 `sp` and 460 `dp` literals, most in `Screens.kt`, `MainActivity.kt` and `Chat.kt`).
-- A few raw `Color(0x...)` values remain in `MainActivity.kt`, `Chat.kt`, `Highlight.kt` and `Brands.kt`. About 20 `Color.Black` and `Color.White` values set backgrounds directly.
+- `Theme.kt` holds the schemes and `MeowTheme`. Settings, Appearance picks System, OLED, Dark or Light, and any accent colour. System is OLED in dark mode and Light in light mode.
+- OLED: black ground, near-black surfaces (`#111312`, `#232627`), warm white text (`#E8E4DE`). Dark: grey ground `#17191A`. Light: warm white ground `#F6F4F1`, white surfaces. The default accent is the cat orange `#C88814`.
+- The accent moves toward white or black until it has 3:1 contrast on the ground. `onPrimary` is black or white, the one that reads better.
+- `LocalAppColors` holds the colours with no Material name: state (ok, warn), diff lines, code tones, and the terminal ground (always dark: the terminal text is white).
+- The splash theme XML has one style for each theme (`Theme.MeowTTY.*`); the app sets the one for the next start with `setSplashScreenTheme`.
+- `SettingsCard` (Screens.kt) groups related settings on the surface colour.
+- No typography, shape or spacing tokens yet. Screens write `13.sp`, `12.sp` and `.dp` values by hand (about 200 `sp` and 460 `dp` literals, most in `Screens.kt`, `MainActivity.kt` and `Chat.kt`).
+- Raw colours remain only in `Theme.kt`, `Brands.kt` (brand marks) and the image viewer of `Chat.kt` (black on purpose).
 
 ## Rules
 
@@ -22,11 +26,11 @@ Rules for every screen. Read the `ui-ux` skill too. Values are for Material 3 on
 
 Do the steps in order. Each step changes no screen look until the last one.
 
-1. Add `Theme.kt`: move `Colors` there, and add `Typography`, `Shapes` and a `Spacing` object. Set them in `MaterialTheme(...)` in `MainActivity` and `BubbleActivity`.
+1. Done for colour (2026-10-31). Still to add to `Theme.kt`: `Typography`, `Shapes` and a `Spacing` object. Set them in `MaterialTheme(...)` in `MainActivity` and `BubbleActivity`.
 2. Replace the `sp` and `dp` literals in screens with the tokens, one file at a time. Check each file with `pp compare` against a shot taken before.
-3. Add three schemes: OLED (the current look), Dark (grey surfaces) and Light, and a setting with System, OLED, Dark and Light. Test it with `pp states`.
+3. Done (2026-10-31): OLED, Dark and Light, with a System choice.
 4. Add dynamic color (Android 12 and up) as an option.
-5. Add an accent setting. Keep the cat orange as the default.
+5. Done (2026-10-31): any accent from a hex field, presets or hue, saturation and brightness sliders.
 
 ## Open decision
 

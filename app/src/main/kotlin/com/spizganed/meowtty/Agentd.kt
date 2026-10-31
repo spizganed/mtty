@@ -195,12 +195,12 @@ private fun harnessLabelOf(id: String) = when (id) {
 
 /** One line under the harness chips: what the harness is and what it needs. */
 fun harnessHint(id: String) = when (id) {
-    "codex" -> "OpenAI's Codex CLI with a chat view. Installs on the first start. Sign in with ChatGPT, a device code or an API key from the chat screen."
-    "claude" -> "Anthropic's coding agent. Claude models need your Anthropic sign-in. OpenCode Go models need an OpenCode Go key. Free OpenRouter models need an OpenRouter key (Settings). Claude Code is heavy: it is slow with the small models on this phone."
-    "opencode" -> "OpenCode with a chat view. Free models need no account. Installs on the first start. It sends a long prompt (about 7,900 tokens): with a model on this phone the first reply can take over a minute."
+    "codex" -> "OpenAI's coding agent. Sign in with ChatGPT or an API key in the chat."
+    "claude" -> "Anthropic's coding agent. Claude models need a Claude sign-in; Go and OpenRouter models need a key in Settings."
+    "opencode" -> "An open coding agent. Free models need no account. Slow with a model on this phone."
     "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
-    "pi" -> "The pi agent. Use a cloud provider with a key (OpenCode Go, DeepSeek, OpenRouter and more) or a small model on this phone. Set them in Settings. Recommended: pi is light (about 1,300 tokens of prompt), so it is the best fit for models on this phone."
-    "local" -> "The pi agent on a small model that runs on this phone. No account. Install a model in Settings. Small models may not install packages or run multi-step tasks: use a cloud model for that."
+    "pi" -> "A light agent. The best fit for models on this phone; cloud models need a key in Settings."
+    "local" -> "pi on a model that runs on this phone. No account. Small models struggle with long tasks."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""
 }

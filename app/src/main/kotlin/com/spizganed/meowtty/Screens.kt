@@ -132,6 +132,15 @@ internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable
     }
 }
 
+/** A group of related settings on the surface colour. */
+@Composable
+internal fun SettingsCard(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+        content = content,
+    )
+}
+
 @Composable
 internal fun SectionTitle(text: String) {
     Text(
@@ -775,7 +784,7 @@ fun NewSessionScreen(
                 SectionTitle("Account")
                 val accountScroll = rememberScrollState()
                 Row(Modifier.fadeEdges(accountScroll, true).horizontalScroll(accountScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    claudeAccounts.forEach { a -> Chip(if (a.signedIn) a.name else "${a.name} · sign in", a.harness == account, "claude") { account = a.harness } }
+                    claudeAccounts.forEach { a -> Chip(if (a.signedIn) a.name else "${a.name} · sign in", a.harness == account) { account = a.harness } }
                 }
             }
 
@@ -1029,6 +1038,7 @@ private fun BackupSettings() {
     var failed by remember { mutableStateOf(false) }
     var restored by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
+    var importPass by remember { mutableStateOf("") }
 
     fun run(label: String, work: suspend () -> Unit) {
         busy = true; failed = false; status = label
@@ -1062,38 +1072,50 @@ private fun BackupSettings() {
         return
     }
     Text(
-        "One file with your projects, agent chats and settings, GitHub and GitLab logins, keys and the app settings. " +
-            "A fresh install of MeowTTY can import it. The file is encrypted: keep the passphrase, it cannot be recovered. " +
-            "The agent programs, Node and caches are not in it; they download again.",
+        "One encrypted file with your projects, chats, logins, keys and app settings. The agents and caches download again.",
         color = muted, fontSize = 13.sp,
     )
-    OutlinedTextField(
-        pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 16.dp), enabled = !busy,
-        label = { Text("Passphrase") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-    )
-    SectionTitle("Export")
-    OutlinedTextField(
-        again, { again = it }, Modifier.fillMaxWidth(), enabled = !busy, isError = again.isNotEmpty() && again != pass,
-        label = { Text("Passphrase again") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-    )
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Include Local AI models", color = MaterialTheme.colorScheme.onSurface)
-            Text("The model files are large (1 to 5 GB each).", color = muted, fontSize = 12.sp)
+
+    SettingsCard(Modifier.padding(top = 16.dp)) {
+        Text("Export", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text("Keep the passphrase: nobody can recover it.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        OutlinedTextField(
+            pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !busy,
+            label = { Text("Passphrase") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            isError = pass.isNotEmpty() && pass.length < 8,
+            supportingText = if (pass.isNotEmpty() && pass.length < 8) { { Text("Use at least 8 characters.") } } else null,
+        )
+        OutlinedTextField(
+            again, { again = it }, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !busy, isError = again.isNotEmpty() && again != pass,
+            label = { Text("Passphrase again") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            supportingText = if (again.isNotEmpty() && again != pass) { { Text("The two passphrases differ.") } } else null,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Include Local AI models", color = MaterialTheme.colorScheme.onSurface)
+                Text("1 to 5 GB for each model.", color = muted, fontSize = 12.sp)
+            }
+            Switch(withModels, { withModels = it }, enabled = !busy)
         }
-        Switch(withModels, { withModels = it }, enabled = !busy)
+        Button(
+            { export.launch("meowtty-${java.time.LocalDate.now()}.meowbak") },
+            Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
+            enabled = !busy && pass.length >= 8 && pass == again,
+        ) { Text("Export a backup") }
     }
-    Spacer(Modifier.height(8.dp))
-    Button(
-        { export.launch("meowtty-${java.time.LocalDate.now()}.meowbak") },
-        enabled = !busy && pass.length >= 8 && pass == again,
-    ) { Text("Export") }
-    if (pass.isNotEmpty() && pass.length < 8) Text("Use at least 8 characters.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-    SectionTitle("Import")
-    Text("Import puts the files of the backup into this install and replaces files with the same name. It stops all sessions.", color = muted, fontSize = 13.sp)
-    Spacer(Modifier.height(8.dp))
-    OutlinedButton({ import.launch(arrayOf("*/*")) }, enabled = !busy && pass.isNotEmpty()) { Text("Import") }
-    if (pass.isEmpty()) Text("Type the passphrase of the backup above first.", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+
+    SettingsCard(Modifier.padding(top = 16.dp)) {
+        Text("Import", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "Puts the files of a backup into this install and replaces files with the same name. All sessions stop.",
+            color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+        )
+        OutlinedButton(
+            { importPass = ""; import.launch(arrayOf("*/*")) },
+            Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp), enabled = !busy,
+        ) { Text("Choose a backup file") }
+    }
+
     status?.let {
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1110,14 +1132,22 @@ private fun BackupSettings() {
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Import this backup?") },
-            text = { Text("All sessions stop. Files with the same name are replaced. Close and open the app after the import.") },
+            text = {
+                Column {
+                    Text("All sessions stop. Files with the same name are replaced. Close and open the app after the import.")
+                    OutlinedTextField(
+                        importPass, { importPass = it }, Modifier.fillMaxWidth().padding(top = 16.dp),
+                        label = { Text("Passphrase of the backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+            },
             confirmButton = {
-                TextButton({
+                TextButton(enabled = importPass.isNotEmpty(), onClick = {
                     confirm = null
                     run("Reading the backup…") {
                         userland.stopAll()
                         context.contentResolver.openInputStream(uri)!!.use { input ->
-                            Backup.import(context, distro, input, pass.toCharArray()) { status = "Reading the backup… ${mb(it)}" }
+                            Backup.import(context, distro, input, importPass.toCharArray()) { status = "Reading the backup… ${mb(it)}" }
                         }
                         restored = true
                         status = "Imported. Close the app and open it again."
