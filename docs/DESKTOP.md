@@ -25,8 +25,16 @@ Install the stand-in for bubblewrap first: `cp docs/bwrap-proot.sh /usr/local/bi
 
 Do not use `dbus-run-session xfce4-session`: it exits after about 10 s under proot.
 
+## Controls (trackpad style)
+
+- Drag: the pointer moves by the finger distance and stays where it is. Tap: click at the pointer. Tap twice: double click.
+- Hold, then drag: the button stays down (move a window). Lift the finger to let go.
+- Two fingers drag: scroll. Two fingers tap: right click.
+- The Keyboard button opens the Android keyboard. A hidden text field sends what you type. Esc, Tab and Enter are buttons.
+- The desktop takes the size of the screen when the page opens (RFB ExtendedDesktopSize).
+
 ## Seen (2026-10-31, Dev app, Arch)
 
-- The picture shows in the app. A tap clicks. The Type button sends text. Enter sends Enter: `uname -m` ran in the desktop terminal.
-- With the bwrap stand-in, the full XFCE desktop runs: panel, dock, wallpaper, terminal. Raw updates only: the speed is not measured.
-- Not done: start from the app, resize to the screen, right click, scroll, clipboard, hardware keys, GPU.
+- Full XFCE (panel, dock, wallpaper, terminal) fills the screen. A tap clicks at the pointer. Typing with the Android keyboard is exact: `echo hello world` ran.
+- Not done: open the keyboard by itself when a text field has focus (needs a focus signal from the guest, for example AT-SPI), start from the app, hardware keys, clipboard, speed measurement, GPU.
+- Other distros: the client does not depend on the distro. Needed in the guest: Xvnc (Debian and Ubuntu: `tigervnc-standalone-server`; Arch: `tigervnc`), a desktop, and the bwrap stand-in where GTK needs it. Only Arch is tested.
