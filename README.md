@@ -126,4 +126,9 @@ MeowTTY is free. You can support it on [Ko-fi](https://ko-fi.com/spizganed).
 
 ## License
 
-AGPL-3.0-or-later. See `LICENSE`. Code under `com/termux/*` keeps its Apache License 2.0 (see `NOTICE`).
+MeowTTY has two licenses (see `LICENSING.md`):
+
+- **AGPL-3.0-or-later**, free for everyone who follows its terms. The text is in `LICENSE`.
+- **A commercial license** for companies that do not want the AGPL terms.
+
+Contributions need the Contributor License Agreement in `CONTRIBUTING.md`.
