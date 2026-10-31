@@ -80,9 +80,9 @@ internal fun ColumnScope.SessionPane(
                 { term.view },
                 update = { it.visibility = if (terminal) View.VISIBLE else View.INVISIBLE },
                 // The terminal keeps a dark ground in every theme: its default text is white.
-                modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = 4.dp)
+                modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = Space.xs)
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                    .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = 4.dp),
+                    .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = Space.xs),
             )
             androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -106,7 +106,7 @@ internal fun ColumnScope.SessionPane(
     AnimatedVisibility(terminal) { KeysRow(term, launch.keys.keys.collectAsState().value) }
     // OpenCode lists the models of the accounts that are connected: its sessions get a way to the accounts page.
     if (!terminal && current?.window == "opencode" && onAccounts != null) {
-        androidx.compose.material3.TextButton(onAccounts, Modifier.padding(horizontal = 4.dp)) {
+        androidx.compose.material3.TextButton(onAccounts, Modifier.padding(horizontal = Space.xs)) {
             androidx.compose.material3.Text("Accounts and models", fontSize = TextSize.small)
         }
     }

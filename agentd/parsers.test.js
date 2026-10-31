@@ -141,7 +141,7 @@ test('ocAuthState: a choice, a key, a link, the end and a wait', () => {
 // The screens below are copies of a real Claude Code pane at 48 columns.
 const BOX = ['────────────────────────────────────────────────', '❯ ', '────────────────────────────────────────────────', '', '  ⏵⏵ auto mode on (shift+tab to cycle)'].join('\n');
 
-test('liveReply: the answer text above a tool result', () => {
+test('liveReply: a tool call heading over its "⎿" line is not an answer', () => {
   const pane = [
     '      125 +  ok(/unknown message/.test(m.',
     '           error), m.error);',
@@ -157,7 +157,21 @@ test('liveReply: the answer text above a tool result', () => {
     '',
     BOX,
   ].join('\n');
-  assert.equal(liveReply(pane), 'Capturing my own session pane');
+  // The heading is the description of a Bash call: the chat shows the call as a tool card.
+  assert.equal(liveReply(pane), null);
+});
+
+test('liveReply: folded tool calls of Claude Code are not an answer', () => {
+  const running = ['● Let me look.', '', '● Running 1 shell command…', '  ⎿  $ sleep 2 & tmux capture-pane -p', '     tail -25', '', '✻ Infusing… (7m 38s · thought for 1s)', '', BOX].join('\n');
+  assert.equal(liveReply(running), null);
+  const summary = ['● Let me look.', '', '  Searched for 2 patterns, read 1 file (ctrl+o to expand)', '', '✻ Infusing… (8s)', '', BOX].join('\n');
+  assert.equal(liveReply(summary), null);
+  const text = ['● Read 3 files to check it, then I fix the bug.', '', '✻ Infusing… (8s)', '', BOX].join('\n');
+  assert.equal(liveReply(text), 'Read 3 files to check it, then I fix the bug.');
+  // The line a finished turn leaves under the answer is not text.
+  const done = ['● apple', '', '✻ Cooked for 1s · done 12:43 PM', '', BOX].join('\n');
+  assert.equal(liveReply(done), 'apple');
+  assert.equal(liveReply(['❯ hi', '', '✻ Cooked for 1s · done 12:43 PM', '', BOX].join('\n')), null);
 });
 
 test('liveReply: wrapped text joins, a tool call and an empty screen give null', () => {

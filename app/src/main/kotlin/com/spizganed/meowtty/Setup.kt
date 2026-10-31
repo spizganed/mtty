@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -109,18 +108,18 @@ fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit, onTermux: () ->
 @Composable
 private fun SetupFrame(action: String?, enabled: Boolean = true, onAction: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState()).padding(top = Space.xl, bottom = Space.lg)) {
             content()
         }
         if (action != null) {
-            Button(onAction, Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp), enabled = enabled) { Text(action) }
+            Button(onAction, Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp), enabled = enabled) { Text(action) }
         }
     }
 }
 
 @Composable
 private fun Title(text: String) =
-    Text(text, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+    Text(text, Modifier.padding(bottom = Space.sm), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 
 @Composable
 private fun Body(text: String, modifier: Modifier = Modifier) =
@@ -138,17 +137,17 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
     val free = remember { freeMb(context) }
     SetupFrame("Continue", enabled = free >= needMb(distro), onAction = onNext) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoHead(100) }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         Title("Welcome to MeowTTY")
         Body("MeowTTY runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Distro.entries.forEach { d ->
                 val on = d == distro
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large)
                         .background(MaterialTheme.colorScheme.surface)
-                        .clickable { onDistro(d) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        .clickable { onDistro(d) }.padding(horizontal = Space.lg, vertical = Space.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -159,14 +158,14 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Space.md))
         val need = needMb(distro)
         Body(
             if (free >= need) "Needs about ${need / 1000} GB. Free: ${free / 1000} GB."
             else "Needs about ${need / 1000} GB, but only ${free / 1000} GB is free. Free some space, then open the app again.",
         )
-        Body("Programs only for x86 PCs do not run: the phone is ARM.", Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(16.dp))
+        Body("Programs only for x86 PCs do not run: the phone is ARM.", Modifier.padding(top = Space.xs))
+        Spacer(Modifier.height(Space.lg))
         TextButton(onTermux) { Text("Connect to agentd in Termux") }
     }
 }
@@ -191,7 +190,7 @@ private fun KeepAlive(onNext: () -> Unit) {
     SetupFrame("Install", onAction = onNext) {
         Title("Keep the agents running")
         Body("Agents work for minutes or hours. Android stops apps in the background to save power. Allow these, so an agent runs on with the screen off.")
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
         if (Build.VERSION.SDK_INT >= 33) {
             Permission("Notifications", "An alert comes when an agent finishes or waits for you.", notify, "Allow") {
                 ask.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -200,8 +199,8 @@ private fun KeepAlive(onNext: () -> Unit) {
         // Optional: the answer is saved in the same place as the switch in Settings.
         val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
         var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, false)) }
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = Space.md)) {
                 Text("Chat bubbles (optional)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 Text("An alert shows as a floating bubble. You can answer an agent from any app. Change it later in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
@@ -228,7 +227,7 @@ private fun KeepAlive(onNext: () -> Unit) {
                 Text(
                     "adb shell device_config set_sync_disabled_for_tests persistent\n" +
                         "adb shell device_config put activity_manager max_phantom_processes 2147483647",
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                    Modifier.clip(Corners.medium).background(MaterialTheme.colorScheme.surface).padding(Space.md),
                     color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption,
                 )
             }
@@ -242,8 +241,8 @@ private fun notifyAllowed(context: Context) =
 /** One item: [done] true shows a checkmark, false the button, null (the app cannot read it) the button too. */
 @Composable
 private fun Permission(title: String, text: String, done: Boolean?, button: String?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         }
@@ -258,8 +257,8 @@ private fun Install(steps: List<Step>, running: Boolean, onRetry: () -> Unit) {
     SetupFrame(if (failed && !running) "Try again" else null, onAction = onRetry) {
         Title("Installing")
         Body("This takes 5 to 20 minutes. You can leave the app: the install goes on.")
-        Spacer(Modifier.height(16.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Spacer(Modifier.height(Space.lg))
+        Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             steps.forEach { StepRow(it) }
         }
     }
@@ -273,10 +272,10 @@ private fun StepRow(s: Step) {
                 Step.State.Done -> Icon(Icons.Rounded.Check, "Done", tint = MaterialTheme.colorScheme.primary)
                 Step.State.Failed -> Icon(Icons.Rounded.Close, "Failed", tint = MaterialTheme.colorScheme.error)
                 Step.State.Running -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Step.State.Waiting -> Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.outline))
+                Step.State.Waiting -> Box(Modifier.size(8.dp).clip(Corners.pill).background(MaterialTheme.colorScheme.outline))
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
             Text(
                 s.name,
@@ -289,7 +288,7 @@ private fun StepRow(s: Step) {
             }
             if (s.detail.isNotEmpty() && s.state != Step.State.Done) {
                 Text(
-                    s.detail, Modifier.padding(top = 4.dp), maxLines = 3,
+                    s.detail, Modifier.padding(top = Space.xs), maxLines = 3,
                     color = if (s.state == Step.State.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = TextSize.caption,
                 )

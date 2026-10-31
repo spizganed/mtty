@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import kotlinx.coroutines.flow.collectLatest
 import android.Manifest
 import android.app.Application
 import android.app.Notification
@@ -52,6 +53,20 @@ class App : Application() {
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.delay(1500); services.ensureSyncthing() }
         agentd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
+        // agentd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts agentd. Start it again
+        // after 10 s with no link. startAgentd does nothing while an agentd still holds the port.
+        scope.launch {
+            agentd.connected.collectLatest { up ->
+                if (up) return@collectLatest
+                while (true) {
+                    kotlinx.coroutines.delay(10_000)
+                    val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
+                    val host = prefs.getString("host", null) ?: if (prefs.contains("token")) "termux" else null
+                    if (host == "termux" || userland.installed.value == null || userland.running.value) continue
+                    userland.startAgentd()?.let { agentd.open(it) }
+                }
+            }
+        }
         // The home screen widget follows the list and the states.
         scope.launch { kotlinx.coroutines.flow.combine(services.list, services.states) { l, st -> l to st }.collect { ServicesWidget.update(this@App) } }
         // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.

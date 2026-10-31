@@ -2138,18 +2138,20 @@ function reader(send, images) {
       if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
       return;
     }
+    // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
+    const born = createdAt.get(session) || 0;
     if (oc) {
       // A new OpenCode window shows no usage or model of the window before it.
-      if (key !== `${session}.${harness}`) {
-        key = `${session}.${harness}`;
-        ocState.get(key)?.sent?.delete(send);
+      if (key !== `${session}.${harness}.${born}`) {
+        key = `${session}.${harness}.${born}`;
+        ocState.get(`${session}.opencode`)?.sent?.delete(send);
         send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
       }
       opencodeRead(send, session, cwd);
       return;
     }
     if (cx) {
-      const k2 = `${session}.codex`;
+      const k2 = `${session}.codex.${born}`;
       if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
       const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
       if (want) {
@@ -2174,7 +2176,7 @@ function reader(send, images) {
       }
       return follow(session, want, codexItems);
     }
-    const k = `${session}.${harness}`;
+    const k = `${session}.${harness}.${born}`;
     if (k !== key) {
       key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
@@ -2197,12 +2199,16 @@ function reader(send, images) {
       const piFile = newestPiSession(`${sf}.pi`);
       return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
     }
+    let hasStatus = false;
     try {
       const m = statSync(sf).mtimeMs;
+      hasStatus = true;
       if (m !== statusMtime) { statusMtime = m; status = readJson(sf); }
     } catch {}
     // A status write without the path (a turn that just started) keeps the chat of the window on screen.
     if (status?.transcript_path) statusTranscript = status.transcript_path;
+    // A new window has an empty status file: it has no transcript yet. The newest transcript of the folder is an old chat.
+    else if (hasStatus && statusTranscript === undefined) statusTranscript = null;
     if (status?.model) {
       send({ t: 'usage', usage: {
         fiveHour: status.rate_limits?.five_hour || null,

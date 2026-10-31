@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,14 +46,14 @@ private fun tokenPage(id: String) = when (id) {
 fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var tokenFor by remember { mutableStateOf<Account?>(null) }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     Text(
         "Connect your accounts so agents can clone, push and open pull requests. The gh and glab tools in this Linux system use them.",
         color = muted, fontSize = TextSize.small,
     )
     val missing = accounts.any { !it.installed }
     if (missing) {
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Space.md))
         val installing = accounts.any { it.state == "installing" }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (installing) {
@@ -69,11 +68,11 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
     }
     accounts.forEach { a ->
         Column(
-            Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+            Modifier.fillMaxWidth().padding(top = Space.md).clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
         ) {
             Text(a.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
             Text(a.host, color = muted, fontSize = TextSize.caption)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.md))
             when {
                 !a.installed -> Text("Not available until gh and glab are installed.", color = muted, fontSize = TextSize.small)
                 a.user != null -> {
@@ -91,14 +90,14 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                     } else {
                         Text("Type this code at ${a.url?.removePrefix("https://")}", color = muted, fontSize = TextSize.small)
                         Text(
-                            a.code, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary,
+                            a.code, Modifier.padding(vertical = Space.sm), color = MaterialTheme.colorScheme.primary,
                             fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = TextSize.code,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             a.url?.let { u -> Button({ uri.openUri(u) }) { Text("Open ${a.name}") } }
                             CopyText("Copy code", a.code)
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(Space.sm))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WorkingSpinner()
                             Spacer(Modifier.width(10.dp))
@@ -112,14 +111,14 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                     Spacer(Modifier.width(10.dp))
                     Text("Signing in…", color = muted, fontSize = TextSize.small)
                 }
-                else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                else -> Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     if (a.id == "github") Button({ agentd.send("account-login", "id" to a.id) }) { Text("Connect with a code") }
                     if (a.id == "github") OutlinedButton({ tokenFor = a }) { Text("Use a token") }
                     else Button({ tokenFor = a }) { Text("Connect with a token") }
                 }
             }
             a.error?.let {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 Text(it, color = MaterialTheme.colorScheme.error, fontSize = TextSize.small)
             }
         }
@@ -134,16 +133,16 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
             text = {
                 Column {
                     Text("Make a token with the button below. Then paste it here. It stays in this Linux system.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     if (a.id == "gitlab") {
                         Text(
                             "GitLab sets the token to expire in 30 days. Pick a later date in the form, or the sign-in stops working then.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(Space.sm))
                     }
                     OutlinedButton({ uri.openUri(tokenPage(a.id)) }) { Text("Make a token on ${a.host}") }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     OutlinedTextField(
                         token, { token = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),

@@ -133,6 +133,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -310,22 +311,22 @@ private fun TokenScreen(onDone: (String) -> Unit) {
     val context = LocalView.current.context
     var text by remember { mutableStateOf("") }
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().padding(Space.xl),
         verticalArrangement = Arrangement.Center,
     ) {
         LogoHead(100)
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(Space.xl))
         Text("Connect to agentd", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
         Text(
             "In Termux, run agentd, then copy its token:\ntermux-clipboard-set < ~/.config/meowtty/token",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontFamily = FontFamily.Monospace,
             fontSize = TextSize.small,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         OutlinedTextField(text, { text = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Space.md))
         Row {
             TextButton({
                 val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
@@ -402,6 +403,9 @@ private fun Main(
     // A window with no transcript (the shell) has only the terminal.
     val terminal = terminalWanted || !chatAvailable
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    // The drawer covers the message field: the keyboard goes, so it does not hide the buttons at the foot of the drawer.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == DrawerValue.Open) focus.clearFocus() }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var draft by remember { mutableStateOf("") }
@@ -638,16 +642,16 @@ private fun TopBar(
     onView: () -> Unit,
     onUsage: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
         val brand = harness?.let(::brandOfHarness)
         val accent = MaterialTheme.colorScheme.primary
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(Space.xs))
         if (harness == null) {
             // The mark of the app shows only when no session is open: an open session needs the room for its own pill.
             Column(verticalArrangement = Arrangement.Center) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(accent).padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.clip(Corners.pill).background(accent).padding(start = 10.dp, end = Space.md, top = Space.xs, bottom = Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
@@ -655,25 +659,25 @@ private fun TopBar(
                     // The name of the mark, not the name of the build: the Dev app shows "MeowTTY Dev" in the drawer only.
                     Text("MeowTTY", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = TextSize.body)
                 }
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = Space.md, top = Space.xxs))
             }
             Spacer(Modifier.weight(1f))
         } else {
             // The open session: a pill as wide as its text, with the icon of the agent, the project name and the state dot.
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface).border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(start = 12.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                    Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surface).border(1.dp, accent.copy(alpha = 0.6f), Corners.pill).padding(start = Space.md, end = 14.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // An agent with no brand mark gets the terminal symbol.
                     if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 16.dp)
                     else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(Space.sm))
                     Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.body, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(10.dp))
                     StateDot(busy, connected)
                 }
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = Space.md, top = Space.xxs))
             }
         }
         if (canChat) {
@@ -720,12 +724,12 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
     )
     val ink = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.clip(Corners.pill).background(bg).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hasBrandIcon(brand)) {
             BrandIcon(brand!!, ink, 15.dp, onAccent = selected)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.sm))
         }
         Text(label, color = ink, fontSize = TextSize.small)
     }
@@ -739,9 +743,9 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
 internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         keys.chunked(KEYS_PER_ROW).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 row.forEach { k ->
                     Key(k.label, latched = (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt)) {
                         when (k.latch) {
@@ -816,7 +820,7 @@ internal fun Composer(
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@rememberLauncherForActivityResult
         onUpload(name, bytes)
     }
-    Column(Modifier.fillMaxWidth().padding(8.dp).alpha(if (enabled) 1f else 0.4f)) {
+    Column(Modifier.fillMaxWidth().padding(Space.sm).alpha(if (enabled) 1f else 0.4f)) {
         AnimatedVisibility(draft.startsWith("/") && ' ' !in draft) {
             SlashHints(draft, commands, onDraft)
         }
@@ -826,12 +830,12 @@ internal fun Composer(
                 attachments.toList().forEach { path ->
                     val name = path.substringAfterLast('/')
                     Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable(enabled = agentd != null) { preview = path }.padding(start = 12.dp),
+                        Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable(enabled = agentd != null) { preview = path }.padding(start = Space.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AttachmentMark(path)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(Space.sm))
                         Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 1)
                         IconButton({ attachments.remove(path) }, Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.Close, "Remove $name", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -844,15 +848,15 @@ internal fun Composer(
         // The messages that wait for the running turn. A tap takes one back to the chat box, as the Up key does in
         // Claude Code; the X drops it. Both take the message out of the queue of the window.
         AnimatedVisibility(queued.isNotEmpty()) {
-            Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 queued.forEach { q ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onTakeBack(q) }.padding(start = 12.dp),
+                        Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { onTakeBack(q) }.padding(start = Space.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Rounded.Schedule, "Queued", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(Space.sm))
                         Text(q.text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         IconButton({ onUnqueue(q.id) }, Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.Close, "Remove from the queue", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -862,7 +866,7 @@ internal fun Composer(
             }
         }
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface),
+            Modifier.fillMaxWidth().clip(Corners.extraLarge).background(MaterialTheme.colorScheme.surface),
             verticalAlignment = Alignment.Bottom,
         ) {
             IconButton({ pick.launch(arrayOf("*/*")) }, enabled = enabled) {
@@ -942,13 +946,13 @@ private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit)
     if (image) LaunchedEffect(path) { agentd.image(path) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = Space.xs, top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 IconButton(onClose) { Icon(Icons.Rounded.Close, "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val text = file?.takeUnless { image }
             when {
-                image -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                image -> Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
                     when (val pic = agentd.images[path] ?: Pic.Loading) {
                         Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                         is Pic.Failed -> PreviewNote("Cannot show this image: ${pic.error}")
@@ -959,12 +963,12 @@ private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit)
                     CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                 }
                 text.binary -> PreviewNote("$name · ${sizeText(text.size)}. This file is not text, so the app shows its name only.")
-                else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg)) {
                     item {
-                        Text(text.text, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 8.dp))
+                        Text(text.text, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = Space.sm))
                     }
                     if (text.truncated) item {
-                        Text("The rest of the file is not shown.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(bottom = 24.dp))
+                        Text("The rest of the file is not shown.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(bottom = Space.xl))
                     }
                 }
             }
@@ -976,7 +980,7 @@ private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit)
 private fun PreviewNote(text: String) {
     Text(
         text,
-        Modifier.padding(24.dp),
+        Modifier.padding(Space.xl),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = TextSize.body,
     )
@@ -989,51 +993,51 @@ private fun EmptyState(
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = Space.lg),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             OutlinedButton(onHistory) { Text("Open a session") }
             Button(onNew) { Text("New session") }
         }
         // Earlier chats: one tap continues one.
         AnimatedVisibility(connected && recent.isNotEmpty(), enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
-            Column(Modifier.padding(top = 28.dp, start = 24.dp, end = 24.dp).fillMaxWidth()) {
-                Text("Continue where you left off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, modifier = Modifier.padding(bottom = 6.dp, start = 4.dp))
+            Column(Modifier.padding(top = 28.dp, start = Space.xl, end = Space.xl).fillMaxWidth()) {
+                Text("Continue where you left off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, modifier = Modifier.padding(bottom = 6.dp, start = Space.xs))
                 recent.forEach { e -> HistoryRow(e) { onResume(e) } }
             }
         }
         // First-run cards. A new app has no agent: one tap opens the list. Then the accounts card follows.
         AnimatedVisibility(showAgents, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
             Column(
-                Modifier.padding(top = 32.dp, start = 24.dp, end = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface).padding(16.dp),
+                Modifier.padding(top = Space.xxl, start = Space.xl, end = Space.xl).fillMaxWidth().clip(Corners.large)
+                    .background(MaterialTheme.colorScheme.surface).padding(Space.lg),
             ) {
                 Text("Choose your agents", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(Space.xs))
                 Text(
                     "No agent is installed yet. Pick the ones you want: Claude Code, pi, OpenCode or Codex. You can add or remove them later in Settings.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 Button(onAgents) { Text("Choose agents") }
             }
         }
         // The tools for open source work are ready, and one tap connects the accounts.
         AnimatedVisibility(showAccounts, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
             Column(
-                Modifier.padding(top = 32.dp, start = 24.dp, end = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface).padding(16.dp),
+                Modifier.padding(top = Space.xxl, start = Space.xl, end = Space.xl).fillMaxWidth().clip(Corners.large)
+                    .background(MaterialTheme.colorScheme.surface).padding(Space.lg),
             ) {
                 Text("Connect GitHub and GitLab", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(Space.xs))
                 Text(
                     "Then agents can clone, push and open pull requests for you. The gh and glab tools are ready in the Linux system.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(Space.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Button(onAccounts) { Text("Connect") }
                     TextButton(onLater) { Text("Not now") }
                 }
@@ -1072,10 +1076,10 @@ private fun SessionDrawer(
             .mapValues { (_, l) -> l.sortedBy { it.prompt == null } }
     }
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)) {
+        Column(Modifier.padding(start = Space.lg, end = Space.lg, top = 20.dp, bottom = Space.md)) {
             // The same filled pill as the top bar, a little bigger: the sessions screen carries the mark.
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(cs.primary).padding(start = 14.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
+                Modifier.clip(Corners.pill).background(cs.primary).padding(start = 14.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
@@ -1092,35 +1096,35 @@ private fun SessionDrawer(
             )
         }
         if (sessions.isEmpty()) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
             }
         } else Column(Modifier.weight(1f)) {
         if (sessions.size >= 5) OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, placeholder = { Text("Search sessions") },
-            shape = RoundedCornerShape(16.dp),
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = Space.md), singleLine = true, placeholder = { Text("Search sessions") },
+            shape = Corners.large,
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = cs.surface, unfocusedContainerColor = cs.surface, unfocusedBorderColor = Color.Transparent,
             ),
         )
-        if (shown.isEmpty()) Text("No session matches.", Modifier.padding(24.dp), color = cs.onSurfaceVariant)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+        if (shown.isEmpty()) Text("No session matches.", Modifier.padding(Space.xl), color = cs.onSurfaceVariant)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Space.sm)) {
             groups.forEach { (brand, list) ->
                 val label = if (brand == "pi") "Pi" else harnessLabel(list.first().window)
                 // A tap on the group name folds the group. A search shows every match.
                 val open = query.isNotBlank() || folded[brand] != true
                 item(key = "h-$brand") {
                     Row(
-                        Modifier.fillMaxWidth().clickable { folded[brand] = open }.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                        Modifier.fillMaxWidth().clickable { folded[brand] = open }.padding(start = 20.dp, end = 20.dp, top = Space.md, bottom = Space.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(8.dp)) }
+                        brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(Space.sm)) }
                         Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                         // A folded group still shows that a session in it waits for you.
-                        if (!open && list.any { it.prompt != null }) { StateDot(busy = true, connected = true); Spacer(Modifier.width(8.dp)) }
+                        if (!open && list.any { it.prompt != null }) { StateDot(busy = true, connected = true); Spacer(Modifier.width(Space.sm)) }
                         Text("${list.size}", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
                         val turn by animateFloatAsState(if (open) 0f else -90f, tween(Motion.SMALL), label = "fold")
                         Icon(Icons.Rounded.ExpandMore, if (open) "Fold $label" else "Unfold $label", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
@@ -1134,25 +1138,25 @@ private fun SessionDrawer(
                   androidx.compose.material3.SwipeToDismissBox(
                     state = dismiss, modifier = Modifier.animateItem(), enableDismissFromStartToEnd = false,
                     backgroundContent = {
-                        Box(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(cs.error.copy(alpha = 0.85f)), contentAlignment = Alignment.CenterEnd) {
+                        Box(Modifier.fillMaxSize().padding(horizontal = Space.md, vertical = 3.dp).clip(Corners.large).background(cs.error.copy(alpha = 0.85f)), contentAlignment = Alignment.CenterEnd) {
                             Text("Close", Modifier.padding(end = 20.dp), color = cs.onError, fontWeight = FontWeight.Bold)
                         }
                     },
                   ) {
                     val on = s.name == selected
-                    val shape = RoundedCornerShape(16.dp)
+                    val shape = Corners.large
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(shape)
+                        Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = 3.dp).clip(shape)
                             .background(if (on) cs.surfaceVariant else cs.surface)
                             .border(1.dp, if (on) cs.primary else if (s.prompt != null) cs.primary.copy(alpha = 0.5f) else Color.Transparent, shape)
-                            .clickable { onPick(s.name) }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                            .clickable { onPick(s.name) }.padding(start = Space.md, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // The disc takes the grey of the row, not black: the marks sit on the same surface as the rest.
                         Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
                             brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 18.dp) }
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(Space.md))
                         Column(Modifier.weight(1f)) {
                             Text(s.name, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             val folder = s.path.substringAfterLast('/')
@@ -1177,21 +1181,21 @@ private fun SessionDrawer(
         }
         // The main action stays in reach at the bottom, above the small tools.
         Button(
-            onNew, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
-            shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+            onNew, Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm).heightIn(min = 52.dp),
+            shape = Corners.large, colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
         ) {
             Icon(Icons.Rounded.Add, null)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.sm))
             Text("New session", fontWeight = FontWeight.Bold)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.md).padding(bottom = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             for ((icon, label, act) in listOf(
                 Triple(Icons.Rounded.History, "History", onHistory), Triple(Icons.Rounded.Folder, "Files", onFiles),
                 Triple(Icons.Rounded.Settings, "Settings", onSettings),
             )) {
                 Column(
-                    Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(cs.surface)
-                        .clickable(onClick = act).padding(vertical = 8.dp),
+                    Modifier.weight(1f).heightIn(min = 56.dp).clip(Corners.large).background(cs.surface)
+                        .clickable(onClick = act).padding(vertical = Space.sm),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(icon, null, tint = cs.onSurface)
@@ -1210,25 +1214,25 @@ internal fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit)
     var filter by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { agentd.send("repos") }
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xl)) {
             Text("Clone from GitHub", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
             val list = repos
             if (list == null) {
-                Text("Loading repos…", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Loading repos…", Modifier.padding(vertical = Space.xl), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = 8.dp)) {
+                LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = Space.sm)) {
                     items(list.filter { it.name.contains(filter, ignoreCase = true) }, key = { it.name }) { r ->
                         val short = r.name.substringAfter('/')
                         val cloned = short in have
                         Column(
-                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                            Modifier.fillMaxWidth().padding(vertical = Space.xs).clip(Corners.large)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable(enabled = !cloned) {
                                     agentd.send("project-clone", "repo" to r.name)
                                     onDismiss()
-                                }.padding(horizontal = 16.dp, vertical = 12.dp),
+                                }.padding(horizontal = Space.lg, vertical = Space.md),
                         ) {
                             Text(r.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                             Text(

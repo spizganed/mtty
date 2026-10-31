@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -57,7 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 fun ModeButton(mode: String, onClick: () -> Unit) {
     val view = LocalView.current
     Row(
-        Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable {
+        Modifier.padding(start = Space.xs).heightIn(min = 48.dp).clip(Corners.pill).clickable {
             view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
             onClick()
         }.padding(horizontal = 10.dp),
@@ -71,8 +70,8 @@ fun ModeButton(mode: String, onClick: () -> Unit) {
 @Composable
 fun ModelPill(usage: Usage, onClick: () -> Unit) {
     Row(
-        Modifier.padding(start = 12.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
+        Modifier.padding(start = Space.md).heightIn(min = 48.dp).clip(Corners.pill).clickable(onClick = onClick)
+            .padding(horizontal = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -108,10 +107,10 @@ fun ModelSheet(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).scrollFaded()) {
+        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xxl).scrollFaded()) {
             if (models != null && usage != null) {
                 Text("Model", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 val choices = models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }
                 // A long list (pi lists every OpenRouter model) gets a search box. The model in use stays in the list.
                 var query by remember { mutableStateOf("") }
@@ -120,7 +119,7 @@ fun ModelSheet(
                         query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
                         trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                 }
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                     choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }.forEach { m ->
@@ -132,8 +131,8 @@ fun ModelSheet(
                 if ((pi || harness == "opencode" || harness == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
                     Spacer(Modifier.height(20.dp))
                     Text(if (pi) "Thinking" else "Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.height(Space.sm))
+                    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         val now = usage.effort ?: if (harness == "opencode") "default" else null
                         // Each Codex model has its own levels.
                         val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { harness == "codex" && it.isNotEmpty() } ?: models.efforts
@@ -144,19 +143,19 @@ fun ModelSheet(
             }
             if (mode != null) {
                 Text("Permission mode", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
                     OptionRow(name, MODE_HELP[id].orEmpty(), id == mode) { onMode(id) }
                 }
                 if (!bypassAllowed) {
                     Text(
                         "Bypass is off. Turn on \"Allow bypass permissions\" in Settings and start a new session to use it.",
-                        color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = 8.dp),
+                        color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.sm),
                     )
                 }
             }
             if (models != null && usage != null && harness != "pi" && harness != "local" && harness != "opencode" && harness != "codex") {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(Space.lg))
                 Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = TextSize.small)
             }
         }
@@ -177,15 +176,15 @@ private val MODE_HELP = mapOf(
 @Composable
 private fun OptionRow(title: String, help: String, on: Boolean, brand: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Corners.medium)
             .background(MaterialTheme.colorScheme.surface)
-            .clickable { if (!on) onClick() }.padding(horizontal = 16.dp, vertical = 6.dp),
+            .clickable { if (!on) onClick() }.padding(horizontal = Space.lg, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A list with icons keeps the slot of a row that has none: the titles stay in line. Brand null: a list with no icons.
         if (brand != null) {
             if (hasBrandIcon(brand)) BrandIcon(brand, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) else Spacer(Modifier.width(18.dp))
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Space.md))
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -202,26 +201,26 @@ fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalView.current.context
     var key by remember { mutableStateOf("") }
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xxl)) {
             Text("OpenCode Go key", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             Text(
                 "The OpenCode Go models need the API key of an OpenCode workspace with a Go subscription ($10 a month). Find it on opencode.ai, in the workspace.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Space.lg))
             OutlinedTextField(
                 key, { key = it.trim() }, Modifier.fillMaxWidth(),
                 label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.md))
             Row {
                 TextButton({
                     val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
                     key = clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim() ?: ""
                 }) { Text("Paste") }
                 Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Space.sm))
                 Button({ onSave(key) }, enabled = key.length >= 10) { Text("Save") }
             }
         }
@@ -255,12 +254,12 @@ fun SlashHints(draft: String, commands: List<Command>, onPick: (String) -> Unit)
         commands.filter { !it.name.startsWith(typed, ignoreCase = true) && it.name.contains(typed, ignoreCase = true) }
     if (list.isEmpty()) return
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 6.dp).heightIn(max = 240.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().padding(bottom = 6.dp).heightIn(max = 240.dp).clip(Corners.large)
             .background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()),
     ) {
         list.forEach { c ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick("/${c.name} ") }.padding(horizontal = 16.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick("/${c.name} ") }.padding(horizontal = Space.lg, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("/${c.name}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = TextSize.body)
@@ -388,18 +387,18 @@ fun PermissionSettings(launch: LaunchPrefs) {
     val mode by launch.mode.collectAsState()
     val bypass by launch.bypass.collectAsState()
     Text("Permission mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Spacer(Modifier.height(Space.sm))
+    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         Chip("Claude's own", mode == null) { launch.setMode(null) }
         PERMISSION_MODES.forEach { (id, name) -> Chip(name, mode == id) { launch.setMode(id) } }
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(Space.md))
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setBypass(!bypass) }
-            .padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setBypass(!bypass) }
+            .padding(vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Allow bypass permissions", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "Puts Bypass in the Shift+Tab cycle and in the mode chips. In Bypass, the agent runs every command with no question.",
@@ -417,8 +416,8 @@ fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
     if (shells.isEmpty()) return
     val shell by launch.shell.collectAsState()
     Text("Shell", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Spacer(Modifier.height(Space.sm))
+    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         shells.forEach { s -> Chip(s, s == (shell ?: shells.first())) { launch.setShell(s) } }
     }
 }
@@ -428,8 +427,8 @@ fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
 fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
     val view = LocalView.current
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface).padding(12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.xs).clip(Corners.large)
+            .background(MaterialTheme.colorScheme.surface).padding(Space.md),
     ) {
         if (prompt.detail.isNotBlank()) {
             Text(
@@ -440,19 +439,19 @@ fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
         }
         if (prompt.question.isNotBlank()) {
             Text(prompt.question, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
         }
         Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             prompt.options.forEachIndexed { i, option ->
                 Text(
                     option,
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable {
                             view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                             onAnswer(i)
                         }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = Space.md),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = TextSize.body,
                 )
@@ -471,9 +470,9 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
     val ctx = view.context
     var code by remember { mutableStateOf("") }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.xs).clip(Corners.large)
+            .background(MaterialTheme.colorScheme.surface).padding(Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         Text(login.title ?: "Sign in to Claude", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         Text(
@@ -483,11 +482,11 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
         // A one-time code that the page asks for: big, and one tap copies it.
         login.shown?.let { shown ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background).clickable {
+                Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.background).clickable {
                     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Code", shown))
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                     android.widget.Toast.makeText(ctx, "Code copied", android.widget.Toast.LENGTH_SHORT).show()
-                }.padding(12.dp),
+                }.padding(Space.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(shown, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.code, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
@@ -495,7 +494,7 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
             }
         }
         login.url?.let { url ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open page") }
                 TextButton({
                     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", url))

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,10 +85,10 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
             "Websites, game servers and scripts that run on this phone. Ask your agent, for example \"host my site on localhost\" " +
                 "or \"set up a Minecraft server\": it adds the entry here. Then you start, stop and watch it here. " +
                 "With Tailscale on, your other devices reach a port at http://${BuildConfig.TS_HOSTNAME}:<port>.",
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = muted, fontSize = TextSize.small,
+            Modifier.padding(horizontal = Space.lg, vertical = Space.sm), color = muted, fontSize = TextSize.small,
         )
         if (list.isEmpty()) {
-            Text("No services yet. Tap Add.", Modifier.padding(16.dp), color = muted, fontSize = TextSize.body)
+            Text("No services yet. Tap Add.", Modifier.padding(Space.lg), color = muted, fontSize = TextSize.body)
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(list, key = { it.id }) { s ->
@@ -157,9 +159,9 @@ private fun ServiceRow(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.xs, top = Space.md, bottom = Space.md), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(stateColor(state), CircleShape))
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
             Text(s.label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -182,9 +184,9 @@ private fun ServiceRow(
             if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = TextSize.caption)
             // Autostart is not the switch at the end of the row: that switch starts and stops the service now.
             // A boolean is a switch, so this one has its own name next to it.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(Corners.medium).clickable { onAutostart(!s.autostart) }, verticalAlignment = Alignment.CenterVertically) {
                 Switch(s.autostart, onAutostart)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Space.sm))
                 Text("Start with the app", color = muted, fontSize = TextSize.caption)
             }
         }
@@ -264,17 +266,17 @@ private fun ServiceEditScreen(s: SvcEntry, isNew: Boolean, taken: Set<String>, o
     ScreenFrame(if (isNew) "New service" else "Edit service", onBack, action = {
         TextButton({ onSave(s.copy(id = id, label = label.ifBlank { id }, command = command, cwd = cwd.ifBlank { "/root" }, port = port.toIntOrNull(), autostart = autostart, restart = restart, env = parseEnv(env))) }) { Text("Save") }
     }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg)) {
             Field("Name", label, { label = it })
             Field("Command", command, { command = it }, mono = true)
             Field("Working folder", cwd, { cwd = it }, mono = true)
             Field("Port (optional)", port, { port = it.filter { c -> c.isDigit() } }, number = true)
             Text("The Open button opens http://127.0.0.1:<port>/ in the browser.", color = muted, fontSize = TextSize.caption)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.md))
             Toggle("Start with the app", autostart) { autostart = it }
             Toggle("Start again when it stops", restart) { restart = it }
             Field("Environment (one NAME=value on each line)", env, { env = it }, mono = true, lines = 4)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(Space.xl))
         }
     }
 }
@@ -293,7 +295,7 @@ private fun parseEnv(text: String): Map<String, String> = text.lines().mapNotNul
 private fun Field(label: String, value: String, onChange: (String) -> Unit, mono: Boolean = false, number: Boolean = false, lines: Int = 1) {
     OutlinedTextField(
         value, onChange,
-        Modifier.fillMaxWidth().padding(top = 12.dp),
+        Modifier.fillMaxWidth().padding(top = Space.md),
         label = { Text(label) },
         textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium,
         keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
@@ -303,7 +305,11 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, mono
 
 @Composable
 private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    // The whole row is the switch.
+    Row(
+        Modifier.padding(top = Space.xs).fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).clickable { onChange(!on) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
         Switch(on, onChange)
     }
@@ -320,9 +326,9 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
     LaunchedEffect(live[s.id]) { lines = live[s.id] ?: lines }
     ScreenFrame("${s.label} log", onBack, action = { TextButton({ load() }) { Text("Refresh") } }) {
         if (lines.isEmpty()) {
-            Text("No lines yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+            Text("No lines yet.", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.md, vertical = Space.sm)) {
                 Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, color = MaterialTheme.colorScheme.onSurface)
             }
         }

@@ -205,13 +205,13 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No messages yet. Write one below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(Space.lg))
                 WorkingSpinner(22)
             }
         }
         return@Crossfade
     }
-    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
         items(shown, key = { it.key }) { item ->
             // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
             Box(Modifier.animateItem(fadeInSpec = tween(Motion.SMALL), fadeOutSpec = null, placementSpec = Motion.settle())) {
@@ -219,7 +219,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             when (item) {
                 is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
                 is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live")
-                is ChatItem.Image -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
+                is ChatItem.Image -> Box(Modifier.fillMaxWidth().padding(vertical = Space.xs), contentAlignment = Alignment.CenterEnd) {
                     ChatImage(item.src, "Image you sent")
                 }
                 is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
@@ -233,7 +233,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             // One working row for every harness, below the chats. No bubble shows its own spinner.
             // The row carries the word of the spinner, the time of the turn, the tokens or the speed.
             AnimatedVisibility(busy, exit = fadeOut(tween(Motion.PRESS))) {
-                Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(vertical = Space.md), verticalAlignment = Alignment.CenterVertically) {
                     WorkingSpinner()
                     val speed = localStats.values.firstOrNull { it.running }
                     val speedSuffix = if (speed != null && speed.genTps > 0) "  ${"%.1f".format(speed.genTps)} tok/s" else ""
@@ -328,9 +328,9 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
 private fun StartingUp() {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Waking up the agent", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(Space.xs))
         Text("You can write as soon as it is ready.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         WorkingSpinner(28)
     }
 }
@@ -358,25 +358,25 @@ private fun ThinkingCard(text: String, live: Boolean) {
     var open by rememberSaveable(live) { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold-think")
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Thinking", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.sm))
             Text(
                 if (live) "" else "${text.trim().split(Regex("\\s+")).size} words",
                 Modifier.weight(1f), color = muted, fontSize = TextSize.small, maxLines = 1,
             )
-            Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Open", Modifier.padding(start = 4.dp).size(20.dp).rotate(turn), tint = muted)
+            Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Open", Modifier.padding(start = Space.xs).size(20.dp).rotate(turn), tint = muted)
         }
         AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)),
             exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
             SelectionContainer {
                 Text(
                     if (live) fadeIn(AnnotatedString(text), muted) else AnnotatedString(text),
-                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md),
                     color = muted, fontSize = TextSize.small, lineHeight = 19.sp, fontStyle = FontStyle.Italic,
                 )
             }
@@ -390,13 +390,13 @@ private fun FailureCard(text: String, ts: Long? = null) {
     val red = MaterialTheme.colorScheme.error
     SelectionContainer {
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
+            Modifier.fillMaxWidth().padding(vertical = Space.sm).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, red.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(14.dp),
         ) {
             Text("The model returned an error", color = red, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(Space.xs))
             Text(text, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
-            ts?.let { Spacer(Modifier.height(4.dp)); Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption) }
+            ts?.let { Spacer(Modifier.height(Space.xs)); Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption) }
         }
     }
 }
@@ -404,7 +404,7 @@ private fun FailureCard(text: String, ts: Long? = null) {
 @Composable
 private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false) {
     if (AppTheme.chatStyle == ChatStyle.Terminal) { TerminalUserLine(text, ts, pending); return }
-    Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), contentAlignment = Alignment.CenterEnd) {
+    Box(Modifier.fillMaxWidth().padding(top = Space.lg, bottom = Space.sm), contentAlignment = Alignment.CenterEnd) {
         Column(horizontalAlignment = Alignment.End) {
             SelectionContainer {
                 Text(
@@ -416,12 +416,12 @@ private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false)
                 )
             }
             // A mark says whether the agent has the message yet: a clock while it is on its way, a check after that.
-            Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = Space.xxs, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (pending) Icons.Rounded.Schedule else Icons.Rounded.Check, if (pending) "Sending" else "Sent",
                     Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(Space.xs))
                 Text(if (pending) "Sending" else ts?.let { formatTime(it) } ?: "Sent", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
             }
         }
@@ -432,7 +432,7 @@ private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false)
 private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: Boolean = false) {
     val terminal = AppTheme.chatStyle == ChatStyle.Terminal
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        if (terminal) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        if (terminal) Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs)) {
             // The mark of an agent line in the Claude Code TUI.
             Text("● ", color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading)
             Column(Modifier.weight(1f)) { Markdown(text, live) }
@@ -445,8 +445,8 @@ private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: B
         }
         if (!live) Row(verticalAlignment = Alignment.CenterVertically) {
             CopyButton(text, "Copy reply")
-            ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(start = 4.dp)) }
-            speed?.let { Text("${"%.1f".format(it)} tok/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(start = 4.dp)) }
+            ts?.let { Text(formatTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(start = Space.xs)) }
+            speed?.let { Text("${"%.1f".format(it)} tok/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(start = Space.xs)) }
         }
     }
 }
@@ -459,7 +459,7 @@ private fun shellName(t: ChatItem.Tool) =
 @Composable
 internal fun ShellPill(shells: List<ChatItem.Tool>, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50))
+        modifier.padding(start = Space.xs).heightIn(min = 48.dp).clip(Corners.pill)
             .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -477,15 +477,15 @@ internal fun ShellPill(shells: List<ChatItem.Tool>, modifier: Modifier = Modifie
 @Composable
 internal fun ShellSheet(shells: List<ChatItem.Tool>, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xl)) {
             Text("Shells in the background", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             if (shells.isEmpty()) Text("No shell runs in the background.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             shells.forEach { t ->
                 val running = t.result == null
                 Column(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                    Modifier.fillMaxWidth().padding(vertical = Space.xs).clip(Corners.medium)
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(Space.md),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -546,11 +546,11 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             .background(MaterialTheme.colorScheme.surface),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(tool.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.sm))
             Text(
                 summary(tool, cwd),
                 Modifier.weight(1f),
@@ -561,10 +561,10 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             )
             // A Bash tool with run_in_background keeps its shell after the turn: the card says so.
             if (tool.input["run_in_background"] == "true") {
-                Text("background", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(end = 8.dp))
+                Text("background", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(end = Space.sm))
             }
             // An image that the tool returned shows in the folded row, so the user sees it without opening the card.
-            if (tool.images.isNotEmpty()) Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (tool.images.isNotEmpty()) Row(Modifier.padding(start = Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Image, "Images", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (tool.images.size > 1) {
                     Text("${tool.images.size}", Modifier.padding(start = 3.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
@@ -575,20 +575,20 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             Icon(
                 Icons.Rounded.ExpandMore,
                 if (open) "Fold" else "Open",
-                Modifier.padding(start = 4.dp).size(20.dp).rotate(turn),
+                Modifier.padding(start = Space.xs).size(20.dp).rotate(turn),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)),
             exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            Column(Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md)) {
                 ToolInput(tool)
                 tool.result?.takeIf { it.isNotBlank() }?.let { r ->
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     Mono(r, if (tool.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 tool.images.forEach { src ->
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     ChatImage(src, "Image from ${tool.name}")
                 }
             }
@@ -624,7 +624,7 @@ private fun ToolInput(tool: ChatItem.Tool) {
 /** The removed lines, then the added lines. Each line has a sign as well as a colour. */
 @Composable
 private fun Diff(old: String, new: String) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).heightIn(max = 360.dp).verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxWidth().clip(Corners.small).heightIn(max = 360.dp).verticalScroll(rememberScrollState())
         .horizontalScroll(rememberScrollState())) {
         if (old.isNotEmpty()) old.lines().forEach { DiffLine("- $it", LocalAppColors.current.diffRemove) }
         new.lines().forEach { DiffLine("+ $it", LocalAppColors.current.diffAdd) }
@@ -635,7 +635,7 @@ private fun Diff(old: String, new: String) {
 private fun DiffLine(text: String, bg: Color) {
     Text(
         text,
-        Modifier.background(bg).padding(horizontal = 8.dp).widthIn(min = 600.dp),
+        Modifier.background(bg).padding(horizontal = Space.sm).widthIn(min = 600.dp),
         color = MaterialTheme.colorScheme.onSurface,
         fontFamily = FontFamily.Monospace,
         fontSize = TextSize.caption,
@@ -648,8 +648,8 @@ private fun Mono(text: String, color: Color) {
     SelectionContainer {
         Text(
             text,
-            Modifier.fillMaxWidth().heightIn(max = 300.dp).clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant).verticalScroll(rememberScrollState()).padding(8.dp),
+            Modifier.fillMaxWidth().heightIn(max = 300.dp).clip(Corners.small)
+                .background(MaterialTheme.colorScheme.surfaceVariant).verticalScroll(rememberScrollState()).padding(Space.sm),
             color = color,
             fontFamily = FontFamily.Monospace,
             fontSize = TextSize.caption,
@@ -725,7 +725,7 @@ internal fun Markdown(md: String, live: Boolean = false) {
     val color = MaterialTheme.colorScheme.onSurface
     val parts = blocks(md)
     SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             for (b in parts) when (b) {
                 is Block.Code -> CodeBlock(b.text, b.lang)
                 is Block.Heading -> LinkText(
@@ -738,7 +738,7 @@ internal fun Markdown(md: String, live: Boolean = false) {
                 }
                 is Block.Quote -> LinkText(
                     inline(b.text),
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = Space.md, top = Space.xs, bottom = Space.xs),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading,
                 )
                 is Block.Table -> Text(
@@ -855,7 +855,7 @@ private fun ChatImage(src: String, label: String) {
     LaunchedEffect(src) { agentd.image(src) }
     when (val pic = agentd.images[src] ?: Pic.Loading) {
         Pic.Loading -> Box(
-            Modifier.size(200.dp, 160.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),
+            Modifier.size(200.dp, 160.dp).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
         ) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
         is Pic.Failed -> Text(
@@ -867,7 +867,7 @@ private fun ChatImage(src: String, label: String) {
             Image(
                 pic.bitmap,
                 label,
-                Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable { open(src) },
+                Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(Corners.medium).clickable { open(src) },
                 contentScale = ContentScale.Fit,
             )
         }
@@ -898,8 +898,8 @@ private fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) 
                 }
             }
             Row(
-                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(Space.sm),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 val pic = agentd.images[sources[pager.currentPage]] as? Pic.Ready
                 ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) {
@@ -909,9 +909,9 @@ private fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) 
             }
             if (sources.size > 1) {
                 Row(
-                    Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
+                    Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(Space.lg),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Space.lg),
                 ) {
                     ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous image", enabled = pager.currentPage > 0) {
                         scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
@@ -956,14 +956,14 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
 
 @Composable
 private fun CodeBlock(code: String, lang: String) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
             CopyButton(code, "Copy code")
         }
         Text(
             code,
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md),
             color = MaterialTheme.colorScheme.onSurface,
             fontFamily = FontFamily.Monospace,
             fontSize = TextSize.small,
@@ -977,8 +977,9 @@ private fun CodeBlock(code: String, lang: String) {
 fun UsageRing(usage: Usage, onClick: () -> Unit) {
     val percent = usage.fiveHour?.percent ?: usage.context?.percent ?: 0f
     val sweep by animateFloatAsState(percent / 100f, Motion.settle(), label = "ring")
-    val color by animateColorAsState(levelColor(percent), tween(Motion.SMALL), label = "ring-color")
-    val track = MaterialTheme.colorScheme.outline
+    // Below 60 % the arc has the text colour: the grey of levelColor is too close to the track.
+    val color by animateColorAsState(if (percent >= 60f) levelColor(percent) else MaterialTheme.colorScheme.onSurface, tween(Motion.SMALL), label = "ring-color")
+    val track = MaterialTheme.colorScheme.outlineVariant
     val label = when {
         usage.fiveHour != null -> "Usage: 5 hours ${percent.toInt()} percent"
         usage.context != null -> "Context ${percent.toInt()} percent"
@@ -997,7 +998,7 @@ fun UsageRing(usage: Usage, onClick: () -> Unit) {
 @Composable
 fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xxl), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(usage.model ?: "Usage", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             usage.fiveHour?.let { UsageRow("5 hours", it.percent, "resets in ${left(it.resetsAt)}") }
             usage.sevenDay?.let { UsageRow("7 days", it.percent, "resets in ${left(it.resetsAt)}") }
@@ -1018,7 +1019,7 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
             val stats = usage.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
             stats?.let { s ->
                 if (s.running) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     Text("Speed: read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                     Text("Memory: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                 }
@@ -1059,7 +1060,7 @@ private fun UsageRow(label: String, percent: Float, detail: String, color: Color
             Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Text("${percent.toInt()} %", color = color, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {
             val y = size.height / 2
             drawLine(track, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
@@ -1110,17 +1111,17 @@ private fun ChatTextScale(content: @Composable () -> Unit) {
 @Composable
 private fun TerminalUserLine(text: String, ts: Long?, pending: Boolean) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = Space.lg, bottom = Space.sm)) {
         Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(4.dp)).background(cs.surface)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(cs.primary))
-            Text("› ", Modifier.padding(start = 8.dp, top = 8.dp), color = cs.primary, fontSize = TextSize.reading, fontWeight = FontWeight.Bold)
-            SelectionContainer(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 10.dp)) {
+            Text("› ", Modifier.padding(start = Space.sm, top = Space.sm), color = cs.primary, fontSize = TextSize.reading, fontWeight = FontWeight.Bold)
+            SelectionContainer(Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm, end = 10.dp)) {
                 Text(text, color = cs.onSurface, fontSize = TextSize.reading)
             }
         }
         Text(
             if (pending) "Sending" else ts?.let { formatTime(it) } ?: "Sent",
-            Modifier.padding(top = 2.dp, start = 4.dp), color = cs.onSurfaceVariant, fontSize = TextSize.caption,
+            Modifier.padding(top = Space.xxs, start = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.caption,
         )
     }
 }

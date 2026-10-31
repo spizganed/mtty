@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -162,37 +161,37 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         return
     }
     ScreenFrame("Files", onBack) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = Space.lg, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             Chip("Projects", !system) { system = false; agentd.send("ls", "path" to PROJECTS_ROOT) }
             Chip("System", system) { system = true; agentd.send("ls", "path" to "/") }
         }
         val dir = listing ?: return@ScreenFrame
         if (distro != null) FileDialogs(dir, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work)
-        if (distro != null) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (distro != null) Row(Modifier.padding(horizontal = Space.lg, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton({ newFile = true }, enabled = !busy) { Text("New file") }
             OutlinedButton({ importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Import") }
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         }
-        message?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
+        message?.let { Text(it, Modifier.padding(horizontal = Space.lg, vertical = Space.xs), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(16.dp)).clickable(enabled = up != null) { up?.let { agentd.send("ls", "path" to it) } },
+            Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs).heightIn(min = 48.dp)
+                .clip(Corners.large).clickable(enabled = up != null) { up?.let { agentd.send("ls", "path" to it) } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.KeyboardArrowUp, if (up != null) "Up one folder" else null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Space.md))
             Text(
                 dir.path.replace(Regex("^/root"), "~"), Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small, maxLines = 1,
             )
         }
         if (dir.entries.isEmpty()) {
-            Text("This folder is empty.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("This folder is empty.", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(horizontal = Space.lg)) {
             items(dir.entries, key = { it.name }) { e ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 56.dp).clip(Corners.large)
                         .background(MaterialTheme.colorScheme.surface)
                         .clickable {
                             val path = dir.path.trimEnd('/') + "/" + e.name
@@ -201,14 +200,14 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
                                 viewing = true
                                 agentd.send("cat", "path" to path)
                             }
-                        }.padding(horizontal = 16.dp),
+                        }.padding(horizontal = Space.lg),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         if (e.dir) Icons.Rounded.Folder else Icons.Rounded.Description, null,
                         tint = if (e.dir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(Space.lg))
                     Text(
                         e.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -255,7 +254,7 @@ private fun FileDialogs(
                         singleLine = true, isError = clash, supportingText = if (clash) ({ Text("A file with this name exists.") }) else null,
                     )
                     OutlinedTextField(
-                        text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = 8.dp),
+                        text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = Space.sm),
                         label = { Text("Text") }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = TextSize.small),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
@@ -307,7 +306,7 @@ private fun FileDialogs(
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileView) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = Space.lg), verticalAlignment = Alignment.CenterVertically) {
         Text(
             f.path.replace(Regex("^/root"), "~"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -316,12 +315,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
         if (!f.binary) CopyText("Copy all", f.text)
     }
     when {
-        f.binary -> Text("Binary file, ${sizeText(f.size)}.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        f.binary -> Text("Binary file, ${sizeText(f.size)}.", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
             val markdown = f.path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown")
             // A Markdown file opens rendered. A tap on the chip shows the source.
             var source by remember(f.path) { mutableStateOf(!markdown) }
-            if (markdown) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (markdown) Row(Modifier.padding(horizontal = Space.lg, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Chip("Rendered", !source) { source = false }
                 Chip("Source", source) { source = true }
             }
@@ -331,23 +330,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileVie
                 val styled = remember(text, f.path, colors) { highlight(text, f.path.substringAfterLast('.', "").lowercase(), colors) }
                 // The line numbers sit in their own column, so a copy of the code has none. Both scroll up and down together.
                 val lines = (text.count { it == '\n' } + if (text.endsWith("\n")) 0 else 1).coerceAtLeast(1)
-                Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+                Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = Space.lg)) {
                     Text(
                         (1..lines).joinToString("\n"),
-                        Modifier.padding(start = 12.dp, end = 10.dp),
+                        Modifier.padding(start = Space.md, end = 10.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                     )
                     SelectionContainer {
                         Text(
                             styled,
-                            Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp),
+                            Modifier.horizontalScroll(rememberScrollState()).padding(end = Space.lg),
                             color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 17.sp, softWrap = false,
                         )
                     }
                 }
             } else {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) { Markdown(f.text) }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.lg)) { Markdown(f.text) }
             }
         }
     }

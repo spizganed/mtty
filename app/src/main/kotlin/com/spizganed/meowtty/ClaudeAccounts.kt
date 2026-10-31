@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -37,18 +36,18 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var name by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     Text(
         "Add a second Claude subscription. Pick the account for each session in New session. The app remembers the last pick.",
         color = muted, fontSize = TextSize.small,
     )
     accounts.forEach { a ->
         Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 8.dp),
+            Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 64.dp).clip(Corners.large)
+                .background(MaterialTheme.colorScheme.surface).padding(start = Space.lg, end = Space.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
                 Text(a.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 Text(
                     if (a.signedIn) "Signed in" else "Not signed in. Start a session on it to sign in.",
@@ -59,12 +58,12 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
         }
     }
     OutlinedTextField(
-        name, { name = it }, Modifier.fillMaxWidth().padding(top = 16.dp), label = { Text("Name of a new account") }, singleLine = true,
-        shape = RoundedCornerShape(16.dp),
+        name, { name = it }, Modifier.fillMaxWidth().padding(top = Space.lg), label = { Text("Name of a new account") }, singleLine = true,
+        shape = Corners.large,
     )
     Button(
         { agentd.send("claude-account-add", "name" to name.trim()); name = "" },
-        Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp), enabled = name.isNotBlank(),
+        Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 52.dp), enabled = name.isNotBlank(),
     ) { Text("Add account") }
 
     removing?.let { a ->

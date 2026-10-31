@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -83,20 +82,20 @@ private val GUIDES = listOf(
 fun GuidesScreen(onBack: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ScreenFrame("Guides", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
             GUIDES.forEach { g ->
                 Column(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surface).padding(16.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(Corners.large)
+                        .background(MaterialTheme.colorScheme.surface).padding(Space.lg),
                 ) {
                     Text(g.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(Space.xs))
                     Text(g.gives, color = muted, fontSize = TextSize.small)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(Space.md))
                     g.steps.forEachIndexed { i, step ->
-                        Text("${i + 1}. $step", Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
+                        Text("${i + 1}. $step", Modifier.padding(vertical = Space.xxs), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(Space.xs))
                     CopyText("Copy prompt", g.prompt, wide = true)
                 }
             }

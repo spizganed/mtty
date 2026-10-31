@@ -117,12 +117,12 @@ enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Gui
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(Space.sm))
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // The top right corner: a small note about the screen, for example the lines of a file.
-        action?.let { Box(Modifier.padding(end = 12.dp)) { it() } }
+        action?.let { Box(Modifier.padding(end = Space.md)) { it() } }
     }
 }
 
@@ -139,7 +139,7 @@ internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable
 @Composable
 internal fun SettingsCard(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+        modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
         content = content,
     )
 }
@@ -148,7 +148,7 @@ internal fun SettingsCard(modifier: Modifier = Modifier, content: @Composable an
 internal fun SectionTitle(text: String) {
     Text(
         text,
-        Modifier.padding(top = 24.dp, bottom = 8.dp),
+        Modifier.padding(top = Space.xl, bottom = Space.sm),
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
     )
@@ -159,10 +159,10 @@ internal fun SectionTitle(text: String) {
 private fun SuggestionSettings(launch: LaunchPrefs) {
     val on by launch.suggestions.collectAsState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setSuggestions(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setSuggestions(!on) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Suggestions in the terminal", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "The keyboard suggests and corrects words in the terminal tab. A corrected word replaces the typed one on the screen.",
@@ -195,8 +195,8 @@ private fun NotificationSettings(launch: LaunchPrefs) {
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Spacer(Modifier.height(8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Spacer(Modifier.height(Space.sm))
         Text(
             "An alert comes when an agent waits for you or finishes, and only while the app is not in front. " +
                 "With bubbles on, each session is its own bubble with the mark of its agent. You can also open any session as a bubble from the session list.",
@@ -205,8 +205,8 @@ private fun NotificationSettings(launch: LaunchPrefs) {
         BubbleSettings(launch) { if (it && !allowed) openSystem(true) }
         if (bubblesOn && !allowed) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 Text("Android blocks bubbles for MeowTTY", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 Text("Open the Android page and choose \"All conversations can bubble\".", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
@@ -222,10 +222,10 @@ private fun NotificationSettings(launch: LaunchPrefs) {
 private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}) {
     val on by launch.bubbles.collectAsState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setBubbles(!on); onChange(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setBubbles(!on); onChange(!on) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Chat bubbles", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "An alert shows as a floating bubble. A tap opens the chat over any app, and you can answer in it.",
@@ -241,10 +241,10 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
 private fun VoiceSettings(launch: LaunchPrefs) {
     val on by launch.voice.collectAsState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { launch.setVoice(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setVoice(!on) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Voice input", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "A microphone button in the message box. Speak, and the text comes into the box. The speech service of the phone does the work.",
@@ -264,22 +264,22 @@ private enum class SettingsPage(val title: String) {
 @Composable
 private fun SettingsGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Text(
-        title, Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
+        title, Modifier.padding(start = Space.xs, top = Space.lg, bottom = Space.sm),
         color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold,
     )
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp), content = content)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(vertical = Space.xs), content = content)
 }
 
 /** One row of a Settings group: an icon, the name of the page, and one line about what is in it. */
 @Composable
 private fun SettingsRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        Spacer(Modifier.width(Space.lg))
+        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -291,15 +291,15 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
 @Composable
 private fun ConnectionRow(icon: ImageVector, title: String, summary: String, on: Boolean, onClick: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large)
             .background(MaterialTheme.colorScheme.surface)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(24.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        Spacer(Modifier.width(Space.lg))
+        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -344,7 +344,7 @@ fun SettingsScreen(
     val agents by agentd.agents.collectAsState()
     LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents"); agentd.send("claude-accounts") }
     ScreenFrame(page?.title ?: "Settings", { if (page != null) page = null else onBack() }) {
-        Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
             when (page) {
                 null -> {
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
@@ -384,15 +384,15 @@ fun SettingsScreen(
                 SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(agentd)
                 SettingsPage.Windows -> {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     PermissionSettings(launch)
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(Space.lg))
                     ShellSettings(launch, shells)
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(Space.lg))
                     SuggestionSettings(launch)
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(Space.lg))
                     VoiceSettings(launch)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     OutlinedButton(onKeys) { Text("Keys row") }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
@@ -403,7 +403,7 @@ fun SettingsScreen(
                         val long = m.list.size > 8
                         val shown = !long || harness in open
                         Row(
-                            Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                            Modifier.fillMaxWidth().padding(top = Space.lg).heightIn(min = 48.dp).clip(Corners.medium)
                                 .clickable(enabled = long) { open = if (harness in open) open - harness else open + harness },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -429,19 +429,19 @@ fun SettingsScreen(
                             Text("Models with a checkmark show in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                             m.list.groupBy { it.group }.forEach { (group, models) ->
                                 if (group.isNotEmpty()) {
-                                    Spacer(Modifier.height(12.dp))
+                                    Spacer(Modifier.height(Space.md))
                                     Text("$group · ${models.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                 }
                                 models.forEach { model ->
                                     val dim = if (model.usable) 1f else 0.5f
                                     Row(
-                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onToggle(harness, model.id) },
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).clickable { onToggle(harness, model.id) },
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
                                         brandOfModel(model.id + " " + model.name).let { b ->
-                                            if (b != null) BrandIcon(b, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(16.dp))
-                                            Spacer(Modifier.width(8.dp))
+                                            if (b != null) BrandIcon(b, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(Space.lg))
+                                            Spacer(Modifier.width(Space.sm))
                                         }
                                         Column(Modifier.weight(1f).alpha(dim)) {
                                             Text(model.name, color = MaterialTheme.colorScheme.onSurface)
@@ -470,19 +470,19 @@ fun SettingsScreen(
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Storage -> StoragePanel(agentd)
                 SettingsPage.Connection -> {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.sm))
                     Text(
                         "agentd is the background part of MeowTTY: it runs the agents and their terminal. It runs in one place at a time.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(Space.md))
                     // The place in use has a check. A tap on the other one switches.
                     if (inApp || onInApp != null) {
                         ConnectionRow(Icons.Rounded.Memory, "In the app", "The app starts agentd in its own Linux system.", on = inApp, onClick = onInApp)
                     }
                     ConnectionRow(Icons.Rounded.Terminal, "In Termux", "You start agentd in Termux. The app asks for its token.", on = !inApp, onClick = if (inApp) onForget else null)
                     if (!inApp) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(Space.md))
                         OutlinedButton(onForget) { Text("Forget the token", color = MaterialTheme.colorScheme.error) }
                     }
                 }
@@ -495,7 +495,7 @@ fun SettingsScreen(
 @Composable
 private fun InstalledBadge() {
     Row(
-        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 14.dp),
+        Modifier.heightIn(min = 36.dp).clip(Corners.pill).background(MaterialTheme.colorScheme.primary).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
@@ -508,16 +508,16 @@ private fun InstalledBadge() {
 @Composable
 private fun AboutRow(brand: String?, title: String, summary: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large)
+            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
             if (brand == null) Icon(Icons.Rounded.MenuBook, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
             else BrandIcon(brand, MaterialTheme.colorScheme.onSurface, 22.dp)
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        Spacer(Modifier.width(Space.md))
+        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
@@ -547,13 +547,13 @@ fun AboutScreen(onBack: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val build = remember { BuildInfo(context) }
     ScreenFrame("About", onBack) {
-        Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
-            Spacer(Modifier.height(16.dp))
+        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
+            Spacer(Modifier.height(Space.lg))
             Text("MeowTTY", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
             Text("Version ${build.version} (${build.code})", color = muted)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             Text("A terminal and chat app for coding agents on your phone. Free and open source.", color = MaterialTheme.colorScheme.onSurface)
-            Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = 4.dp), color = muted, fontSize = TextSize.small)
+            Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.xs), color = muted, fontSize = TextSize.small)
 
             SectionTitle("Links")
             AboutRow("github", "GitHub", "The code, the issues and the releases") { links.openUri("https://github.com/spizganed/MeowTTY") }
@@ -562,7 +562,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
             SectionTitle("Support")
             Text("MeowTTY is free. If you like it, you can support the work.", color = muted, fontSize = TextSize.small)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             AboutRow("kofi", "Support on Ko-fi", "A one-time tip, or a cup each month") { links.openUri("https://ko-fi.com/spizganed") }
 
             SectionTitle("Credits")
@@ -587,20 +587,20 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
         "Use pi with a cloud provider. A key is an API key from the provider. Pi lists the models of each provider that has a key.",
         color = muted, fontSize = TextSize.small,
     )
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     when {
         pi == null -> Text("Waiting for agentd", color = muted)
         pi.installing -> {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             Text(pi.line, color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         !pi.installed -> OutlinedButton(onInstall) { Text("Install pi") }
         else -> pi.list.forEach { p ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 brandOfProvider(p.id).let { b ->
                     if (b != null) BrandIcon(b, muted, 18.dp) else Spacer(Modifier.width(18.dp))
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(Space.md))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(p.name, color = MaterialTheme.colorScheme.onSurface)
@@ -642,7 +642,7 @@ private fun LocalAiSettings(
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
     Text(
         "A small model runs on this phone with pi. The first install builds llama.cpp: several minutes.",
-        color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+        color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.sm),
     )
     HuggingFaceSearch(agentd)
     var removing by remember { mutableStateOf<String?>(null) }
@@ -658,8 +658,8 @@ private fun LocalAiSettings(
     SectionTitle("Models")
     local.forEach { (id, m) ->
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large)
+                .background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The mark of the maker, as on every other model row; a memory chip stands in when no mark matches.
@@ -668,8 +668,8 @@ private fun LocalAiSettings(
                 if (hasBrandIcon(brand)) BrandIcon(brand!!, muted, 22.dp)
                 else Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = muted)
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
                 Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 val state = when (m.state) {
                     "ready" -> stats[id]?.takeIf { it.running }?.let {
@@ -723,10 +723,10 @@ private fun HuggingFaceSearch(agentd: Agentd) {
             if (query.isNotBlank()) { searching = true; agentd.hfFiles.value = null; agentd.send("hf-search", "q" to query.trim()) }
         }),
     )
-    error?.let { Text(it, Modifier.padding(top = 8.dp), color = cs.error, fontSize = TextSize.small) }
+    error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
     val f = files
     if (f != null) {
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text(f.repo, Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
             TextButton({ agentd.hfFiles.value = null }) { Text("Back") }
         }
@@ -735,7 +735,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
         f.files.forEach { file ->
             val big = f.ram > 0 && file.size > f.ram / 2
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(cs.surface)
+                Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
                     .clickable { agentd.send("hf-add", "repo" to f.repo, "file" to file.name, "size" to file.size) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -750,11 +750,11 @@ private fun HuggingFaceSearch(agentd: Agentd) {
             }
         }
     } else results?.let { list ->
-        if (list.isEmpty()) Text("No GGUF model found.", Modifier.padding(top = 8.dp), color = cs.onSurfaceVariant, fontSize = TextSize.small)
-        Spacer(Modifier.height(8.dp))
+        if (list.isEmpty()) Text("No GGUF model found.", Modifier.padding(top = Space.sm), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+        Spacer(Modifier.height(Space.sm))
         list.forEach { r ->
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(cs.surface)
+                Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
                     .clickable { searching = true; agentd.send("hf-files", "repo" to r.repo) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -763,7 +763,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
                     if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurfaceVariant, 20.dp)
                     else Icon(Icons.Rounded.Memory, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Space.sm))
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                     Text(r.repo.substringAfter('/'), color = cs.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("${r.repo.substringBefore('/')} · ${compactCount(r.downloads)} downloads", color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1)
@@ -830,19 +830,19 @@ fun NewSessionScreen(
     }
 
     ScreenFrame("New session", onBack) {
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Project", Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp),
+                    "Project", Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm),
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
                 )
                 IconButton({ creating = !creating }) { Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary) }
             }
             AnimatedVisibility(creating) {
-                Column(Modifier.padding(bottom = 8.dp)) {
+                Column(Modifier.padding(bottom = Space.sm)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("New project name") }, singleLine = true)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(Space.sm))
                         Button({
                             agentd.send("project-new", "name" to name)
                             name = ""
@@ -856,15 +856,15 @@ fun NewSessionScreen(
                 }
             }
             if (projects.isEmpty()) {
-                Text("No projects in ~/projects yet. Tap + to make one.", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No projects in ~/projects yet. Tap + to make one.", Modifier.padding(vertical = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 projects.forEach { p ->
                     val on = p.path == project
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.large)
                             .background(MaterialTheme.colorScheme.surface)
-                            .clickable { project = p.path }.padding(start = 16.dp),
+                            .clickable { project = p.path }.padding(start = Space.lg),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -890,7 +890,7 @@ fun NewSessionScreen(
             SectionTitle("Harness")
             // The chips come first, so they stay put when the hint under them changes length.
             val harnessScroll = rememberScrollState()
-            Row(Modifier.fadeEdges(harnessScroll, true).horizontalScroll(harnessScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fadeEdges(harnessScroll, true).horizontalScroll(harnessScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 chips.forEach { h ->
                     Chip(harnessLabel(h), h == harness, brandOfHarness(h)) {
                         harness = h
@@ -900,19 +900,19 @@ fun NewSessionScreen(
                     }
                 }
             }
-            Text(harnessHint(harness), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+            Text(harnessHint(harness), Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
 
             if (harness == "claude" && claudeAccounts.size > 1) {
                 SectionTitle("Account")
                 val accountScroll = rememberScrollState()
-                Row(Modifier.fadeEdges(accountScroll, true).horizontalScroll(accountScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fadeEdges(accountScroll, true).horizontalScroll(accountScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     claudeAccounts.forEach { a -> Chip(if (a.signedIn) a.name else "${a.name} · sign in", a.harness == account) { account = a.harness } }
                 }
             }
 
             if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
                 // Pi starts without a model: it lists no model until a provider has a key or a Local AI model is installed.
-                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Pi also has /login.", Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Pi also has /login.", Modifier.padding(top = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             if (harness != "shell") {
                 // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
@@ -933,33 +933,33 @@ fun NewSessionScreen(
                     val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
                     // The picked model is one row. A tap opens the list of all models.
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
-                            .clickable { open = !open }.padding(horizontal = 16.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
+                            .clickable { open = !open }.padding(horizontal = Space.lg),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val pickedBrand = picked?.let { brandOfModel(it.id + " " + it.name) }
                         if (hasBrandIcon(pickedBrand)) {
                             BrandIcon(pickedBrand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(Space.md))
                         }
                         Text(picked?.name ?: "Default", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "model-arrow")
                         Icon(Icons.Rounded.KeyboardArrowDown, if (open) "Hide the models" else "Show the models", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-                        Column(Modifier.padding(top = 8.dp)) {
+                        Column(Modifier.padding(top = Space.sm)) {
                             // A long list (pi lists every OpenRouter model) gets a search box. The picked model stays in the list.
                             if (picks.size > 10) {
                                 OutlinedTextField(
                                     query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = Corners.large,
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                                         unfocusedBorderColor = Color.Transparent,
                                     ),
                                     trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
                                 )
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(Space.sm))
                             }
                             val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
                             if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -968,7 +968,7 @@ fun NewSessionScreen(
                                 ModelRow("Default", null, model == null) { model = null; modelSource = null; open = false }
                                 val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
                                 bySource.entries.forEach { (label, rows) ->
-                                    if (bySource.size > 1) Row(Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (bySource.size > 1) Row(Modifier.padding(top = Space.md, bottom = Space.xs, start = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                                         val brand = rows.firstOrNull()?.first?.let { brandOfHarness(it) }
                                         if (hasBrandIcon(brand)) {
                                             BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
@@ -991,14 +991,14 @@ fun NewSessionScreen(
                     if (levels.isNotEmpty()) {
                         SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")
                         val effortScroll = rememberScrollState()
-                        Row(Modifier.fadeEdges(effortScroll, true).horizontalScroll(effortScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fadeEdges(effortScroll, true).horizontalScroll(effortScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             Chip("Default", effort == null) { effort = null }
                             levels.forEach { e -> Chip(e, e == effort) { effort = e } }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(Space.xl))
         }
         Button(
             {
@@ -1011,7 +1011,7 @@ fun NewSessionScreen(
                 val level = effort?.takeIf { it in effortsFor(real, model, models) }
                 onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields()))
             },
-            Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
+            Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp),
             enabled = project != null,
         ) { Text(when { project != null -> "Start session"; projects.isEmpty() -> "Make a project first"; else -> "Pick a project to start" }) }
     }
@@ -1038,13 +1038,13 @@ fun NewSessionScreen(
 @Composable
 private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().padding(vertical = Space.xxs).heightIn(min = 48.dp).clip(Corners.medium)
             .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+            .clickable(onClick = onClick).padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(16.dp))
-        Spacer(Modifier.width(12.dp))
+        if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(Space.lg))
+        Spacer(Modifier.width(Space.md))
         Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
     }
@@ -1078,7 +1078,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
         "One key for many models, with free ones. Get a key at openrouter.ai. The free models that can call tools show in the Claude Code model list.",
         color = muted, fontSize = TextSize.small,
     )
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (hasKey) "Key set" else "No key", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
         if (hasKey) TextButton({ onKey("") }) { Text("Remove") }
@@ -1188,7 +1188,7 @@ private fun BackupSettings() {
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> confirm = uri }
 
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     if (distro == null) {
         Text("Install the Linux system first (it starts at the first launch). Then import.", color = muted, fontSize = TextSize.small)
         return
@@ -1198,56 +1198,51 @@ private fun BackupSettings() {
         color = muted, fontSize = TextSize.small,
     )
 
-    SettingsCard(Modifier.padding(top = 16.dp)) {
+    SettingsCard(Modifier.padding(top = Space.lg)) {
         Text("Export", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Text("Keep the passphrase: nobody can recover it.", color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = 4.dp))
+        Text("Keep the passphrase: nobody can recover it.", color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs))
         OutlinedTextField(
-            pass, { pass = it }, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !busy,
+            pass, { pass = it }, Modifier.fillMaxWidth().padding(top = Space.md), enabled = !busy,
             label = { Text("Passphrase") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
             isError = pass.isNotEmpty() && pass.length < 8,
             supportingText = if (pass.isNotEmpty() && pass.length < 8) { { Text("Use at least 8 characters.") } } else null,
         )
         OutlinedTextField(
-            again, { again = it }, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !busy, isError = again.isNotEmpty() && again != pass,
+            again, { again = it }, Modifier.fillMaxWidth().padding(top = Space.sm), enabled = !busy, isError = again.isNotEmpty() && again != pass,
             label = { Text("Passphrase again") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
             supportingText = if (again.isNotEmpty() && again != pass) { { Text("The two passphrases differ.") } } else null,
         )
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Include Local AI models", color = MaterialTheme.colorScheme.onSurface)
-                Text("1 to 5 GB for each model.", color = muted, fontSize = TextSize.caption)
-            }
-            Switch(withModels, { withModels = it }, enabled = !busy)
-        }
+        Spacer(Modifier.height(Space.sm))
+        SwitchRow("Include Local AI models", "1 to 5 GB for each model.", withModels, busy = busy) { withModels = it }
         Button(
             { export.launch("meowtty-${java.time.LocalDate.now()}.meowbak") },
-            Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
+            Modifier.fillMaxWidth().padding(top = Space.md).heightIn(min = 48.dp),
             enabled = !busy && pass.length >= 8 && pass == again,
         ) { Text("Export a backup") }
     }
 
-    SettingsCard(Modifier.padding(top = 16.dp)) {
+    SettingsCard(Modifier.padding(top = Space.lg)) {
         Text("Import", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
             "Puts the files of a backup into this install and replaces files with the same name. All sessions stop.",
-            color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = 4.dp),
+            color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs),
         )
         OutlinedButton(
             { importPass = ""; import.launch(arrayOf("*/*")) },
-            Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp), enabled = !busy,
+            Modifier.fillMaxWidth().padding(top = Space.md).heightIn(min = 48.dp), enabled = !busy,
         ) { Text("Choose a backup file") }
     }
 
     status?.let {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            if (busy) Spacer(Modifier.width(12.dp))
+            if (busy) Spacer(Modifier.width(Space.md))
             Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         }
     }
     if (restored) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
         Button({ kotlin.system.exitProcess(0) }) { Text("Close the app") }
     }
     confirm?.let { uri ->
@@ -1258,7 +1253,7 @@ private fun BackupSettings() {
                 Column {
                     Text("All sessions stop. Files with the same name are replaced. Close and open the app after the import.")
                     OutlinedTextField(
-                        importPass, { importPass = it }, Modifier.fillMaxWidth().padding(top = 16.dp),
+                        importPass, { importPass = it }, Modifier.fillMaxWidth().padding(top = Space.lg),
                         label = { Text("Passphrase of the backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     )
                 }
@@ -1308,7 +1303,7 @@ private fun SyncSettings() {
             kotlinx.coroutines.delay(2000)
         }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     if (distro == null) {
         Text("Install the Linux system first.", color = muted, fontSize = TextSize.small)
         return
@@ -1318,7 +1313,7 @@ private fun SyncSettings() {
             "Add computers and accept their folders here. Each computer must also add the device ID of this phone.",
         color = muted, fontSize = TextSize.small,
     )
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(Space.lg))
     if (!installedNow) {
         Button({
             busy = true; failed = false; line = "Installing…"
@@ -1331,30 +1326,24 @@ private fun SyncSettings() {
             }
         }, enabled = !busy) { Text("Install Syncthing") }
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Run Syncthing", color = MaterialTheme.colorScheme.onSurface)
-                Text(if (id != null) "Running" else if (wanted) "Starting…" else "Stopped", color = muted, fontSize = TextSize.caption)
-            }
-            Switch(wanted, { on ->
-                wanted = on
-                prefs.edit().putBoolean("sync", on).apply()
-                scope.launch(Dispatchers.IO) { if (on) app.services.start("syncthing") else app.services.stop("syncthing") }
-            })
+        SwitchRow("Run Syncthing", if (id != null) "Running" else if (wanted) "Starting…" else "Stopped", wanted) { on ->
+            wanted = on
+            prefs.edit().putBoolean("sync", on).apply()
+            scope.launch(Dispatchers.IO) { if (on) app.services.start("syncthing") else app.services.stop("syncthing") }
         }
         if (id != null) {
             val api = remember(distro) { SyncApi(java.io.File(userland.root(distro), "root/.config/syncthing/config.xml")) }
             SyncPanel(api)
             TextButton({
                 context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://127.0.0.1:$SYNC_PORT")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }, Modifier.padding(top = 16.dp)) { Text("Open the Syncthing web page (advanced)") }
+            }, Modifier.padding(top = Space.lg)) { Text("Open the Syncthing web page (advanced)") }
         }
     }
     line?.let {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            if (busy) Spacer(Modifier.width(12.dp))
+            if (busy) Spacer(Modifier.width(Space.md))
             Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
         }
     }
@@ -1362,16 +1351,17 @@ private fun SyncSettings() {
 
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */
 @Composable
-private fun SwitchRow(title: String, summary: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean = false, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { onChange(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable(enabled = !busy) { onChange(!on) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface)
             Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
-        Switch(on, onChange)
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = Space.sm), strokeWidth = 2.dp)
+        Switch(on, onChange, enabled = !busy)
     }
 }
 
@@ -1402,7 +1392,7 @@ private fun TailscaleSettings() {
             kotlinx.coroutines.delay(3000)
         }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     if (distro == null) {
         Text("Install the Linux system first.", color = muted, fontSize = TextSize.small)
         return
@@ -1412,7 +1402,7 @@ private fun TailscaleSettings() {
             "(socks5://127.0.0.1:$TS_SOCKS). Other apps do not: for them, keep the Tailscale app. The device joins your tailnet as a new device.",
         color = muted, fontSize = TextSize.small,
     )
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(Space.lg))
     if (!installedNow) {
         Button({
             busy = true; failed = false; line = "Installing…"
@@ -1424,30 +1414,23 @@ private fun TailscaleSettings() {
             }
         }, enabled = !busy) { Text("Install Tailscale") }
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Run Tailscale", color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    when {
-                        !wanted -> "Stopped"
-                        status == null -> "Starting…"
-                        status?.state == "Running" -> "Connected"
-                        status?.state == "NeedsLogin" -> "Needs sign-in"
-                        else -> status?.state ?: ""
-                    }, color = muted, fontSize = TextSize.caption,
-                )
-            }
-            Switch(wanted, { on ->
-                wanted = on
-                scope.launch(Dispatchers.IO) { if (on) userland.startTailscale() else userland.stopTailscale() }
-            })
+        val runState = when {
+            !wanted -> "Stopped"
+            status == null -> "Starting…"
+            status?.state == "Running" -> "Connected"
+            status?.state == "NeedsLogin" -> "Needs sign-in"
+            else -> status?.state ?: ""
+        }
+        SwitchRow("Run Tailscale", runState, wanted) { on ->
+            wanted = on
+            scope.launch(Dispatchers.IO) { if (on) userland.startTailscale() else userland.stopTailscale() }
         }
         SwitchRow("Start with the app", "Tailscale starts each time MeowTTY starts.", autoStart) { on ->
             autoStart = on
             prefs.edit().putBoolean("ts", on).apply()
         }
         if (wanted && status?.state == "NeedsLogin") {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             if (loginUrl == null) Button({
                 failed = false; line = "Waiting for the sign-in link…"
                 scope.launch {
@@ -1457,7 +1440,7 @@ private fun TailscaleSettings() {
             }) { Text("Sign in") }
             loginUrl?.let { url ->
                 Text("Open the link, sign in, and approve the device.", color = muted, fontSize = TextSize.small)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 Button({ context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open the sign-in page") }
                 CopyText("Copy link", url)
             }
@@ -1466,24 +1449,17 @@ private fun TailscaleSettings() {
             SectionTitle("This device")
             st.name?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
             st.ip?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             Text("Syncthing uses this connection after you switch Syncthing off and on.", color = muted, fontSize = TextSize.caption)
 
             SectionTitle("SSH")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Tailscale SSH", color = MaterialTheme.colorScheme.onSurface)
-                    Text(if (st.ssh) "On" else "Off", color = muted, fontSize = TextSize.caption)
+            SwitchRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy) { on ->
+                sshBusy = true
+                scope.launch {
+                    userland.tailscaleSsh(on)?.let { failed = true; line = it }
+                    status = userland.tailscaleStatus()
+                    sshBusy = false
                 }
-                if (sshBusy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = 8.dp), strokeWidth = 2.dp)
-                Switch(st.ssh, { on ->
-                    sshBusy = true
-                    scope.launch {
-                        userland.tailscaleSsh(on)?.let { failed = true; line = it }
-                        status = userland.tailscaleStatus()
-                        sshBusy = false
-                    }
-                }, enabled = !sshBusy)
             }
             SwitchRow("Turn on at start", "SSH is on each time Tailscale starts with the app.", sshAuto) { on ->
                 sshAuto = on
@@ -1493,16 +1469,16 @@ private fun TailscaleSettings() {
             Text(
                 "From any device of your tailnet: ssh root@$host. It opens a shell in this Linux system. No keys, no port 22. " +
                     "Your tailnet policy can ask for a browser check at the first connection.",
-                Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.caption,
+                Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.caption,
             )
             CopyText("Copy the command", "ssh root@$host")
         }
     }
     line?.let {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            if (busy) Spacer(Modifier.width(12.dp))
+            if (busy) Spacer(Modifier.width(Space.md))
             Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
         }
     }

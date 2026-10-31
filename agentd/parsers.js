@@ -189,7 +189,10 @@ export function spinnerStatus(text) {
 // The spinner frame changes many times a second ("✶ Coalescing… (12s · ↓ 253 tokens)"): every frame of SPINNER_FRAME
 // counts, else a frame that is not listed lands in the bubble and the word shows twice, there and below the chat.
 const SPINNER_TEXT = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*\\(`, 'u');
+// The line a turn leaves when it ends: "✻ Cooked for 1s · done 12:43 PM".
+const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u');
 const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
+const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
 export function liveReply(text) {
   const lines = text.split('\n').map(l => l.trimEnd());
   // The input box at the foot: the "❯" prompt, else the last rule line.
@@ -207,12 +210,16 @@ export function liveReply(text) {
     if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
     if (tool && ind >= 4) return 'noise';
     tool = false;
-    if (LIVE_NOISE.test(l) || SPINNER_TEXT.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
+    if (LIVE_NOISE.test(l) || SPINNER_TEXT.test(l) || SPINNER_DONE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
     return 'text';
   });
   let i = cut - 1;
   while (i >= 0 && kind[i] !== 'text' && kind[i] !== 'user') i--;
   if (i < 0 || kind[i] === 'user') return null;
+  // A "⎿" line right under the block makes it a tool call: "● Running 1 shell command…" or "● Running git status".
+  if (/^\s*⎿/.test(lines[i + 1] ?? '')) return null;
+  // A folded summary of finished tool calls: "Searched for 2 patterns, read 1 file".
+  if (TOOL_SUMMARY.test(lines[i])) return null;
   const block = [];
   for (; i >= 0 && kind[i] === 'text'; i--) block.unshift(lines[i]);
   // The first line carries the marker and the timer: "● Write the parser · 12s".

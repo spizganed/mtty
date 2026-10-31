@@ -91,9 +91,9 @@ class BubbleActivity : ComponentActivity() {
                 LaunchedEffect(linkColor) { term.view.mLinkColor = linkColor; term.view.invalidate() }
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxSize().imePadding()) {
-                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                                brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(8.dp)) }
+                                brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
                                 Text(
                                     session, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
                                     fontSize = TextSize.title, maxLines = 1,

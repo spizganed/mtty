@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Folder
@@ -76,6 +75,16 @@ class SyncApi(private val config: File) {
     }
 
     fun obj(path: String) = JSONObject(call("GET", path))
+
+    /** The device ID of this Syncthing. system/status can hang for many seconds under proot: every answer has the ID in a header. */
+    fun myId(): String {
+        val k = key() ?: error("Syncthing has no config yet.")
+        val c = URL("http://127.0.0.1:$SYNC_PORT/rest/system/ping").openConnection() as HttpURLConnection
+        c.setRequestProperty("X-API-Key", k)
+        c.connectTimeout = 2000; c.readTimeout = 5000
+        if (c.responseCode >= 400) error("Syncthing answered ${c.responseCode}.")
+        return c.getHeaderField("X-Syncthing-Id")?.takeIf { it.isNotBlank() } ?: error("Syncthing sent no device ID.")
+    }
     fun arr(path: String) = JSONArray(call("GET", path))
 }
 
@@ -97,7 +106,7 @@ private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 /** Reads everything the screen shows in one go. */
 private fun readSync(api: SyncApi): SyncView {
-    val me = api.obj("system/status").getString("myID")
+    val me = api.myId()
     val conns = api.obj("system/connections").getJSONObject("connections")
     val stats = runCatching { api.obj("stats/device") }.getOrNull()
     val devices = api.arr("config/devices").objects().filter { it.getString("deviceID") != me }.map { d ->
@@ -165,7 +174,7 @@ fun SyncPanel(api: SyncApi) {
         Text(error ?: "Connecting to Syncthing…", color = if (error != null) cs.error else cs.onSurfaceVariant, fontSize = TextSize.small)
         return
     }
-    error?.let { Text(it, Modifier.padding(vertical = 4.dp), color = cs.error, fontSize = TextSize.small) }
+    error?.let { Text(it, Modifier.padding(vertical = Space.xs), color = cs.error, fontSize = TextSize.small) }
     val names = v.devices.associate { it.id to it.name }
 
     // Offers first: they wait for the user.
@@ -221,7 +230,7 @@ fun SyncPanel(api: SyncApi) {
             menu = listOf("Remove" to { removing = "Remove ${d.name}? Its folders stop syncing with it." to { act { api.call("DELETE", "config/devices/${d.id}") } } }),
         )
     }
-    OutlinedButton({ adding = PendingDevice("", "") }, Modifier.padding(top = 8.dp)) { Text("Add computer") }
+    OutlinedButton({ adding = PendingDevice("", "") }, Modifier.padding(top = Space.sm)) { Text("Add computer") }
 
     SectionTitle("This device")
     Text(v.me, color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption)
@@ -235,7 +244,7 @@ fun SyncPanel(api: SyncApi) {
             onDismissRequest = { adding = null },
             title = { Text("Add computer") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     OutlinedTextField(id, { id = it.trim().uppercase() }, label = { Text("Device ID") }, enabled = p.id.isEmpty())
                     OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 }
@@ -256,7 +265,7 @@ fun SyncPanel(api: SyncApi) {
             onDismissRequest = { accepting = null },
             title = { Text("Accept \"${p.label}\"") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Text("The folder syncs with ${p.fromName}. Pick where it lives in the Linux system.", fontSize = TextSize.small)
                     OutlinedTextField(path, { path = it }, label = { Text("Folder") }, singleLine = true)
                 }
@@ -286,7 +295,7 @@ fun SyncPanel(api: SyncApi) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(d.id in picked, null)
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(Space.sm))
                             Text(d.name)
                         }
                     }
@@ -317,11 +326,11 @@ fun SyncPanel(api: SyncApi) {
 private fun OfferCard(title: String, detail: String, buttons: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(cs.primaryContainer).padding(16.dp),
+        Modifier.fillMaxWidth().padding(vertical = Space.xs).clip(Corners.large).background(cs.primaryContainer).padding(Space.lg),
     ) {
         Text(title, color = cs.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
         Text(detail, color = cs.onPrimaryContainer, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.align(Alignment.End).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
+        Row(Modifier.align(Alignment.End).padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) { buttons() }
     }
 }
 
@@ -338,8 +347,8 @@ private fun SyncRow(
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).background(cs.surface)
-            .padding(start = 16.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large).background(cs.surface)
+            .padding(start = Space.lg, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon()

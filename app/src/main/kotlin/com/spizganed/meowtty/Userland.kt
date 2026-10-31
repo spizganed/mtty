@@ -3,6 +3,7 @@ package com.spizganed.meowtty
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -359,7 +360,12 @@ class Userland(private val context: Context) {
      * node-pty built for arm64 glibc) is assets/agentd.tar; each start unpacks it again, so an app update updates it.
      * Returns agentd's token when agentd answers on its port, or null if it does not answer in 15 s.
      */
-    suspend fun startAgentd(): String? = withContext(Dispatchers.IO) {
+    suspend fun startAgentd(): String? = agentdLock.withLock { startAgentdOnce() }
+
+    /** The app and the restart watch can both start agentd: one start at a time, or two nodes race for the port. */
+    private val agentdLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun startAgentdOnce(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
         val tokenFile = File(root(d), "root/.config/meowtty/token")
@@ -583,9 +589,10 @@ class Userland(private val context: Context) {
         val xml = File(root(d), "root/.config/syncthing/config.xml").takeIf { it.exists() }?.readText() ?: return@withContext null
         val key = Regex("<apikey>([^<]+)</apikey>").find(xml)?.groupValues?.get(1) ?: return@withContext null
         runCatching {
-            val c = URL("http://127.0.0.1:$SYNC_PORT/rest/system/status").openConnection() as HttpURLConnection
+            // system/status can hang for many seconds under proot. Every answer carries the ID in a header.
+            val c = URL("http://127.0.0.1:$SYNC_PORT/rest/system/ping").openConnection() as HttpURLConnection
             c.setRequestProperty("X-API-Key", key); c.connectTimeout = 1500; c.readTimeout = 2500
-            Regex("\"myID\"\\s*:\\s*\"([A-Z0-9-]+)\"").find(c.inputStream.bufferedReader().readText())?.groupValues?.get(1)
+            c.getHeaderField("X-Syncthing-Id")?.takeIf { it.isNotBlank() }
         }.getOrNull()
     }
 

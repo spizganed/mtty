@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -58,7 +57,7 @@ fun AppearancePanel() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     SectionTitle("Theme")
     val scroll = rememberScrollState()
-    Row(Modifier.fadeEdges(scroll, true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fadeEdges(scroll, true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         ThemeMode.entries.forEach { m -> Chip(m.label, AppTheme.mode == m) { AppTheme.pickMode(m) } }
     }
     Text(
@@ -68,28 +67,28 @@ fun AppearancePanel() {
             ThemeMode.Dark -> "Dark grey surfaces, softer than pure black."
             ThemeMode.Light -> "Light surfaces. The terminal stays dark."
         },
-        Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.small,
+        Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
     )
 
     SectionTitle("Accent")
     AccentPicker()
 
     SectionTitle("Chat style")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         ChatStyle.entries.forEach { s -> Chip(s.label, AppTheme.chatStyle == s) { AppTheme.pickChatStyle(s) } }
     }
     Text(
         if (AppTheme.chatStyle == ChatStyle.Terminal) "Monospace text and square corners, like the agent in a terminal." else "Rounded bubbles.",
-        Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.small,
+        Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
     )
 
     SectionTitle("Chat text")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         ChatText.entries.forEach { t -> Chip(t.label, AppTheme.chatText == t) { AppTheme.pickChatText(t) } }
     }
     Text(
         if (AppTheme.chatText == ChatText.Compact) "Smaller chat text: more of the chat fits on one screen." else "The standard size of the chat text.",
-        Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.small,
+        Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
     )
 }
 
@@ -118,13 +117,13 @@ private fun AccentPicker() {
                 text = clean
                 parseHex(clean)?.let { AppTheme.pickAccent(it) }
             },
-            Modifier.weight(1f).padding(start = 16.dp),
+            Modifier.weight(1f).padding(start = Space.lg),
             label = { Text("Hex colour") }, prefix = { Text("#") }, singleLine = true,
             isError = text.length == 6 && parseHex(text) == null,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii),
-            shape = RoundedCornerShape(16.dp),
+            shape = Corners.large,
         )
-        if (accent != DEFAULT_ACCENT) TextButton({ AppTheme.pickAccent(DEFAULT_ACCENT) }, Modifier.padding(start = 4.dp)) { Text("Reset") }
+        if (accent != DEFAULT_ACCENT) TextButton({ AppTheme.pickAccent(DEFAULT_ACCENT) }, Modifier.padding(start = Space.xs)) { Text("Reset") }
         // Android 12 and later: the accent of the wallpaper (Material You), picked once. Pick it again after a new wallpaper.
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -133,7 +132,7 @@ private fun AccentPicker() {
     }
 
     // Seven quick picks fit a phone row with 48 dp targets.
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(top = Space.lg), horizontalArrangement = Arrangement.SpaceBetween) {
         PRESETS.forEach { c ->
             val on = c and 0xFFFFFF == accent and 0xFFFFFF
             Box(
@@ -159,12 +158,12 @@ private fun Color.luminanceIsLight() = (0.299f * red + 0.587f * green + 0.114f *
 /** A slider over a strip of the colours it picks from. */
 @Composable
 private fun GradientSlider(label: String, value: Float, colors: List<Color>, onChange: (Float) -> Unit) {
-    Column(Modifier.padding(top = 16.dp)) {
+    Column(Modifier.padding(top = Space.lg)) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(16.dp).clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(colors)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50)),
+                Modifier.fillMaxWidth().padding(horizontal = Space.sm).height(16.dp).clip(Corners.pill)
+                    .background(Brush.horizontalGradient(colors)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, Corners.pill),
             )
             Slider(
                 value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = label },

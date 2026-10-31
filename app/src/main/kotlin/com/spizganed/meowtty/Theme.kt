@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
@@ -41,6 +43,32 @@ object TextSize {
     val brand = 20.sp
     /** A one-time code to type or copy. */
     val code = 24.sp
+}
+
+/**
+ * The spacing scale of the app: padding, gaps and spacers. A screen names one of these and writes no dp value for space.
+ * xxs (2) is only for hairline gaps inside a control.
+ */
+object Space {
+    val xxs = 2.dp
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+}
+
+/**
+ * The corner shapes of the app. small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
+ * chat bubbles. extraLarge: big panels. pill: fully round ends (buttons, the top pill, the message field).
+ */
+object Corners {
+    val small = RoundedCornerShape(8.dp)
+    val medium = RoundedCornerShape(12.dp)
+    val large = RoundedCornerShape(16.dp)
+    val extraLarge = RoundedCornerShape(24.dp)
+    val pill = RoundedCornerShape(50)
 }
 
 /** The look of the chat: rounded bubbles, or a terminal (monospace, square corners, "›" and "●" marks). */

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,25 +76,25 @@ fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
     ScreenFrame("History", onBack) {
         val entries = list
         when {
-            entries == null -> Text("Loading…", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            entries.isEmpty() -> Text("No earlier chats yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            entries == null -> Text("Loading…", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            entries.isEmpty() -> Text("No earlier chats yet.", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 // The projects, the one with the most chats first.
                 val projects = entries.groupingBy { it.cwd.substringAfterLast('/') }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
                 if (projects.size > 1) LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
                     item { Chip("All", project == null) { project = null } }
                     items(projects) { p -> Chip(p, project == p) { project = if (project == p) null else p } }
                 }
                 val shown = entries.filter { project == null || it.cwd.substringAfterLast('/') == project }.sortedByDescending { it.modified }
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, bottom = Space.xl)) {
                     shown.groupBy { dayGroup(it.modified) }.forEach { (group, rows) ->
                         item(key = "g-$group") {
                             Text(
                                 group, color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
+                                modifier = Modifier.padding(start = Space.xs, top = Space.lg, bottom = Space.sm),
                             )
                         }
                         items(rows, key = { "${it.harness}:${it.id}" }) { e ->
@@ -116,8 +115,8 @@ fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
 internal fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-            .background(cs.surface).clickable(onClick = onClick).padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large)
+            .background(cs.surface).clickable(onClick = onClick).padding(start = Space.md, end = Space.lg, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
@@ -125,10 +124,10 @@ internal fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
             if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 18.dp)
             else Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp), tint = cs.onSurface)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
             Text(e.title, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = TextSize.body)
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(Space.xxs))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(e.cwd.substringAfterLast('/'), color = cs.primary, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(

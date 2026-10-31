@@ -76,11 +76,11 @@ fun StoragePanel(agentd: Agentd) {
 
     dir?.takeIf { it.total > 0 }?.let { d ->
         val used = d.total - d.free
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
         Text("${bytesText(d.free)} free of ${bytesText(d.total)}", color = cs.onSurface, fontSize = TextSize.small)
         LinearProgressIndicator({ (used.toFloat() / d.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp))
     }
-    Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(vertical = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         Chip("Build caches", tab == "caches") { tab = "caches" }
         Chip("Biggest folders", tab == "folders") { tab = "folders" }
     }
@@ -99,7 +99,7 @@ fun StoragePanel(agentd: Agentd) {
             if (c?.done == false) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
         if (c != null && c.done && c.items.isNotEmpty()) {
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Button({ deleting = "Delete all ${c.items.size} caches (${bytesText(total)})?" to c.items.map { it.path } }) { Text("Delete all") }
                 TextButton({ agentd.caches.value = null; agentd.send("storage-caches") }) { Text("Scan again") }
             }
@@ -115,12 +115,12 @@ fun StoragePanel(agentd: Agentd) {
     } else {
         val d = dir
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.large)
                 .clickable(enabled = d?.parent != null) { d?.parent?.let { agentd.send("storage-scan", "path" to it) } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.KeyboardArrowUp, if (d?.parent != null) "Up one folder" else null, tint = cs.primary)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Space.md))
             Text(shortPath(d?.path ?: "/root"), Modifier.weight(1f), color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (d?.done == false) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
@@ -162,25 +162,25 @@ private fun StorageRow(
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(cs.surface)
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 56.dp).clip(Corners.large).background(cs.surface)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(22.dp), tint = cs.primary)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        Spacer(Modifier.width(Space.md))
+        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), color = cs.onSurface, fontSize = TextSize.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(bytesText(bytes), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
             }
             detail?.let { Text(it, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             fraction?.let {
-                Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(cs.surfaceVariant)) {
+                Box(Modifier.padding(top = Space.xs).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(cs.surfaceVariant)) {
                     Box(Modifier.fillMaxWidth(it.coerceIn(0.01f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp)).background(cs.primary))
                 }
             }
         }
         if (onDelete != null) IconButton(onDelete) { Icon(Icons.Rounded.Delete, "Delete $title", tint = cs.onSurfaceVariant) }
-        else Spacer(Modifier.width(16.dp))
+        else Spacer(Modifier.width(Space.lg))
     }
 }

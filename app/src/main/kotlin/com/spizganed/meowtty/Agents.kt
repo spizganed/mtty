@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -38,10 +37,10 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
     val system by agentd.system.collectAsState()
     LaunchedEffect(Unit) { agentd.send("system") }
     var removing by remember { mutableStateOf<Agent?>(null) }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.sm))
     Text("Choose the agents you want. Each one downloads on its own. You can remove one at any time. Pi is the best fit for models on this phone.", color = muted, fontSize = TextSize.small)
     agents.forEach { a ->
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(top = Space.md).clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 brandOfHarness(a.id)?.let { b ->
                     if (hasBrandIcon(b)) {
@@ -56,7 +55,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
                     else -> Button({ agentd.send("agent-install", "id" to a.id) }) { Text("Install") }
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(Space.xs))
             Text(a.about, color = muted, fontSize = TextSize.small)
             if (a.busy != null) Text(
                 (if (a.busy == "install") "Installing: " else "Removing: ") + a.line, Modifier.padding(top = 6.dp),
@@ -67,7 +66,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
         }
     }
     // Update everything: the distro packages and each installed agent.
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = Space.lg)) {
         if (system.running) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 WorkingSpinner()

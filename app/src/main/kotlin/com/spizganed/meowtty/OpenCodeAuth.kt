@@ -42,7 +42,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.shape.RoundedCornerShape
 
 /** A service OpenCode can connect to. [keyPage] is where a person gets a key or manages the account. */
 private data class Service(val name: String, val about: String, val keyPage: String?)
@@ -94,8 +93,8 @@ fun OpenCodeAccounts(agentd: Agentd) {
     LaunchedEffect(step?.kind) { if (step?.kind == "done") agentd.send("oc-auth-list") }
 
     // The Settings page scrolls: this column does not.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Spacer(Modifier.height(8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Spacer(Modifier.height(Space.sm))
         val current = target
         if (current != null) {
             SignInCard(
@@ -112,7 +111,7 @@ fun OpenCodeAccounts(agentd: Agentd) {
             "Free OpenCode models need no account. Connect a service to use its models in OpenCode. OpenCode keeps the keys on this phone.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
-        Text("Connected", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+        Text("Connected", Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
         val list = accounts
         when {
             list == null -> Text("Looking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -122,7 +121,7 @@ fun OpenCodeAccounts(agentd: Agentd) {
                 // OpenCode lists "service  account  status" with two or more spaces between the columns.
                 val cols = line.split(Regex("\\s{2,}"))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                    Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(start = Space.lg, top = Space.sm, bottom = Space.sm, end = Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -133,19 +132,19 @@ fun OpenCodeAccounts(agentd: Agentd) {
                 }
             }
         }
-        Text("Connect", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+        Text("Connect", Modifier.padding(top = Space.md), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
         SERVICES.forEach { s ->
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
-                    .clickable { start(s.name) }.padding(16.dp),
+                Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface)
+                    .clickable { start(s.name) }.padding(Space.lg),
             ) {
                 Text(s.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 Text(s.about, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
         }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Text("Another service", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Text("OpenCode knows about 300 services. Type the name, for example Groq or Mistral.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
@@ -166,8 +165,8 @@ private fun SignInCard(
     val view = LocalView.current
     var field by remember(step?.kind, step?.title) { mutableStateOf("") }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         Text(if (signOut) "Sign out of $name" else "Connect $name", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
         when (step?.kind) {
@@ -176,9 +175,9 @@ private fun SignInCard(
                 step.options.forEachIndexed { i, option ->
                     Text(
                         option,
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable { view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); onChoose(i) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = Space.md),
                         color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body,
                     )
                 }
@@ -203,7 +202,7 @@ private fun SignInCard(
                 )
                 step.code?.let { code ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background).clickable { copy(view, "Code", code) }.padding(12.dp),
+                        Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.background).clickable { copy(view, "Code", code) }.padding(Space.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(code, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.code, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
@@ -211,12 +210,12 @@ private fun SignInCard(
                     }
                 }
                 step.url?.let { url ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                         Button({ open(view, url) }) { Text("Open page") }
                         TextButton({ copy(view, "Link", url) }) { Text("Copy link") }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Text("Waiting for you to finish on the page", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                 }
@@ -231,13 +230,13 @@ private fun SignInCard(
             }
             "error" -> {
                 Text(step.text ?: "The sign-in did not finish.", color = MaterialTheme.colorScheme.error)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Button(onAgain) { Text("Try again") }
                     OutlinedButton(onCancel) { Text("Back") }
                 }
                 return@Column
             }
-            else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text("Starting…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
