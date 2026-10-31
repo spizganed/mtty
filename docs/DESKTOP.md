@@ -1,6 +1,6 @@
 # Desktop module
 
-One tap installs and starts a desktop. Two desktops: KDE Plasma (X11 session, where the distro has `kwin-x11`: Debian) and XFCE (light, all distros). Arch Linux ARM has no X11 KWin, so Arch offers XFCE only. The app picks Plasma first when it can. The code is in `Desktop.kt` and `Userland.kt` (`DesktopKind`, `installDesktop`, `startDesktop`); the start scripts are `app/src/main/assets/desktop-plasma.sh` and `desktop-xfce.sh`.
+One tap installs and starts a desktop. Both desktops start dark, with a black wallpaper and the MeowTTY logo (`assets/wallpaper.png`, made from `art/head.svg`). Two desktops: KDE Plasma (X11, where the distro has `kwin-x11`: Debian 13 and Ubuntu 26.04; Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself) and XFCE (light, all distros). Arch Linux ARM has no X11 KWin, so Arch offers XFCE only. The app picks Plasma first when it can. The code is in `Desktop.kt` and `Userland.kt` (`DesktopKind`, `installDesktop`, `startDesktop`); the start scripts are `app/src/main/assets/desktop-plasma.sh` and `desktop-xfce.sh`.
 
 Settings, System, Desktop shows a Linux desktop full screen. The app has its own VNC client (`Desktop.kt`): no other app is involved.
 

@@ -30,7 +30,7 @@ enum class Distro(val label: String, val line: String, val size: Int) {
 
 /** A desktop of the desktop module. [probe] is a file that exists when it is installed; [script] starts it. */
 enum class DesktopKind(val label: String, val line: String, val sizeMb: Int, val probe: String, val script: String) {
-    Plasma("KDE Plasma", "The full KDE desktop. Heavier.", 1500, "usr/bin/startplasma-x11", "desktop-plasma.sh"),
+    Plasma("KDE Plasma", "The full KDE desktop. Heavier.", 1500, "usr/bin/kwin_x11", "desktop-plasma.sh"),
     Xfce("XFCE", "A light desktop. Fast.", 500, "usr/bin/xfwm4", "desktop-xfce.sh"),
 }
 
@@ -707,8 +707,8 @@ class Userland(private val context: Context) {
 
     // The desktop module: Xvnc and XFCE in the Linux system, shown by Desktop.kt ---------------------------------
 
-    /** The desktops the module can install in [d]. KDE Plasma needs an X11 session of KWin: Debian has one, Arch Linux ARM has none (Plasma 6.8 is Wayland only). */
-    fun desktopKinds(d: Distro): List<DesktopKind> = if (d == Distro.Debian) listOf(DesktopKind.Plasma, DesktopKind.Xfce) else listOf(DesktopKind.Xfce)
+    /** The desktops the module can install in [d]. KDE Plasma needs an X11 session of KWin: Debian and Ubuntu have one, Arch Linux ARM has none (Plasma 6.8 is Wayland only). */
+    fun desktopKinds(d: Distro): List<DesktopKind> = if (d != Distro.Arch) listOf(DesktopKind.Plasma, DesktopKind.Xfce) else listOf(DesktopKind.Xfce)
 
     /** The desktop the user chose. It is one of [desktopKinds] of the Linux system in use. */
     fun desktopKind(): DesktopKind {
@@ -738,13 +738,13 @@ class Userland(private val context: Context) {
                 File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
             }
             val script = when (d) {
-                Distro.Arch -> "pacman -Syu --noconfirm --needed tigervnc xfce4 xfce4-terminal"
+                Distro.Arch -> "pacman -Syu --noconfirm --needed tigervnc xfce4 xfce4-terminal gnome-themes-extra"
                 else -> {
                     val packages = when (k) {
                         DesktopKind.Plasma -> "plasma-desktop kwin-x11 plasma-workspace konsole dolphin breeze"
                         DesktopKind.Xfce -> "xfce4 xfce4-terminal"
                     }
-                    "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -y install --no-install-recommends tigervnc-standalone-server dbus-x11 xfonts-base adwaita-icon-theme $packages"
+                    "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -y install --no-install-recommends tigervnc-standalone-server dbus-x11 xfonts-base adwaita-icon-theme gnome-themes-extra $packages"
                 }
             }
             val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
@@ -759,6 +759,8 @@ class Userland(private val context: Context) {
         val d = installed.value ?: return@withContext false
         if (desktopRunning()) return@withContext true
         File(root(d), "root/.local/bin").mkdirs()
+        File(root(d), "root/.local/share/meowtty").mkdirs()
+        File(root(d), "root/.local/share/meowtty/wallpaper.png").writeBytes(context.assets.open("wallpaper.png").readBytes())
         File(root(d), "root/.local/bin/meowtty-desktop").apply { writeBytes(context.assets.open(desktopKind().script).readBytes()); setExecutable(true, false) }
         val p = serviceProcess(SvcEntry("desktop", "Desktop", "sh /root/.local/bin/meowtty-desktop", "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
         Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
