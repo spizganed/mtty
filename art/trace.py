@@ -204,8 +204,6 @@ def drawables():
     # eyes show. The whole picture scaled down sat high and small.
     ns = 20 / hw
     vector("ic_notify", mono, 24, 24, ns, (12 - ns * (hx + hw / 2), 12 - ns * (hy + hh / 2)), "#FFFFFFFF")
-    vector("logo_head", head, 96, SIZE, 1, 0)
-    vector("logo_cat", cat, 160, SIZE, 1, 0)
     # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.
     vector("logo_head_cut", mono, 28, SIZE, 1, 0, "#FF000000", crop=(170, 120, 684, 580))
     (RES / "values" / "colors.xml").write_text(
