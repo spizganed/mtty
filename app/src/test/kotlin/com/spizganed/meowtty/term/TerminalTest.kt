@@ -384,6 +384,45 @@ class TerminalTest {
         assertEquals(null, Terminal.parseColor("#12345"))
     }
 
+    @Test fun osc8Hyperlinks() {
+        val t = term(20, 2).put("a\u001b]8;;https://x.dev/1\u0007link\u001b]8;;\u0007b\u001b]8;id=7;https://x.dev/1\u001b\\c")
+        assertEquals(0, t.screen[0].linkAt(0))
+        val id = t.screen[0].linkAt(1)
+        assertEquals("https://x.dev/1", t.hyperlink(id))
+        assertEquals(id, t.screen[0].linkAt(4))
+        assertEquals(0, t.screen[0].linkAt(5))
+        // Another id parameter is another link, even with the same URI.
+        assertTrue(t.screen[0].linkAt(6) != 0 && t.screen[0].linkAt(6) != id)
+    }
+
+    @Test fun eraseRemovesLink() {
+        val t = term(10, 1).put("\u001b]8;;https://x\u0007ab\u001b]8;;\u0007\r\u001b[K")
+        assertEquals(0, t.screen[0].linkAt(0))
+    }
+
+    @Test fun underlineColor() {
+        val t = term().put("\u001b[4;58;5;196mx\u001b[58:2::1:2:3my\u001b[59mz\u001b[58;5;1m\u001b[0mw")
+        assertEquals(Color.indexed(196), t.screen[0].underlineColorAt(0))
+        assertEquals(Color.rgb(1, 2, 3), t.screen[0].underlineColorAt(1))
+        assertEquals(0, t.screen[0].underlineColorAt(2))
+        assertEquals(0, t.screen[0].underlineColorAt(3)) // SGR 0 resets it.
+    }
+
+    @Test fun shellMarks() {
+        val t = term(20, 4).put("\u001b]133;A\u0007$ \u001b]133;B\u0007ls\r\n\u001b]133;C\u0007out\r\n\u001b]133;D;2\u0007")
+        assertEquals(Row.MARK_PROMPT or Row.MARK_INPUT, t.screen[0].marks)
+        assertEquals(Row.MARK_OUTPUT, t.screen[1].marks)
+        assertEquals(Row.MARK_END, t.screen[2].marks)
+        assertEquals(2, t.screen[2].exitCode)
+    }
+
+    @Test fun marksSurviveReflow() {
+        val t = term(10, 4).put("\u001b]133;A\u0007abcdefghijkl\r\nx")
+        t.resize(20, 4)
+        assertEquals(Row.MARK_PROMPT, t.screen[0].marks)
+        assertEquals("abcdefghijkl", t.lines()[0])
+    }
+
     // ---- Resize and reflow ----
 
     @Test fun reflowNarrower() {

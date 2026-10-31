@@ -1,5 +1,5 @@
 MeowTTY is under the GNU Affero General Public License v3.0 or later (see LICENSE), or a commercial
 license (see LICENSING.md).
 
-app/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt is made by tools/gen-width.py from the
-Unicode Character Database, under the Unicode License v3 (https://www.unicode.org/license.txt).
+app/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt (tools/gen-width.py) and BoxTable.kt
+(tools/gen-box.py) are made from the Unicode Character Database, under the Unicode License v3 (https://www.unicode.org/license.txt).

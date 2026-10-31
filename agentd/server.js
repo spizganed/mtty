@@ -457,6 +457,13 @@ async function setup() {
   await tmux('start-server', ';', 'set', '-g', 'status', 'off', ';', 'set', '-g', 'escape-time', '0', ';',
     'set', '-g', 'history-limit', '50000', ';', 'set', '-g', 'mouse', 'on', ';',
     'set', '-g', 'default-terminal', 'tmux-256color', ';', 'set', '-g', 'focus-events', 'on', ';', 'set', '-g', 'extended-keys', 'on', ';', 'set', '-g', 'extended-keys-format', 'csi-u', ';', 'set', '-g', 'exit-empty', 'off').catch(() => {});
+  // The app's terminal does links (OSC 8), underline styles and colors, 24-bit color and synchronized output:
+  // tmux sends them on only for an outer terminal with these features. -a adds to the defaults of tmux (cursor
+  // style and color, titles); the check stops a second copy when agentd starts again on a running tmux server.
+  const features = await tmux('show', '-s', 'terminal-features').catch(() => '');
+  if (!String(features).includes('hyperlinks')) {
+    await tmux('set', '-as', 'terminal-features', '*:hyperlinks:usstyle:RGB:sync:clipboard:focus:extkeys').catch(() => {});
+  }
   // A tmux server from an older agentd can still hold the variables of an SSH login.
   const env = await tmux('show-environment', '-g').catch(() => '');
   for (const line of env.split('\n')) {

@@ -15,6 +15,20 @@ class Row(columns: Int) {
     var extra: Array<String?>? = null
         private set
 
+    /** The OSC 8 hyperlink id of each cell (see [Terminal.hyperlink]), 0 for none. Null while no cell has one. */
+    var link: IntArray? = null
+        private set
+
+    /** The underline color of each cell (a [Color]), 0 for the text color. Null while no cell has one. */
+    var underlineColor: IntArray? = null
+        private set
+
+    /** Shell integration marks (OSC 133) on this row: the MARK_* bits. */
+    var marks = 0
+
+    /** The exit code of the command that ended on this row (OSC 133 D), or null. */
+    var exitCode: Int? = null
+
     /** True if the text continues on the next row (an automatic wrap, not a newline). */
     var wrapped = false
 
@@ -30,6 +44,8 @@ class Row(columns: Int) {
         cp[x] = codePoint
         style[x] = s
         extra?.set(x, null)
+        link?.set(x, 0)
+        underlineColor?.set(x, 0)
         version++
     }
 
@@ -44,17 +60,31 @@ class Row(columns: Int) {
 
     fun extraAt(x: Int): String? = extra?.get(x)
 
+    fun linkAt(x: Int): Int = link?.get(x) ?: 0
+
+    fun underlineColorAt(x: Int): Int = underlineColor?.get(x) ?: 0
+
+    /** Sets the hyperlink and the underline color of a cell. The arrays come only when a value is not 0. */
+    fun setMeta(x: Int, linkId: Int, ulColor: Int) {
+        if (linkId != 0 || link != null) (link ?: IntArray(cp.size).also { link = it })[x] = linkId
+        if (ulColor != 0 || underlineColor != null) (underlineColor ?: IntArray(cp.size).also { underlineColor = it })[x] = ulColor
+    }
+
     /** Clears the cells from x until end (exclusive) to empty cells with the style. */
     fun clear(from: Int, until: Int, s: Long) {
         cp.fill(0, from, until)
         style.fill(s, from, until)
         extra?.fill(null, from, until)
+        link?.fill(0, from, until)
+        underlineColor?.fill(0, from, until)
         version++
     }
 
     fun reset(s: Long) {
         clear(0, cp.size, s)
         wrapped = false
+        marks = 0
+        exitCode = null
     }
 
     /** Copies a cell from the other row (or this row). */
@@ -66,6 +96,9 @@ class Row(columns: Int) {
             val mine = extra ?: arrayOfNulls<String>(cp.size).also { extra = it }
             mine[to] = e
         }
+        val l = from.linkAt(x)
+        val u = from.underlineColorAt(x)
+        if (l != 0 || u != 0 || link != null || underlineColor != null) setMeta(to, l, u)
         version++
     }
 
@@ -75,6 +108,8 @@ class Row(columns: Int) {
         cp = cp.copyOf(columns)
         style = style.copyOf(columns)
         extra = extra?.copyOf(columns)
+        link = link?.copyOf(columns)
+        underlineColor = underlineColor?.copyOf(columns)
         version++
     }
 
@@ -107,5 +142,11 @@ class Row(columns: Int) {
         /** The second cell of a wide character. */
         const val WIDE_TAIL = -1
         const val MAX_EXTRA = 32
+
+        // OSC 133 marks: a prompt starts (A), the command input starts (B), the output starts (C), the command ended (D).
+        const val MARK_PROMPT = 1
+        const val MARK_INPUT = 2
+        const val MARK_OUTPUT = 4
+        const val MARK_END = 8
     }
 }

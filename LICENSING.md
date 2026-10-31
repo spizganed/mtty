@@ -23,8 +23,8 @@ the use. To ask for one, contact the author through https://github.com/spizganed
 
 ## Third-party parts
 
-- `app/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt` is made from the Unicode Character
-  Database, under the Unicode License v3. See `NOTICE`.
+- `WidthTable.kt` and `BoxTable.kt` in `app/src/main/kotlin/com/spizganed/meowtty/term/` are made from the
+  Unicode Character Database, under the Unicode License v3. See `NOTICE`.
 - The app downloads programs into its Linux system at run time (for example proot, the Linux
   distributions and their packages). Each one keeps its own license. They are not part of the
   MeowTTY code and neither license above covers them.

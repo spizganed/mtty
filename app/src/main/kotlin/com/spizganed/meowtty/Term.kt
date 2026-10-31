@@ -122,6 +122,8 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
      */
     private fun linkAt(col: Int, row: Int): String? {
         val t = terminal ?: return null
+        // An OSC 8 hyperlink from the program comes first.
+        t.row(row).linkAt(col).takeIf { it != 0 }?.let { id -> t.hyperlink(id)?.let { return it } }
         val columns = t.columns
         // tmux redraws long lines without the wrap flag: a row that is full to the last column also continues.
         fun continues(r: Int) = t.row(r).wrapped || t.row(r).usedColumns() >= columns
