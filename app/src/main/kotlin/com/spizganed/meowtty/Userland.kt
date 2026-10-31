@@ -107,10 +107,15 @@ class Userland(private val context: Context) {
             for k in token agentd.port; do
               if [ -e ${'$'}keep/${'$'}k ]; then cp -p ${'$'}keep/${'$'}k /mnt/meowtty-to/.config/meowtty/; fi
             done
+            ${if (what == CopyWhat.Everything) """
+            # The programs that the app installed from a release (they are not in the home folder): without them Syncthing and Tailscale do not start in the target.
+            for f in syncthing tailscale tailscaled; do
+              if [ -x /usr/local/bin/${'$'}f ]; then cp -p /usr/local/bin/${'$'}f /mnt/meowtty-to-bin/${'$'}f; fi
+            done""" else ""}
             echo Done
         """.trimIndent()
         runCatching {
-            val p = prootEnv(ProcessBuilder(proot(from, "/bin/bash", "-c", "set -e\n$script", binds = listOf("${root(to).path}/root:/mnt/meowtty-to"))))
+            val p = prootEnv(ProcessBuilder(proot(from, "/bin/bash", "-c", "set -e\n$script", binds = listOf("${root(to).path}/root:/mnt/meowtty-to", "${root(to).path}/usr/local/bin:/mnt/meowtty-to-bin"))))
                 .redirectErrorStream(true).start()
             var last = ""
             p.inputStream.bufferedReader().forEachLine { last = it; onLine(it) }
