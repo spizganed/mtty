@@ -721,7 +721,7 @@ class Userland(private val context: Context) {
                 File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
             }
             val script = when (d) {
-                Distro.Arch -> "pacman -S --noconfirm --needed tigervnc xfce4 xfce4-terminal"
+                Distro.Arch -> "pacman -Syu --noconfirm --needed tigervnc xfce4 xfce4-terminal"
                 else -> "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -y install --no-install-recommends tigervnc-standalone-server xfce4 xfce4-terminal dbus-x11 xfonts-base adwaita-icon-theme"
             }
             val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
