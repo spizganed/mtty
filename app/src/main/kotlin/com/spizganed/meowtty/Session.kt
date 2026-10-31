@@ -55,10 +55,12 @@ internal fun ColumnScope.SessionPane(
         if (draft.isBlank()) { draft = text; agentd.restore(text) }
         agentd.takenBack.value = null
     }
-    // The shells that Claude left in the background. A command that runs in the turn is not a shell.
-    val shells = chat.filterIsInstance<ChatItem.Tool>().filter {
+    // The shells that run in the background now. The footer of Claude Code gives the count, as the terminal shows it:
+    // the chat keeps every background call, also the ones that ended. The newest calls are the ones that still run.
+    val running = current?.shells ?: 0
+    val shells = if (running == 0) emptyList() else chat.filterIsInstance<ChatItem.Tool>().filter {
         it.name == "Bash" && it.input["run_in_background"] == "true"
-    }
+    }.takeLast(running)
     var shellsOpen by remember { mutableStateOf(false) }
     val attachments = remember { mutableStateListOf<String>() }
     val voice by launch.voice.collectAsState()

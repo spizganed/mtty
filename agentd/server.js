@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
-import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -357,7 +357,10 @@ const CODEX_WORKING = /Working\.\.\.|Working \(\d+[ms]/;
 
 function screenState(text, window) {
   const mode = text.match(MODE_LINE)?.[1];
-  return { busy: (window === 'codex' ? CODEX_WORKING : SPINNER).test(text), prompt: parsePrompt(text) || opencodeNews(text), mode: mode ? MODES[mode] : null };
+  return {
+    busy: (window === 'codex' ? CODEX_WORKING : SPINNER).test(text), prompt: parsePrompt(text) || opencodeNews(text), mode: mode ? MODES[mode] : null,
+    shells: isClaude(window) ? backgroundShells(text) : 0, // the background shells that the footer of Claude Code counts
+  };
 }
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';

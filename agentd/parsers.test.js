@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SPINNER, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -257,4 +257,13 @@ test('opencodeItems: an attached image is an image item', () => {
     { mime: 'text/plain', source: { type: 'uri', uri: 'file:///root/projects/a.txt' }, name: 'a.txt' },
   ] }] };
   assert.deepEqual(opencodeItems(data).map(i => [i.kind, i.src || i.text]), [['image', '/root/projects/cat.png'], ['user', '[Image 1] What animal?']]);
+});
+
+test('backgroundShells: the count in the footer of Claude Code', () => {
+  const foot = n => ['● done', '', BOX, '', `  ⏵⏵ bypass permissions on${n}`].join('\n');
+  assert.equal(backgroundShells(foot(' · 1 shell')), 1);
+  assert.equal(backgroundShells(foot(' · 5 shells')), 5);
+  assert.equal(backgroundShells(foot(' (shift+tab to cycle)')), 0);
+  // A count in the chat above the box is not the footer.
+  assert.equal(backgroundShells(['I start 2 shells now.', BOX, '  ⏵⏵ auto mode on'].join('\n')), 0);
 });

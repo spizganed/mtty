@@ -398,3 +398,15 @@ export function codexUsage(file) {
   }
   return usage;
 }
+
+/**
+ * The number of shells that Claude Code runs in the background, as its footer shows it under the input box:
+ * "⏵⏵ bypass permissions on · 1 shell". 0 when the footer names none.
+ */
+export function backgroundShells(text) {
+  const lines = text.split('\n');
+  const rule = lines.findLastIndex(l => /^\s*[─━]{20,}\s*$/.test(l));
+  const foot = (rule >= 0 ? lines.slice(rule + 1) : lines.slice(-3)).join(' ');
+  const m = foot.match(/·\s*(\d+)\s+(?:background\s+)?(?:shells?|tasks?)\b/);
+  return m ? Number(m[1]) : 0;
+}
