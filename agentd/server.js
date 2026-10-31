@@ -973,7 +973,8 @@ function claudeOnboard(harness, cwd) {
     const path = join(dir, '.claude.json');
     const cfg = readJson(path);
     let changed = false;
-    if (cfg.hasCompletedOnboarding !== true) { cfg.hasCompletedOnboarding = true; changed = true; }
+    // An account with no login keeps the first-start flow: its sign-in menu becomes the sign-in card of the chat.
+    if (cfg.hasCompletedOnboarding !== true && claudeSignedIn(harness)) { cfg.hasCompletedOnboarding = true; changed = true; }
     // Claude Code asks for the theme at a window with no theme in this file, whatever settings.json holds.
     if (!cfg.theme) { cfg.theme = 'dark'; changed = true; }
     const known = cfg.projects?.[cwd];
@@ -985,7 +986,9 @@ function claudeOnboard(harness, cwd) {
     // The theme lives in settings.json, which the picker asks for at a window with no theme.
     const settingsPath = join(dir, 'settings.json');
     const settings = readJson(settingsPath);
-    if (!settings.theme) writeFileSync(settingsPath, JSON.stringify({ ...settings, theme: 'dark' }, null, 2) + '\n', { mode: 0o600 });
+    // A second account takes the bypass consent of the main one, so its first window does not ask again.
+    const consent = readJson(join(HOME, '.claude', 'settings.json')).skipDangerousModePermissionPrompt === true && !settings.skipDangerousModePermissionPrompt;
+    if (!settings.theme || consent) writeFileSync(settingsPath, JSON.stringify({ ...settings, theme: settings.theme || 'dark', ...(consent && { skipDangerousModePermissionPrompt: true }) }, null, 2) + '\n', { mode: 0o600 });
   } catch (e) { console.error(`claude onboarding: ${e.message}`); }
 }
 
