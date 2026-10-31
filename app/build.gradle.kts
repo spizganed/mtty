@@ -66,9 +66,6 @@ android {
     // proot runs from the native lib folder: Android must unpack the libs to files.
     packaging { jniLibs { useLegacyPackaging = true } }
 
-    // The Termux core tests run on the JVM. Android stubs return defaults instead of throwing.
-    testOptions { unitTests.isReturnDefaultValues = true }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

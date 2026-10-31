@@ -1,2 +1,1 @@
-# The Termux terminal code calls native methods and reflection by name.
--keep class com.termux.** { *; }
+# No extra rules: the app calls nothing by reflection.
