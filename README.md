@@ -57,7 +57,8 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - A session list with search, folding groups and swipe to close.
 
 **Terminal**
-- The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more.
+- The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more. It is MeowTTY's own terminal, written from the xterm and DEC specs: 24-bit color, all underline styles, links (OSC 8), box drawing drawn as lines, reflow on resize, the Kitty keyboard protocol, mouse, and pinch to zoom.
+- **Agents read the screen:** `meowtty-screen <session>` prints a session's screen, `meowtty-screen last` the output and exit code of the last command of a shell (`--json` for styles).
 - **Edit the keys row:** reorder keys, remove keys, add your own (for example Ctrl+D).
 
 **Files**
@@ -103,7 +104,8 @@ the live text of a Claude Code window. Not done yet: resume for local-model chat
 app/      Android app, Kotlin + Compose, OLED black
 agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
 setup/    developer scripts: pack agentd, start agentd in Termux
-tools/    fetch-proot.sh (gets proot for the APK) and build-node-pty.sh (how the prebuilt node-pty was made)
+tools/    fetch-proot.sh (gets proot for the APK), build-node-pty.sh (how the prebuilt node-pty was made),
+          gen-width.py and gen-box.py (the terminal's tables from the Unicode data), meowtty-demo (test output)
 docs/     the plan, the protocol, the handoff notes
 art/      the cat logo: sources, SVGs, and trace.py, which also makes the Android icons
 ```
