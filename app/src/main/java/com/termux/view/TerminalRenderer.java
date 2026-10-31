@@ -1,6 +1,10 @@
 package com.termux.view;
 
 import android.graphics.Canvas;
+import android.graphics.RenderNode;
+import android.os.Build;
+
+import java.util.Arrays;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
@@ -32,6 +36,23 @@ public final class TerminalRenderer {
     final int mFontLineSpacingAndAscent;
 
     private final float[] asciiMeasures = new float[127];
+    /**
+     * MeowTTY: the widths of the other BMP characters, measured once. A TUI such as Claude Code fills rows with box
+     * and spinner characters, and a measureText() call for each of them on each frame cost a lot of main-thread time.
+     */
+    private float[] bmpMeasures;
+
+    private float measure(char[] line, int index, int chars, int codePoint) {
+        if (codePoint < asciiMeasures.length) return asciiMeasures[codePoint];
+        if (chars != 1) return mTextPaint.measureText(line, index, chars);
+        if (bmpMeasures == null) {
+            bmpMeasures = new float[65536];
+            java.util.Arrays.fill(bmpMeasures, -1f);
+        }
+        float w = bmpMeasures[codePoint];
+        if (w < 0) bmpMeasures[codePoint] = w = mTextPaint.measureText(line, index, 1);
+        return w;
+    }
 
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
@@ -69,6 +90,9 @@ public final class TerminalRenderer {
         if (reverseVideo)
             canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
 
+        final boolean cache = Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated();
+        if (cache) prepareRowCache(endRow - topRow, columns, palette, reverseVideo, cursorShape, canvas.getWidth(), canvas.getHeight());
+
         float heightOffset = mFontLineSpacingAndAscent;
         for (int row = topRow; row < endRow; row++) {
             heightOffset += mFontLineSpacing;
@@ -83,6 +107,19 @@ public final class TerminalRenderer {
             TerminalRow lineObject = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(row));
             final char[] line = lineObject.mText;
             final int charsUsedInLine = lineObject.getSpaceUsed();
+
+            // A row that did not change since the last frame draws its recorded display list: no text shaping again.
+            Canvas rowCanvas = canvas;
+            RenderNode node = null;
+            if (cache) {
+                final int i = row - topRow;
+                if (rowUnchanged(i, line, charsUsedInLine, lineObject.styles(), columns, cursorX, selx1, selx2)) {
+                    canvas.drawRenderNode(mRowNodes[i]);
+                    continue;
+                }
+                node = mRowNodes[i];
+                rowCanvas = node.beginRecording();
+            }
 
             long lastRunStyle = 0;
             boolean lastRunInsideCursor = false;
@@ -107,8 +144,7 @@ public final class TerminalRenderer {
                 // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
                 // smileys which android font renders as wide.
                 // If this is detected, we draw this code point scaled to match what wcwidth() expects.
-                final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : mTextPaint.measureText(line,
-                    currentCharIndex, charsForCodePoint);
+                final float measuredCodePointWidth = measure(line, currentCharIndex, charsForCodePoint, codePoint);
                 final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
 
                 if (style != lastRunStyle || insideCursor != lastRunInsideCursor || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
@@ -122,7 +158,7 @@ public final class TerminalRenderer {
                         if (lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK) {
                             invertCursorTextColor = true;
                         }
-                        drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
+                        drawTextRun(rowCanvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
                             lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
                             cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
                     }
@@ -151,9 +187,73 @@ public final class TerminalRenderer {
             if (lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK) {
                 invertCursorTextColor = true;
             }
-            drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
+            drawTextRun(rowCanvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
                 measuredWidthForRun, cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+            if (node != null) {
+                node.endRecording();
+                canvas.drawRenderNode(node);
+            }
         }
+    }
+
+    // MeowTTY: one display list for each screen row, and the content it was recorded from.
+    private RenderNode[] mRowNodes;
+    private char[][] mRowText;
+    private long[][] mRowStyle;
+    private int[] mRowChars, mRowCursor, mRowSel1, mRowSel2;
+    private boolean[] mRowValid;
+    private int[] mCachePalette;
+    private int mCacheColumns, mCacheWidth, mCacheHeight, mCacheCursorShape;
+    private boolean mCacheReverse;
+
+    private void prepareRowCache(int rows, int columns, int[] palette, boolean reverseVideo, int cursorShape, int width, int height) {
+        boolean same = mRowNodes != null && mRowNodes.length == rows && mCacheColumns == columns && mCacheWidth == width
+            && mCacheHeight == height && mCacheReverse == reverseVideo && mCacheCursorShape == cursorShape
+            && Arrays.equals(mCachePalette, palette);
+        if (same) return;
+        if (mRowNodes == null || mRowNodes.length != rows) {
+            mRowNodes = new RenderNode[rows];
+            for (int i = 0; i < rows; i++) mRowNodes[i] = new RenderNode("row");
+            mRowText = new char[rows][];
+            mRowStyle = new long[rows][];
+            mRowChars = new int[rows];
+            mRowCursor = new int[rows];
+            mRowSel1 = new int[rows];
+            mRowSel2 = new int[rows];
+            mRowValid = new boolean[rows];
+        }
+        for (int i = 0; i < rows; i++) {
+            mRowNodes[i].setPosition(0, 0, width, height);
+            mRowValid[i] = false;
+        }
+        mCachePalette = palette.clone();
+        mCacheColumns = columns;
+        mCacheWidth = width;
+        mCacheHeight = height;
+        mCacheReverse = reverseVideo;
+        mCacheCursorShape = cursorShape;
+    }
+
+    // Arrays.equals with ranges needs API 33.
+    private static boolean same(char[] a, char[] b, int n) { for (int k = 0; k < n; k++) if (a[k] != b[k]) return false; return true; }
+    private static boolean same(long[] a, long[] b, int n) { for (int k = 0; k < n; k++) if (a[k] != b[k]) return false; return true; }
+
+    /** True when row [i] shows what it showed last time. Otherwise it keeps the new content and returns false. */
+    private boolean rowUnchanged(int i, char[] text, int chars, long[] style, int columns, int cursorX, int sel1, int sel2) {
+        char[] oldText = mRowText[i];
+        long[] oldStyle = mRowStyle[i];
+        if (mRowValid[i] && mRowChars[i] == chars && mRowCursor[i] == cursorX && mRowSel1[i] == sel1 && mRowSel2[i] == sel2
+            && same(oldText, text, chars) && same(oldStyle, style, columns)) return true;
+        if (oldText == null || oldText.length < chars) mRowText[i] = oldText = new char[Math.max(chars, columns * 2)];
+        if (oldStyle == null || oldStyle.length < columns) mRowStyle[i] = oldStyle = new long[columns];
+        System.arraycopy(text, 0, oldText, 0, chars);
+        System.arraycopy(style, 0, oldStyle, 0, columns);
+        mRowChars[i] = chars;
+        mRowCursor[i] = cursorX;
+        mRowSel1[i] = sel1;
+        mRowSel2[i] = sel2;
+        mRowValid[i] = true;
+        return false;
     }
 
     private void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,

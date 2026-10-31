@@ -455,6 +455,8 @@ private fun Main(
             })
         },
     ) {
+        // The usage of a closed session stays in agentd's last message: show it only while a session is open.
+        val usage = usage.takeIf { current != null && wanted != null }
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
             TopBar(
                 title = current?.path?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: "MeowTTY",

@@ -1101,7 +1101,9 @@ public final class TerminalView extends View {
                 mTextSelectionCursorController.getSelectors(sel);
             }
 
+            long t0 = com.termux.terminal.TermPerf.enabled ? System.nanoTime() : 0;
             mRenderer.render(mEmulator, canvas, mTopRow, sel[0], sel[1], sel[2], sel[3]);
+            if (com.termux.terminal.TermPerf.enabled) com.termux.terminal.TermPerf.render(System.nanoTime() - t0);
             if (mLinkColor != 0) drawLinks(canvas);
 
             // render the text selection handles

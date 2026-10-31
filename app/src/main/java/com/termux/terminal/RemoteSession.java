@@ -46,8 +46,10 @@ public class RemoteSession extends TerminalSession {
     /** Call on the main thread. */
     public void feed(byte[] data) {
         if (mEmulator == null) return;
+        long t0 = TermPerf.enabled ? System.nanoTime() : 0;
         mEmulator.append(data, data.length);
         notifyScreenUpdate();
+        if (TermPerf.enabled) TermPerf.parse(System.nanoTime() - t0, data.length);
     }
 
     @Override

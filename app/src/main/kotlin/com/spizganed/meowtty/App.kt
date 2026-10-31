@@ -46,6 +46,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.termux.terminal.TermPerf.enabled = BuildConfig.DEBUG
         Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }

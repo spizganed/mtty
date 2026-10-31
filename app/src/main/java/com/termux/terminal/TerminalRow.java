@@ -47,6 +47,9 @@ public final class TerminalRow {
     boolean mLineWrap;
     /** The style bits of each cell in the row. See {@link TextStyle}. */
     final long[] mStyle;
+
+    /** MeowTTY: the styles of the columns, read only. The renderer compares them to find rows that did not change. */
+    public long[] styles() { return mStyle; }
     /** If this row might contain chars with width != 1, used for deactivating fast path */
     boolean mHasNonOneWidthOrSurrogateChars;
 

@@ -341,8 +341,10 @@ public class TerminalSession extends TerminalOutput {
         public void handleMessage(Message msg) {
             int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
             if (bytesRead > 0) {
+                long t0 = TermPerf.enabled ? System.nanoTime() : 0;
                 mEmulator.append(mReceiveBuffer, bytesRead);
                 notifyScreenUpdate();
+                if (TermPerf.enabled) TermPerf.parse(System.nanoTime() - t0, bytesRead);
             }
 
             if (msg.what == MSG_PROCESS_EXITED) {
