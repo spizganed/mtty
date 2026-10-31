@@ -83,7 +83,8 @@ class Terminal(
     var autowrap = true; private set
     var originMode = false; private set
     var insertMode = false; private set
-    private var newlineMode = false
+    /** LNM: Enter sends CR LF, and LF also does CR. */
+    var newlineMode = false; private set
     var cursorKeysApp = false; private set
     var keypadApp = false; private set
     var bracketedPaste = false; private set
@@ -359,9 +360,12 @@ class Terminal(
         when (intermediates) {
             0 -> csiPlain(params, f)
             Q -> csiPrivate(params, f)
+            LT -> if (f == 'u') popKeyboard(params.arg(0, 1)) // Kitty keyboard: pop flags.
+            EQ -> if (f == 'u') setKeyboard(params.arg(0, 0), params.arg(1, 1)) // Kitty keyboard: set flags.
             GT -> when (f) {
                 'c' -> if (params.arg(0, 0) == 0) host.write("\u001b[>1;10;0c") // DA2
                 'q' -> host.write("\u001bP>|MeowTTY\u001b\\") // XTVERSION
+                'u' -> pushKeyboard(params.arg(0, 0)) // Kitty keyboard: push flags.
             }
             DOLLAR -> when (f) {
                 'p' -> reportAnsiMode(params.arg(0, 0)) // DECRQM, ANSI modes.
@@ -451,6 +455,7 @@ class Terminal(
             'l' -> for (i in 0 until p.size) setDecMode(p[i], false)
             'J' -> eraseDisplay(p.arg(0, 0), selective = true) // DECSED
             'K' -> eraseLine(p.arg(0, 0), selective = true) // DECSEL
+            'u' -> host.write("\u001b[?${keyboardFlags}u") // Kitty keyboard: query flags.
             'n' -> if (p.arg(0, 0) == 6) { // DECXCPR
                 host.write("\u001b[?${cursorY + 1 - (if (originMode) top else 0)};${cursorX + 1 - (if (originMode) left else 0)};1R")
             }
@@ -845,6 +850,39 @@ class Terminal(
         }
     }
 
+    // ---- Kitty keyboard protocol (https://sw.kovidgoyal.net/kitty/keyboard-protocol/) ----
+
+    // One stack of flags for each screen.
+    private val keyboardMain = ArrayDeque<Int>()
+    private val keyboardAlt = ArrayDeque<Int>()
+    private val keyboardStack get() = if (isAlt) keyboardAlt else keyboardMain
+
+    /** The progressive enhancement flags in use. Only the flags in [Keys.KITTY_SUPPORTED] can be set. */
+    val keyboardFlags: Int get() = keyboardStack.lastOrNull() ?: 0
+
+    private fun pushKeyboard(flags: Int) {
+        val stack = keyboardStack
+        if (stack.size >= 16) stack.removeFirst()
+        stack.addLast(flags and Keys.KITTY_SUPPORTED)
+    }
+
+    private fun popKeyboard(n: Int) {
+        val stack = keyboardStack
+        repeat(minOf(n, stack.size)) { stack.removeLast() }
+    }
+
+    /** mode 1: set the flags, 2: add these flags, 3: remove these flags. */
+    private fun setKeyboard(flags0: Int, mode: Int) {
+        val flags = flags0 and Keys.KITTY_SUPPORTED
+        val stack = keyboardStack
+        val new = when (mode) {
+            2 -> keyboardFlags or flags
+            3 -> keyboardFlags and flags.inv()
+            else -> flags
+        }
+        if (stack.isEmpty()) stack.addLast(new) else stack[stack.size - 1] = new
+    }
+
     private fun switchScreen(toAlt: Boolean, clear: Boolean) {
         if (toAlt == isAlt) return
         isAlt = toAlt
@@ -912,6 +950,8 @@ class Terminal(
         host.colorsChanged()
         setTitle(null)
         lastPrinted = -1
+        keyboardMain.clear()
+        keyboardAlt.clear()
     }
 
     // ---- OSC ----
@@ -1146,6 +1186,8 @@ class Terminal(
     companion object {
         private val Q = Parser.pack('?')
         private val GT = Parser.pack('>')
+        private val LT = Parser.pack('<')
+        private val EQ = Parser.pack('=')
         private val DOLLAR = Parser.pack('$')
         private val Q_DOLLAR = Parser.pack('?', '$')
         private val SPACE = Parser.pack(' ')
