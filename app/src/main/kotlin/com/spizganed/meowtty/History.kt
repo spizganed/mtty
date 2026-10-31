@@ -3,7 +3,25 @@ package com.spizganed.meowtty
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 internal fun ago(at: Long): String {
     val min = (System.currentTimeMillis() - at) / 60_000
@@ -32,22 +49,61 @@ internal fun ago(at: Long): String {
     }
 }
 
-/** The earlier chats of Claude Code and pi. A tap resumes one in a new window of its project. */
+/** The day group of an entry: Today, Yesterday, This week or Earlier. */
+private fun dayGroup(at: Long): String {
+    val c = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val today = c.timeInMillis
+    val day = 24 * 60 * 60_000L
+    return when {
+        at >= today -> "Today"
+        at >= today - day -> "Yesterday"
+        at >= today - 6 * day -> "This week"
+        else -> "Earlier"
+    }
+}
+
+/**
+ * The earlier chats of every agent, newest first, in day groups. Project chips filter the list.
+ * A tap resumes a chat in a new window of its project.
+ */
 @Composable
 fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
     val list by agentd.history.collectAsState()
     LaunchedEffect(Unit) { agentd.send("history") }
     BackHandler(onBack = onBack)
+    var project by rememberSaveable { mutableStateOf<String?>(null) }
     ScreenFrame("History", onBack) {
         val entries = list
         when {
             entries == null -> Text("Loading…", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             entries.isEmpty() -> Text("No earlier chats yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                items(entries, key = { "${it.harness}:${it.id}" }) { e ->
-                    HistoryRow(e) {
-                        agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id)
-                        onResumed()
+            else -> {
+                // The projects, the one with the most chats first.
+                val projects = entries.groupingBy { it.cwd.substringAfterLast('/') }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+                if (projects.size > 1) LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item { Chip("All", project == null) { project = null } }
+                    items(projects) { p -> Chip(p, project == p) { project = if (project == p) null else p } }
+                }
+                val shown = entries.filter { project == null || it.cwd.substringAfterLast('/') == project }.sortedByDescending { it.modified }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                    shown.groupBy { dayGroup(it.modified) }.forEach { (group, rows) ->
+                        item(key = "g-$group") {
+                            Text(
+                                group, color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
+                            )
+                        }
+                        items(rows, key = { "${it.harness}:${it.id}" }) { e ->
+                            HistoryRow(e) {
+                                agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id)
+                                onResumed()
+                            }
+                        }
                     }
                 }
             }
@@ -55,17 +111,31 @@ fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
     }
 }
 
-/** One earlier chat: its first message, the project, the agent and its age. A tap resumes it. */
+/** One earlier chat: the mark of its agent, its first message, then the project, the agent and its age. A tap resumes it. */
 @Composable
 internal fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
-    Column(
+    val cs = MaterialTheme.colorScheme
+    Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+            .background(cs.surface).clickable(onClick = onClick).padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(e.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = TextSize.reading)
-        Text(
-            "${e.cwd.substringAfterLast('/')} · ${harnessLabel(e.harness)} · ${ago(e.modified)}",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1,
-        )
+        Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+            val brand = brandOfHarness(e.harness)
+            if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 18.dp)
+            else Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp), tint = cs.onSurface)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(e.title, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = TextSize.body)
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(e.cwd.substringAfterLast('/'), color = cs.primary, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    " · ${harnessLabel(e.harness)} · ${ago(e.modified)}",
+                    color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

@@ -43,6 +43,9 @@ object TextSize {
     val code = 24.sp
 }
 
+/** The size of the chat text. Compact fits more text on one screen. */
+enum class ChatText(val label: String, val scale: Float) { Normal("Normal", 1f), Compact("Compact", 0.87f) }
+
 /** The look the user picks. System follows the phone: OLED in dark mode, Light in light mode. */
 enum class ThemeMode(val label: String) { System("System"), Oled("OLED"), Dark("Dark"), Light("Light") }
 
@@ -55,6 +58,8 @@ object AppTheme {
         private set
     var accent by mutableStateOf(DEFAULT_ACCENT)
         private set
+    var chatText by mutableStateOf(ChatText.Normal)
+        private set
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -63,12 +68,16 @@ object AppTheme {
         prefs = p
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: ThemeMode.System
         accent = p.getInt(ACCENT, DEFAULT_ACCENT)
+        chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: ChatText.Normal
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
     fun pickAccent(argb: Int) { accent = argb or 0xFF000000.toInt(); prefs?.edit()?.putInt(ACCENT, accent)?.apply() }
 
+    fun pickChatText(t: ChatText) { chatText = t; prefs?.edit()?.putString(CHAT_TEXT, t.name)?.apply() }
+
     private const val MODE = "theme.mode"
+    private const val CHAT_TEXT = "chat.text"
     private const val ACCENT = "theme.accent"
 }
 

@@ -214,6 +214,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         items(shown, key = { it.key }) { item ->
             // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
             Box(Modifier.animateItem(fadeInSpec = tween(Motion.SMALL), fadeOutSpec = null, placementSpec = Motion.settle())) {
+            ChatTextScale {
             when (item) {
                 is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
                 is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live")
@@ -223,6 +224,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                 is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
                 is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
+            }
             }
             }
         }
@@ -1082,4 +1084,13 @@ private fun tokens(n: Long) = when {
     n >= 1_000_000 -> "%.1fM".format(n / 1_000_000f)
     n >= 1000 -> "${n / 1000}k"
     else -> "$n"
+}
+
+/** Scales the text of the chat rows by the Chat text setting (Appearance). Sizes in dp stay: touch targets keep 48 dp. */
+@Composable
+private fun ChatTextScale(content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val scale = AppTheme.chatText.scale
+    if (scale == 1f) content()
+    else CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * scale), content = content)
 }

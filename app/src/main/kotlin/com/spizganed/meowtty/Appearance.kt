@@ -73,6 +73,15 @@ fun AppearancePanel() {
 
     SectionTitle("Accent")
     AccentPicker()
+
+    SectionTitle("Chat text")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChatText.entries.forEach { t -> Chip(t.label, AppTheme.chatText == t) { AppTheme.pickChatText(t) } }
+    }
+    Text(
+        if (AppTheme.chatText == ChatText.Compact) "Smaller chat text: more of the chat fits on one screen." else "The standard size of the chat text.",
+        Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.small,
+    )
 }
 
 @Composable

@@ -257,12 +257,21 @@ private enum class SettingsPage(val title: String) {
     Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"),
 }
 
-/** One row of the Settings list: an icon, the name of the page, and one line about what is in it. */
+/** A titled group of Settings rows on one card. */
+@Composable
+private fun SettingsGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Text(
+        title, Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
+        color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold,
+    )
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp), content = content)
+}
+
+/** One row of a Settings group: an icon, the name of the page, and one line about what is in it. */
 @Composable
 private fun SettingsRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
@@ -335,26 +344,35 @@ fun SettingsScreen(
         Column(Modifier.padding(horizontal = 16.dp).scrollFaded().padding(bottom = 32.dp)) {
             when (page) {
                 null -> {
-                    Spacer(Modifier.height(8.dp))
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
                     val have = agents.filter { it.installed }.map { it.name }
-                    SettingsRow(Icons.Rounded.Palette, "Appearance", "${AppTheme.mode.label} theme, accent colour") { page = SettingsPage.Appearance }
-                    SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
-                    SettingsRow(Icons.Rounded.Person, "Accounts", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
-                    SettingsRow(Icons.Rounded.Person, "Claude Code accounts", if (claudeAccounts.size > 1) claudeAccounts.joinToString(" · ") { it.name } else "Use more than one Claude subscription") { page = SettingsPage.Claude }
-                    SettingsRow(Icons.Rounded.Key, "OpenCode accounts", "Sign in or paste a key for OpenCode") { page = SettingsPage.OpenCode }
-                    SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
-                    SettingsRow(Icons.Rounded.Notifications, "Notifications", "Alerts and chat bubbles") { page = SettingsPage.Notifications }
-                    SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
-                    SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
-                    SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "Keys for cloud models") { page = SettingsPage.Providers }
-                    SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
-                    SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
-                    SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing between your machines (temporary)") { page = SettingsPage.Sync }
-                    SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
-                    SettingsRow(Icons.Rounded.Dns, "Services", "Background services, from services.toml", onServices)
-                    SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
-                    SettingsRow(Icons.Rounded.Info, "About", "Version, build, links and credits", onAbout)
+                    SettingsGroup("Look and feel") {
+                        SettingsRow(Icons.Rounded.Palette, "Appearance", "${AppTheme.mode.label} theme, accent colour, ${AppTheme.chatText.label.lowercase()} chat text") { page = SettingsPage.Appearance }
+                        SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
+                        SettingsRow(Icons.Rounded.Notifications, "Notifications", "Alerts and chat bubbles") { page = SettingsPage.Notifications }
+                    }
+                    SettingsGroup("Agents and models") {
+                        SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
+                        SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
+                        SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
+                        SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "Keys for cloud models") { page = SettingsPage.Providers }
+                    }
+                    SettingsGroup("Accounts") {
+                        SettingsRow(Icons.Rounded.Person, "Claude Code", if (claudeAccounts.size > 1) claudeAccounts.joinToString(" · ") { it.name } else "Use more than one Claude subscription") { page = SettingsPage.Claude }
+                        SettingsRow(Icons.Rounded.Key, "OpenCode", "Sign in or paste a key for OpenCode") { page = SettingsPage.OpenCode }
+                        SettingsRow(Icons.Rounded.Person, "GitHub and GitLab", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
+                    }
+                    SettingsGroup("System") {
+                        SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
+                        SettingsRow(Icons.Rounded.Dns, "Services", "Background services, from services.toml", onServices)
+                        SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing between your machines (temporary)") { page = SettingsPage.Sync }
+                        SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
+                        SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
+                    }
+                    SettingsGroup("Help") {
+                        SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
+                        SettingsRow(Icons.Rounded.Info, "About", "Version, build, links and credits", onAbout)
+                    }
                 }
                 SettingsPage.Appearance -> AppearancePanel()
                 SettingsPage.Agents -> AgentsPanel(agentd, agents)

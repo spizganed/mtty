@@ -124,6 +124,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.toArgb
@@ -152,6 +156,7 @@ internal object Motion {
     const val SMALL = 180
     const val SCREEN = 250
     const val FADE_IN = 220 // a new character of a streaming reply
+    const val PULSE = 1200 // one beat of the working dot
     /** True when the system animations are off. The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {
@@ -636,18 +641,19 @@ private fun TopBar(
             }
             Spacer(Modifier.weight(1f))
         } else {
-            // The open session fills the bar: the icon of the agent in its own colour, then the project name.
+            // The open session: a pill as wide as its text, with the icon of the agent, the project name and the state dot.
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.background).border(1.5.dp, accent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface).border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(start = 12.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // An agent with no brand mark gets the terminal symbol.
                     if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 16.dp)
                     else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.width(7.dp))
-                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.body, modifier = Modifier.weight(1f))
-                    BusyDot(busy)
+                    Spacer(Modifier.width(8.dp))
+                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.body, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(10.dp))
+                    StateDot(busy, connected)
                 }
                 if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
             }
@@ -664,14 +670,28 @@ private fun TopBar(
     }
 }
 
-/** A dot that pulses while the agent works. The label says the same for screen readers. */
+/**
+ * The state of the session as a dot: green while the agent waits for you, the accent with a pulsing halo while it works,
+ * red when agentd is not connected. The label says the same for screen readers.
+ */
 @Composable
-private fun BusyDot(busy: Boolean) {
-    val a by animateFloatAsState(if (busy) 1f else 0f, tween(Motion.SMALL), label = "busy")
-    Box(
-        Modifier.padding(horizontal = 8.dp).size(10.dp).scale(0.6f + 0.4f * a).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f + 0.75f * a)),
-    )
+private fun StateDot(busy: Boolean, connected: Boolean) {
+    val c = when {
+        !connected -> MaterialTheme.colorScheme.error
+        busy -> MaterialTheme.colorScheme.primary
+        else -> StateColor.ok
+    }
+    val color by androidx.compose.animation.animateColorAsState(c, tween(Motion.SMALL), label = "state")
+    val pulse = busy && connected && !Motion.reduced()
+    val halo = if (pulse) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
+        t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(Motion.PULSE)), label = "halo").value
+    } else 0f
+    val label = when { !connected -> "Not connected"; busy -> "Working"; else -> "Ready" }
+    Box(Modifier.size(16.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        if (pulse) Box(Modifier.size(16.dp).scale(0.5f + 0.5f * halo).clip(CircleShape).background(color.copy(alpha = 0.5f * (1f - halo))))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+    }
 }
 
 @Composable
@@ -1082,7 +1102,7 @@ private fun SessionDrawer(
                         brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(8.dp)) }
                         Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                         // A folded group still shows that a session in it waits for you.
-                        if (!open && list.any { it.prompt != null }) { BusyDot(true); Spacer(Modifier.width(8.dp)) }
+                        if (!open && list.any { it.prompt != null }) { StateDot(busy = true, connected = true); Spacer(Modifier.width(8.dp)) }
                         Text("${list.size}", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
                         val turn by animateFloatAsState(if (open) 0f else -90f, tween(Motion.SMALL), label = "fold")
                         Icon(Icons.Rounded.ExpandMore, if (open) "Fold $label" else "Unfold $label", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
@@ -1125,7 +1145,7 @@ private fun SessionDrawer(
                                 fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                             )
                         }
-                        BusyDot(s.busy || s.prompt != null)
+                        StateDot(busy = s.busy || s.prompt != null, connected = true)
                         // A session pops out as its own bubble over any app. The mark is the picture-in-picture one,
                         // in the accent: a frame with a small filled frame in the corner.
                         if (bubbles) IconButton({ onBubble(s) }) {
