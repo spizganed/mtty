@@ -439,7 +439,7 @@ class Userland(private val context: Context) {
             apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
             apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates procps gh glab man-db less
             # Ubuntu's base packages came without their man pages: install the ones of the common commands again.
-            [ $minimized = 1 ] && apt-get -y install --reinstall --no-install-recommends coreutils bash grep sed findutils tar gzip util-linux diffutils procps
+            [ ${'$'}minimized = 1 ] && apt-get -y install --reinstall --no-install-recommends coreutils bash grep sed findutils tar gzip util-linux diffutils procps
             rm -rf /usr/share/doc/* /usr/share/info/*
             find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name locale.alias -exec rm -rf {} +
             apt-get clean
