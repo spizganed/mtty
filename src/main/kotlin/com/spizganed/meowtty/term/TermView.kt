@@ -195,6 +195,12 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (t.cursorBlink && t.cursorVisible && hasFocus() && isAttachedToWindow && animations) postDelayed(blink, BLINK_MS)
     }
 
+    /** Back from the background: draw every row again (the cached drawings may be gone). */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) invalidateAll()
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         removeCallbacks(blink)
@@ -236,7 +242,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         val start = System.nanoTime()
         val top = -scrollRows
         val useNodes = Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated
-        if (frozen && useNodes && nodes.isNotEmpty()) {
+        if (frozen && useNodes && nodes.isNotEmpty() && nodes.all { it == null || it.hasDisplayList() }) {
             // The last frame as it was: the cached rows, not recorded again.
             canvas.save()
             if (heldScale != 1f) canvas.scale(heldScale, heldScale, pinchX, pinchY)
@@ -268,7 +274,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 // A row redraws only when its content or the drawing settings change.
                 val version = row.version * 31 + drawVersion
                 var node = nodes[y]
-                if (node == null || nodeKeys[y] !== row || nodeVersions[y] != version) {
+                // Android frees the drawings of a hidden app: a node with no display list draws again.
+                if (node == null || nodeKeys[y] !== row || nodeVersions[y] != version || !node.hasDisplayList()) {
                     node = node ?: RenderNode("row$y")
                     node.setPosition(0, 0, width, cellHeight)
                     val c = node.beginRecording()
