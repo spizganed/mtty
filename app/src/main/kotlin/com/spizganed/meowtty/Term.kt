@@ -9,7 +9,6 @@ import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
-import com.termux.terminal.RemoteSession
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
@@ -35,7 +34,7 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
             view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).restartInput(view)
         }
 
-    private var session: RemoteSession? = null
+    private var session: TerminalSession? = null
     private var attached: String? = null
     private var textSize = sp(context, 13f)
     private val minSize = sp(context, 8f)
@@ -54,7 +53,7 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
     /** Shows the named session. Call again after a reconnect. */
     fun show(name: String) {
         attached = null
-        val s = RemoteSession(2000, this, object : RemoteSession.Sink {
+        val s = TerminalSession(2000, this, object : TerminalSession.Sink {
             override fun keys(data: ByteArray) = agentd.keys(data)
             override fun resize(columns: Int, rows: Int) {
                 if (attached == name) {
