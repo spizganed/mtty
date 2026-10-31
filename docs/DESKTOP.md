@@ -23,7 +23,7 @@ xfce4-terminal &
 wait
 ```
 
-Install the stand-in for bubblewrap first: `cp app/src/main/assets/bwrap /usr/local/bin/bwrap; chmod +x /usr/local/bin/bwrap`. GTK 4 and libwnck load icons through glycin, which starts `bwrap`; bwrap does not work under proot, and without the stand-in xfce4-panel and xfdesktop crash.
+The app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` when it starts the desktop (`app/src/main/assets/bwrap`; by hand: `cp` it there and `chmod +x`). GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04); bwrap does not work under proot, and without the stand-in xfce4-panel and xfdesktop crash.
 
 Do not use `dbus-run-session xfce4-session`: it exits after about 10 s under proot.
 

@@ -728,15 +728,11 @@ class Userland(private val context: Context) {
 
     /**
      * Installs Xvnc and the desktop [k] with the package manager of the Linux system. [onLine] gets the output.
-     * Returns an error text, or null. Arch also gets a stand-in for bubblewrap: GTK starts bwrap to load icons, and bwrap does not run under proot.
+     * Returns an error text, or null.
      */
     suspend fun installDesktop(k: DesktopKind, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext "No Linux system is installed."
         runCatching {
-            if (d == Distro.Arch) {
-                File(root(d), "usr/local/bin").mkdirs()
-                File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
-            }
             val script = when (d) {
                 Distro.Arch -> "pacman -Syu --noconfirm --needed tigervnc xfce4 xfce4-terminal gnome-themes-extra"
                 else -> {
@@ -759,6 +755,9 @@ class Userland(private val context: Context) {
         val d = installed.value ?: return@withContext false
         if (desktopRunning()) return@withContext true
         File(root(d), "root/.local/bin").mkdirs()
+        // GTK (Arch, Ubuntu 26.04) starts bwrap to load icons, and bwrap does not run under proot: a stand-in runs the loader with no sandbox.
+        File(root(d), "usr/local/bin").mkdirs()
+        File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
         File(root(d), "root/.local/share/meowtty").mkdirs()
         File(root(d), "root/.local/share/meowtty/wallpaper.png").writeBytes(context.assets.open("wallpaper.png").readBytes())
         File(root(d), "root/.local/bin/meowtty-desktop").apply { writeBytes(context.assets.open(desktopKind().script).readBytes()); setExecutable(true, false) }

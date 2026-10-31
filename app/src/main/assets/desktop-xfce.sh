@@ -5,9 +5,12 @@ mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 Xvnc :2 -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport 5902 -AlwaysShared >/tmp/xvnc.log 2>&1 &
 sleep 3
 eval "$(dbus-launch --sh-syntax)"
-# Dark theme and the black wallpaper with the logo (image style 5 is "zoomed").
+# Dark theme and the black wallpaper with the logo (image style 5 is "zoomed"). xfsettingsd hands the theme to the programs.
+xfsettingsd &
+sleep 1
 xfconf-query -c xsettings -p /Net/ThemeName --create -t string -s Adwaita-dark
 xfconf-query -c xsettings -p /Net/IconThemeName --create -t string -s Adwaita
+xfconf-query -c xfwm4 -p /general/theme --create -t string -s Default-hdpi
 xfwm4 --compositor=off &
 sleep 1
 xfdesktop &
