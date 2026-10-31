@@ -1,0 +1,792 @@
+package com.spizganed.meowtty.term
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RenderNode
+import android.graphics.Typeface
+import android.os.Build
+import android.text.InputType
+import android.util.Log
+import android.view.ActionMode
+import android.view.GestureDetector
+import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.widget.OverScroller
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+/**
+ * Draws a [Terminal] and turns touch, keys and the soft keyboard into input for it.
+ * The app side (sizes, links, the clipboard, the keyboard) goes through the [Client].
+ */
+@SuppressLint("ViewConstructor")
+class TermView(context: Context, private val client: Client) : View(context) {
+
+    interface Client {
+        /** The view has a new size in cells. */
+        fun onResize(columns: Int, rows: Int)
+
+        /** Bytes for the program. */
+        fun write(text: String)
+
+        /** A tap on the cell (row as in [Terminal.row]). */
+        fun onTap(column: Int, row: Int)
+
+        /** A long press on the cell. Return true if the client used it; else the view selects the word. */
+        fun onLongPress(column: Int, row: Int): Boolean
+
+        /** A pinch. Return the scale the view keeps for the next event (1 after the client changed the text size). */
+        fun onScale(scale: Float): Float
+
+        /** Ctrl and Alt from the app's key row, as [Keys] modifier bits. */
+        fun latchedModifiers(): Int
+
+        /** A key was typed: the key row can release its latches. */
+        fun onTyped()
+
+        fun copy(text: String)
+        fun paste()
+
+        /** True: the keyboard shows suggestions and corrects words. */
+        val suggestions: Boolean
+    }
+
+    var terminal: Terminal? = null
+        set(t) {
+            field = t
+            scrollRows = 0
+            clearSelection()
+            lastScrolled = t?.scrolledRows ?: 0
+            invalidateAll()
+        }
+
+    /** The size in cells: 0 until the view has a size. */
+    var columns = 0
+        private set
+    var rows = 0
+        private set
+
+    /** The color of links and the selection handles, from the app theme. The selection is the same color, see-through. */
+    var linkColor = 0xFF00A0FF.toInt()
+        set(c) { field = c; invalidateAll() }
+    private val selectionColor get() = (linkColor and 0x00FFFFFF) or SELECTION_ALPHA
+
+    // ---- Font and cells ----
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val fill = Paint()
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var faces = arrayOf(Typeface.MONOSPACE, Typeface.MONOSPACE, Typeface.MONOSPACE, Typeface.MONOSPACE)
+
+    var cellWidth = 1f
+        private set
+    var cellHeight = 1
+        private set
+    private var baseline = 0f
+
+    /** Sets the text size in pixels. The cell size and the column and row counts follow. */
+    fun setTextSize(px: Int) {
+        paint.textSize = px.toFloat()
+        measureCells()
+    }
+
+    fun setTypeface(base: Typeface) {
+        faces = arrayOf(
+            Typeface.create(base, Typeface.NORMAL), Typeface.create(base, Typeface.BOLD),
+            Typeface.create(base, Typeface.ITALIC), Typeface.create(base, Typeface.BOLD_ITALIC),
+        )
+        measureCells()
+    }
+
+    private fun measureCells() {
+        paint.typeface = faces[0]
+        cellWidth = paint.measureText("M")
+        val fm = paint.fontMetricsInt
+        cellHeight = maxOf(1, fm.descent - fm.ascent)
+        baseline = -fm.ascent.toFloat()
+        line.strokeWidth = maxOf(1f, cellHeight / 16f)
+        updateGrid()
+        invalidateAll()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = updateGrid()
+
+    private fun updateGrid() {
+        if (width == 0 || height == 0) return
+        val c = maxOf(2, (width / cellWidth).toInt())
+        val r = maxOf(1, height / cellHeight)
+        if (c == columns && r == rows) return
+        columns = c
+        rows = r
+        client.onResize(c, r)
+    }
+
+    // ---- Output ----
+
+    /** How many rows the view is scrolled back into the history. 0 shows the screen. */
+    private var scrollRows = 0
+    private var lastScrolled = 0L
+    private val syncTimeout = Runnable { invalidate() }
+
+    /** Call after new output. Keeps a scrolled-back view on the same text, and waits for synchronized output. */
+    fun onScreenUpdated() {
+        val t = terminal ?: return
+        val added = t.scrolledRows - lastScrolled
+        lastScrolled = t.scrolledRows
+        if (scrollRows > 0 && added > 0) scrollRows = minOf(scrollRows + added.toInt(), t.history.size)
+        if (t.isAlt) scrollRows = 0
+        // DECSET 2026: the program draws a whole frame first. Draw at the end, or after at most SYNC_MS.
+        removeCallbacks(syncTimeout)
+        if (t.syncOutput) postDelayed(syncTimeout, SYNC_MS) else invalidate()
+    }
+
+    // ---- Drawing ----
+
+    /** One cached drawing for each row slot of the view (Android 10 and up). */
+    private var nodes = arrayOfNulls<RenderNode>(0)
+    private var nodeKeys = arrayOfNulls<Any>(0)
+    private var nodeVersions = LongArray(0)
+    private var drawVersion = 0L
+
+    /** Drops all cached rows: after a change of font, colors or size. */
+    fun invalidateAll() {
+        drawVersion++
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val t = terminal ?: return
+        val start = System.nanoTime()
+        val top = -scrollRows
+        val useNodes = Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated
+        if (useNodes && nodes.size != rows) {
+            nodes = arrayOfNulls(rows); nodeKeys = arrayOfNulls(rows); nodeVersions = LongArray(rows)
+        }
+        for (y in 0 until rows) {
+            val i = top + y
+            if (i >= t.rows) break
+            val row = t.row(i)
+            val py = y * cellHeight
+            if (useNodes) {
+                // A row redraws only when its content or the drawing settings change.
+                val version = row.version * 31 + drawVersion
+                var node = nodes[y]
+                if (node == null || nodeKeys[y] !== row || nodeVersions[y] != version) {
+                    node = node ?: RenderNode("row$y")
+                    node.setPosition(0, 0, width, cellHeight)
+                    val c = node.beginRecording()
+                    drawRow(c, t, row, 0f)
+                    node.endRecording()
+                    nodes[y] = node; nodeKeys[y] = row; nodeVersions[y] = version
+                }
+                canvas.save()
+                canvas.translate(0f, py.toFloat())
+                canvas.drawRenderNode(node)
+                canvas.restore()
+            } else {
+                drawRow(canvas, t, row, py.toFloat())
+            }
+        }
+        drawSelection(canvas, t)
+        drawCursor(canvas, t)
+        if (TermPerf.enabled) TermPerf.render(System.nanoTime() - start)
+    }
+
+    private fun inverted(t: Terminal, style: Long) = (style and Style.INVERSE != 0L) != t.reverseVideo
+
+    /** The text color of a style. */
+    private fun fgOf(t: Terminal, style: Long): Int {
+        val inv = inverted(t, style)
+        val bg = t.palette.argb(if (inv) Style.fg(style) else Style.bg(style), inv)
+        if (style and Style.INVISIBLE != 0L) return bg
+        val fg = t.palette.argb(if (inv) Style.bg(style) else Style.fg(style), !inv)
+        return if (style and Style.DIM != 0L) blend(fg, bg) else fg
+    }
+
+    /** The background color of a style, or 0 for the default: the app ground shows through. */
+    private fun bgOf(t: Terminal, style: Long): Int {
+        val inv = inverted(t, style)
+        if (!inv && Color.isDefault(Style.bg(style))) return 0
+        return t.palette.argb(if (inv) Style.fg(style) else Style.bg(style), inv)
+    }
+
+    private fun blend(a: Int, b: Int): Int {
+        fun ch(s: Int) = (((a shr s) and 255) + ((b shr s) and 255)) / 2
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    private val chars = CharArray(4096)
+    private val linkCells = BooleanArray(4096)
+
+    private fun drawRow(c: Canvas, t: Terminal, row: Row, py: Float) {
+        val n = minOf(row.columns, columns)
+        findLinks(row, n)
+        // Backgrounds: one rect for each run of the same color.
+        var x = 0
+        while (x < n) {
+            val bg = bgOf(t, row.style[x])
+            var e = x + 1
+            while (e < n && (row.style[e] == row.style[x] || bgOf(t, row.style[e]) == bg)) e++
+            if (bg != 0) {
+                fill.color = bg
+                c.drawRect(x * cellWidth, py, e * cellWidth, py + cellHeight, fill)
+            }
+            x = e
+        }
+        // Text: runs of ASCII with one style go out in one call. Other chars go one by one, fitted to their cells.
+        x = 0
+        while (x < n) {
+            val cp = row.cp[x]
+            val style = row.style[x]
+            if (cp <= 0 || cp == ' '.code) {
+                decorate(c, t, style, x, x + 1, py, linkCells[x])
+                x++
+                continue
+            }
+            val link = linkCells[x]
+            setStyle(t, style, link)
+            if (cp < 0x80 && row.extraAt(x) == null) {
+                var e = x
+                var k = 0
+                while (e < n && row.style[e] == style && row.cp[e] in 0x21..0x7E && row.extraAt(e) == null && linkCells[e] == link) {
+                    chars[k++] = row.cp[e].toChar(); e++
+                }
+                c.drawText(chars, 0, k, x * cellWidth, py + baseline, paint)
+                decorate(c, t, style, x, e, py, link)
+                x = e
+            } else {
+                val w = if (x + 1 < n && row.cp[x + 1] == Row.WIDE_TAIL) 2 else 1
+                val text = String(Character.toChars(cp)) + (row.extraAt(x) ?: "")
+                val target = w * cellWidth
+                val measured = paint.measureText(text)
+                c.save()
+                var left = x * cellWidth
+                if (measured > target) {
+                    c.scale(target / measured, 1f, left, 0f)
+                } else {
+                    left += (target - measured) / 2
+                }
+                c.drawText(text, left, py + baseline, paint)
+                c.restore()
+                decorate(c, t, style, x, x + w, py, link)
+                x += w
+            }
+        }
+    }
+
+    private fun setStyle(t: Terminal, style: Long, link: Boolean) {
+        val bold = style and Style.BOLD != 0L
+        val italic = style and Style.ITALIC != 0L
+        paint.typeface = faces[(if (bold) 1 else 0) + (if (italic) 2 else 0)]
+        paint.color = if (link && Color.isDefault(Style.fg(style))) linkColor else fgOf(t, style)
+    }
+
+    /** Underline (all styles), strikethrough and overline for the cells x until end. */
+    private fun decorate(c: Canvas, t: Terminal, style: Long, x: Int, end: Int, py: Float, link: Boolean) {
+        val kind = if (link) maxOf(Style.underline(style), Style.UNDERLINE_SINGLE) else Style.underline(style)
+        val strike = style and Style.STRIKE != 0L
+        val over = style and Style.OVERLINE != 0L
+        if (kind == 0 && !strike && !over) return
+        line.color = if (link && Color.isDefault(Style.fg(style))) linkColor else fgOf(t, style)
+        line.pathEffect = null
+        val l = x * cellWidth
+        val r = end * cellWidth
+        val sw = line.strokeWidth
+        val under = py + cellHeight - sw * 1.5f
+        when (kind) {
+            Style.UNDERLINE_SINGLE -> c.drawLine(l, under, r, under, line)
+            Style.UNDERLINE_DOUBLE -> { c.drawLine(l, under, r, under, line); c.drawLine(l, under - 2 * sw, r, under - 2 * sw, line) }
+            Style.UNDERLINE_CURLY -> {
+                val path = Path()
+                val amp = sw * 1.2f
+                val step = cellWidth / 2
+                path.moveTo(l, under)
+                var px = l
+                var up = true
+                while (px < r) {
+                    path.quadTo(px + step / 2, under + if (up) -amp * 2 else amp * 2, px + step, under)
+                    px += step; up = !up
+                }
+                c.drawPath(path, line)
+            }
+            Style.UNDERLINE_DOTTED -> { line.pathEffect = DashPathEffect(floatArrayOf(sw, sw * 2), 0f); c.drawLine(l, under, r, under, line) }
+            Style.UNDERLINE_DASHED -> { line.pathEffect = DashPathEffect(floatArrayOf(sw * 4, sw * 3), 0f); c.drawLine(l, under, r, under, line) }
+        }
+        line.pathEffect = null
+        if (strike) c.drawLine(l, py + cellHeight / 2f, r, py + cellHeight / 2f, line)
+        if (over) c.drawLine(l, py + sw, r, py + sw, line)
+    }
+
+    /** Marks the cells of the row that are part of a URL. */
+    private fun findLinks(row: Row, n: Int) {
+        linkCells.fill(false, 0, n)
+        val sb = StringBuilder(n)
+        val col = IntArray(n + 1)
+        for (x in 0 until n) {
+            val cp = row.cp[x]
+            if (cp == Row.WIDE_TAIL) continue
+            col[sb.length] = x
+            sb.append(if (cp in 0x21..0x7E) cp.toChar() else ' ')
+        }
+        if (sb.indexOf("://") < 0) return
+        for (m in LINK.findAll(sb)) {
+            val first = col[m.range.first]
+            val last = col[m.range.last]
+            for (x in first..last) linkCells[x] = true
+        }
+    }
+
+    private fun drawCursor(canvas: Canvas, t: Terminal) {
+        val y = t.cursorY + scrollRows
+        if (!t.cursorVisible || y >= rows) return
+        val row = t.screen[t.cursorY]
+        val x = t.cursorX
+        val wide = x + 1 < row.columns && row.cp[x + 1] == Row.WIDE_TAIL
+        val l = x * cellWidth
+        val r = (x + if (wide) 2 else 1) * cellWidth
+        val top = (y * cellHeight).toFloat()
+        val bottom = top + cellHeight
+        fill.color = t.palette.colors[Palette.CURSOR]
+        val composing = input?.composing ?: ""
+        if (composing.isNotEmpty()) {
+            // The soft keyboard composes a word: show it at the cursor, underlined.
+            setStyle(t, 0, false)
+            val w = paint.measureText(composing)
+            fill.color = t.palette.colors[Palette.BACKGROUND]
+            canvas.drawRect(l, top, l + w, bottom, fill)
+            canvas.drawText(composing, l, top + baseline, paint)
+            line.color = paint.color
+            canvas.drawLine(l, bottom - line.strokeWidth, l + w, bottom - line.strokeWidth, line)
+            return
+        }
+        when {
+            !hasFocus() -> {
+                line.color = fill.color
+                canvas.drawRect(l + line.strokeWidth / 2, top + line.strokeWidth / 2, r - line.strokeWidth / 2, bottom - line.strokeWidth / 2, line)
+            }
+            t.cursorShape == 1 -> canvas.drawRect(l, bottom - cellHeight / 8f, r, bottom, fill)
+            t.cursorShape == 2 -> canvas.drawRect(l, top, l + maxOf(2f, cellWidth / 6), bottom, fill)
+            else -> {
+                canvas.drawRect(l, top, r, bottom, fill)
+                val cp = row.cp[x]
+                if (cp > 0 && cp != ' '.code) {
+                    setStyle(t, row.style[x], false)
+                    paint.color = t.palette.colors[Palette.BACKGROUND]
+                    canvas.drawText(String(Character.toChars(cp)) + (row.extraAt(x) ?: ""), l, top + baseline, paint)
+                }
+            }
+        }
+    }
+
+    // ---- Selection ----
+
+    /** Selection ends as (line, column). A line is scrolledRows + row, so it stays on its text while output scrolls. */
+    private var selStart: Pair<Long, Int>? = null
+    private var selEnd: Pair<Long, Int>? = null
+    private var actionMode: ActionMode? = null
+    private var dragging = 0 // 0 none, 1 the start handle, 2 the end handle.
+    private val handleRadius get() = HANDLE_DP * resources.displayMetrics.density
+
+    val hasSelection get() = selStart != null
+
+    private fun lineOf(t: Terminal, viewRow: Int) = t.scrolledRows + viewRow - scrollRows
+
+    /** The view row of a line, or null if it is not on the view. */
+    private fun viewRowOf(t: Terminal, line: Long): Int? {
+        val r = (line - t.scrolledRows + scrollRows).toInt()
+        return if (r in 0 until rows) r else null
+    }
+
+    private fun ordered(): Pair<Pair<Long, Int>, Pair<Long, Int>>? {
+        val a = selStart ?: return null
+        val b = selEnd ?: return null
+        return if (a.first < b.first || (a.first == b.first && a.second <= b.second)) a to b else b to a
+    }
+
+    private fun selectWord(t: Terminal, col: Int, viewRow: Int) {
+        val row = t.row(viewRow - scrollRows)
+        fun blank(x: Int) = row.cp[x] <= 0 || row.cp[x] == ' '.code
+        var a = col.coerceIn(0, row.columns - 1)
+        var b = a
+        if (!blank(a)) {
+            while (a > 0 && (!blank(a - 1) || row.cp[a - 1] == Row.WIDE_TAIL)) a--
+            while (b < row.columns - 1 && (!blank(b + 1) || row.cp[b + 1] == Row.WIDE_TAIL)) b++
+        }
+        val line = lineOf(t, viewRow)
+        selStart = line to a
+        selEnd = line to b
+        showActions()
+        invalidate()
+    }
+
+    fun clearSelection() {
+        selStart = null
+        selEnd = null
+        actionMode?.finish()
+        actionMode = null
+        invalidate()
+    }
+
+    fun selectedText(): String {
+        val t = terminal ?: return ""
+        val (a, b) = ordered() ?: return ""
+        fun rowIndex(line: Long) = (line - t.scrolledRows).toInt().coerceIn(-t.history.size, t.rows - 1)
+        return t.text(rowIndex(a.first), a.second, rowIndex(b.first), b.second)
+    }
+
+    private fun drawSelection(canvas: Canvas, t: Terminal) {
+        val (a, b) = ordered() ?: return
+        fill.color = selectionColor
+        for (y in 0 until rows) {
+            val line = lineOf(t, y)
+            if (line < a.first || line > b.first) continue
+            val from = if (line == a.first) a.second else 0
+            val to = if (line == b.first) b.second + 1 else columns
+            canvas.drawRect(from * cellWidth, (y * cellHeight).toFloat(), to * cellWidth, ((y + 1) * cellHeight).toFloat(), fill)
+        }
+        // The two handles: a dot under the start and under the end.
+        fill.color = linkColor
+        viewRowOf(t, a.first)?.let { canvas.drawCircle(a.second * cellWidth, ((it + 1) * cellHeight) + handleRadius, handleRadius, fill) }
+        viewRowOf(t, b.first)?.let { canvas.drawCircle((b.second + 1) * cellWidth, ((it + 1) * cellHeight) + handleRadius, handleRadius, fill) }
+    }
+
+    private fun handleAt(t: Terminal, x: Float, y: Float): Int {
+        val (a, b) = ordered() ?: return 0
+        val r = handleRadius * 2
+        fun near(p: Pair<Long, Int>, dx: Int): Boolean {
+            val vr = viewRowOf(t, p.first) ?: return false
+            val hx = (p.second + dx) * cellWidth
+            val hy = (vr + 1) * cellHeight + handleRadius
+            return abs(x - hx) < r && abs(y - hy) < r
+        }
+        return when {
+            near(a, 0) -> { selStart = a; selEnd = b; 1 }
+            near(b, 1) -> { selStart = a; selEnd = b; 2 }
+            else -> 0
+        }
+    }
+
+    private fun showActions() {
+        if (actionMode != null) { actionMode?.invalidateContentRect(); return }
+        actionMode = startActionMode(object : ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                menu.add(0, 1, 0, android.R.string.copy)
+                menu.add(0, 2, 1, android.R.string.paste)
+                return true
+            }
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                when (item.itemId) {
+                    1 -> client.copy(selectedText())
+                    2 -> client.paste()
+                }
+                clearSelection()
+                return true
+            }
+            override fun onDestroyActionMode(mode: ActionMode) {
+                actionMode = null
+                if (selStart != null) { selStart = null; selEnd = null; invalidate() }
+            }
+            override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+                val t = terminal
+                val (a, b) = ordered() ?: return
+                val top = t?.let { viewRowOf(it, a.first) } ?: 0
+                val bottom = t?.let { viewRowOf(it, b.first) } ?: (rows - 1)
+                outRect.set(0, top * cellHeight, width, (bottom + 1) * cellHeight)
+            }
+        }, ActionMode.TYPE_FLOATING)
+    }
+
+    // ---- Touch ----
+
+    private val scroller = OverScroller(context)
+    private var scrollRemainder = 0f
+
+    private fun cell(e: MotionEvent): Pair<Int, Int> {
+        val col = (e.x / cellWidth).toInt().coerceIn(0, maxOf(columns - 1, 0))
+        val row = (e.y / cellHeight).toInt().coerceIn(0, maxOf(rows - 1, 0))
+        return col to row
+    }
+
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean {
+            scroller.forceFinished(true)
+            return true
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val t = terminal ?: return true
+            if (hasSelection) { clearSelection(); return true }
+            val (col, row) = cell(e)
+            mouseClick(t, col, row)
+            client.onTap(col, row - scrollRows)
+            return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            val t = terminal ?: return
+            val (col, row) = cell(e)
+            if (client.onLongPress(col, row - scrollRows)) return
+            performHapticFeedback(HAPTIC_SELECT)
+            selectWord(t, col, row)
+        }
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+            scrollBy(dy, e2)
+            return true
+        }
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            val t = terminal ?: return true
+            if (t.mouseMode != 0 || t.isAlt) return true
+            scroller.fling(0, scrollRows * cellHeight, 0, vy.toInt(), 0, 0, 0, t.history.size * cellHeight)
+            postInvalidateOnAnimation()
+            return true
+        }
+    })
+
+    private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        private var scale = 1f
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { scale = 1f; return true }
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            scale *= detector.scaleFactor
+            scale = client.onScale(scale)
+            return true
+        }
+    })
+
+    /** A drag: scrolls the history, or sends wheel events or arrow keys when a program takes them. */
+    private fun scrollBy(dy: Float, e: MotionEvent) {
+        val t = terminal ?: return
+        scrollRemainder += dy
+        val n = (scrollRemainder / cellHeight).toInt()
+        if (n == 0) return
+        scrollRemainder -= n * cellHeight
+        when {
+            t.mouseMode != 0 -> {
+                val (col, row) = cell(e)
+                val button = if (n < 0) Keys.Button.WHEEL_UP else Keys.Button.WHEEL_DOWN
+                repeat(abs(n)) { Keys.mouse(t, button, Keys.MouseAction.PRESS, col, row)?.let(client::write) }
+            }
+            t.isAlt -> repeat(abs(n)) { Keys.key(t, if (n < 0) Key.UP else Key.DOWN)?.let(client::write) }
+            else -> setScroll(scrollRows - n)
+        }
+    }
+
+    private fun setScroll(r: Int) {
+        val t = terminal ?: return
+        val v = r.coerceIn(0, t.history.size)
+        if (v != scrollRows) { scrollRows = v; invalidate() }
+    }
+
+    override fun computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            setScroll((scroller.currY / cellHeight.toFloat()).roundToInt())
+            postInvalidateOnAnimation()
+        }
+    }
+
+    /** A tap while the program reads the mouse: a left click at the cell. */
+    private fun mouseClick(t: Terminal, col: Int, row: Int) {
+        if (t.mouseMode == 0 || scrollRows > 0) return
+        Keys.mouse(t, Keys.Button.LEFT, Keys.MouseAction.PRESS, col, row)?.let(client::write)
+        Keys.mouse(t, Keys.Button.LEFT, Keys.MouseAction.RELEASE, col, row)?.let(client::write)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val t = terminal
+        if (t != null && hasSelection) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> dragging = handleAt(t, e.x, e.y)
+                MotionEvent.ACTION_MOVE -> if (dragging != 0) {
+                    // The finger is on the handle, under the row: aim one row up.
+                    val col = (e.x / cellWidth).roundToInt().coerceIn(0, columns)
+                    val vr = ((e.y - handleRadius) / cellHeight).toInt().coerceIn(0, rows - 1)
+                    val line = lineOf(t, vr)
+                    if (dragging == 1) selStart = line to col.coerceAtMost(columns - 1)
+                    else selEnd = line to (col - 1).coerceAtLeast(0)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging != 0) {
+                    dragging = 0
+                    actionMode?.invalidateContentRect()
+                    return true
+                }
+            }
+        }
+        scaler.onTouchEvent(e)
+        if (!scaler.isInProgress) gestures.onTouchEvent(e)
+        return true
+    }
+
+    // ---- Keys and the soft keyboard ----
+
+    private var input: Input? = null
+
+    override fun onCheckIsTextEditor() = true
+
+    override fun onCreateInputConnection(info: EditorInfo): InputConnection {
+        info.inputType = if (client.suggestions) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        } else {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        info.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_ACTION_NONE
+        return Input().also { input = it }
+    }
+
+    /** Sends typed text: Enter for a newline, and the latched Ctrl and Alt of the key row. */
+    private fun sendText(text: CharSequence) {
+        val t = terminal ?: return
+        if (text.isEmpty()) return
+        val mods = client.latchedModifiers()
+        var i = 0
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            i += Character.charCount(cp)
+            val out = if (cp == '\n'.code) Keys.key(t, Key.ENTER, mods) else Keys.text(t, cp, mods)
+            out?.let(client::write)
+        }
+        scrollToBottom()
+        client.onTyped()
+    }
+
+    private fun scrollToBottom() {
+        if (scrollRows != 0) setScroll(0)
+        if (hasSelection) clearSelection()
+    }
+
+    private inner class Input : BaseInputConnection(this@TermView, true) {
+        var composing = ""
+
+        override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+            composing = ""
+            sendText(text)
+            editable?.clear()
+            invalidate()
+            return true
+        }
+
+        override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+            composing = text.toString()
+            invalidate()
+            return true
+        }
+
+        override fun finishComposingText(): Boolean {
+            val c = composing
+            composing = ""
+            sendText(c)
+            editable?.clear()
+            invalidate()
+            return true
+        }
+
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+            val t = terminal ?: return true
+            repeat(beforeLength) { Keys.key(t, Key.BACKSPACE)?.let(client::write) }
+            return true
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = key(keyCode, event, KeyAction.PRESS) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = key(keyCode, event, KeyAction.RELEASE) || super.onKeyUp(keyCode, event)
+
+    private fun key(keyCode: Int, event: KeyEvent, action0: KeyAction): Boolean {
+        val t = terminal ?: return false
+        if (keyCode == KeyEvent.KEYCODE_BACK || event.isSystem && KEYS[keyCode] == null) return false
+        val action = if (action0 == KeyAction.PRESS && event.repeatCount > 0) KeyAction.REPEAT else action0
+        var mods = client.latchedModifiers()
+        if (event.isShiftPressed) mods = mods or Keys.SHIFT
+        if (event.isAltPressed) mods = mods or Keys.ALT
+        if (event.isCtrlPressed) mods = mods or Keys.CTRL
+        if (event.isMetaPressed) mods = mods or Keys.SUPER
+        val k = KEYS[keyCode]
+        val out = if (k != null) {
+            Keys.key(t, k, mods, action)
+        } else {
+            val meta = event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK).inv()
+            val cp = event.getUnicodeChar(meta)
+            if (cp == 0 || cp and android.view.KeyCharacterMap.COMBINING_ACCENT != 0) return false
+            Keys.text(t, cp, mods and Keys.SHIFT.inv(), action)
+        }
+        if (action != KeyAction.RELEASE) {
+            scrollToBottom()
+            client.onTyped()
+        }
+        out?.let(client::write)
+        return true
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previous: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previous)
+        terminal?.let { Keys.focus(it, gainFocus)?.let(client::write) }
+        invalidate()
+    }
+
+    companion object {
+        private const val SYNC_MS = 150L
+        private const val HANDLE_DP = 9f
+        private const val SELECTION_ALPHA = 0x66 shl 24
+        private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
+        private val LINK = Regex("""https?://[^\s<>"'`]+[^\s<>"'`.,;:)\]}]""")
+
+        private val KEYS: Map<Int, Key> = mapOf(
+            KeyEvent.KEYCODE_DPAD_UP to Key.UP, KeyEvent.KEYCODE_DPAD_DOWN to Key.DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT to Key.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Key.RIGHT,
+            KeyEvent.KEYCODE_MOVE_HOME to Key.HOME, KeyEvent.KEYCODE_MOVE_END to Key.END,
+            KeyEvent.KEYCODE_INSERT to Key.INSERT, KeyEvent.KEYCODE_FORWARD_DEL to Key.DELETE,
+            KeyEvent.KEYCODE_PAGE_UP to Key.PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN to Key.PAGE_DOWN,
+            KeyEvent.KEYCODE_F1 to Key.F1, KeyEvent.KEYCODE_F2 to Key.F2, KeyEvent.KEYCODE_F3 to Key.F3,
+            KeyEvent.KEYCODE_F4 to Key.F4, KeyEvent.KEYCODE_F5 to Key.F5, KeyEvent.KEYCODE_F6 to Key.F6,
+            KeyEvent.KEYCODE_F7 to Key.F7, KeyEvent.KEYCODE_F8 to Key.F8, KeyEvent.KEYCODE_F9 to Key.F9,
+            KeyEvent.KEYCODE_F10 to Key.F10, KeyEvent.KEYCODE_F11 to Key.F11, KeyEvent.KEYCODE_F12 to Key.F12,
+            KeyEvent.KEYCODE_ENTER to Key.ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER to Key.KP_ENTER,
+            KeyEvent.KEYCODE_TAB to Key.TAB, KeyEvent.KEYCODE_DEL to Key.BACKSPACE, KeyEvent.KEYCODE_ESCAPE to Key.ESCAPE,
+            KeyEvent.KEYCODE_NUMPAD_0 to Key.KP_0, KeyEvent.KEYCODE_NUMPAD_1 to Key.KP_1, KeyEvent.KEYCODE_NUMPAD_2 to Key.KP_2,
+            KeyEvent.KEYCODE_NUMPAD_3 to Key.KP_3, KeyEvent.KEYCODE_NUMPAD_4 to Key.KP_4, KeyEvent.KEYCODE_NUMPAD_5 to Key.KP_5,
+            KeyEvent.KEYCODE_NUMPAD_6 to Key.KP_6, KeyEvent.KEYCODE_NUMPAD_7 to Key.KP_7, KeyEvent.KEYCODE_NUMPAD_8 to Key.KP_8,
+            KeyEvent.KEYCODE_NUMPAD_9 to Key.KP_9, KeyEvent.KEYCODE_NUMPAD_DOT to Key.KP_DECIMAL,
+            KeyEvent.KEYCODE_NUMPAD_DIVIDE to Key.KP_DIVIDE, KeyEvent.KEYCODE_NUMPAD_MULTIPLY to Key.KP_MULTIPLY,
+            KeyEvent.KEYCODE_NUMPAD_SUBTRACT to Key.KP_SUBTRACT, KeyEvent.KEYCODE_NUMPAD_ADD to Key.KP_ADD,
+            KeyEvent.KEYCODE_NUMPAD_EQUALS to Key.KP_EQUAL,
+        )
+    }
+}
+
+/** Main-thread time of the terminal (parse and draw), logged once a second while it works. Debug builds only. */
+object TermPerf {
+    @JvmField var enabled = false
+    private var parseNs = 0L
+    private var bytes = 0L
+    private var renderNs = 0L
+    private var frames = 0
+    private var windowStart = 0L
+
+    fun parse(ns: Long, n: Int) { parseNs += ns; bytes += n; flush() }
+    fun render(ns: Long) { renderNs += ns; frames++; flush() }
+
+    private fun flush() {
+        val now = System.nanoTime()
+        if (windowStart == 0L) windowStart = now
+        if (now - windowStart < 1_000_000_000L) return
+        Log.d("TermPerf", "parse ${parseNs / 1_000_000} ms (${bytes / 1024} KB), render ${renderNs / 1_000_000} ms ($frames frames)")
+        parseNs = 0; bytes = 0; renderNs = 0; frames = 0; windowStart = now
+    }
+}
