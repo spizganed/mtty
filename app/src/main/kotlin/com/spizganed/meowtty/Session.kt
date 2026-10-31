@@ -24,6 +24,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,7 +49,8 @@ internal fun ColumnScope.SessionPane(
     onAccounts: (() -> Unit)? = null,
 ) {
     val commands by agentd.commands.collectAsState()
-    var draft by remember { mutableStateOf("") }
+    // The draft and the attached files survive a rebuild of the activity (a rotation of the bubble, a font change).
+    var draft by rememberSaveable { mutableStateOf("") }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box;
     // the app moves the text from its bubble to its chat box, so the user can edit it there.
     val takenBack by agentd.takenBack.collectAsState()
@@ -62,7 +66,7 @@ internal fun ColumnScope.SessionPane(
         it.name == "Bash" && it.input["run_in_background"] == "true"
     }.takeLast(running)
     var shellsOpen by remember { mutableStateOf(false) }
-    val attachments = remember { mutableStateListOf<String>() }
+    val attachments = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     // The speech service of the phone shows its own sheet and returns the text.

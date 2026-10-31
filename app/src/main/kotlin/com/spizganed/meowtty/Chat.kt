@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +75,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,6 +86,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -402,15 +407,15 @@ private fun FailureCard(text: String, ts: Long? = null) {
 }
 
 @Composable
-private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false) {
+private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false) {
+    val text = remember(raw) { cleanPaste(raw) }
     if (AppTheme.chatStyle == ChatStyle.Terminal) { TerminalUserLine(text, ts, pending); return }
     Box(Modifier.fillMaxWidth().padding(top = Space.lg, bottom = Space.sm), contentAlignment = Alignment.CenterEnd) {
         Column(horizontalAlignment = Alignment.End) {
-            SelectionContainer {
+            MessageActions(text, Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary)) {
                 Text(
                     text,
-                    Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     color = MaterialTheme.colorScheme.onPrimary,
                     fontSize = TextSize.reading,
                 )
@@ -435,13 +440,10 @@ private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: B
         if (terminal) Row(Modifier.fillMaxWidth().padding(horizontal = Space.xs)) {
             // The mark of an agent line in the Claude Code TUI.
             Text("● ", color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading)
-            Column(Modifier.weight(1f)) { Markdown(text, live) }
-        } else Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
+            MessageActions(text, Modifier.weight(1f)) { Markdown(text, live, selectable = false) }
+        } else MessageActions(text, Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             // The spinner of a working turn stays in the row below the chats, never inside a bubble.
-            Markdown(text, live)
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { Markdown(text, live, selectable = false) }
         }
         if (!live) Row(verticalAlignment = Alignment.CenterVertically) {
             CopyButton(text, "Copy reply")
@@ -507,6 +509,46 @@ internal fun ShellSheet(shells: List<ChatItem.Tool>, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+/** Claude Code wraps a long paste in `<pasted_content id=...>` tags. The chat shows the text only, with no blank edge lines. */
+private val PASTE_TAG = Regex("</?pasted_content[^>]*>")
+
+internal fun cleanPaste(text: String) = text.replace(PASTE_TAG, "").trim()
+
+/**
+ * A message with a long-press menu: "Copy the whole message" and "Select text". Select text opens the message in a
+ * dialog, because a selection inside a bubble clashes with the bubble colours and with the long press.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageActions(text: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val view = LocalView.current
+    var menu by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    Box(modifier.combinedClickable(onClick = {}, onLongClick = {
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        menu = true
+    })) {
+        content()
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(text = { Text("Copy the whole message") }, onClick = {
+                menu = false
+                view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", text))
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            })
+            DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; selecting = true })
+        }
+    }
+    if (selecting) AlertDialog(
+        onDismissRequest = { selecting = false },
+        confirmButton = { TextButton({ selecting = false }) { Text("Done") } },
+        text = {
+            SelectionContainer {
+                Text(text, Modifier.verticalScroll(rememberScrollState()), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading)
+            }
+        },
+    )
 }
 
 @Composable
@@ -721,10 +763,11 @@ private fun blocks(md: String): List<Block> {
 }
 
 @Composable
-internal fun Markdown(md: String, live: Boolean = false) {
+internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = true) {
     val color = MaterialTheme.colorScheme.onSurface
     val parts = blocks(md)
-    SelectionContainer {
+    val wrap: @Composable (@Composable () -> Unit) -> Unit = { if (selectable) SelectionContainer { it() } else it() }
+    wrap {
         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             for (b in parts) when (b) {
                 is Block.Code -> CodeBlock(b.text, b.lang)
@@ -1115,7 +1158,7 @@ private fun TerminalUserLine(text: String, ts: Long?, pending: Boolean) {
         Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(4.dp)).background(cs.surface)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(cs.primary))
             Text("› ", Modifier.padding(start = Space.sm, top = Space.sm), color = cs.primary, fontSize = TextSize.reading, fontWeight = FontWeight.Bold)
-            SelectionContainer(Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm, end = 10.dp)) {
+            MessageActions(text, Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm, end = 10.dp)) {
                 Text(text, color = cs.onSurface, fontSize = TextSize.reading)
             }
         }

@@ -33,7 +33,8 @@
         android:allowEmbedded="true"
         android:resizeableActivity="true"
         android:documentLaunchMode="always"
-        android:windowSoftInputMode="adjustResize" />
+        android:windowSoftInputMode="adjustResize"
+        android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize|density|uiMode" />
     <receiver android:name=".NotifyReceiver" android:exported="false" />
     <receiver android:name=".ServicesWidget" android:exported="false" android:label="Servers and services">
       <intent-filter>
