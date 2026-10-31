@@ -88,7 +88,7 @@ class BubbleActivity : ComponentActivity() {
                 LaunchedEffect(connected) { if (connected) term.show(session) }
                 val terminal = terminalWanted || !chatAvailable
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-                LaunchedEffect(linkColor) { term.view.mLinkColor = linkColor; term.view.invalidate() }
+                LaunchedEffect(linkColor) { term.view.linkColor = linkColor }
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxSize().imePadding()) {
                         Row(Modifier.fillMaxWidth().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {

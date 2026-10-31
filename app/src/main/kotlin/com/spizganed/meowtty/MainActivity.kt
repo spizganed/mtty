@@ -377,7 +377,7 @@ private fun Main(
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     LaunchedEffect(Unit) { launch.suggestions.collect { term.suggestions = it } }
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-    LaunchedEffect(linkColor) { term.view.mLinkColor = linkColor; term.view.invalidate() }
+    LaunchedEffect(linkColor) { term.view.linkColor = linkColor }
     var screen by remember { mutableStateOf(Screen.Main) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none

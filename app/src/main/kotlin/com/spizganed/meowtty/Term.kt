@@ -4,15 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
-import android.util.Log
 import android.util.TypedValue
-import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
-import com.termux.terminal.TerminalSession
-import com.termux.terminal.TerminalSessionClient
-import com.termux.view.TerminalView
-import com.termux.view.TerminalViewClient
+import com.spizganed.meowtty.term.Keys
+import com.spizganed.meowtty.term.TermPerf
+import com.spizganed.meowtty.term.TermView
+import com.spizganed.meowtty.term.Terminal
+import com.spizganed.meowtty.term.TerminalHost
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -21,53 +19,57 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 private val LINK = Regex("""https?://[^\s<>"\x60]+""")
 
-class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, TerminalSessionClient {
-    val view = TerminalView(context, null)
+class Term(context: Context, private val agentd: Agentd) : TermView.Client {
+    val view = TermView(context, this)
     val ctrl = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
 
     /** True: the keyboard shows suggestions and corrects words (the user's choice in Settings). */
-    var suggestions = false
+    override var suggestions = false
         set(on) {
             field = on
             // The keyboard reads the input type again.
-            view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).restartInput(view)
+            view.context.getSystemService(InputMethodManager::class.java).restartInput(view)
         }
 
-    private var session: TerminalSession? = null
+    private var terminal: Terminal? = null
+    private var name: String? = null
     private var attached: String? = null
     private var textSize = sp(context, 13f)
     private val minSize = sp(context, 8f)
     private val maxSize = sp(context, 28f)
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
 
+    private val host = object : TerminalHost {
+        override fun write(text: String) = agentd.keys(text.toByteArray())
+        override fun clipboard(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
+        override fun colorsChanged() = view.invalidateAll()
+    }
+
     init {
-        view.setTerminalViewClient(this)
-        view.setTextSize(textSize)
         view.setTypeface(Typeface.MONOSPACE)
+        view.setTextSize(textSize)
         view.isFocusable = true
         view.isFocusableInTouchMode = true
-        agentd.onBytes = { session?.feed(it) }
+        view.contentDescription = "Terminal"
+        agentd.onBytes = { bytes ->
+            terminal?.let {
+                val t0 = if (TermPerf.enabled) System.nanoTime() else 0
+                it.feed(bytes)
+                view.onScreenUpdated()
+                if (TermPerf.enabled) TermPerf.parse(System.nanoTime() - t0, bytes.size)
+            }
+        }
     }
 
     /** Shows the named session. Call again after a reconnect. */
     fun show(name: String) {
+        this.name = name
         attached = null
-        val s = TerminalSession(2000, this, object : TerminalSession.Sink {
-            override fun keys(data: ByteArray) = agentd.keys(data)
-            override fun resize(columns: Int, rows: Int) {
-                if (attached == name) {
-                    agentd.send("resize", "cols" to columns, "rows" to rows)
-                } else {
-                    attached = name
-                    agentd.send("attach", "session" to name, "cols" to columns, "rows" to rows)
-                }
-            }
-        })
-        session = s
-        view.attachSession(s)
-        // A view that already has a size does not call updateSize on attach.
-        view.post { view.updateSize() }
+        val t = Terminal(maxOf(view.columns, 2), maxOf(view.rows, 1), 2000, host)
+        terminal = t
+        view.terminal = t
+        if (view.columns > 0) onResize(view.columns, view.rows)
     }
 
     /** Sends bytes as if typed. Ctrl and Alt stay latched for the next typed key only. */
@@ -76,7 +78,24 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
     private fun sp(context: Context, v: Float) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, context.resources.displayMetrics).toInt()
 
-    // TerminalViewClient
+    // TermView.Client
+
+    override fun onResize(columns: Int, rows: Int) {
+        val t = terminal ?: return
+        val n = name ?: return
+        t.resize(columns, rows)
+        t.cellWidth = view.cellWidth.toInt()
+        t.cellHeight = view.cellHeight
+        view.invalidateAll()
+        if (attached == n) {
+            agentd.send("resize", "cols" to columns, "rows" to rows)
+        } else {
+            attached = n
+            agentd.send("attach", "session" to n, "cols" to columns, "rows" to rows)
+        }
+    }
+
+    override fun write(text: String) = agentd.keys(text.toByteArray())
 
     override fun onScale(scale: Float): Float {
         if (scale < 0.9f || scale > 1.1f) {
@@ -87,9 +106,9 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
         return scale
     }
 
-    override fun onSingleTapUp(e: MotionEvent) {
+    override fun onTap(column: Int, row: Int) {
         // A tap on a link opens it in the browser. Any other tap brings up the keyboard.
-        linkAt(e)?.let {
+        linkAt(column, row)?.let {
             runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
@@ -98,78 +117,45 @@ class Term(context: Context, private val agentd: Agentd) : TerminalViewClient, T
     }
 
     /**
-     * The link under a touch, or null. A link that wraps over several rows counts as one: the rows that continue
-     * each other are joined, and the touch is turned into an offset in the joined text.
+     * The link at the cell, or null. A link that wraps over several rows counts as one: the rows that continue
+     * each other are joined, and the cell is turned into an offset in the joined text.
      */
-    private fun linkAt(e: MotionEvent): String? {
-        val emulator = view.mEmulator ?: return null
-        val (col, row) = view.getColumnAndRow(e, true).let { it[0] to it[1] }
-        val screen = emulator.screen
-        val columns = emulator.mColumns
+    private fun linkAt(col: Int, row: Int): String? {
+        val t = terminal ?: return null
+        val columns = t.columns
         // tmux redraws long lines without the wrap flag: a row that is full to the last column also continues.
-        fun continues(r: Int) = screen.getLineWrap(r) || screen.getSelectedText(0, r, columns, r, false).length >= columns
+        fun continues(r: Int) = t.row(r).wrapped || t.row(r).usedColumns() >= columns
         var first = row
-        while (first > -screen.activeTranscriptRows && continues(first - 1)) first--
+        while (first > -t.history.size && continues(first - 1)) first--
         var last = row
-        while (last < emulator.mRows - 1 && continues(last)) last++
-        val text = screen.getSelectedText(0, first, columns, last, true, true) // the end row counts too; full rows join without a newline
+        while (last < t.rows - 1 && continues(last)) last++
+        // Join the rows cell by cell (no newlines), so the cell offset matches the text offset for narrow text.
+        val text = StringBuilder()
+        for (r in first..last) t.row(r).text(out = text)
         val at = (row - first) * columns + col
         return LINK.findAll(text).firstOrNull { at in it.range }?.value?.trimEnd('.', ',', ')', ';', ':', '\'', '"')
     }
 
-    override fun onLongPress(event: MotionEvent): Boolean {
+    override fun onLongPress(column: Int, row: Int): Boolean {
         // A long press on a link copies it. Elsewhere the press starts the text selection.
-        val link = linkAt(event) ?: return false
+        val link = linkAt(column, row) ?: return false
         clipboard.setPrimaryClip(ClipData.newPlainText("Link", link))
         view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
         android.widget.Toast.makeText(view.context, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
         return true
     }
 
-    override fun shouldBackButtonBeMappedToEscape() = false
-    override fun shouldEnforceCharBasedInput() = !suggestions
-    override fun shouldUseCtrlSpaceWorkaround() = false
-    override fun isTerminalViewSelected() = true
-    override fun copyModeChanged(copyMode: Boolean) {}
-    override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession) = false
-    override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
-    override fun readControlKey() = ctrl.value
-    override fun readAltKey() = alt.value
-    override fun readShiftKey() = false
-    override fun readFnKey() = false
+    override fun latchedModifiers(): Int = (if (ctrl.value) Keys.CTRL else 0) or (if (alt.value) Keys.ALT else 0)
 
-    override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+    override fun onTyped() {
         ctrl.value = false
         alt.value = false
-        return false
     }
 
-    override fun onEmulatorSet() {}
+    override fun copy(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
 
-    // TerminalSessionClient
-
-    override fun onTextChanged(changedSession: TerminalSession) = view.onScreenUpdated()
-    override fun onTitleChanged(changedSession: TerminalSession) {}
-    override fun onSessionFinished(finishedSession: TerminalSession) {}
-
-    override fun onCopyTextToClipboard(session: TerminalSession, text: String) =
-        clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
-
-    override fun onPasteTextFromClipboard(session: TerminalSession?) {
+    override fun paste() {
         val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(view.context)?.toString() ?: return
-        session?.emulator?.paste(text)
+        terminal?.paste(text)
     }
-
-    override fun onBell(session: TerminalSession) {}
-    override fun onColorsChanged(session: TerminalSession) {}
-    override fun onTerminalCursorStateChange(state: Boolean) {}
-    override fun getTerminalCursorStyle(): Int? = null
-
-    override fun logError(tag: String, message: String) { Log.e(tag, message) }
-    override fun logWarn(tag: String, message: String) { Log.w(tag, message) }
-    override fun logInfo(tag: String, message: String) {}
-    override fun logDebug(tag: String, message: String) {}
-    override fun logVerbose(tag: String, message: String) {}
-    override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) { Log.e(tag, message, e) }
-    override fun logStackTrace(tag: String, e: Exception) { Log.e(tag, "error", e) }
 }
