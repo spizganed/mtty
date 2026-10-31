@@ -421,15 +421,26 @@ class Userland(private val context: Context) {
     }
 
     private fun packagesScript(d: Distro) = when (d) {
-        Distro.Arch -> "pacman -Syu --noconfirm --needed bash tmux nodejs git curl ca-certificates github-cli glab"
-        // Debian and Ubuntu: skip docs, man pages, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
+        // Man pages stay: man is a basic tool (the user, 2026-11-01). A container image can skip them with NoExtract.
+        Distro.Arch -> """
+            sed -i '/^NoExtract.*usr\/share\/man/d' /etc/pacman.conf
+            pacman -Syu --noconfirm --needed bash tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less
+        """.trimIndent()
+        // Debian and Ubuntu: skip docs, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
+        // Man pages stay. The Ubuntu image skips them in its own excludes file: that one goes.
         // /bin/sh is dash in both: scripts start 3 times faster than with bash.
         else -> """
-            printf 'path-exclude /usr/share/doc/*\npath-exclude /usr/share/man/*\npath-exclude /usr/share/info/*\npath-exclude /usr/share/locale/*\npath-include /usr/share/locale/en*\npath-include /usr/share/locale/locale.alias\n' > /etc/dpkg/dpkg.cfg.d/01_nodoc
+            printf 'path-exclude /usr/share/doc/*\npath-exclude /usr/share/info/*\npath-exclude /usr/share/locale/*\npath-include /usr/share/locale/en*\npath-include /usr/share/locale/locale.alias\npath-exclude /usr/share/man/??/*\npath-exclude /usr/share/man/??_*/*\n' > /etc/dpkg/dpkg.cfg.d/01_nodoc
+            minimized=0; [ -f /etc/dpkg/dpkg.cfg.d/excludes ] && minimized=1
+            rm -f /etc/dpkg/dpkg.cfg.d/excludes
+            # Ubuntu's minimized image puts a stub in place of man: take the stub away before man-db comes.
+            if [ -f /usr/bin/man.REAL ] || dpkg-divert --list /usr/bin/man | grep -q .; then rm -f /usr/bin/man; dpkg-divert --quiet --remove --rename /usr/bin/man; fi
             export DEBIAN_FRONTEND=noninteractive
             apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
-            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates procps gh glab
-            rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
+            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates procps gh glab man-db less
+            # Ubuntu's base packages came without their man pages: install the ones of the common commands again.
+            [ $minimized = 1 ] && apt-get -y install --reinstall --no-install-recommends coreutils bash grep sed findutils tar gzip util-linux diffutils procps
+            rm -rf /usr/share/doc/* /usr/share/info/*
             find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name locale.alias -exec rm -rf {} +
             apt-get clean
         """.trimIndent()
