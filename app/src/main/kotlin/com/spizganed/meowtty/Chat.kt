@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -402,6 +403,7 @@ private fun FailureCard(text: String, ts: Long? = null) {
 
 @Composable
 private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false) {
+    if (AppTheme.chatStyle == ChatStyle.Terminal) { TerminalUserLine(text, ts, pending); return }
     Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), contentAlignment = Alignment.CenterEnd) {
         Column(horizontalAlignment = Alignment.End) {
             SelectionContainer {
@@ -428,8 +430,13 @@ private fun UserBubble(text: String, ts: Long? = null, pending: Boolean = false)
 
 @Composable
 private fun Reply(text: String, ts: Long? = null, speed: Double? = null, live: Boolean = false) {
+    val terminal = AppTheme.chatStyle == ChatStyle.Terminal
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(
+        if (terminal) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            // The mark of an agent line in the Claude Code TUI.
+            Text("● ", color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading)
+            Column(Modifier.weight(1f)) { Markdown(text, live) }
+        } else Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
@@ -535,7 +542,7 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
     var open by rememberSaveable(tool.id) { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold")
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(RoundedCornerShape(if (AppTheme.chatStyle == ChatStyle.Terminal) 4.dp else 12.dp))
             .background(MaterialTheme.colorScheme.surface),
     ) {
         Row(
@@ -1091,6 +1098,29 @@ private fun tokens(n: Long) = when {
 private fun ChatTextScale(content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current
     val scale = AppTheme.chatText.scale
-    if (scale == 1f) content()
-    else CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * scale), content = content)
+    // The terminal style sets every chat text in monospace.
+    val styled: @Composable () -> Unit = if (AppTheme.chatStyle == ChatStyle.Terminal) {
+        { androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace), content) }
+    } else content
+    if (scale == 1f) styled()
+    else CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * scale), content = styled)
+}
+
+/** A message of the user in the terminal style: an accent bar and "›", full width, as in the agent's own prompt. */
+@Composable
+private fun TerminalUserLine(text: String, ts: Long?, pending: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(4.dp)).background(cs.surface)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(cs.primary))
+            Text("› ", Modifier.padding(start = 8.dp, top = 8.dp), color = cs.primary, fontSize = TextSize.reading, fontWeight = FontWeight.Bold)
+            SelectionContainer(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 10.dp)) {
+                Text(text, color = cs.onSurface, fontSize = TextSize.reading)
+            }
+        }
+        Text(
+            if (pending) "Sending" else ts?.let { formatTime(it) } ?: "Sent",
+            Modifier.padding(top = 2.dp, start = 4.dp), color = cs.onSurfaceVariant, fontSize = TextSize.caption,
+        )
+    }
 }

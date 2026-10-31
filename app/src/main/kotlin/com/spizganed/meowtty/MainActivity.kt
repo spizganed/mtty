@@ -364,11 +364,12 @@ private fun Main(
     val chat by agentd.chat.collectAsState()
     val chatAvailable by agentd.chatAvailable.collectAsState()
     val status by agentd.usage.collectAsState()
-    val limits by agentd.limits.collectAsState()
+    val allLimits by agentd.limits.collectAsState()
     // The live limits win over the status line ones, which change only when a reply comes back.
-    // They are the limits of the Claude plan: only the Claude Code window shows them.
+    // They are the limits of the Claude plan of the account of the window: only a Claude Code window shows them.
+    val limits = current?.window?.let { allLimits[it] }
     val usage = when {
-        current?.window != "claude" -> status
+        current?.window?.let { it == "claude" || it.startsWith("claude_") } != true -> status
         limits == null -> status
         status == null -> Usage(limits?.first, limits?.second, null, null, null, null)
         else -> status!!.copy(fiveHour = limits?.first ?: status!!.fiveHour, sevenDay = limits?.second ?: status!!.sevenDay)

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -256,7 +257,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"),
+    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -369,6 +370,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
                         SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing: folders and computers") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
+                        SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
                     SettingsGroup("Help") {
@@ -466,6 +468,7 @@ fun SettingsScreen(
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
+                SettingsPage.Storage -> StoragePanel(agentd)
                 SettingsPage.Connection -> {
                     Spacer(Modifier.height(8.dp))
                     Text(

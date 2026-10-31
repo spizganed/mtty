@@ -144,7 +144,8 @@ internal fun ColumnScope.SessionPane(
             if (text.isNotBlank()) {
                 // A message for a working agent waits in the queue: it shows as a chip, not as a sent bubble.
                 if (!busy) agentd.echo(text)
-                agentd.send("send", "text" to text)
+                // agentd pastes each image alone first, so the agent attaches it as an image (as a dropped file).
+                agentd.send("send", "text" to draft, "files" to org.json.JSONArray(attachments.toList()))
             }
             draft = ""
             attachments.clear()

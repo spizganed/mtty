@@ -12,7 +12,7 @@ Settings, "Servers, services and scripts" (the screen title is "Servers and serv
 A row with a port has an **Open** button that opens `http://127.0.0.1:<port>/`.
 The menu of a row has **Rename**, **Edit**, **Logs** and **Remove**.
 
-**Add** offers five presets: Syncthing, Website (npx http-server on 8080), Minecraft server (Paper on 25565, needs paper.jar), Run a script, Custom. SSH now comes from Tailscale SSH (Settings, Tailscale). A preset fills the form; nothing starts
+**Add** offers three presets: Syncthing, Run a script, Custom. Websites and game servers are examples in the screen text, not presets: an agent sets them up and adds the entry. SSH now comes from Tailscale SSH (Settings, Tailscale). A preset fills the form; nothing starts
 before you save it.
 
 The form has: name, command, working folder, port, "Start with the app", "Start again when it stops" and the

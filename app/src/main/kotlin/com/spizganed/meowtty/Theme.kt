@@ -43,6 +43,9 @@ object TextSize {
     val code = 24.sp
 }
 
+/** The look of the chat: rounded bubbles, or a terminal (monospace, square corners, "›" and "●" marks). */
+enum class ChatStyle(val label: String) { Bubbles("Bubbles"), Terminal("Terminal") }
+
 /** The size of the chat text. Compact fits more text on one screen. */
 enum class ChatText(val label: String, val scale: Float) { Normal("Normal", 1f), Compact("Compact", 0.87f) }
 
@@ -60,6 +63,8 @@ object AppTheme {
         private set
     var chatText by mutableStateOf(ChatText.Normal)
         private set
+    var chatStyle by mutableStateOf(ChatStyle.Bubbles)
+        private set
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -69,6 +74,7 @@ object AppTheme {
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: ThemeMode.System
         accent = p.getInt(ACCENT, DEFAULT_ACCENT)
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: ChatText.Normal
+        chatStyle = ChatStyle.entries.firstOrNull { it.name == p.getString(CHAT_STYLE, null) } ?: ChatStyle.Bubbles
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
@@ -78,6 +84,8 @@ object AppTheme {
 
     private const val MODE = "theme.mode"
     private const val CHAT_TEXT = "chat.text"
+    private const val CHAT_STYLE = "chat.style"
+    fun pickChatStyle(s: ChatStyle) { chatStyle = s; prefs?.edit()?.putString(CHAT_STYLE, s.name)?.apply() }
     private const val ACCENT = "theme.accent"
 }
 

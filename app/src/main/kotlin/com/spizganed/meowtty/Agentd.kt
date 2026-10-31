@@ -120,6 +120,13 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
 data class LocalAi(val name: String, val size: String, val gpu: Boolean, val state: String, val line: String = "", val custom: Boolean = false)
 
+/** One child of a scanned folder, with its size in bytes. */
+data class StorageEntry(val name: String, val path: String, val bytes: Long, val dir: Boolean)
+/** A folder scan: it grows until [done]. [total] and [free] are the bytes of the phone storage. */
+data class StorageDir(val path: String, val parent: String?, val entries: List<StorageEntry>, val done: Boolean, val total: Long, val free: Long, val error: String?)
+data class CacheItem(val path: String, val label: String, val project: String?, val bytes: Long)
+data class Caches(val items: List<CacheItem>, val done: Boolean)
+
 /** A Hugging Face repo with GGUF files, from a search. */
 data class HfModel(val repo: String, val downloads: Long, val likes: Long)
 data class HfFile(val name: String, val size: Long)
@@ -266,7 +273,8 @@ class Agentd(private val url: String) {
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
     /** Live plan limits (5 h, 7 d) from agentd, every 30 s. Newer than the status line values. */
-    val limits = MutableStateFlow<Pair<Limit?, Limit?>?>(null)
+    /** The live plan limits of each Claude Code account, by harness ("claude", "claude_<id>"). */
+    val limits = MutableStateFlow<Map<String, Pair<Limit?, Limit?>>>(emptyMap())
     val commands = MutableStateFlow<List<Command>>(emptyList())
     /** The shells installed in the userland, for the shell setting. */
     val shells = MutableStateFlow<List<String>>(emptyList())
@@ -275,6 +283,10 @@ class Agentd(private val url: String) {
 
     /** The Local AI models by id, in the order agentd sends them. */
     val local = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
+
+    /** The storage screen: the scanned folder and the build caches. */
+    val storage = MutableStateFlow<StorageDir?>(null)
+    val caches = MutableStateFlow<Caches?>(null)
 
     /** The Hugging Face search: results, the files of one repo, and the last error. */
     val hfResults = MutableStateFlow<List<HfModel>?>(null)
@@ -491,6 +503,26 @@ class Agentd(private val url: String) {
                 hfError.value = null
                 hfFiles.value = HfFiles(m.getString("repo"), (0 until l.length()).map { i -> l.getJSONObject(i).let { HfFile(it.getString("name"), it.optLong("size")) } }, m.optLong("ram"))
             }
+            "storage" -> {
+                val l = m.getJSONArray("entries")
+                storage.value = StorageDir(
+                    m.getString("path"), m.optString("parent").takeIf { m.has("parent") && !m.isNull("parent") && it.isNotEmpty() },
+                    (0 until l.length()).map { i -> l.getJSONObject(i).let { StorageEntry(it.getString("name"), it.getString("path"), it.optLong("bytes"), it.optBoolean("dir")) } },
+                    m.optBoolean("done"), m.optLong("total"), m.optLong("free"), m.optString("error").ifEmpty { null },
+                )
+            }
+            "storage-caches" -> {
+                val l = m.getJSONArray("items")
+                caches.value = Caches(
+                    (0 until l.length()).map { i -> l.getJSONObject(i).let { CacheItem(it.getString("path"), it.getString("label"), it.optString("project").ifEmpty { null }, it.optLong("bytes")) } },
+                    m.optBoolean("done"),
+                )
+            }
+            "storage-deleted" -> {
+                val p = m.getString("path")
+                caches.value = caches.value?.let { c -> c.copy(items = c.items.filterNot { it.path == p }) }
+                storage.value = storage.value?.let { d -> d.copy(entries = d.entries.filterNot { it.path == p }) }
+            }
             "hf-added" -> { hfFiles.value = null; hfResults.value = null }
             "hf-error" -> hfError.value = m.getString("text")
             "pi-providers" -> {
@@ -505,7 +537,7 @@ class Agentd(private val url: String) {
                 m.getBoolean("running"), m.optDouble("promptTps"), m.optDouble("genTps"), m.optInt("busy") > 0, m.optInt("rssMb"),
             )
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
-            "limits" -> limits.value = m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit)
+            "limits" -> limits.value += m.optString("harness").ifEmpty { "claude" } to (m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit))
             "models" -> {
                 val list = m.getJSONArray("list")
                 val efforts = m.getJSONArray("efforts")

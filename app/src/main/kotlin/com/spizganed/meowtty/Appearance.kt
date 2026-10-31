@@ -74,6 +74,15 @@ fun AppearancePanel() {
     SectionTitle("Accent")
     AccentPicker()
 
+    SectionTitle("Chat style")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChatStyle.entries.forEach { s -> Chip(s.label, AppTheme.chatStyle == s) { AppTheme.pickChatStyle(s) } }
+    }
+    Text(
+        if (AppTheme.chatStyle == ChatStyle.Terminal) "Monospace text and square corners, like the agent in a terminal." else "Rounded bubbles.",
+        Modifier.padding(top = 8.dp), color = muted, fontSize = TextSize.small,
+    )
+
     SectionTitle("Chat text")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ChatText.entries.forEach { t -> Chip(t.label, AppTheme.chatText == t) { AppTheme.pickChatText(t) } }
@@ -116,6 +125,11 @@ private fun AccentPicker() {
             shape = RoundedCornerShape(16.dp),
         )
         if (accent != DEFAULT_ACCENT) TextButton({ AppTheme.pickAccent(DEFAULT_ACCENT) }, Modifier.padding(start = 4.dp)) { Text("Reset") }
+        // Android 12 and later: the accent of the wallpaper (Material You), picked once. Pick it again after a new wallpaper.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            TextButton({ AppTheme.pickAccent(context.getColor(android.R.color.system_accent1_300)) }) { Text("Wallpaper") }
+        }
     }
 
     // Seven quick picks fit a phone row with 48 dp targets.

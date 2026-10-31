@@ -169,6 +169,16 @@ private fun ServiceRow(
                 },
                 color = if (s.error != null) MaterialTheme.colorScheme.error else muted, fontSize = TextSize.caption,
             )
+            // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val tailnet = remember { (context.applicationContext as App).userland.tailscaleRunning() }
+            if (tailnet && s.port != null && s.error == null) {
+                val url = "http://${BuildConfig.TS_HOSTNAME}:${s.port}"
+                Text(
+                    "Tailnet: $url", Modifier.clickable { (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("url", url)) },
+                    color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption,
+                )
+            }
             if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = TextSize.caption)
             // Autostart is not the switch at the end of the row: that switch starts and stops the service now.
             // A boolean is a switch, so this one has its own name next to it.
@@ -205,10 +215,6 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
         restart = true,
         env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1"),
     )
-    // A folder as a website. npx fetches the small http-server package at the first start.
-    val site = SvcEntry("website", "My website", "npx --yes http-server -p 8080 -c-1 .", "/root/projects", 8080, false, true, emptyMap())
-    // Paper, a fast Minecraft server. The folder needs paper.jar and an accepted eula.txt: an agent can set both up.
-    val minecraft = SvcEntry("minecraft", "Minecraft server", "java -Xms512M -Xmx2G -jar paper.jar --nogui", "/root/servers/minecraft", 25565, false, true, emptyMap())
     val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
     val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
     AlertDialog(
@@ -217,8 +223,6 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
         text = {
             Column {
                 Preset("Syncthing", "Sync folders between your machines") { onPick(sync) }
-                Preset("Website", "Serve a folder on localhost") { onPick(site) }
-                Preset("Minecraft server", "Paper on port 25565. Needs paper.jar in the folder") { onPick(minecraft) }
                 Preset("Run a script", "A command that keeps running") { onPick(script) }
                 Preset("Custom", "Fill in every field yourself") { onPick(custom) }
             }

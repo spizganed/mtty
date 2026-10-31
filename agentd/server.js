@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, totalmem } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
@@ -64,7 +64,9 @@ const clients = new Set(); // reply functions of the open connections
 const svcWait = new Map(); // request id -> the connection that waits for the answer
 let svcSeq = 0;
 const localStatsCache = new Map(); // model id -> {promptTps, genTps, rssMb, running}
-const sessionReply = new Map(); // session name -> reply function of the attached connection
+// session name -> the reply functions of every connection that shows it: the app and its bubbles can show one session at once.
+const sessionReply = new Map();
+const toSession = (session, msg) => { for (const r of sessionReply.get(session) || []) r(msg); };
 
 // Variables of the shell that started agentd. A window must start clean, as a new Termux session does:
 // SSH_CONNECTION makes some rc files start a login menu, and CLAUDE* makes Claude Code think it is a child.
@@ -618,7 +620,7 @@ const lastSent = new Map(); // session -> the text of its newest prompt, for a S
 
 // Only the connection that shows the session gets its queue: another session's queue is not its news.
 function tellQueue(session) {
-  sessionReply.get(session)?.({ t: 'queue', session, list: queueOf(session) });
+  toSession(session, { t: 'queue', session, list: queueOf(session) });
 }
 
 // Sends the next queued message of a session that stopped working.
@@ -640,6 +642,25 @@ async function busyNow(session) {
 }
 
 // Bracketed paste (-p): many lines arrive as one paste, then Enter sends them.
+// Attachments: an image path pasted alone is an image of its own in Claude Code, Codex and OpenCode, as when a file is
+// dropped on the terminal. Each image goes in as its own paste before the text; other files become @path mentions.
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+async function sendWithFiles(session, text, files) {
+  const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
+  const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}').catch(() => '')).trim();
+  const native = isClaude(win) || win === 'codex' || win === 'opencode';
+  const mentions = [];
+  for (const f of files) {
+    const abs = resolve(cwd, String(f));
+    if (native && IMAGE_FILE.test(abs) && existsSync(abs)) {
+      await tmuxInput(abs, 'load-buffer', '-b', 'pm', '-');
+      await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
+      await new Promise(r => setTimeout(r, 400)); // the agent reads the file and shows [Image #n]
+    } else mentions.push(`@${f}`);
+  }
+  await send(session, [...mentions, text].filter(x => x.trim()).join(' '));
+}
+
 async function send(session, text) {
   await tmuxInput(text, 'load-buffer', '-b', 'pm', '-');
   await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
@@ -652,6 +673,9 @@ async function upload(session, name, b64) {
   if (data.length > MAX_UPLOAD) throw new Error('file too large');
   const dir = join((await tmux('display', '-p', '-t', session, '#{session_path}')).trim(), '.attach');
   mkdirSync(dir, { recursive: true });
+  // The attachments are not part of the project: keep them out of git status.
+  const exclude = join(dirname(dir), '.git', 'info', 'exclude');
+  try { if (existsSync(dirname(exclude)) && !(existsSync(exclude) ? readFileSync(exclude, 'utf8') : '').includes('.attach/')) appendFileSync(exclude, '\n.attach/\n'); } catch {}
   const file = basename(name).replace(/[^\w.-]/g, '_');
   writeFileSync(join(dir, file), data);
   return `.attach/${file}`;
@@ -817,19 +841,17 @@ function piBridge(path) {
           piThinkText.set(path, cur);
           piThinkPending.set(path, cur);
           const session = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '').split('.')[0];
-          const r = sessionReply.get(session);
-          if (r) r({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: cur }] });
+          toSession(session, { t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: cur }] });
         } else if (m.t === 'delta' && typeof m.delta === 'string') {
           const cur = (piLiveText.get(path) || '') + m.delta;
           piLiveText.set(path, cur);
           piLivePending.set(path, cur);
           const base = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '');
           const session = base.split('.')[0];
-          const r = sessionReply.get(session);
           const mid = piUsage.get(path)?.modelId;
           const st = mid ? localStatsCache.get(mid) : null;
           const speed = st && st.running ? st.genTps : null;
-          if (r) r({ t: 'chat', items: [{ id: 'live', kind: 'text', text: cur, speed }] });
+          toSession(session, { t: 'chat', items: [{ id: 'live', kind: 'text', text: cur, speed }] });
         }
         if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); piThinkText.delete(path); piThinkPending.delete(path); }
       }
@@ -2381,10 +2403,11 @@ function watchSessions() {
 // Plan limits from the endpoint of Claude Code's /usage, with the user's own Claude login on this device.
 // The status line has the limits only from the last reply; this shows use from other devices too.
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
-let limits = null;
+let limits = null; // the main account, for old apps
+const accountLimits = new Map(); // harness ("claude" or "claude_<id>") -> limits
 
-async function planLimits() {
-  const oauth = readJson(join(HOME, '.claude', '.credentials.json')).claudeAiOauth;
+async function planLimits(dir = join(HOME, '.claude')) {
+  const oauth = readJson(join(dir, '.credentials.json')).claudeAiOauth;
   if (!oauth?.accessToken || oauth.expiresAt < Date.now()) return null; // Claude Code renews it while it runs
   const r = await fetch(USAGE_URL, {
     headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'meowtty-agentd' },
@@ -2402,7 +2425,12 @@ function watchLimits() {
     if (!clients.size) return;
     try {
       const l = await planLimits();
-      if (l) { limits = l; for (const reply of clients) reply({ t: 'limits', ...l }); }
+      if (l) { limits = l; accountLimits.set('claude', l); for (const reply of clients) reply({ t: 'limits', harness: 'claude', ...l }); }
+      // Each extra Claude Code account has its own login and its own plan.
+      for (const a of claudeAccounts()) {
+        const al = await planLimits(join(HOME, `.claude-${a.id}`)).catch(() => null);
+        if (al) { accountLimits.set(`claude_${a.id}`, al); for (const reply of clients) reply({ t: 'limits', harness: `claude_${a.id}`, ...al }); }
+      }
     } catch {} // offline: keep the last limits
   };
   setInterval(check, 30_000);
@@ -2418,6 +2446,117 @@ function run(cmd, args, opts = {}) {
     execFile(cmd, args, { maxBuffer: 8 * 1024 * 1024, ...opts }, (err, out, errOut) =>
       err ? reject(new Error(errOut.trim() || err.message)) : resolve(out));
   });
+}
+
+// Storage: the size of folders, the build caches, and deletes. du is slow under proot (90 s for the home folder),
+// so a scan sends each folder as soon as it has its size, and sizes stay cached for 10 minutes.
+const duCache = new Map(); // path -> { at, bytes }
+function duBytes(p) {
+  const hit = duCache.get(p);
+  if (hit && Date.now() - hit.at < 600000) return Promise.resolve(hit.bytes);
+  return new Promise(res => execFile('du', ['-x', '-s', '-k', p], { maxBuffer: 1024 * 1024, timeout: 900000 }, (err, out) => {
+    // du exits with 1 when it cannot read a folder, but its total is still right for the rest.
+    const kb = Number(String(out || '').split('\t')[0]);
+    const bytes = Number.isFinite(kb) ? kb * 1024 : 0;
+    duCache.set(p, { at: Date.now(), bytes });
+    res(bytes);
+  }));
+}
+async function diskFree() {
+  try {
+    const line = (await run('df', ['-k', '-P', HOME])).trim().split('\n').pop().split(/\s+/);
+    return { total: Number(line[1]) * 1024, free: Number(line[3]) * 1024 };
+  } catch { return { total: 0, free: 0 }; }
+}
+// The children of one folder with their sizes. [send] gets the growing list; [live] says if the app still wants it.
+async function storageScan(path, send, live) {
+  const dir = resolve(path || HOME);
+  let list = [];
+  try { list = readdirSync(dir, { withFileTypes: true }); } catch (e) { send({ path: dir, entries: [], done: true, error: e.message }); return; }
+  const entries = [];
+  const parent = dir === '/' ? null : dirname(dir);
+  const disk = await diskFree();
+  const push = done => send({ path: dir, parent, entries: [...entries].sort((a, b) => b.bytes - a.bytes), done, ...disk });
+  for (const e of list) {
+    const p = join(dir, e.name);
+    if (!e.isDirectory()) { try { entries.push({ name: e.name, path: p, bytes: lstatSync(p).size, dir: false }); } catch {} }
+  }
+  push(false);
+  const dirs = list.filter(e => e.isDirectory() && !(dir === '/' && ['proc', 'sys', 'dev'].includes(e.name)));
+  // Two at a time: more does not go faster on the phone.
+  let i = 0;
+  const worker = async () => {
+    while (i < dirs.length && live()) {
+      const e = dirs[i++];
+      const p = join(dir, e.name);
+      entries.push({ name: e.name, path: p, bytes: await duBytes(p), dir: true });
+      push(false);
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  if (live()) push(true);
+}
+// Build caches: global ones at known places, and the build folders of the projects. Each can go: a build makes it again.
+const GLOBAL_CACHES = [
+  ['.gradle/caches', 'Gradle cache'], ['.gradle/wrapper/dists', 'Gradle versions'], ['.m2/repository', 'Maven repository'],
+  ['.npm/_cacache', 'npm cache'], ['.cache/yarn', 'Yarn cache'], ['.bun/install/cache', 'Bun cache'], ['.local/share/pnpm/store', 'pnpm store'],
+  ['.cache/pip', 'pip cache'], ['.cache/uv', 'uv cache'], ['.cache/go-build', 'Go build cache'], ['go/pkg/mod', 'Go modules'],
+  ['.cargo/registry', 'Cargo registry'], ['.cargo/git', 'Cargo git sources'], ['.ccache', 'ccache'], ['.cache/ccache', 'ccache'],
+  ['.android/cache', 'Android cache'], ['.konan', 'Kotlin/Native'], ['.cache/node-gyp', 'node-gyp headers'], ['.cache/ms-playwright', 'Playwright browsers'],
+];
+const PROJECT_CACHE = {
+  node_modules: () => 'node_modules',
+  target: d => existsSync(join(d, 'Cargo.toml')) ? 'Rust build (target)' : existsSync(join(d, 'pom.xml')) ? 'Maven build (target)' : null,
+  build: d => ['build.gradle', 'build.gradle.kts', 'CMakeLists.txt', 'settings.gradle', 'settings.gradle.kts'].some(f => existsSync(join(d, f))) ? 'Build output' : null,
+  '.gradle': () => 'Gradle project cache',
+  '.kotlin': () => 'Kotlin compiler cache',
+  __pycache__: () => 'Python bytecode',
+  '.next': () => 'Next.js build',
+  '.dart_tool': () => 'Dart tool cache',
+  '.cxx': () => 'Android NDK build',
+};
+async function storageCaches(send, live) {
+  const items = [];
+  const push = done => send({ items: [...items].sort((a, b) => b.bytes - a.bytes), done });
+  const found = [];
+  for (const [rel, label] of GLOBAL_CACHES) { const p = join(HOME, rel); if (existsSync(p)) found.push({ path: p, label }); }
+  if (existsSync('/var/cache/apt/archives')) found.push({ path: '/var/cache/apt/archives', label: 'apt downloads' });
+  // The project folders, five levels down. A cache folder is not searched inside.
+  const names = Object.keys(PROJECT_CACHE);
+  try {
+    const expr = names.flatMap((n, i) => (i ? ['-o'] : []).concat(['-name', n]));
+    const out = await run('find', [join(HOME, 'projects'), '-maxdepth', '6', '-type', 'd', '(', ...expr, ')', '-prune', '-print'], { timeout: 120000 }).catch(e => '');
+    for (const p of out.split('\n').filter(Boolean)) {
+      const label = PROJECT_CACHE[basename(p)]?.(dirname(p));
+      if (label) found.push({ path: p, label, project: relative(join(HOME, 'projects'), dirname(p)) });
+    }
+  } catch {}
+  push(false);
+  let i = 0;
+  const worker = async () => {
+    while (i < found.length && live()) {
+      const f = found[i++];
+      const bytes = await duBytes(f.path);
+      if (bytes > 0) items.push({ ...f, bytes });
+      push(false);
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  if (live()) push(true);
+}
+// Deletes a file or folder. A few folders must never go, whatever the app asks.
+const KEEP = () => [HOME, join(HOME, 'projects'), join(HOME, '.config'), join(HOME, '.local'), join(HOME, '.local', 'share'), join(HOME, '.cache'), CONF, '/'];
+function storageDelete(path) {
+  const p = resolve(String(path || ''));
+  const allowed = p.startsWith(HOME + '/') || p.startsWith('/var/cache/apt/') || p === '/var/cache/apt/archives' || p.startsWith('/tmp/');
+  if (!allowed || KEEP().includes(p)) throw new Error(`MeowTTY does not delete ${p}.`);
+  const bytes = duCache.get(p)?.bytes || 0;
+  if (p === '/var/cache/apt/archives') {
+    for (const f of readdirSync(p)) if (f.endsWith('.deb')) rmSync(join(p, f), { force: true });
+  } else rmSync(p, { recursive: true, force: true });
+  // Every cached size above this path is wrong now.
+  for (const k of [...duCache.keys()]) if (p === k || p.startsWith(k + '/') || k.startsWith(p + '/')) duCache.delete(k);
+  return bytes;
 }
 
 // A model server runs only while a window uses it. Two empty checks in a row stop it: the server starts before its window does.
@@ -2514,10 +2653,11 @@ function serve(key, checkLimits) {
     let cwd = null;
 
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
+    const storageRun = { n: 0 }, cacheRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
-    if (limits) reply({ t: 'limits', ...limits });
+    for (const [harness, l] of accountLimits) reply({ t: 'limits', harness, ...l });
     checkLimits();
-    const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.delete(session); };
+    const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.get(session)?.delete(reply); };
 
     const tick = setInterval(async () => {
       if (!session) return;
@@ -2539,7 +2679,7 @@ function serve(key, checkLimits) {
       attach: async m => {
         detach();
         session = m.session;
-        if (session) sessionReply.set(session, reply);
+        if (session) { if (!sessionReply.has(session)) sessionReply.set(session, new Set()); sessionReply.get(session).add(reply); }
         lastStatus = '';
         window = null;
         // The messages that wait from an earlier look at this session.
@@ -2560,15 +2700,16 @@ function serve(key, checkLimits) {
       send: async m => {
         const s = m.session || session;
         const text = String(m.text ?? '');
-        if (!text.trim()) return;
+        const files = Array.isArray(m.files) ? m.files.map(String) : [];
+        if (!text.trim() && !files.length) return;
         if (await busyNow(s)) {
           const q = queues.get(s) || [];
-          q.push({ id: `q${++queueSeq}`, text });
+          q.push({ id: `q${++queueSeq}`, text: [...files.map(f => `@${f}`), text].filter(x => x.trim()).join(' ') });
           queues.set(s, q);
           tellQueue(s);
           return;
         }
-        await send(s, text);
+        if (files.length) await sendWithFiles(s, text, files); else await send(s, text);
       },
       unqueue: m => {
         const s = m.session || session;
@@ -2618,6 +2759,10 @@ function serve(key, checkLimits) {
         await run('git', ['init', '-q', '-b', 'main', path]);
       },
       ls: m => reply({ t: 'dir', ...listDir(m.path) }),
+      // One scan at a time for each connection: a new one stops sending the old one.
+      'storage-scan': m => { const id = ++storageRun.n; storageScan(m.path, r => reply({ t: 'storage', ...r }), () => storageRun.n === id); },
+      'storage-caches': () => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id); },
+      'storage-delete': m => { const freed = storageDelete(m.path); reply({ t: 'storage-deleted', path: m.path, freed }); },
       cat: async m => reply({ t: 'file', ...(await readTextFile(m.path, session)) }),
       // Resolves a path that an agent named in a reply (relative to the session folder, ~ or absolute, with an optional :line).
       open: m => {
