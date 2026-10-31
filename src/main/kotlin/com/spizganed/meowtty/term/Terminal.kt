@@ -121,6 +121,17 @@ class Terminal(
         private set
 
     private var lastPrinted = -1
+
+    /** The OSC 8 hyperlink of new text (an id, 0 for none) and the SGR 58 underline color. */
+    private var penLink = 0
+    private var penUnderline = 0
+
+    // The hyperlink table: id - 1 is the index. The same URL and id parameter get the same id.
+    private val links = ArrayList<String>()
+    private val linkIds = HashMap<String, Int>()
+
+    /** The URL of a hyperlink id from [Row.linkAt], or null. */
+    fun hyperlink(id: Int): String? = links.getOrNull(id - 1)
     private var protectedPen = false
 
     init { resetTabs() }
@@ -155,7 +166,11 @@ class Terminal(
         if (w == 2) clearWide(row, cursorX + 1)
         val s = if (protectedPen) pen or Style.PROTECTED else pen
         row.set(cursorX, c, s)
-        if (w == 2) row.set(cursorX + 1, Row.WIDE_TAIL, s)
+        if (penLink != 0 || penUnderline != 0) row.setMeta(cursorX, penLink, penUnderline)
+        if (w == 2) {
+            row.set(cursorX + 1, Row.WIDE_TAIL, s)
+            if (penLink != 0 || penUnderline != 0) row.setMeta(cursorX + 1, penLink, penUnderline)
+        }
         if (cursorX + w >= rightEdge) {
             cursorX = rightEdge - 1
             pendingWrap = autowrap
@@ -733,13 +748,14 @@ class Terminal(
     private fun sgr(p: Params) {
         if (p.size == 0) {
             pen = 0
+            penUnderline = 0
             return
         }
         var i = 0
         while (i < p.size) {
             val code = maxOf(p[i], 0)
             when (code) {
-                0 -> pen = 0
+                0 -> { pen = 0; penUnderline = 0 }
                 1 -> pen = pen or Style.BOLD
                 2 -> pen = pen or Style.DIM
                 3 -> pen = pen or Style.ITALIC
@@ -768,7 +784,8 @@ class Terminal(
                 49 -> pen = Style.withBg(pen, Color.DEFAULT)
                 53 -> pen = pen or Style.OVERLINE
                 55 -> pen = pen and Style.OVERLINE.inv()
-                58 -> { val (_, used) = extendedColor(p, i); i += used } // The underline color: not drawn yet.
+                58 -> { val (c, used) = extendedColor(p, i); i += used; if (c >= 0) penUnderline = c }
+                59 -> penUnderline = 0
                 in 90..97 -> pen = Style.withFg(pen, Color.indexed(code - 90 + 8))
                 in 100..107 -> pen = Style.withBg(pen, Color.indexed(code - 100 + 8))
             }
@@ -950,6 +967,8 @@ class Terminal(
         host.colorsChanged()
         setTitle(null)
         lastPrinted = -1
+        penLink = 0
+        penUnderline = 0
         keyboardMain.clear()
         keyboardAlt.clear()
     }
@@ -976,6 +995,17 @@ class Terminal(
                 }
             }
             7 -> workingDirectory = arg
+            8 -> {
+                // OSC 8;params;uri: the text after it links to the URI, until an empty URI. The id parameter
+                // joins parts of one link (for example a link that a program draws in two places).
+                val uri = arg.substringAfter(';', "")
+                penLink = if (uri.isEmpty() || uri.length > 2048) 0 else {
+                    val idParam = arg.substringBefore(';').split(':').firstOrNull { it.startsWith("id=") } ?: ""
+                    val key = "$idParam\u0000$uri"
+                    linkIds.getOrPut(key) { links.add(uri); links.size }
+                }
+            }
+            133 -> shellMark(arg)
             10, 11, 12 -> {
                 // One OSC can set the next ones too: OSC 10;fg;bg sets 10 and 11.
                 for ((k, spec) in arg.split(';').withIndex()) {
@@ -997,6 +1027,23 @@ class Terminal(
                 host.colorsChanged()
             }
             110, 111, 112 -> { palette.reset(Palette.FOREGROUND + num - 110); host.colorsChanged() }
+        }
+    }
+
+    /**
+     * OSC 133 (shell integration, as FinalTerm and most terminals use it): A a prompt starts, B the input
+     * starts, C the output starts, D;code the command ended. The mark goes on the cursor row.
+     */
+    private fun shellMark(arg: String) {
+        val row = screen[cursorY]
+        when (arg.firstOrNull()) {
+            'A' -> row.marks = row.marks or Row.MARK_PROMPT
+            'B' -> row.marks = row.marks or Row.MARK_INPUT
+            'C' -> row.marks = row.marks or Row.MARK_OUTPUT
+            'D' -> {
+                row.marks = row.marks or Row.MARK_END
+                row.exitCode = arg.split(';').getOrNull(1)?.toIntOrNull()
+            }
         }
     }
 
@@ -1117,6 +1164,8 @@ class Terminal(
             var cur = Row(newColumns)
             var col = 0
             for (k in i..j) {
+                cur.marks = cur.marks or all[k].marks
+                all[k].exitCode?.let { cur.exitCode = it }
                 val r = all[k]
                 val used = if (k < j) r.columns else r.usedColumns()
                 val n = if (k == cursorRow) maxOf(used, minOf(cx + 1, r.columns)) else used

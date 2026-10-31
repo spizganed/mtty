@@ -141,8 +141,36 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private var lastScrolled = 0L
     private val syncTimeout = Runnable { invalidate() }
 
+    // ---- Cursor blink ----
+
+    /** False while the blinking cursor is in its off phase. */
+    private var blinkOn = true
+    private val blink = object : Runnable {
+        override fun run() {
+            blinkOn = !blinkOn
+            invalidate()
+            postDelayed(this, BLINK_MS)
+        }
+    }
+
+    /** Shows the cursor and starts the blink again: after input and output, the cursor stays on for a moment. */
+    private fun restartBlink() {
+        removeCallbacks(blink)
+        if (!blinkOn) { blinkOn = true; invalidate() }
+        val t = terminal ?: return
+        // Reduced motion (animations off in the system settings): no blink.
+        val animations = android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        if (t.cursorBlink && t.cursorVisible && hasFocus() && isAttachedToWindow && animations) postDelayed(blink, BLINK_MS)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(blink)
+    }
+
     /** Call after new output. Keeps a scrolled-back view on the same text, and waits for synchronized output. */
     fun onScreenUpdated() {
+        restartBlink()
         val t = terminal ?: return
         val added = t.scrolledRows - lastScrolled
         lastScrolled = t.scrolledRows
@@ -228,6 +256,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
         return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
+    private val glyphs = Glyphs()
+    private val hasGlyph = HashMap<Int, Boolean>()
+    private val fontHas: (Int) -> Boolean = { cp -> hasGlyph.getOrPut(cp) { paint.typeface = faces[0]; paint.hasGlyph(String(Character.toChars(cp))) } }
+
     private val chars = CharArray(4096)
     private val linkCells = BooleanArray(4096)
 
@@ -251,8 +283,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
         while (x < n) {
             val cp = row.cp[x]
             val style = row.style[x]
+            val ul = row.underlineColorAt(x)
             if (cp <= 0 || cp == ' '.code) {
-                decorate(c, t, style, x, x + 1, py, linkCells[x])
+                decorate(c, t, style, x, x + 1, py, linkCells[x], ul)
                 x++
                 continue
             }
@@ -261,12 +294,19 @@ class TermView(context: Context, private val client: Client) : View(context) {
             if (cp < 0x80 && row.extraAt(x) == null) {
                 var e = x
                 var k = 0
-                while (e < n && row.style[e] == style && row.cp[e] in 0x21..0x7E && row.extraAt(e) == null && linkCells[e] == link) {
+                while (e < n && row.style[e] == style && row.cp[e] in 0x21..0x7E && row.extraAt(e) == null && linkCells[e] == link &&
+                    row.underlineColorAt(e) == ul
+                ) {
                     chars[k++] = row.cp[e].toChar(); e++
                 }
                 c.drawText(chars, 0, k, x * cellWidth, py + baseline, paint)
-                decorate(c, t, style, x, e, py, link)
+                decorate(c, t, style, x, e, py, link, ul)
                 x = e
+            } else if (glyphs.handles(cp, fontHas)) {
+                val w = if (x + 1 < n && row.cp[x + 1] == Row.WIDE_TAIL) 2 else 1
+                glyphs.draw(c, cp, x * cellWidth, py, w * cellWidth, cellHeight.toFloat(), line.strokeWidth, paint.color)
+                decorate(c, t, style, x, x + w, py, link, ul)
+                x += w
             } else {
                 val w = if (x + 1 < n && row.cp[x + 1] == Row.WIDE_TAIL) 2 else 1
                 val text = String(Character.toChars(cp)) + (row.extraAt(x) ?: "")
@@ -281,7 +321,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 }
                 c.drawText(text, left, py + baseline, paint)
                 c.restore()
-                decorate(c, t, style, x, x + w, py, link)
+                decorate(c, t, style, x, x + w, py, link, ul)
                 x += w
             }
         }
@@ -295,12 +335,18 @@ class TermView(context: Context, private val client: Client) : View(context) {
     }
 
     /** Underline (all styles), strikethrough and overline for the cells x until end. */
-    private fun decorate(c: Canvas, t: Terminal, style: Long, x: Int, end: Int, py: Float, link: Boolean) {
+    private fun decorate(c: Canvas, t: Terminal, style: Long, x: Int, end: Int, py: Float, link: Boolean, ul: Int) {
         val kind = if (link) maxOf(Style.underline(style), Style.UNDERLINE_SINGLE) else Style.underline(style)
         val strike = style and Style.STRIKE != 0L
         val over = style and Style.OVERLINE != 0L
         if (kind == 0 && !strike && !over) return
-        line.color = if (link && Color.isDefault(Style.fg(style))) linkColor else fgOf(t, style)
+        line.color = when {
+            link && Color.isDefault(Style.fg(style)) -> linkColor
+            else -> fgOf(t, style)
+        }
+        val lineColor = line.color
+        // SGR 58 colors only the underline.
+        if (ul != 0 && kind != 0) line.color = t.palette.argb(ul, true)
         line.pathEffect = null
         val l = x * cellWidth
         val r = end * cellWidth
@@ -326,6 +372,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             Style.UNDERLINE_DASHED -> { line.pathEffect = DashPathEffect(floatArrayOf(sw * 4, sw * 3), 0f); c.drawLine(l, under, r, under, line) }
         }
         line.pathEffect = null
+        line.color = lineColor
         if (strike) c.drawLine(l, py + cellHeight / 2f, r, py + cellHeight / 2f, line)
         if (over) c.drawLine(l, py + sw, r, py + sw, line)
     }
@@ -333,6 +380,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** Marks the cells of the row that are part of a URL. */
     private fun findLinks(row: Row, n: Int) {
         linkCells.fill(false, 0, n)
+        if (row.link != null) for (x in 0 until n) if (row.linkAt(x) != 0) linkCells[x] = true
         val sb = StringBuilder(n)
         val col = IntArray(n + 1)
         for (x in 0 until n) {
@@ -343,6 +391,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
         if (sb.indexOf("://") < 0) return
         for (m in LINK.findAll(sb)) {
+            if (m.range.last >= n) continue
             val first = col[m.range.first]
             val last = col[m.range.last]
             for (x in first..last) linkCells[x] = true
@@ -372,6 +421,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             canvas.drawLine(l, bottom - line.strokeWidth, l + w, bottom - line.strokeWidth, line)
             return
         }
+        if (!blinkOn) return
         when {
             !hasFocus() -> {
                 line.color = fill.color
@@ -663,6 +713,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             out?.let(client::write)
         }
         scrollToBottom()
+        restartBlink()
         client.onTyped()
     }
 
@@ -727,6 +778,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             Keys.text(t, cp, mods and Keys.SHIFT.inv(), action)
         }
         if (action != KeyAction.RELEASE) {
+            restartBlink()
             scrollToBottom()
             client.onTyped()
         }
@@ -737,11 +789,13 @@ class TermView(context: Context, private val client: Client) : View(context) {
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gainFocus, direction, previous)
         terminal?.let { Keys.focus(it, gainFocus)?.let(client::write) }
+        restartBlink()
         invalidate()
     }
 
     companion object {
         private const val SYNC_MS = 150L
+        private const val BLINK_MS = 530L
         private const val HANDLE_DP = 9f
         private const val SELECTION_ALPHA = 0x66 shl 24
         private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
