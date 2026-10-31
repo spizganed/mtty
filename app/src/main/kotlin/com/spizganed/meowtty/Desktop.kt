@@ -316,7 +316,8 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     val userland = (LocalContext.current.applicationContext as App).userland
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
-    var installed by remember { mutableStateOf(userland.desktopInstalled()) }
+    var kind by remember { mutableStateOf(userland.desktopKind()) }
+    var installed by remember { mutableStateOf(userland.desktopInstalled(kind)) }
     var running by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -324,22 +325,38 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     Column {
         Spacer(Modifier.height(Space.sm))
         Text(
-            "A Linux desktop (XFCE) runs in the Linux system. Drag to move the pointer, tap to click, tap twice to double click, " +
+            "A Linux desktop runs in the Linux system. Drag to move the pointer, tap to click, tap twice to double click, " +
                 "hold and drag to move a window, drag with two fingers to scroll, tap with two fingers to right click. " +
                 "A tap on a text field opens the Android keyboard. The screen turns with the phone.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         Spacer(Modifier.height(Space.md))
+        val kinds = userland.desktopKinds(userland.installed.value ?: Distro.Arch)
+        if (kinds.size > 1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                kinds.forEach { k ->
+                    Chip(k.label, kind == k) {
+                        if (busy.isEmpty()) {
+                            if (running) { userland.stopDesktop(); running = false }
+                            kind = k; userland.setDesktopKind(k); installed = userland.desktopInstalled(k)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(Space.xs))
+            Text(kind.line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+            Spacer(Modifier.height(Space.md))
+        }
         if (!installed) {
-            Text("The desktop is not installed. It adds about 500 MB to the Linux system.", color = MaterialTheme.colorScheme.onSurface)
+            Text("${kind.label} is not installed. It adds about ${kind.sizeMb} MB to the Linux system.", color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(Space.sm))
             Button({
                 error = null; busy = "Installing…"
                 scope.launch {
-                    error = userland.installDesktop { busy = it }
-                    installed = userland.desktopInstalled(); busy = ""
+                    error = userland.installDesktop(kind) { busy = it }
+                    installed = userland.desktopInstalled(kind); busy = ""
                 }
-            }, enabled = busy.isEmpty()) { Text("Install the desktop") }
+            }, enabled = busy.isEmpty()) { Text("Install ${kind.label}") }
         } else {
             Button({
                 error = null; busy = "Starting the desktop…"

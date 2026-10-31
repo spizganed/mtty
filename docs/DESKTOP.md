@@ -1,4 +1,6 @@
-# Desktop (test)
+# Desktop module
+
+One tap installs and starts a desktop. Two desktops: KDE Plasma (X11 session, where the distro has `kwin-x11`: Debian) and XFCE (light, all distros). Arch Linux ARM has no X11 KWin, so Arch offers XFCE only. The app picks Plasma first when it can. The code is in `Desktop.kt` and `Userland.kt` (`DesktopKind`, `installDesktop`, `startDesktop`); the start scripts are `app/src/main/assets/desktop-plasma.sh` and `desktop-xfce.sh`.
 
 Settings, System, Desktop shows a Linux desktop full screen. The app has its own VNC client (`Desktop.kt`): no other app is involved.
 
@@ -21,7 +23,7 @@ xfce4-terminal &
 wait
 ```
 
-Install the stand-in for bubblewrap first: `cp docs/bwrap-proot.sh /usr/local/bin/bwrap; chmod +x /usr/local/bin/bwrap`. GTK 4 and libwnck load icons through glycin, which starts `bwrap`; bwrap does not work under proot, and without the stand-in xfce4-panel and xfdesktop crash.
+Install the stand-in for bubblewrap first: `cp app/src/main/assets/bwrap /usr/local/bin/bwrap; chmod +x /usr/local/bin/bwrap`. GTK 4 and libwnck load icons through glycin, which starts `bwrap`; bwrap does not work under proot, and without the stand-in xfce4-panel and xfdesktop crash.
 
 Do not use `dbus-run-session xfce4-session`: it exits after about 10 s under proot.
 
