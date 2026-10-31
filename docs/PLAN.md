@@ -213,3 +213,5 @@ Done: the app says so (harness hints, Local AI page). Idea, not built: offer loc
 ## Icons (2026-10-29)
 
 `Brands.kt` draws brand marks from Simple Icons (CC0) and Lobe Icons (MIT, github.com/lobehub/lobe-icons) for the harnesses, models and providers, each in the real colour of its brand, never the accent orange. A mark on an orange background sits on a dark disc. Before the public release: check the logo rules and the trademark of each brand (Anthropic, OpenAI, OpenRouter, OpenCode and the rest).
+
+- Arch install (2026-10-31, Dev app): the download is now the Docker image `menci/archlinuxarm` (one layer, 201 MB; the second layer, 1.2 MB, is skipped). The image is a daily pacstrap of the official ALARM packages. The sha256 of the layer comes from the registry manifest. Was: the official tarball, 790 MB, 5 to 20 min. Is: tap Install to a ready system in under 160 s. Trust: the image is built by a community GitHub Action, not by ALARM. The packages that `pacman -Syu` installs later are signed as before.

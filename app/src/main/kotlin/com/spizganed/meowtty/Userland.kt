@@ -10,6 +10,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import org.json.JSONObject
 
 /** The web page port of Syncthing in the Linux system. Not 8384, which Termux uses. Each build has its own: both apps can run. */
 const val SYNC_PORT = BuildConfig.SYNC_PORT
@@ -24,7 +25,7 @@ private const val SYNC_VERSION = "2.1.7"
 enum class Distro(val label: String, val line: String, val size: Int) {
     Debian("Debian 13", "Stable and slow to change.", 50),
     Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates.", 35),
-    Arch("Arch Linux ARM", "The newest packages, updated all the time.", 790),
+    Arch("Arch Linux ARM", "The newest packages, updated all the time.", 201),
 }
 
 /** What [Userland.copyHome] copies. */
@@ -195,12 +196,23 @@ class Userland(private val context: Context) {
 
     private fun download(d: Distro, i: Int) {
         when (d) {
+            // The Docker image menci/archlinuxarm (pacstrap of the official ALARM packages, built daily): 201 MB, not 790 MB.
+            // The sha256 of the layer comes from the registry manifest. The small second layer is only /etc/os-release and a keyring that setup replaces.
             Distro.Arch -> {
                 val path = "os/ArchLinuxARM-aarch64-latest.tar.gz"
                 val mirror = ARCH_MIRRORS.maxBy { speed("http://$it.mirror.archlinuxarm.org/$path") }
                 prefs.edit().putString("archMirror", mirror).apply()
-                val f = fetch("http://$mirror.mirror.archlinuxarm.org/$path", tarball(d), i)
-                check(f, URL("http://$mirror.mirror.archlinuxarm.org/$path.sig").readBytes(), "archlinuxarm.gpg")
+                val repo = "https://registry-1.docker.io/v2/menci/archlinuxarm"
+                val token = JSONObject(URL("https://auth.docker.io/token?service=registry.docker.io&scope=repository:menci/archlinuxarm:pull").readText()).getString("token")
+                val auth = mapOf("Authorization" to "Bearer $token")
+                fun manifest(ref: String, type: String) = JSONObject(String(request("$repo/manifests/$ref", auth + ("Accept" to type))))
+                val index = manifest("latest", "application/vnd.oci.image.index.v1+json")
+                val entries = index.getJSONArray("manifests")
+                val digest = (0 until entries.length()).map { entries.getJSONObject(it) }
+                    .first { it.optJSONObject("platform")?.optString("architecture") == "arm64" }.getString("digest")
+                val layer = manifest(digest, "application/vnd.oci.image.manifest.v1+json").getJSONArray("layers").getJSONObject(0).getString("digest")
+                val f = fetch("$repo/blobs/$layer", tarball(d), i, auth)
+                if (sha256(f) != layer.removePrefix("sha256:")) { f.delete(); error("The Arch download is damaged. Try again.") }
             }
             Distro.Ubuntu -> {
                 val base = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release"
@@ -231,13 +243,17 @@ class Userland(private val context: Context) {
         n / ((System.nanoTime() - t0) / 1e9) / 1048576
     }.getOrDefault(0.0)
 
+    private fun request(url: String, headers: Map<String, String>): ByteArray =
+        (URL(url).openConnection() as HttpURLConnection).apply { headers.forEach { (k, v) -> setRequestProperty(k, v) } }.inputStream.use { it.readBytes() }
+
     /** Downloads [url] to [f]. A .part file from a broken download resumes with HTTP Range. */
-    private fun fetch(url: String, f: File, i: Int): File {
+    private fun fetch(url: String, f: File, i: Int, headers: Map<String, String> = emptyMap()): File {
         if (f.exists()) { totalBytes = f.length(); return f }
         val part = File(f.path + ".part")
         val have = part.length()
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000; readTimeout = 60000
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (have > 0) setRequestProperty("Range", "bytes=$have-")
         }
         val append = c.responseCode == 206
