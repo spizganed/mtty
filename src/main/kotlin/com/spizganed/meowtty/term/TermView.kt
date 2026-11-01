@@ -671,6 +671,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
     })
 
+    /** Called when the view sends wheel events to a program (tmux): the slider reads the new position. */
+    var onWheel: (() -> Unit)? = null
+
     /** A drag: scrolls the history, or sends wheel events or arrow keys when a program takes them. */
     private fun scrollBy(dy: Float, e: MotionEvent) {
         val t = terminal ?: return
@@ -683,6 +686,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 val (col, row) = cell(e)
                 val button = if (n < 0) Keys.Button.WHEEL_UP else Keys.Button.WHEEL_DOWN
                 repeat(abs(n)) { Keys.mouse(t, button, Keys.MouseAction.PRESS, col, row)?.let(client::write) }
+                onWheel?.invoke()
             }
             t.isAlt -> repeat(abs(n)) { Keys.key(t, if (n < 0) Key.UP else Key.DOWN)?.let(client::write) }
             else -> setScroll(scrollRows - n)
@@ -849,12 +853,12 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     companion object {
         private const val SYNC_MS = 150L
+        private const val FREEZE_MS = 300L
+        private const val QUIET_MS = 40L
         private const val BLINK_MS = 530L
         private const val HANDLE_DP = 9f
         private const val SELECTION_ALPHA = 0x66 shl 24
         private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
-        private const val FREEZE_MS = 300L
-        private const val QUIET_MS = 40L
         private val LINK = Regex("""https?://[^\s<>"'`]+[^\s<>"'`.,;:)\]}]""")
 
         private val KEYS: Map<Int, Key> = mapOf(
