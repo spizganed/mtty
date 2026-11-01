@@ -567,38 +567,12 @@ private val PASTE_TAG = Regex("</?pasted_content[^>]*>")
 internal fun cleanPaste(text: String) = text.replace(PASTE_TAG, "").trim()
 
 /**
- * A message with a long-press menu: "Copy the whole message" and "Select text". Select text opens the message in a
- * dialog, because a selection inside a bubble clashes with the bubble colours and with the long press.
+ * A message the user can select with the normal long press and drag of Android. The copy button below a reply copies the
+ * whole message. [text] is kept so every caller passes the text it shows.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageActions(text: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val view = LocalView.current
-    var menu by remember { mutableStateOf(false) }
-    var selecting by remember { mutableStateOf(false) }
-    Box(modifier.combinedClickable(onClick = {}, onLongClick = {
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        menu = true
-    })) {
-        content()
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem(text = { Text("Copy the whole message") }, onClick = {
-                menu = false
-                view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", text))
-                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            })
-            DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; selecting = true })
-        }
-    }
-    if (selecting) AlertDialog(
-        onDismissRequest = { selecting = false },
-        confirmButton = { TextButton({ selecting = false }) { Text("Done") } },
-        text = {
-            SelectionContainer {
-                Text(text, Modifier.verticalScroll(rememberScrollState()), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading)
-            }
-        },
-    )
+private fun MessageActions(@Suppress("UNUSED_PARAMETER") text: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier) { SelectionContainer { content() } }
 }
 
 @Composable
