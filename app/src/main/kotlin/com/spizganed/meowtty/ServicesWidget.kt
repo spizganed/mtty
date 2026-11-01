@@ -29,9 +29,9 @@ class ServicesWidget : AppWidgetProvider() {
             val services = (context.applicationContext as App).services
             val list = services.list.value
             val views = RemoteViews(context.packageName, R.layout.widget_services)
-            // The title opens the screen in the app.
+            // The ground of the widget opens the screen in the app. The widget has no title.
             views.setOnClickPendingIntent(
-                R.id.widget_title,
+                R.id.widget_root,
                 PendingIntent.getActivity(
                     context, 0, Intent(context, MainActivity::class.java).putExtra(Notify.EXTRA_SERVICES, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
