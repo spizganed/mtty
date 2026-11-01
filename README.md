@@ -5,7 +5,7 @@
 **A real Linux computer for AI coding agents, in your pocket.**
 
 MeowTTY is an Android app. It gives your phone a complete Linux system and a chat screen on top of it.
-You talk to a coding agent (Claude Code, pi, OpenCode). The agent works inside the Linux system: it reads files, runs commands, installs packages, writes code, builds apps and tests them.
+You talk to a coding agent (Claude Code, Codex, OpenCode, pi). The agent works inside the Linux system: it reads files, runs commands, installs packages, writes code, builds apps and tests them.
 You see the work as a clean chat. The real terminal is always one tap away.
 
 Status: a working prototype. Most features below run on a real phone. [What is tested](#what-is-tested) says which.
@@ -59,7 +59,11 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 **Terminal**
 - The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more. It is MeowTTY's own terminal, written from the xterm and DEC specs: 24-bit color, all underline styles, links (OSC 8), box drawing drawn as lines, reflow on resize, the Kitty keyboard protocol, mouse, and pinch to zoom.
 - **Agents read the screen:** `meowtty-screen <session>` prints a session's screen, `meowtty-screen last` the output and exit code of the last command of a shell (`--json` for styles).
+- **fish or bash:** your own terminal windows use fish by default (suggestions as you type, colors). Agents always run their commands in bash. Pick bash in Settings if you prefer it. In a fish window, `bash` starts bash.
 - **Edit the keys row:** reorder keys, remove keys, add your own (for example Ctrl+D).
+
+**Linux desktop**
+- Optional. One tap installs KDE Plasma (Debian, Ubuntu) or XFCE and shows it in the app, with touch as a trackpad. See [docs/DESKTOP.md](docs/DESKTOP.md).
 
 **Files**
 - Browse the Linux system. Markdown files show rendered. Code files show syntax colours.
@@ -95,15 +99,14 @@ Be aware of what proot cannot do:
 Tested on a Nothing Phone 3a with Claude Code, pi (a cloud model and a local model) and the Debian userland:
 chat, live replies, History, the session list, the keys row editor, Guides, rendered Markdown and syntax colours, slash hints for pi.
 
-Built but not yet tested on a phone with a real account: the GitHub and GitLab sign-in. Built but not seen in the app:
-the live text of a Claude Code window. Not done yet: resume for local-model chats, a desktop (see [docs/PLAN.md](docs/PLAN.md)).
+The list of what works and what does not is in [docs/STATUS.md](docs/STATUS.md). Not done yet: resume for local-model chats.
 
 ## Parts
 
 ```text
 app/      Android app, Kotlin + Compose, OLED black
 agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
-setup/    developer scripts: pack agentd, start agentd in Termux
+setup/    pack-agentd.sh (packs agentd into the app)
 tools/    fetch-proot.sh (gets proot for the APK), build-node-pty.sh (how the prebuilt node-pty was made),
           gen-width.py and gen-box.py (the terminal's tables from the Unicode data), meowtty-demo (test output)
 docs/     the plan, the protocol, the handoff notes

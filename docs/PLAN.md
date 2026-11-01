@@ -2,20 +2,16 @@
 
 ## Shape
 
-- One app. It needs no other app. The real Termux app is an optional host, not a need.
-- The terminal uses the Termux `terminal-emulator` and `terminal-view` libraries (Apache 2.0).
-- Userland: a normal Linux distro under `proot`. The user picks it at first start.
+- One app. It needs no other app.
+- The terminal is our own (`com.spizganed.meowtty.term`), written from the public specs. No Termux code is in the app.
+- Userland: a normal Linux distro under `proot`. The user picks it at first start: Debian (default), Ubuntu or Arch Linux ARM.
   - The APK ships `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
   - proot starts the distro's own glibc loader, so glibc programs run with no glibc-runner.
-  - Distros: Debian (default), Ubuntu, Arch Linux ARM (Alpine later). Each comes as the official rootfs tarball of its project. proot-distro keeps a list of these sources.
-  - Packages come from the distro's official repositories. Harnesses install with their official install scripts.
-  - Was: our own Termux build (never: the user does not want our own package builds). Was: Termux's bootstrap as the core. Is: a normal distro under proot.
-- Optional extras:
-  - Termux userland: the official Termux bootstrap under proot, with `/data/data/com.termux/files` bound to the app folder. It gives the Termux packages.
-  - Termux host: agentd runs in the real Termux app, at native speed. MeowTTY is then only the GUI (the dev setup now).
+  - Packages come from the distro's official repositories. Agents install with their official install scripts.
+  - Was: our own Termux build, and Termux's bootstrap as the core. Is: a normal distro under proot.
 - `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
-- The UI talks to `agentd` over a loopback socket inside the app.
-- Android tools come from the app, not from Termux: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
+- The UI talks to `agentd` over a loopback WebSocket inside the app.
+- Android tools come from the app: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
 - `/sdcard` shows in the userland after the app gets the storage permission.
 
 ## Proot test (2026-10-27, Nothing Phone 3a, Android 16, targetSdk 37)
@@ -81,7 +77,7 @@ Planned (not built):
   - Outgoing connections to tailnet peers go through tailscaled's SOCKS5 proxy. ssh uses `tailscale nc` as ProxyCommand. Syncthing uses `ALL_PROXY`.
   - The phone is its own device in the tailnet. With the Tailscale app and tailscaled both on, it shows twice.
 - Ports: no port below 1024 (Android gives no app that right). sshd uses 8022, dev servers use 8080 and up. `tailscale serve` can map 443 to a local port.
-- All apps share one network: a port that Termux uses already is not free. The app shows "port in use" with the program that holds it, if it can see it.
+- All apps share one network: a port that another app uses is not free. The app shows "port in use" with the program that holds it, if it can see it.
 - LAN access is a separate switch. Default: key login only.
 - No `ping` (no raw sockets), no `systemd` (agentd starts the services), no Docker.
 
@@ -173,7 +169,7 @@ The black cat: `art/source` (the drawings), `art/*.svg` (traced), `art/trace.py`
 - Do not use "Termux" or "Claude" in the app name or logo.
 - The app never stores credentials. Each user signs in with each CLI's own flow. agentd puts a key the user gives (OpenCode Go) into the tool's own config, and reads the Claude login on the device only for the usage endpoint.
 - The app runs the unmodified `claude` binary. It adds only `--settings` (status line, Stop hook) and `--append-system-prompt-file`, and types into the terminal.
-- Licenses: the Termux terminal libraries (Apache 2.0) are in the source; proot (GPL-2) ships in the APK with a source link. Decide the app license with the user before any publish.
+- Licenses: the app is AGPL-3.0-or-later plus a commercial license (`LICENSING.md`). proot (GPL-2) ships in the APK with a source link.
 
 ## Desktop (idea, 2026-10-29)
 

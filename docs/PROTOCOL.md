@@ -11,7 +11,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `t` | Fields | Does |
 | --- | --- | --- |
 | `list` | | Replies `sessions` |
-| `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell`, `model`, `effort` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the program of the shell harness; `model` and `effort` go to Claude Code as flags |
+| `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell` (`fish` or `bash`), `model`, `effort` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the program of the shell harness; `model` and `effort` go to Claude Code as flags |
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
@@ -26,7 +26,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
-| `shells` | | Replies `shells`: `list` of the installed shells |
+| `shells` | | Replies `shells`: `list` of the installed shells: `fish` (default) and `bash` |
 | `commands` | | Replies `commands`: the slash commands for the chat box hints |
 | `image` | `src` | Replies `image`. `src` is a transcript image (`tx:<id>`) or an image file, relative to the session folder |
 | `model` | `model` | Sends `/model <model>`. Claude Code also saves it as the default for new sessions |
@@ -113,11 +113,11 @@ The status JSON gives the transcript path. A window from before agentd set this 
 
 ## Harnesses
 
-`local` lists the installed models: LFM3 1.7B (`lfm3`, port 8081, CPU on the fast cores) and LFM2.5 1.2B (`lfm2.5`, port 8082). `lfm2.5` runs on the Adreno GPU through OpenCL when agentd runs in Termux. The linux userland has no GPU access, so it runs on the CPU there. Each runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone. The first install builds llama.cpp, installs pi and downloads the model (0.7 to 1 GB). pi writes no Claude transcript: agentd reads the pi session files for the chat view.
+`local` lists the installed models: LFM3 1.7B (`lfm3`, port 8081, CPU on the fast cores) and LFM2.5 1.2B (`lfm2.5`, port 8082). All models run on the CPU: the Linux system has no GPU access. Each runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone. The first install builds llama.cpp, installs pi and downloads the model (0.7 to 1 GB). pi writes no Claude transcript: agentd reads the pi session files for the chat view.
 `claude`, `opencodeGO`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: it has its own login and chats, and shares `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
 agentd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
-A window starts clean, as a new Termux session does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.
+A window starts clean, as a new login does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.
 
 ## Shell hooks and the command log
 
