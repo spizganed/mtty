@@ -249,6 +249,13 @@ const TOOLS = [
   ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata'], ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion'],
 ];
 const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
+// git creates objects with link(). proot turns each hard link into a symlink and hidden .l2s.* files, which break
+// Syncthing. createObject=rename avoids link(). Set it once in the global git config; keep a value the user chose.
+function ensureGitCreateObject() {
+  execFile('git', ['config', '--global', '--get', 'core.createObject'], err => {
+    if (err) execFile('git', ['config', '--global', 'core.createObject', 'rename'], () => {});
+  });
+}
 // One global npm prefix for the Linux system: ~/.local. Installs of older versions move there once, so `pi update`,
 // the Codex update notice and `npm install -g` by the user or an agent all reach the copy that runs.
 function ensureNpmPrefix() {
@@ -3222,6 +3229,7 @@ function serve(key, checkLimits) {
     ws.on('close', () => { clients.delete(reply); clearInterval(tick); clearInterval(chatTick); detach(); });
   });
   ensureNpmPrefix();
+  ensureGitCreateObject();
   ensureTools();
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }
