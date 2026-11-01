@@ -73,6 +73,9 @@ class ServicesWidget : AppWidgetProvider() {
                 state == SvcState.Failed -> "Failed"
                 else -> "Stopped"
             }
+            // The dot and the Start or Stop button show a plain state. The line shows only what needs words.
+            val words = s.error != null || state == SvcState.Failed || state == SvcState.Starting
+            r.setViewVisibility(R.id.row_state, if (words) View.VISIBLE else View.GONE)
             r.setTextViewText(R.id.row_state, stateText)
             r.setContentDescription(R.id.row_dot, stateText)
             val on = state == SvcState.Running || state == SvcState.Starting

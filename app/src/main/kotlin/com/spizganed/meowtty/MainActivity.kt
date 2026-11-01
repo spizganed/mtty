@@ -158,7 +158,6 @@ internal object Motion {
     const val SMALL = 180
     const val SCREEN = 250
     const val FADE_IN = 220 // a new character of a streaming reply
-    const val TYPING = 900 // one bounce of the three typing dots
     const val PULSE = 1200 // one beat of the working dot
     /** True when the system animations are off. The streaming text does not fade. */
     @Composable

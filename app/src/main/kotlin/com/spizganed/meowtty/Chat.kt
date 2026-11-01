@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
@@ -265,7 +264,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             // The row carries the word of the spinner, the time of the turn, the tokens or the speed.
             AnimatedVisibility(busy, exit = fadeOut(tween(Motion.PRESS))) {
                 Row(Modifier.padding(vertical = Space.md), verticalAlignment = Alignment.CenterVertically) {
-                    TypingDots()
+                    WorkingSpinner()
                     val speed = localStats.values.firstOrNull { it.running }
                     val speedSuffix = if (speed != null && speed.genTps > 0) "  ${"%.1f".format(speed.genTps)} tok/s" else ""
                     val label = when {
@@ -281,28 +280,6 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             }
         }
     }
-    }
-}
-
-/** Three dots that bounce one after the other: the working row. Still dots when the system animations are off. */
-@Composable
-internal fun TypingDots() {
-    val still = Motion.reduced()
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "typing")
-    val rise = with(androidx.compose.ui.platform.LocalDensity.current) { Space.xs.toPx() }
-    Row(Modifier.semantics { contentDescription = "Working" }, horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        repeat(3) { i ->
-            val y by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
-                androidx.compose.animation.core.keyframes {
-                    durationMillis = Motion.TYPING
-                    0f at (i * Motion.TYPING / 6) using androidx.compose.animation.core.FastOutSlowInEasing
-                    1f at (i * Motion.TYPING / 6 + Motion.TYPING / 4) using androidx.compose.animation.core.FastOutSlowInEasing
-                    0f at (i * Motion.TYPING / 6 + Motion.TYPING / 2)
-                },
-            ), label = "dot$i")
-            Box(Modifier.size(Space.sm).graphicsLayer { translationY = if (still) 0f else -y * rise }
-                .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape))
-        }
     }
 }
 
