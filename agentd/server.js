@@ -123,6 +123,7 @@ Servers, services and scripts
 - The command meowtty-screen reads the screen of a session (a shell where a dev server runs, another agent): "meowtty-screen <session>" prints it, "meowtty-screen last <session>" prints the output and exit code of the last command of a shell session, --json gives colors and styles too. "meowtty-screen list" names the sessions.
 - The command meowtty-svc (no arguments) prints its usage: list, status, start, stop, restart, logs. One entry: [service.<id>] with label, command, cwd, port, autostart, restart and env. Prepare the files first (install, download, config), then add the entry, then start it with meowtty-svc.
 - Ports below 1024 do not work. Pick a free port from 1024 up. With Tailscale on, the user's other devices reach the port at http://<name>:<port>; the name of this device is in "tailscale --socket=/root/.local/share/tailscale/tailscaled.sock status".
+- Large optional installs are modules: "meowtty-module list" shows them and "meowtty-module install android-builds" sets up Android app builds (JDK 21, Android command line tools, licenses, aapt2). Run it when the user asks to build an Android app; it takes several minutes. No Gradle is installed: use the gradlew of the project.
 - Java is available through apt (openjdk). For Minecraft, use Paper; ask the user to accept the Minecraft EULA before you write eula=true.
 
 Other agents
@@ -2742,6 +2743,22 @@ function trashProject(name) {
 }
 
 // The CLIs for shells and agents: the same files for every install, and /usr/local/bin runs them.
+// Modules: big optional installs (agentd/modules/<id>.sh). `meowtty-module` lists them and runs one.
+function installModuleCli() {
+  try {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), 'modules');
+    writeFileSync('/usr/local/bin/meowtty-module', `#!/bin/sh
+# meowtty-module list | install <id>
+dir='${dir}'
+case "\$1" in
+  list) for f in "\$dir"/*.sh; do printf '%s\\t%s\\n' "\$(basename "\$f" .sh)" "\$(sed -n '2s/^# *//p' "\$f")"; done ;;
+  install) [ -f "\$dir/\$2.sh" ] || { echo "no module: \$2" >&2; exit 1; }; exec sh "\$dir/\$2.sh" ;;
+  *) echo "usage: meowtty-module list | install <id>"; exit 1 ;;
+esac
+`, { mode: 0o755 });
+  } catch {}
+}
+
 function installSvcCli() {
   for (const name of ['meowtty-svc', 'meowtty-screen']) {
     try {
@@ -3086,6 +3103,7 @@ function serve(key, checkLimits) {
 }
 
 installSvcCli();
+installModuleCli();
 await setup();
 // The services CLI finds agentd by this file: a shell may have no MEOWTTY_PORT.
 writeFileSync(join(CONF, 'agentd.port'), String(PORT));
