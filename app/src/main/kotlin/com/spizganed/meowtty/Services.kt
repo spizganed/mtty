@@ -393,11 +393,20 @@ class Services(private val context: Context, private val userland: Userland) {
      */
     fun ensureTailscale() {
         if (!userland.tailscaleInstalled()) return
+        // A service of the user that runs tailscaled already is the Tailscale service: two daemons on one state fight.
+        // An entry that the app added next to it goes.
+        if (list.value.any { it.id != "tailscale" && "tailscaled" in it.command }) {
+            if (list.value.any { it.id == "tailscale" && it.command == userland.tailscaledCommand }) remove("tailscale")
+            return
+        }
         if (list.value.any { it.id == "tailscale" }) return
         if (runCatching { file().readText() }.getOrDefault("").contains("[service.tailscale]")) return
         val on = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean("ts", false)
         add(SvcEntry(id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null, autostart = on, restart = true, env = emptyMap()))
     }
+
+    /** The id of the service that runs tailscaled: the user's own entry, or the one of the app. */
+    fun tailscaleId(): String = list.value.firstOrNull { "tailscaled" in it.command && it.id != "tailscale" }?.id ?: "tailscale"
 
     /** The CLI: list, status, start, stop, restart or logs. The answer is the JSON that `meowtty-svc --json` prints. */
     fun handle(cmd: String, id: String?, lines: Int): JSONObject {

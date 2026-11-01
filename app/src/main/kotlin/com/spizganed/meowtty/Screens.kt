@@ -1526,7 +1526,8 @@ private fun TailscaleSettings() {
     val svcStates by app.services.states.collectAsState()
     val svcLogs by app.services.logs.collectAsState()
     val svcReasons by app.services.reasons.collectAsState()
-    val svc = svcStates["tailscale"]
+    val tsId = app.services.tailscaleId()
+    val svc = svcStates[tsId]
     // The switch follows the service: this page and the Services screen show the same thing.
     var wanted by remember { mutableStateOf(svc == SvcState.Running || svc == SvcState.Starting) }
     LaunchedEffect(svc) { wanted = svc == SvcState.Running || svc == SvcState.Starting }
@@ -1570,7 +1571,7 @@ private fun TailscaleSettings() {
     } else {
         LaunchedEffect(Unit) { app.services.ensureTailscale() }
         val runState = when {
-            svc == SvcState.Failed -> svcReasons["tailscale"] ?: "Failed. See the log below."
+            svc == SvcState.Failed -> svcReasons[tsId] ?: "Failed. See the log below."
             !wanted -> "Stopped"
             status == null -> "Starting… The log below shows what it does."
             status?.state == "Running" -> "Connected"
@@ -1579,15 +1580,15 @@ private fun TailscaleSettings() {
         }
         SwitchRow("Run Tailscale", runState, wanted) { on ->
             wanted = on
-            if (on) app.services.start("tailscale") else { userland.stopTailscaleLogin(); app.services.stop("tailscale") }
+            if (on) app.services.start(tsId) else { userland.stopTailscaleLogin(); app.services.stop(tsId) }
         }
         SwitchRow("Start with the app", "Tailscale starts each time MeowTTY starts.", autoStart) { on ->
             autoStart = on
             prefs.edit().putBoolean("ts", on).apply()
-            app.services.list.value.firstOrNull { it.id == "tailscale" }?.let { e -> scope.launch(Dispatchers.IO) { app.services.save(e.copy(autostart = on)) } }
+            app.services.list.value.firstOrNull { it.id == tsId }?.let { e -> scope.launch(Dispatchers.IO) { app.services.save(e.copy(autostart = on)) } }
         }
         // The output of tailscaled, live, while it is not connected: a start that hangs shows why.
-        val tsLog = svcLogs["tailscale"].orEmpty()
+        val tsLog = svcLogs[tsId].orEmpty()
         var showLog by remember { mutableStateOf(false) }
         val connected = status?.state == "Running"
         if (connected && tsLog.isNotEmpty()) TextButton({ showLog = !showLog }) { Text(if (showLog) "Hide the log" else "Show the log") }

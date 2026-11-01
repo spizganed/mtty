@@ -176,7 +176,7 @@ private fun ServiceRow(
             )
             // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
             val context = androidx.compose.ui.platform.LocalContext.current
-            val tailnet = (context.applicationContext as App).services.states.collectAsState().value["tailscale"] == SvcState.Running
+            val tailnet = (context.applicationContext as App).services.states.collectAsState().value[(context.applicationContext as App).services.tailscaleId()] == SvcState.Running
             if (tailnet && s.port != null && s.error == null) {
                 val url = "http://${BuildConfig.TS_HOSTNAME}:${s.port}"
                 Text(

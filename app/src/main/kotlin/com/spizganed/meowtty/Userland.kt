@@ -682,7 +682,6 @@ class Userland(private val context: Context) {
     /** What `tailscale status` says: the backend state ("NeedsLogin", "Running" ...), the address and the name; null when tailscaled does not answer. */
     data class TsStatus(val state: String, val ip: String?, val name: String?, val ssh: Boolean)
 
-    fun tailscaleRunning() = serviceRunning("tailscale")
 
     /** Switches Tailscale SSH on or off: `ssh root@<name>` from the tailnet opens a shell in the Linux system. Returns an error text, or null. */
     suspend fun tailscaleSsh(on: Boolean): String? = withContext(Dispatchers.IO) {
@@ -696,7 +695,6 @@ class Userland(private val context: Context) {
 
     suspend fun tailscaleStatus(): TsStatus? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
-        if (!serviceRunning("tailscale")) return@withContext null
         runCatching {
             val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null; echo; echo '#prefs'; $tsCli debug prefs 2>/dev/null"))).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText()
