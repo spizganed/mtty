@@ -110,6 +110,42 @@ def whiskers(shape, tips, face_x=SIZE // 2, root=75, width=4):
     return out | (np.asarray(canvas) > 0)
 
 
+def wedge_whiskers(shape, tips, face_x=SIZE // 2, root=75, up=4, root_w=10.0, tip_w=2.0):
+    """The whiskers as clean wedges, drawn `up` times larger than the picture: (mask, up).
+
+    The traced pixel whiskers were about 4 px wide and wavy. On a phone that is 1 px or less, so the edges broke into steps.
+    Each wedge runs straight from the tip of a whisker (`tip_w` wide, round) to `root` px from the face centre line (`root_w` wide).
+    """
+    canvas = Image.new("L", (shape[1] * up, shape[0] * up), 0)
+    draw = ImageDraw.Draw(canvas)
+    seen = np.zeros_like(tips)
+    for y, x in zip(*np.nonzero(tips)):
+        if seen[y, x]:
+            continue
+        part = component(tips, y, x)
+        seen |= part
+        ys, xs = np.nonzero(part)
+        if len(ys) < 150:
+            continue
+        pts = np.stack([xs, ys], 1).astype(float)
+        mid = pts.mean(0)
+        axis = np.linalg.svd(pts - mid)[2][0]
+        if axis[0] * (face_x - mid[0]) < 0:
+            axis = -axis  # points toward the face
+        t = (pts - mid) @ axis
+        tip = mid + axis * t.min()
+        inner = mid + axis * t.max()
+        reach = max(0.0, (abs(inner[0] - face_x) - root) / abs(axis[0]))
+        base = inner + axis * reach
+        normal = np.array([-axis[1], axis[0]])
+        a, b = tip * up, base * up
+        poly = [a + normal * tip_w * up / 2, b + normal * root_w * up / 2, b - normal * root_w * up / 2, a - normal * tip_w * up / 2]
+        draw.polygon([tuple(p) for p in poly], fill=255)
+        r = tip_w * up / 2
+        draw.ellipse([a[0] - r, a[1] - r, a[0] + r, a[1] + r], fill=255)
+    return np.asarray(canvas) > 0
+
+
 def trace(mask):
     """One potrace path ("d" attribute) for a boolean mask, in picture pixels."""
     with tempfile.TemporaryDirectory() as d:
@@ -146,11 +182,16 @@ def to_svg(name, rgb, fg, white=None):
     print(name, len(layers), "layers", len(svg) // 1024, "KB")
 
 
-def silhouette(name, fg):
-    transform, d = trace(fg)
-    (ART / f"{name}.svg").write_text(
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}">\n'
-        f'  <path fill="#000000" transform="{transform}" d="{d}"/>\n</svg>\n')
+def silhouette(name, *layers):
+    """Black shapes, one path for each (mask, up) layer. A mask `up` times larger traces finer: its transform scales back."""
+    out = []
+    for mask, up in layers:
+        transform, d = trace(mask)
+        if up != 1:
+            tx, ty, sx, sy = [float(v) for v in re.findall(r"-?[\d.]+", transform)]
+            transform = f"translate({tx / up:g},{ty / up:g}) scale({sx / up:g},{sy / up:g})"
+        out.append(f'  <path fill="#000000" transform="{transform}" d="{d}"/>\n')
+    (ART / f"{name}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}">\n' + "".join(out) + "</svg>\n")
 
 
 RES = ART.parent / "app/src/main/res"
@@ -255,7 +296,9 @@ def main():
     cat_white = whiskers(cat_fg.shape, cat_fg & ~body & cat_band)
     to_svg("cat", cat, cat_fg, cat_white)
     # The head alone, without the disc: the cat pixels inside the disc, for the monochrome icon.
-    silhouette("head-mono", shape | head_white)
+    # The mark of the app: the head as traced, and the whiskers as wedges traced 4 times larger, so they stay smooth at every size.
+    up = 4
+    silhouette("head-mono", (shape & ~head_tips, 1), (wedge_whiskers(head_fg.shape, head_tips, up=up), up))
     drawables()
 
 
