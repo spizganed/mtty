@@ -633,8 +633,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             val t = terminal ?: return true
             if (hasSelection) { clearSelection(); return true }
+            // A tap is no mouse click: tmux always reads the mouse, so a click moved the cursor of the program
+            // (the input box of Claude Code) to the tap. The cursor stays where the program has it; the arrow keys move it.
             val (col, row) = cell(e)
-            mouseClick(t, col, row)
             client.onTap(col, row - scrollRows)
             return true
         }
@@ -704,13 +705,6 @@ class TermView(context: Context, private val client: Client) : View(context) {
             setScroll((scroller.currY / cellHeight.toFloat()).roundToInt())
             postInvalidateOnAnimation()
         }
-    }
-
-    /** A tap while the program reads the mouse: a left click at the cell. */
-    private fun mouseClick(t: Terminal, col: Int, row: Int) {
-        if (t.mouseMode == 0 || scrollRows > 0) return
-        Keys.mouse(t, Keys.Button.LEFT, Keys.MouseAction.PRESS, col, row)?.let(client::write)
-        Keys.mouse(t, Keys.Button.LEFT, Keys.MouseAction.RELEASE, col, row)?.let(client::write)
     }
 
     @SuppressLint("ClickableViewAccessibility")
