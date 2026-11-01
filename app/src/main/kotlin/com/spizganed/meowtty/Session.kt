@@ -67,6 +67,8 @@ internal fun ColumnScope.SessionPane(
     }.takeLast(running)
     var shellsOpen by remember { mutableStateOf(false) }
     val attachments = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
+    // An upload that agentd stored comes back as a path: it becomes a chip of the chat box.
+    LaunchedEffect(agentd) { agentd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     // The speech service of the phone shows its own sheet and returns the text.

@@ -338,7 +338,6 @@ private fun Main(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var draft by remember { mutableStateOf("") }
-    val attachments = remember { mutableStateListOf<String>() }
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
@@ -369,12 +368,12 @@ private fun Main(
     LaunchedEffect(Unit) {
         agentd.events.collect { e ->
             when (e) {
-                is Event.Uploaded -> attachments.add(e.path)
                 is Event.Failed -> snackbar.showSnackbar(e.error)
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
                 is Event.Opened -> { filesTarget = e; screen = Screen.Files }
                 is Event.Alert -> {} // App posts the notification
+                is Event.Uploaded -> {} // The session pane makes the chip
             }
         }
     }
