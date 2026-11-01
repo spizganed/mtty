@@ -2344,6 +2344,14 @@ const BUILTIN = [
   ['agents', 'Manage subagents'], ['mcp', 'Manage MCP servers'], ['permissions', 'Manage tool permissions'],
   ['hooks', 'Manage hooks'], ['export', 'Export the conversation'], ['add-dir', 'Add a working folder'],
   ['doctor', 'Check the installation'], ['login', 'Sign in'], ['logout', 'Sign out'], ['help', 'Show help'],
+  ['exit', 'Quit Claude Code'], ['quit', 'Quit Claude Code'], ['fast', 'Turn fast mode on or off'], ['plan', 'Enter plan mode'],
+  ['theme', 'Change the theme'], ['diff', 'Show the changes of this session'], ['copy', 'Copy the last reply'],
+  ['branch', 'Branch the conversation'], ['btw', 'Ask a side question'], ['rename', 'Rename the conversation'],
+  ['recap', 'Recap the conversation'], ['tasks', 'Show the background tasks'], ['skills', 'List the skills'],
+  ['plugin', 'Manage plugins'], ['output-style', 'Change the output style'], ['color', 'Set the prompt bar color'],
+  ['ide', 'Connect to an IDE'], ['terminal-setup', 'Set up the terminal keys'], ['feedback', 'Send feedback'],
+  ['upgrade', 'Upgrade the plan'], ['security-review', 'Review the changes for security problems'],
+  ['ultrareview', 'Review the branch in the cloud'], ['remote-control', 'Control this session from another device'],
 ].map(([name, description]) => ({ name, description }));
 
 // The description line from the frontmatter of a SKILL.md or command file.
