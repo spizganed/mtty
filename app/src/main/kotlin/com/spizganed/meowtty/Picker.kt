@@ -291,8 +291,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, true))
     /** The program of the shell harness. Null: agentd uses its own default. */
     val shell = MutableStateFlow(prefs.getString(SHELL, null))
-    /** The keyboard suggests and corrects words in the terminal. Off by default: the keyboard then sends each key at once. */
-    val suggestions = MutableStateFlow(prefs.getBoolean(SUGGESTIONS, false))
 
     /** A microphone button in the message box: the speech comes back as text. Off by default. */
     val voice = MutableStateFlow(prefs.getBoolean(VOICE, false))
@@ -345,11 +343,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
             .putString(LAST_EFFORT, effort).putString(LAST_SOURCE, source).apply()
     }
 
-    fun setSuggestions(on: Boolean) {
-        suggestions.value = on
-        prefs.edit().putBoolean(SUGGESTIONS, on).apply()
-    }
-
     fun setShell(s: String) {
         shell.value = s
         prefs.edit().putString(SHELL, s).apply()
@@ -372,7 +365,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val MODE = "launch.mode"
         const val BYPASS = "launch.bypass"
         const val SHELL = "launch.shell"
-        const val SUGGESTIONS = "term.suggestions"
         const val VOICE = "voice"
         const val LAST_PROJECT = "last.project"
         const val LAST_HARNESS = "last.harness"
@@ -414,15 +406,21 @@ fun PermissionSettings(launch: LaunchPrefs) {
     }
 }
 
-/** The shell for new shell sessions: one chip for each shell that agentd finds installed. */
+/** The shell of your own windows: fish (default) or bash. Agents always run their commands in bash. */
 @Composable
 fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
     if (shells.isEmpty()) return
     val shell by launch.shell.collectAsState()
     Text("Shell", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(Space.xs))
+    Text(
+        "fish suggests commands as you type and colors them. Agents always run their commands in bash, so scripts and agent tools work the same with either choice. " +
+            "Pick bash if you want bash in your own windows too.",
+        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
+    )
     Spacer(Modifier.height(Space.sm))
     Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        shells.forEach { s -> Chip(s, s == (shell ?: shells.first())) { launch.setShell(s) } }
+        shells.forEach { s -> Chip(s, s == (shell?.takeIf { it in shells } ?: shells.first())) { launch.setShell(s) } }
     }
 }
 

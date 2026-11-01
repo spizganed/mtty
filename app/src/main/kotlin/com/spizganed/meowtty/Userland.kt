@@ -12,13 +12,13 @@ import java.net.URL
 import java.security.MessageDigest
 import org.json.JSONObject
 
-/** The web page port of Syncthing in the Linux system. Not 8384, which Termux uses. Each build has its own: both apps can run. */
+/** The web page port of Syncthing in the Linux system. Not 8384, the default of Syncthing. Each build has its own: both apps can run. */
 const val SYNC_PORT = BuildConfig.SYNC_PORT
 
 /** The SOCKS5 proxy of Tailscale in the Linux system. */
 const val TS_SOCKS = BuildConfig.TS_SOCKS_PORT
 
-/** The Syncthing release the app installs. The same version runs in Termux and on the computers, so the database format fits. */
+/** The Syncthing release the app installs. The same version runs on the computers, so the database format fits. */
 private const val SYNC_VERSION = "2.1.7"
 
 /** A distro the app can install. [size] is the download in MB. */
@@ -424,7 +424,7 @@ class Userland(private val context: Context) {
         // Man pages stay: man is a basic tool (the user, 2026-11-01). A container image can skip them with NoExtract.
         Distro.Arch -> """
             sed -i '/^NoExtract.*usr\/share\/man/d' /etc/pacman.conf
-            pacman -Syu --noconfirm --needed bash tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less
+            pacman -Syu --noconfirm --needed bash fish tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less tree sl
         """.trimIndent()
         // Debian and Ubuntu: skip docs, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
         // Man pages stay. The Ubuntu image skips them in its own excludes file: that one goes.
@@ -437,7 +437,7 @@ class Userland(private val context: Context) {
             if [ -f /usr/bin/man.REAL ] || dpkg-divert --list /usr/bin/man | grep -q .; then rm -f /usr/bin/man; dpkg-divert --quiet --remove --rename /usr/bin/man; fi
             export DEBIAN_FRONTEND=noninteractive
             apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
-            apt-get -y install --no-install-recommends bash tmux nodejs git curl ca-certificates procps gh glab man-db less
+            apt-get -y install --no-install-recommends bash fish tmux nodejs git curl ca-certificates procps gh glab man-db less tree sl
             # Ubuntu's base packages came without their man pages: install the ones of the common commands again.
             [ ${'$'}minimized = 1 ] && apt-get -y install --reinstall --no-install-recommends coreutils bash grep sed findutils tar gzip util-linux diffutils procps
             rm -rf /usr/share/doc/* /usr/share/info/*

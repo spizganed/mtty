@@ -156,25 +156,6 @@ internal fun SectionTitle(text: String) {
     )
 }
 
-/** The keyboard option for the terminal tab. */
-@Composable
-private fun SuggestionSettings(launch: LaunchPrefs) {
-    val on by launch.suggestions.collectAsState()
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setSuggestions(!on) },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = Space.md)) {
-            Text("Suggestions in the terminal", color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                "The keyboard suggests and corrects words in the terminal tab. A corrected word replaces the typed one on the screen.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
-            )
-        }
-        Switch(on, { launch.setSuggestions(it) })
-    }
-}
-
 /** Alerts and chat bubbles. Android must allow bubbles for the app too: the page says so and opens the system page. */
 @Composable
 private fun NotificationSettings(launch: LaunchPrefs) {
@@ -259,7 +240,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Connection("Connection"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"), Desktop("Desktop"),
+    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"), Desktop("Desktop"),
     Linux("Linux systems"), Guide("Setup guide"),
 }
 
@@ -290,28 +271,8 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
     }
 }
 
-/** One place where agentd can run. The place in use has a check; a tap on the other one switches. */
-@Composable
-private fun ConnectionRow(icon: ImageVector, title: String, summary: String, on: Boolean, onClick: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large)
-            .background(MaterialTheme.colorScheme.surface)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = Space.lg),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(Space.lg))
-        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (on) Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
-    }
-}
-
 /**
- * Settings: a list of pages (accounts, terminal and windows, models, Local AI, cloud providers, connection, guides, about).
+ * Settings: a list of pages (accounts, terminal and windows, models, Local AI, cloud providers, guides, about).
  * A tap opens the page; Back goes to the list.
  */
 @Composable
@@ -335,9 +296,6 @@ fun SettingsScreen(
     onServices: () -> Unit,
     onKeys: () -> Unit,
     onGuides: () -> Unit,
-    inApp: Boolean,
-    onForget: () -> Unit,
-    onInApp: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts" -> SettingsPage.Accounts; "agents" -> SettingsPage.Agents; "opencode" -> SettingsPage.OpenCode; else -> null }) }
@@ -372,13 +330,12 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Person, "GitHub and GitLab", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
                     }
                     SettingsGroup("System") {
-                        SettingsRow(Icons.Rounded.Link, "Connection", if (inApp) "agentd runs in the app" else "agentd runs in Termux") { page = SettingsPage.Connection }
-                        if (inApp) SettingsRow(Icons.Rounded.Layers, "Linux systems", "Debian, Ubuntu, Arch: install, switch, copy files") { page = SettingsPage.Linux }
+                        SettingsRow(Icons.Rounded.Layers, "Linux systems", "Debian, Ubuntu, Arch: install, switch, copy files") { page = SettingsPage.Linux }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
                         SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing: folders and computers") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                         SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
-                        if (inApp) SettingsRow(Icons.Rounded.Layers, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
+                        SettingsRow(Icons.Rounded.Layers, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
                     SettingsGroup("Help") {
@@ -398,7 +355,6 @@ fun SettingsScreen(
                     Spacer(Modifier.height(Space.lg))
                     ShellSettings(launch, shells)
                     Spacer(Modifier.height(Space.lg))
-                    SuggestionSettings(launch)
                     Spacer(Modifier.height(Space.lg))
                     VoiceSettings(launch)
                     Spacer(Modifier.height(Space.sm))
@@ -481,23 +437,6 @@ fun SettingsScreen(
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Storage -> StoragePanel(agentd)
                 SettingsPage.Desktop -> DesktopSettings()
-                SettingsPage.Connection -> {
-                    Spacer(Modifier.height(Space.sm))
-                    Text(
-                        "agentd is the background part of MeowTTY: it runs the agents and their terminal. It runs in one place at a time.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-                    )
-                    Spacer(Modifier.height(Space.md))
-                    // The place in use has a check. A tap on the other one switches.
-                    if (inApp || onInApp != null) {
-                        ConnectionRow(Icons.Rounded.Memory, "In the app", "The app starts agentd in its own Linux system.", on = inApp, onClick = onInApp)
-                    }
-                    ConnectionRow(Icons.Rounded.Terminal, "In Termux", "You start agentd in Termux. The app asks for its token.", on = !inApp, onClick = if (inApp) onForget else null)
-                    if (!inApp) {
-                        Spacer(Modifier.height(Space.md))
-                        OutlinedButton(onForget) { Text("Forget the token", color = MaterialTheme.colorScheme.error) }
-                    }
-                }
             }
         }
     }
@@ -579,7 +518,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
             SectionTitle("Credits")
             Text(
-                "The terminal comes from Termux (Apache License 2.0). The Linux system runs with proot. " +
+                "The terminal is our own. The Linux system runs with proot. " +
                     "Claude Code, Codex, OpenCode and pi are the agents of other makers.",
                 color = muted, fontSize = TextSize.small,
             )
@@ -692,7 +631,7 @@ private fun LocalAiSettings(
                     else -> "Not installed"
                 }
                 Text(
-                    "${m.size} · $state" + (if (m.gpu) " · GPU in Termux" else ""),
+                    "${m.size} · $state" + "",
                     color = if (m.state == "failed") MaterialTheme.colorScheme.error else muted, fontSize = TextSize.caption,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )

@@ -71,10 +71,10 @@ private enum class Page { Welcome, KeepAlive, Install }
 
 /**
  * First start: pick a distro, keep the app alive, install. The install runs in the app (the foreground service
- * keeps the process), so the user can leave this screen. [onInstall] starts it; [onTermux] uses agentd in Termux.
+ * keeps the process), so the user can leave this screen. [onInstall] starts it.
  */
 @Composable
-fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit, onTermux: () -> Unit) {
+fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit) {
     val running by userland.running.collectAsState()
     val steps by userland.steps.collectAsState()
     var page by remember { mutableStateOf(if (running || steps.isNotEmpty()) Page.Install else Page.Welcome) }
@@ -94,7 +94,7 @@ fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit, onTermux: () ->
         label = "setup",
     ) { p ->
         when (p) {
-            Page.Welcome -> Welcome(userland, distro, { distro = it }, onTermux) { page = Page.KeepAlive }
+            Page.Welcome -> Welcome(userland, distro, { distro = it }) { page = Page.KeepAlive }
             Page.KeepAlive -> KeepAlive {
                 onInstall(distro)
                 page = Page.Install
@@ -132,7 +132,7 @@ private fun freeMb(context: Context) = context.filesDir.usableSpace shr 20
 private fun needMb(d: Distro) = if (d == Distro.Arch) 3000 else 1000
 
 @Composable
-private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Unit, onTermux: () -> Unit, onNext: () -> Unit) {
+private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Unit, onNext: () -> Unit) {
     val context = LocalContext.current
     val free = remember { freeMb(context) }
     SetupFrame("Continue", enabled = free >= needMb(distro), onAction = onNext) {
@@ -165,8 +165,6 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
             else "Needs about ${need / 1000} GB, but only ${free / 1000} GB is free. Free some space, then open the app again.",
         )
         Body("Programs only for x86 PCs do not run: the phone is ARM.", Modifier.padding(top = Space.xs))
-        Spacer(Modifier.height(Space.lg))
-        TextButton(onTermux) { Text("Connect to agentd in Termux") }
     }
 }
 

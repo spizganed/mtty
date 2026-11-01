@@ -120,7 +120,7 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
-data class LocalAi(val name: String, val size: String, val gpu: Boolean, val state: String, val line: String = "", val custom: Boolean = false)
+data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
 
 /** One child of a scanned folder, with its size in bytes. */
 data class StorageEntry(val name: String, val path: String, val bytes: Long, val dir: Boolean)
@@ -493,7 +493,7 @@ class Agentd(private val url: String) {
             }
             "local" -> {
                 local.value += m.getString("model") to LocalAi(
-                    m.getString("name"), m.getString("size"), m.getBoolean("gpu"), m.getString("state"), m.optString("line"), m.optBoolean("custom"),
+                    m.getString("name"), m.getString("size"), m.getString("state"), m.optString("line"), m.optBoolean("custom"),
                 )
                 if (m.getString("state") == "ready") send("models", "harness" to "local")
             }

@@ -180,27 +180,17 @@ class MainActivity : ComponentActivity() {
         val term = Term(this, agentd)
         val hidden = HiddenModels(prefs)
         val launch = LaunchPrefs(prefs)
-        term.suggestions = launch.suggestions.value
         openFrom(intent)
         setContent {
             MeowTheme {
-                // host: "userland" (the distro in the app) or "termux" (dev: agentd in Termux). An old install with a token is "termux".
-                var host by remember {
-                    mutableStateOf(prefs.getString("host", null) ?: if (prefs.contains("token")) "termux" else null)
-                }
-                var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
                 val installed by app.userland.installed.collectAsState()
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     when {
-                        host == "termux" && token.isEmpty() -> TokenScreen { t ->
-                            prefs.edit().putString("token", t).apply()
-                            token = t
-                        }
-                        host == "termux" || installed != null -> {
+                        installed != null -> {
                             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-                            LaunchedEffect(host, token) {
+                            LaunchedEffect(Unit) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
-                                if (host == "termux") agentd.open(token) else app.userland.startAgentd()?.let { agentd.open(it) }
+                                app.userland.startAgentd()?.let { agentd.open(it) }
                                 if (prefs.getBoolean("ts", false)) {
                                     app.userland.startTailscale()
                                     // SSH follows its own start choice. tailscaled needs a moment before it takes the setting.
@@ -216,33 +206,11 @@ class MainActivity : ComponentActivity() {
                                     ask.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             }
-                            // Forget: in the app's userland this switches to agentd in Termux, which needs the port.
-                            // A Termux user with an installed userland can go back to it.
-                            val toApp = if (host == "termux" && installed != null) {
-                                {
-                                    agentd.close()
-                                    prefs.edit().putString("host", "userland").apply()
-                                    host = "userland"
-                                }
-                            } else null
-                            Main(agentd, term, hidden, launch, host != "termux", toApp, wantServices = wantServices, servicesOpened = { wantServices = false }, onForget = {
-                                agentd.close()
-                                app.userland.stopAgentd()
-                                prefs.edit().remove("token").putString("host", "termux").apply()
-                                token = ""
-                                host = "termux"
-                            })
+                            Main(agentd, term, hidden, launch, wantServices = wantServices, servicesOpened = { wantServices = false })
                         }
                         else -> SetupScreen(
                             app.userland,
-                            onInstall = { d ->
-                                prefs.edit().putString("host", "userland").apply()
-                                app.install(d)
-                            },
-                            onTermux = {
-                                prefs.edit().putString("host", "termux").apply()
-                                host = "termux"
-                            },
+                            onInstall = { d -> app.install(d) },
                         )
                     }
                 }
@@ -298,39 +266,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Dev only: the token comes from agentd in Termux. The bundled core removes this screen. */
-@Composable
-private fun TokenScreen(onDone: (String) -> Unit) {
-    val context = LocalView.current.context
-    var text by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(Space.xl),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        LogoHead(100)
-        Spacer(Modifier.height(Space.xl))
-        Text("Connect to agentd", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(Space.sm))
-        Text(
-            "In Termux, run agentd, then copy its token:\ntermux-clipboard-set < ~/.config/meowtty/token",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontFamily = FontFamily.Monospace,
-            fontSize = TextSize.small,
-        )
-        Spacer(Modifier.height(Space.lg))
-        OutlinedTextField(text, { text = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true)
-        Spacer(Modifier.height(Space.md))
-        Row {
-            TextButton({
-                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                text = clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim() ?: ""
-            }) { Text("Paste") }
-            Spacer(Modifier.weight(1f))
-            Button({ onDone(text) }, enabled = text.length >= 16) { Text("Connect") }
-        }
-    }
-}
-
 /**
  * The mark of the app: the head cut out, with the eyes as holes. It is the same shape in the top bar pill,
  * on the launcher icon and in the notifications. The height sets the size; the width follows the picture.
@@ -347,8 +282,8 @@ internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSur
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Main(
-    agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, inApp: Boolean,
-    onInApp: (() -> Unit)?, onForget: () -> Unit, wantServices: Boolean = false, servicesOpened: () -> Unit = {},
+    agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs,
+    wantServices: Boolean = false, servicesOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by agentd.connected.collectAsState()
@@ -375,7 +310,6 @@ private fun Main(
     /** The new session that waits for the OpenCode Go key: opencodeGO needs it before its first window. */
     val bypassAllowed by launch.bypass.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
-    LaunchedEffect(Unit) { launch.suggestions.collect { term.suggestions = it } }
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
     LaunchedEffect(linkColor) { term.view.linkColor = linkColor }
     var screen by remember { mutableStateOf(Screen.Main) }
@@ -585,9 +519,6 @@ private fun Main(
                 onServices = { screen = Screen.Services },
                 onKeys = { screen = Screen.Keys },
                 onGuides = { screen = Screen.Guides },
-                inApp = inApp,
-                onForget = onForget,
-                onInApp = onInApp,
                 onBack = { screen = Screen.Main },
             )
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = Screen.Settings })

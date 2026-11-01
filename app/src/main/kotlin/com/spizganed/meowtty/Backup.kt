@@ -32,8 +32,8 @@ object Backup {
     private const val CHUNK = 1 shl 20
     private const val LAST = 1 shl 31
     private const val PREFS_FILE = ".config/meowtty/app-prefs.json"
-    // Prefs that belong to one install: the distro and the Termux token.
-    private val OWN_PREFS = setOf("distro", "token", "host")
+    // Prefs that belong to one install: the distro.
+    private val OWN_PREFS = setOf("distro")
 
     /** Paths left out of the tar, relative to the home folder. */
     private val LEFT_OUT = listOf(

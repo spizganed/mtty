@@ -1,4 +1,7 @@
 # MeowTTY shell integration for fish: the same marks (no B) and command log as integration.bash.
+# No "Welcome to fish" line when a window opens.
+set -g fish_greeting
+
 if set -q __MEOWTTY_SI
     exit 0
 end

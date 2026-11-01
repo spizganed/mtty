@@ -59,7 +59,6 @@ class BubbleActivity : ComponentActivity() {
         val launch = LaunchPrefs(prefs)
         val hidden = HiddenModels(prefs)
         val term = Term(this, agentd)
-        term.suggestions = launch.suggestions.value
         setContent {
             MeowTheme {
                 val connected by agentd.connected.collectAsState()

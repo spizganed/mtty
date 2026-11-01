@@ -69,12 +69,16 @@ const localStatsCache = new Map(); // model id -> {promptTps, genTps, rssMb, run
 const sessionReply = new Map();
 const toSession = (session, msg) => { for (const r of sessionReply.get(session) || []) r(msg); };
 
-// Variables of the shell that started agentd. A window must start clean, as a new Termux session does:
+// Variables of the shell that started agentd. A window must start clean, as a new login does:
 // SSH_CONNECTION makes some rc files start a login menu, and CLAUDE* makes Claude Code think it is a child.
 const STRIP_ENV = /^(SSH_\w+|CLAUDE\w*|CLAUDECODE|TMUX\w*)$/;
 for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.env[k];
 
-const SHELLS = ['bash', 'fish', 'zsh', 'dash', 'sh'];
+// The shell of the user's own windows: fish (default) or bash. Agents always run their commands in bash ($SHELL stays bash).
+const SHELLS = ['fish', 'bash'];
+// Root in proot is a sandbox: IS_SANDBOX=1 lets Claude Code run bypass permissions there, also from a shell window.
+const SHELL_ENV = process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '';
+const SHELL_PATH = SHELL_ENV + 'PATH="/usr/games:$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.local/share/meowtty/pi/node_modules/.bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"';
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
 const PI_DIR = join(CONF, 'pi-agent'); // agent dir of the pi harness: its model config
@@ -83,7 +87,7 @@ const HARNESS = {
   claude: 'claude',
   opencodeGO: 'CLAUDE_CONFIG_DIR=$HOME/.claude-go claude', // Claude Code on OpenCode Go models
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
-  shell: `PATH="$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.local/share/meowtty/pi/node_modules/.bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${process.env.SHELL || 'bash'}`,
+  shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
   ...readJson(join(CONF, 'harness.json')),
 };
 
@@ -100,6 +104,7 @@ const ENV_NOTES = `You run inside MeowTTY, an Android app. The user is on their 
 Where you run
 - You run on the phone of the user (Android, ARM64), in a Debian 13 userland under proot, inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
 - You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.
+- The user's own terminal windows run fish. Your commands run in bash ($SHELL is bash). Write bash syntax.
 - Installed: git, gh, curl, node, npm, tmux and apt. Not installed: python3, a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
 - The projects are in ~/projects. Each session starts in one project folder: work there.
 - The phone is the device under test too. If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone and "adb shell" runs on it.
@@ -216,18 +221,40 @@ async function opencodeRead(send, session, cwd) {
 }
 
 // Claude Code gets one more status line command: it saves the status JSON for agentd, then runs the user's own command.
-// The settings go in a file: Termux `grun` splits arguments at spaces, so inline JSON breaks.
+// The settings go in a file: inline JSON breaks when a shell splits the arguments at spaces.
 const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
 
 // `mode` is the permission mode for the new window. `bypass` puts bypass permissions in the Shift+Tab cycle.
+// Programs every system needs: fish (the default shell of the user's windows), man pages, tree and sl.
+// A system made before they joined the setup list has some missing: install them in the background.
+function ensureTools() {
+  const script = `
+    missing=""
+    command -v fish >/dev/null || missing="$missing fish"
+    command -v man >/dev/null || missing="$missing man"
+    command -v tree >/dev/null || missing="$missing tree"
+    [ -x /usr/games/sl ] || command -v sl >/dev/null || missing="$missing sl"
+    [ -z "$missing" ] && exit 0
+    if command -v apt-get >/dev/null; then
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update >/dev/null 2>&1
+      apt-get -y install --no-install-recommends $(echo "$missing" | sed 's/man/man-db/')
+    else
+      pacman -Sy --noconfirm --needed $(echo "$missing" | sed 's/man/man-db man-pages/')
+    fi`;
+  run('sh', ['-c', script]).catch(e => {
+    try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} tools install failed: ${e.message || e}\n`); } catch {}
+  });
+}
+
 // The installed shells, for the shell choice in the app.
 async function shells() {
   const found = await Promise.all(SHELLS.map(s => run('sh', ['-c', `command -v ${s}`]).then(() => s, () => null)));
   return found.filter(Boolean);
 }
 
-// When the agent ends, the window becomes a shell: the user can work in the userland by hand, and the terminal does not show [exited].
-const withShell = (harness, cmd) => (harness === 'shell' ? cmd : `${cmd}; exec "\${SHELL:-bash}"`);
+// When the agent ends, the window becomes the user's shell: the user can work in the userland by hand, and the terminal does not show [exited].
+const withShell = (harness, cmd, shell) => (harness === 'shell' ? cmd : `${cmd}; exec ${userShell(shell, false)}`);
 
 // The shell hooks of MeowTTY (agentd/shell): OSC 133 marks and the command log that `commands` reads.
 const SHELL_DIR = join(dirname(fileURLToPath(import.meta.url)), 'shell');
@@ -241,16 +268,19 @@ function withIntegration(shell) {
   return shell;
 }
 
-// `shell` picks the program of the shell harness; it must be one of SHELLS.
+/** The command of the user's shell: `shell` (fish or bash; fish by default), and bash when fish is not installed. */
+function userShell(shell, withPath = true) {
+  const want = SHELLS.includes(shell) ? shell : SHELLS[0];
+  const path = withPath ? `${SHELL_PATH} ` : SHELL_ENV;
+  if (want === 'bash') return `${path}${withIntegration('bash')}`;
+  return `if command -v fish >/dev/null 2>&1; then ${path}${withIntegration('fish')}; else ${path}${withIntegration('bash')}; fi`;
+}
+
+// `shell` picks fish or bash for the shell harness (default fish).
 function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd } = {}) {
   const cmd = HARNESS[harness];
-  if (harness === 'shell' && shell) {
-    if (!SHELLS.includes(shell)) throw new Error(`unknown shell: ${shell}`);
-    return withIntegration(shell);
-  }
-  // The default shell gets the hooks; a shell command from harness.json stays as the user wrote it.
-  const defaultShell = process.env.SHELL || 'bash';
-  if (harness === 'shell' && cmd.endsWith(` ${defaultShell}`)) return cmd.slice(0, -defaultShell.length) + withIntegration(defaultShell);
+  // A shell command from harness.json stays as the user wrote it.
+  if (harness === 'shell') return cmd === 'shell' ? userShell(shell) : cmd;
   if (harness === 'opencode') return opencodeCommand(model, effort, resume);
   if (harness === 'codex') return codexCommand(model, effort, mode, resume);
   if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
@@ -521,7 +551,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
   if (harness === 'opencodeGO') await goWarm();
-  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir }));
+  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir }), shell);
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
@@ -647,7 +677,7 @@ async function selectWindow(session, harness, opts) {
     if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
     if (harness === 'opencodeGO') await goWarm();
-    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir })));
+    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir }), opts.shell));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
 }
@@ -1421,55 +1451,54 @@ function opencodeCommand(model, effort, resume) {
 
 // The local harness: llama.cpp serves one model on its own port and pi runs against it.
 // pi is light: its prompt is about 1,300 tokens. OpenCode sends 7,900 and Claude Code more, too much for a model of this size.
-// `gpu` models use the Adreno GPU through OpenCL, only when agentd runs in Termux: the Linux userland cannot load the phone's GPU libraries.
-// LFM3 is slower on the GPU than on the fast CPU cores; LFM2.5 is 3.7 times faster at reading the prompt.
+// All models run on the CPU: the Linux userland cannot load the phone's GPU libraries.
 // `sampling` holds the settings from the model card of the vendor (Liquid AI). Qwen3.5 and Gemma 4 have none yet: the server defaults apply.
 const LOCAL_MODELS = {
   lfm3: {
-    name: 'LFM3 1.7B', port: 8081, gpu: false, size: '1 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.1',
+    name: 'LFM3 1.7B', port: 8081, size: '1 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.1',
     file: 'LFM3-1.7B-QAD-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf',
   },
   'lfm2.5': {
-    name: 'LFM2.5 1.2B', port: 8082, gpu: true, size: '0.7 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.05',
+    name: 'LFM2.5 1.2B', port: 8082, size: '0.7 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.05',
     file: 'LFM2.5-1.2B-Instruct-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_0.gguf',
   },
   'lfm2.5-8b': {
-    name: 'LFM2.5 8B A1B', port: 8083, gpu: false, size: '4.8 GB', sampling: '--temp 0.2 --top-k 80 --repeat-penalty 1.05',
+    name: 'LFM2.5 8B A1B', port: 8083, size: '4.8 GB', sampling: '--temp 0.2 --top-k 80 --repeat-penalty 1.05',
     file: 'LFM2.5-8B-A1B-Q4_0.gguf',
     url: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-Q4_0.gguf',
   },
   'granite4.2-3b': {
-    name: 'Granite 4.2 3B', port: 8086, gpu: false, size: '2.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
+    name: 'Granite 4.2 3B', port: 8086, size: '2.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
     file: 'granite-4.2-3b-Q4_0.gguf',
     url: 'https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_0.gguf',
   },
   'granite4.2-8b': {
-    name: 'Granite 4.2 8B (slow)', port: 8087, gpu: false, size: '5.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
+    name: 'Granite 4.2 8B (slow)', port: 8087, size: '5.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
     file: 'granite-4.2-8b-Q4_0.gguf',
     url: 'https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF/resolve/main/granite-4.2-8b-Q4_0.gguf',
   },
   'qwen3.5-4b': {
-    name: 'Qwen3.5 4B', port: 8084, gpu: false, size: '2.6 GB',
+    name: 'Qwen3.5 4B', port: 8084, size: '2.6 GB',
     file: 'Qwen3.5-4B-Q4_0.gguf',
     url: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_0.gguf',
   },
   // Uncensored Qwen3.5 (HauhauCS, refusals removed; the card claims no capability loss, with no numbers). Qwen3.5 mixes linear and full attention layers: its KV cache is small, so a 64K window is cheap. Thinking is off. NOT tested on the phone: speed and memory at 64K.
   'qwen3.5-2b-unc': {
-    name: 'Qwen3.5 2B uncensored', port: 8088, gpu: false, size: '1.3 GB', ctx: 65536,
+    name: 'Qwen3.5 2B uncensored', port: 8088, size: '1.3 GB', ctx: 65536,
     sampling: '--temp 0.7 --top-p 0.8 --top-k 20 --chat-template-kwargs {"enable_thinking":false}',
     file: 'Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
     url: 'https://huggingface.co/HauhauCS/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
   },
   'qwen3.5-4b-unc': {
-    name: 'Qwen3.5 4B uncensored', port: 8089, gpu: false, size: '2.7 GB', ctx: 65536,
+    name: 'Qwen3.5 4B uncensored', port: 8089, size: '2.7 GB', ctx: 65536,
     sampling: '--temp 0.7 --top-p 0.8 --top-k 20 --chat-template-kwargs {"enable_thinking":false}',
     file: 'Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
     url: 'https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
   },
   'gemma4-e2b': {
-    name: 'Gemma 4 E2B', port: 8085, gpu: false, size: '3.3 GB',
+    name: 'Gemma 4 E2B', port: 8085, size: '3.3 GB',
     file: 'gemma-4-E2B_q4_0-it.gguf',
     url: 'https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf',
   },
@@ -1488,39 +1517,31 @@ D="$HOME/.local/share/meowtty/lfm3"
 mkdir -p "$D"
 ONLYPI=0
 case "$1" in
-  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; GPU=0; SIZE=""; CTX=32768; SAMPLING="" ;;
-${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; GPU=${m.gpu ? 1 : 0}; SIZE="${m.size}"; CTX=${m.ctx || 32768}; SAMPLING="${(m.sampling || '').replace(/"/g, '\\"')}" ;;`).join('\n')}
+  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; SIZE=""; CTX=32768; SAMPLING="" ;;
+${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; SIZE="${m.size}"; CTX=${m.ctx || 32768}; SAMPLING="${(m.sampling || '').replace(/"/g, '\\"')}" ;;`).join('\n')}
   *) echo "unknown model: $1"; exit 1 ;;
 esac
 BD="$D/llama.cpp/build/bin"
 BIN="$BD/llama"
 GGUF="$D/$FILE"
-TERMUX=0
-case "$PREFIX" in */com.termux/*) TERMUX=1 ;; esac
 if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   echo "First start: building llama.cpp. This takes several minutes."
-  OPENCL=""
-  if [ $TERMUX = 1 ]; then
-    pkg install -y cmake clang make git opencl-headers ocl-icd
-    OPENCL="-DGGML_OPENCL=ON -DGGML_OPENCL_USE_ADRENO_KERNELS=ON"
-  elif command -v apt-get >/dev/null; then apt-get -y install --no-install-recommends cmake g++ make git
+  if command -v apt-get >/dev/null; then apt-get -y install --no-install-recommends cmake g++ make git
   else pacman -S --noconfirm --needed cmake gcc make git; fi
   [ -d "$D/llama.cpp" ] || git clone --depth 1 https://github.com/ggml-org/llama.cpp "$D/llama.cpp"
-  cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF $OPENCL
+  cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
 if [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent" ] || [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/turndown" ]; then
   echo "Installing pi."
-  if [ $TERMUX = 0 ]; then
-    # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
-    if [ ! -x "$D/node/bin/npm" ]; then
-      echo "Downloading Node.js."
-      NODE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -o 'node-v22[0-9.]*-linux-arm64.tar.gz' | head -1)
-      mkdir -p "$D/node"
-      curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE" | tar -xz -C "$D/node" --strip-components=1
-    fi
-    export PATH="$D/node/bin:$PATH"
+  # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
+  if [ ! -x "$D/node/bin/npm" ]; then
+    echo "Downloading Node.js."
+    NODE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -o 'node-v22[0-9.]*-linux-arm64.tar.gz' | head -1)
+    mkdir -p "$D/node"
+    curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE" | tar -xz -C "$D/node" --strip-components=1
   fi
+  export PATH="$D/node/bin:$PATH"
   mkdir -p "$HOME/.local/share/meowtty/pi"
   npm install --prefix "$HOME/.local/share/meowtty/pi" @mariozechner/pi-coding-agent @mozilla/readability linkedom turndown >"$D/npm.log" 2>&1 || {
     echo "pi install failed: $(grep 'npm ERR!' "$D/npm.log" | grep -v 'ERR! *$' | head -3 | cut -c9- | tr '\\n' ' ')"
@@ -1539,11 +1560,6 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
   for a in ${LOCAL_ENTRIES.map(([id]) => id).join(' ')}; do [ "$a" = "$1" ] || pkill -f -- "--alias $a " 2>/dev/null || true; done
   # The build's own libraries must come first: an older llama.cpp in the system library path crashes the server.
   export LD_LIBRARY_PATH="$BD"
-  GPUARGS=""
-  if [ $TERMUX = 1 ] && [ $GPU = 1 ]; then
-    export LD_LIBRARY_PATH="$BD:/vendor/lib64:/system/lib64"
-    GPUARGS="-ngl 99"
-  fi
   # Pin to the fast cores (clock at least 80% of the top clock) and use all of them: the slow cores halve the speed, and 4 threads read the prompt 30% faster than 3.
   TOP=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq 2>/dev/null | sort -n | tail -1)
   CORES=""; N=0
@@ -1554,7 +1570,7 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
   fi
   PIN=""; THREADS=4
   if [ $N -gt 1 ] && command -v taskset >/dev/null; then PIN="taskset -c \${CORES#,}"; THREADS=$N; fi
-  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c $CTX -t $THREADS -fa on --metrics $SAMPLING $GPUARGS --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
+  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c $CTX -t $THREADS -fa on --metrics $SAMPLING --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
   for i in $(seq 120); do curl -sf http://127.0.0.1:$PORT/health >/dev/null && break; sleep 1; done
 fi
 `;
@@ -1748,7 +1764,7 @@ const readyModels = () => LOCAL_ENTRIES.filter(([id]) => localReady(id));
 const localInstalls = new Map(); // model -> { line } of a running install
 
 // A `local` message: the model, with its name and size for the Settings row.
-const localMsg = (model, state, line) => ({ model, name: LOCAL_MODELS[model].name, size: LOCAL_MODELS[model].size, gpu: LOCAL_MODELS[model].gpu, state, line, custom: !BUILTIN_LOCAL.has(model) });
+const localMsg = (model, state, line) => ({ model, name: LOCAL_MODELS[model].name, size: LOCAL_MODELS[model].size, state, line, custom: !BUILTIN_LOCAL.has(model) });
 
 // Hugging Face: search GGUF models, list the GGUF files of one repo, add one file as a local model.
 const HF = 'https://huggingface.co';
@@ -1779,7 +1795,7 @@ function hfAdd(repo, file, size) {
   if (!LOCAL_MODELS[id]) {
     const used = new Set(Object.values(LOCAL_MODELS).map(m => m.port));
     let port = 8090; while (used.has(port)) port++;
-    const entry = { name: base, port, gpu: false, size: size ? gb(size) : '?', file: basename(file), url: `${HF}/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`, repo };
+    const entry = { name: base, port, size: size ? gb(size) : '?', file: basename(file), url: `${HF}/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`, repo };
     const custom = readCustomLocal();
     custom[id] = entry;
     writeFileSync(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
@@ -2125,7 +2141,7 @@ async function modelList(harness) {
     const list = piInstalled() ? await piModels() : [];
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
   }
-  if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: `${m.name}${m.gpu ? ' (GPU in Termux)' : ''}` })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
+  if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
   if (isClaude(harness)) {
     return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: claudeSignedIn(harness) };
   }
@@ -3014,6 +3030,7 @@ function serve(key, checkLimits) {
     });
     ws.on('close', () => { clients.delete(reply); clearInterval(tick); clearInterval(chatTick); detach(); });
   });
+  ensureTools();
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }
 

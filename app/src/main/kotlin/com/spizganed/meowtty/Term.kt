@@ -24,14 +24,6 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
     val ctrl = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
 
-    /** True: the keyboard shows suggestions and corrects words (the user's choice in Settings). */
-    override var suggestions = false
-        set(on) {
-            field = on
-            // The keyboard reads the input type again.
-            view.context.getSystemService(InputMethodManager::class.java).restartInput(view)
-        }
-
     private var terminal: Terminal? = null
     private var name: String? = null
     private var attached: String? = null
@@ -97,11 +89,13 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
 
     override fun write(text: String) = agentd.keys(text.toByteArray())
 
-    override fun scaleRange() = minSize.toFloat() / textSize..maxSize.toFloat() / textSize
-
-    override fun onScaleEnd(scale: Float) {
-        textSize = (textSize * scale).toInt().coerceIn(minSize, maxSize)
-        view.setTextSize(textSize)
+    override fun onScale(scale: Float): Float {
+        if (scale < 0.9f || scale > 1.1f) {
+            textSize = (textSize * scale).toInt().coerceIn(minSize, maxSize)
+            view.setTextSize(textSize)
+            return 1f
+        }
+        return scale
     }
 
     override fun onTap(column: Int, row: Int) {

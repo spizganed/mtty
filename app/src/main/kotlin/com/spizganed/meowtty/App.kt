@@ -25,11 +25,9 @@ class App : Application() {
     /** A link of its own to agentd. A bubble follows one session; the shared link follows the one in the app. */
     fun newLink() = Agentd(AGENTD_URL)
 
-    /** Opens [link] with the login of the shared link: the Termux token, or the token of the userland. */
+    /** Opens [link] with the token of the userland. */
     suspend fun connectLink(link: Agentd) {
-        val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
-        val host = prefs.getString("host", null) ?: if (prefs.contains("token")) "termux" else null
-        val token = if (host == "termux") prefs.getString("token", "") else userland.startAgentd()
+        val token = userland.startAgentd()
         if (!token.isNullOrEmpty()) link.open(token)
     }
     val scope = MainScope()
@@ -60,10 +58,8 @@ class App : Application() {
                 if (up) return@collectLatest
                 while (true) {
                     kotlinx.coroutines.delay(10_000)
-                    val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
-                    val host = prefs.getString("host", null) ?: if (prefs.contains("token")) "termux" else null
-                    // A closed link (Exit in the notification, a switch of host) stays closed.
-                    if (!agentd.linkWanted || host == "termux" || userland.installed.value == null || userland.running.value) continue
+                    // A closed link (Exit in the notification) stays closed.
+                    if (!agentd.linkWanted || userland.installed.value == null || userland.running.value) continue
                     userland.startAgentd()?.let { agentd.open(it) }
                 }
             }
