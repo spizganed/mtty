@@ -548,9 +548,10 @@ async function setup() {
     await tmux('set', '-as', 'terminal-features', '*:hyperlinks:usstyle:RGB:sync:clipboard:focus:extkeys').catch(() => {});
   }
   // One wheel event scrolls 1 line, not the 5 of tmux: the app sends one event for each row of a finger drag.
+  // The separator is '\\;', not ';': a bare ';' ends the bind command, so the key only did select-pane and never scrolled.
   for (const table of ['copy-mode', 'copy-mode-vi']) {
-    await tmux('bind', '-T', table, 'WheelUpPane', 'select-pane', ';', 'send', '-N1', '-X', 'scroll-up').catch(() => {});
-    await tmux('bind', '-T', table, 'WheelDownPane', 'select-pane', ';', 'send', '-N1', '-X', 'scroll-down').catch(() => {});
+    await tmux('bind', '-T', table, 'WheelUpPane', 'select-pane', '\\;', 'send', '-N1', '-X', 'scroll-up').catch(() => {});
+    await tmux('bind', '-T', table, 'WheelDownPane', 'select-pane', '\\;', 'send', '-N1', '-X', 'scroll-down').catch(() => {});
   }
   // A tmux server from an older agentd can still hold the variables of an SSH login.
   const env = await tmux('show-environment', '-g').catch(() => '');
@@ -1145,13 +1146,32 @@ function claudeOnboard(harness, cwd) {
 
 const MAX_HISTORY = 400; // items sent on a reset
 
-// Models: Claude Code aliases for `claude`, the OpenCode Go models on its Anthropic route for `opencodeGO`.
-// The aliases follow the newest model. The pinned versions stay on one model until the id changes.
-const CLAUDE_MODELS = [
-  { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }, { id: 'fable', name: 'Fable' },
+// Models of Claude Code: the list that Claude Code itself shows in /model. Claude Code keeps it for each account in
+// <config>/cache/model-catalog/<org>-<id>-cc.json: the main models, then older ones ("overflow"). A model the account
+// cannot use (Mythos for most accounts) is not in it. Before Claude Code ran once there is no file: the fallback is the main four.
+const CLAUDE_FALLBACK = [
   { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
   { id: 'claude-haiku-5-5', name: 'Haiku 5.5' }, { id: 'claude-fable-5-1', name: 'Fable 5.1' },
 ];
+function claudeModels(harness) {
+  const dir = join(CONFIG_DIR(harness), 'cache', 'model-catalog');
+  let best = null;
+  try {
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith('-cc.json') || f.startsWith('tok-') || f.startsWith('published')) continue;
+      const d = readJson(join(dir, f));
+      if (d.catalog?.config?.models && (!best || (d.fetchedAt || 0) > (best.fetchedAt || 0))) best = d;
+    }
+  } catch {}
+  if (!best) return CLAUDE_FALLBACK;
+  return best.catalog.config.models.filter(m => m.id && m.name).map(m => ({
+    id: m.id, name: m.name,
+    group: m.section === 'main' ? '' : 'Older models',
+    note: [m.badge?.message, m.description].filter(Boolean).join(' · '),
+    efforts: m.runtime?.effort_levels || [],
+  }));
+}
+// The effort levels of the Claude models: a model of the catalog lists its own.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const GO_URL = 'https://opencode.ai/inference/go/anthropic';
 const GO_CHAT_URL = 'https://opencode.ai/inference/go/openai/v1';
@@ -1304,17 +1324,23 @@ function agentRun(id, what) {
 }
 
 // Update everything in the Linux system: the distro packages, then each installed agent.
-let sysUpdate = null; // { line } while a run is on
+let sysUpdate = null; // { line, step, steps } while a run is on
 let sysError = null;
-const tellSystem = () => { for (const c of clients) c({ t: 'system', running: !!sysUpdate, line: sysUpdate?.line || '', error: sysError }); };
+let sysLog = []; // the last lines of output of the last run: the app shows them as a terminal
+const SYS_LOG_LINES = 80;
+const systemState = () => ({ t: 'system', running: !!sysUpdate, line: sysUpdate?.line || '', error: sysError, step: sysUpdate?.step || 0, steps: sysUpdate?.steps || 0, log: sysLog });
+const tellSystem = () => { for (const c of clients) c(systemState()); };
 
 async function systemUpdate() {
   if (sysUpdate) return;
   sysError = null;
-  sysUpdate = { line: 'Starting' };
+  sysLog = [];
+  sysUpdate = { line: 'Starting', step: 0, steps: 0 };
   tellSystem();
   const have = (await agentList()).filter(a => a.installed).map(a => a.id);
-  const step = (label, cmd) => `echo "${label}"\n${cmd} || FAILED="$FAILED ${label}"`;
+  // Each step prints its label first: the label moves the progress one step.
+  const labels = new Set();
+  const step = (label, cmd) => { labels.add(label); return `echo "${label}"\n${cmd} || FAILED="$FAILED ${label}"`; };
   const parts = [
     'export DEBIAN_FRONTEND=noninteractive PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"',
     'if command -v pacman >/dev/null; then',
@@ -1330,11 +1356,21 @@ async function systemUpdate() {
     have.includes('codex') ? step('Updating Codex', `PATH="${NODE_DIR}/node/bin:$PATH" npm update -g --prefix "${CODEX_DIR}"`) : '',
     '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
   ].filter(Boolean).join('\n');
+  // pacman has one step, apt two: count the steps of the package manager in use.
+  const pacman = await new Promise(r => execFile('sh', ['-c', 'command -v pacman'], e => r(!e)));
+  sysUpdate.steps = labels.size - (pacman ? 2 : 1);
   const p = spawn('sh', ['-c', parts], { env: { ...process.env, NO_COLOR: '1' } });
   let last = '';
+  let timer = null;
   const read = d => {
-    const line = String(d).split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).pop();
-    if (line) { last = line; sysUpdate.line = line.slice(0, 120); tellSystem(); }
+    const lines = String(d).split(/[\r\n]+/).map(x => x.trimEnd()).filter(x => x.trim());
+    if (!lines.length || !sysUpdate) return;
+    for (const l of lines) if (labels.has(l.trim())) sysUpdate.step++;
+    sysLog = sysLog.concat(lines.map(l => l.slice(0, 200))).slice(-SYS_LOG_LINES);
+    last = lines[lines.length - 1].trim();
+    sysUpdate.line = last.slice(0, 120);
+    // Many lines come at once: tell the app at most 4 times a second.
+    if (!timer) timer = setTimeout(() => { timer = null; tellSystem(); }, 250);
   };
   p.stdout.on('data', read);
   p.stderr.on('data', read);
@@ -2196,7 +2232,7 @@ async function modelList(harness) {
   }
   if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
   if (isClaude(harness)) {
-    return { list: CLAUDE_MODELS, efforts: EFFORTS, ready: claudeSignedIn(harness) };
+    return { list: claudeModels(harness), efforts: EFFORTS, ready: claudeSignedIn(harness) };
   }
   return { list: [], efforts: [], ready: true };
 }
@@ -2934,6 +2970,13 @@ function serve(key, checkLimits) {
       },
       // The scroll state of the pane: the app draws a position indicator from it. `pos` counts lines up from the bottom.
       scrollbar: async m => reply(await paneScrollbar(m.session || session)),
+      // A tap on the terminal: leave copy mode, so the keys go to the program again and the view is back at the bottom.
+      'scroll-end': async m => {
+        const s = m.session || session;
+        const mode = (await tmux('display', '-p', '-t', s, '#{pane_in_mode}').catch(() => '0')).trim();
+        if (mode === '1') await tmux('send-keys', '-t', s, '-X', 'cancel').catch(() => {});
+        reply(await paneScrollbar(s));
+      },
       screen: async m => {
         try { reply({ t: 'screen', ...(await paneScreen(m.session || session, m.history)) }); }
         catch (e) { reply({ t: 'screen', session: m.session || session, error: e.message }); }
@@ -2993,7 +3036,7 @@ function serve(key, checkLimits) {
       'local-status': () => LOCAL_ENTRIES.forEach(([id]) => reply({ t: 'local', ...localStatus(id) })),
       'local-stats': async () => { for (const [id] of readyModels()) { const st = await localStats(id); localStatsCache.set(id, st); reply({ t: 'local-stats', ...st }); } },
       agents: async () => reply({ t: 'agents', list: await agentList() }),
-      system: () => reply({ t: 'system', running: !!sysUpdate, line: sysUpdate?.line || '', error: sysError }),
+      system: () => reply(systemState()),
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
       'oc-auth-start': async m => { await ocAuthStart(m.action || 'login', m.target || ''); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'ocauth-state', ...(await ocAuthRead()) }); },
