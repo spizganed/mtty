@@ -90,6 +90,8 @@ internal fun ColumnScope.SessionPane(
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                     .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = Space.xs),
             )
+            if (terminal) TermSlider(agentd, term, Modifier.align(Alignment.CenterEnd))
+            if (terminal) TermSlider(agentd, term, Modifier.align(Alignment.CenterEnd))
             androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ChatView(

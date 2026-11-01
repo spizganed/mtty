@@ -247,6 +247,14 @@ function ensureTools() {
   });
 }
 
+// The scroll state of a pane for the slider of the app: in copy mode or not, lines up from the bottom, lines of history, rows.
+async function paneScrollbar(session) {
+  try {
+    const [mode, pos, hist, rows] = (await tmux('display', '-p', '-t', session, '#{pane_in_mode} #{scroll_position} #{history_size} #{pane_height}')).trim().split(' ').map(Number);
+    return { t: 'scrollbar', session, mode: mode === 1, pos: pos || 0, hist: hist || 0, rows: rows || 0 };
+  } catch { return { t: 'scrollbar', session, mode: false, pos: 0, hist: 0, rows: 0 }; }
+}
+
 // The installed shells, for the shell choice in the app.
 async function shells() {
   const found = await Promise.all(SHELLS.map(s => run('sh', ['-c', `command -v ${s}`]).then(() => s, () => null)));
@@ -2855,6 +2863,8 @@ function serve(key, checkLimits) {
           reply({ t: 'taken-back', session: s, text: last });
         }
       },
+      // The scroll state of the pane: the app draws a position indicator from it. `pos` counts lines up from the bottom.
+      scrollbar: async m => reply(await paneScrollbar(m.session || session)),
       screen: async m => {
         try { reply({ t: 'screen', ...(await paneScreen(m.session || session, m.history)) }); }
         catch (e) { reply({ t: 'screen', session: m.session || session, error: e.message }); }

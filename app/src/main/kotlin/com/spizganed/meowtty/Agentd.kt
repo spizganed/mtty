@@ -120,6 +120,9 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
+/** The scroll state of a tmux pane. [pos] counts lines up from the bottom; [hist] is the lines above the screen. */
+data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int = 0, val rows: Int = 0)
+
 data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
 
 /** One child of a scanned folder, with its size in bytes. */
@@ -278,6 +281,8 @@ class Agentd(private val url: String) {
     /** The live plan limits of each Claude Code account, by harness ("claude", "claude_<id>"). */
     val limits = MutableStateFlow<Map<String, Pair<Limit?, Limit?>>>(emptyMap())
     val commands = MutableStateFlow<List<Command>>(emptyList())
+    /** The scroll state of the shown pane, for the slider at the side of the terminal. */
+    val scrollbar = MutableStateFlow(Scrollbar())
     /** The shells installed in the userland, for the shell setting. */
     val shells = MutableStateFlow<List<String>>(emptyList())
     /** Images by source. An entry exists once the UI asks for the image. */
@@ -541,6 +546,7 @@ class Agentd(private val url: String) {
             "local-stats" -> localStats.value += m.getString("model") to LocalStats(
                 m.getBoolean("running"), m.optDouble("promptTps"), m.optDouble("genTps"), m.optInt("busy") > 0, m.optInt("rssMb"),
             )
+            "scrollbar" -> scrollbar.value = Scrollbar(m.optBoolean("mode"), m.optInt("pos"), m.optInt("hist"), m.optInt("rows"))
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "limits" -> limits.value += m.optString("harness").ifEmpty { "claude" } to (m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit))
             "models" -> {

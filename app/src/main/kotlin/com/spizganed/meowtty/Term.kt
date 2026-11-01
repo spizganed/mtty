@@ -24,6 +24,9 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
     val ctrl = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
 
+    /** Counts wheel events sent to the program: the slider of the terminal reads the scroll position after each. */
+    val wheel = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     private var terminal: Terminal? = null
     private var name: String? = null
     private var attached: String? = null
@@ -44,6 +47,7 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         view.contentDescription = "Terminal"
+        view.onWheel = { wheel.value++ }
         agentd.onBytes = { bytes ->
             terminal?.let {
                 val t0 = if (TermPerf.enabled) System.nanoTime() else 0
