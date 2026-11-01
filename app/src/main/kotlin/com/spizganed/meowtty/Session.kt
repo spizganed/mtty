@@ -109,7 +109,8 @@ internal fun ColumnScope.SessionPane(
     AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
         prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
     }
-    AnimatedVisibility(terminal) { KeysRow(term, launch.keys.keys.collectAsState().value) }
+    // The keys row belongs to a shown terminal: the empty screen has none (a window with no session counts as terminal).
+    AnimatedVisibility(terminal && wanted != null) { KeysRow(term, launch.keys.keys.collectAsState().value) }
     // OpenCode lists the models of the accounts that are connected: its sessions get a way to the accounts page.
     if (!terminal && current?.window == "opencode" && onAccounts != null) {
         androidx.compose.material3.TextButton(onAccounts, Modifier.padding(horizontal = Space.xs)) {
