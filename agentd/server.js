@@ -233,6 +233,7 @@ const TOOLS = [
   ['fish', 'fish', 'fish'], ['man', 'man-db', 'man-db man-pages'], ['tree', 'tree', 'tree'], ['sl', 'sl', 'sl'],
   ['adb', 'adb', 'android-tools'], ['python3', 'python3 python3-pil', 'python python-pillow'],
   ['rg', 'ripgrep', 'ripgrep'], ['jq', 'jq', 'jq'], ['unzip', 'unzip', 'unzip'], ['nano', 'nano', 'nano'],
+  ['zip', 'zip', 'zip'], ['htop', 'htop', 'htop'], ['rsync', 'rsync', 'rsync'], ['ssh', 'openssh-client', 'openssh'], ['file', 'file', 'file'],
 ];
 const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
 function ensureTools() {
