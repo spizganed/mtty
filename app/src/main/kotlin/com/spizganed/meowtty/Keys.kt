@@ -122,7 +122,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     ScreenFrame("Keys row", onBack) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
-            Text("The row shows 8 keys in each line, in this order. Ctrl and Alt hold for the next key you type.", color = muted, fontSize = TextSize.small)
+            Text("8 keys a line. Ctrl and Alt hold for the next key.", color = muted, fontSize = TextSize.small)
             Spacer(Modifier.height(Space.md))
             list.forEachIndexed { i, k ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {

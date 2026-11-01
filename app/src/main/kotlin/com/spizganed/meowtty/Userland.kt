@@ -26,6 +26,14 @@ enum class Distro(val label: String, val line: String, val size: Int) {
     Arch("Arch Linux ARM", "The newest packages, updated all the time.", 201),
     Debian("Debian 13", "Stable and slow to change.", 50),
     Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates.", 35),
+    ;
+
+    companion object {
+        /** The pick for most people: stable, long support, the most guides. It comes first in each list. */
+        val RECOMMENDED = Ubuntu
+        /** The distros in the order of a list: the recommended one first. */
+        val ordered get() = entries.sortedBy { it != RECOMMENDED }
+    }
 }
 
 /** A desktop of the desktop module. It is a folder of files in the Linux system (see assets/desktops/README.txt). */

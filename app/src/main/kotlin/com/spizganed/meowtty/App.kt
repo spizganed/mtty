@@ -71,12 +71,29 @@ class App : Application() {
             agentd.events.collect { e ->
                 if (e is Event.Alert && !foreground) {
                     val s = agentd.sessions.value.firstOrNull { it.name == e.session }
-                    Notify.alert(this@App, e, s?.window, s?.prompt)
+                    Notify.alert(this@App, e, s?.window, s?.prompt, s?.path)
                 }
             }
         }
     }
 }
+
+/** The name of the agent of a harness, for people: "Claude", "Codex", "OpenCode", "Pi", "Shell". */
+fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?: harness) {
+    "claude", "openrouter" -> "Claude"
+    "codex" -> "Codex"
+    "opencode" -> "OpenCode"
+    "pi" -> "Pi"
+    "shell" -> "Shell"
+    else -> "The agent"
+}
+
+/** The folder of a session as a name: "QuickBuds", or "Linux system" for "/". */
+fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmpty()) "Linux system" else it.substringAfterLast('/') }
+
+/** "Claude · QuickBuds": the title of a session outside the app. Null when the harness is not known. */
+fun sessionTitle(harness: String?, path: String?): String? =
+    harness?.let { listOfNotNull(agentName(it), projectName(path)).joinToString(" · ") }
 
 object Notify {
     const val ALERTS = "alerts"
@@ -136,14 +153,14 @@ object Notify {
 
     /** A new session opens in its own bubble, already expanded. Each session has its own bubble. */
     @androidx.annotation.RequiresApi(30)
-    fun openBubble(context: Context, session: String, harness: String?) {
+    fun openBubble(context: Context, session: String, harness: String?, path: String? = null) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val b = Notification.Builder(context, OPENED)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(session)
+            .setContentTitle(sessionTitle(harness, path) ?: session)
             .setContentText("Session started")
             .setContentIntent(open(context, session))
-        bubble(context, b, session, "Session started", harness, expand = true)
+        bubble(context, b, session, "Session started", harness, expand = true, path = path)
         context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), b.build())
     }
 
@@ -163,11 +180,11 @@ object Notify {
             val text = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; else -> "Idle" }
             val b = Notification.Builder(context, OPENED)
                 .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle(s.name)
+                .setContentTitle(sessionTitle(s.window, s.path) ?: s.name)
                 .setContentText(text)
                 .setContentIntent(open(context, s.name))
             runCatching {
-                bubble(context, b, s.name, text, s.window, suppress = true)
+                bubble(context, b, s.name, text, s.window, suppress = true, path = s.path)
                 nm.notify(BACKGROUND, s.name.hashCode(), b.build())
             }.onFailure { android.util.Log.e("Notify", "background bubble failed", it) }
         }
@@ -202,22 +219,29 @@ object Notify {
     }
 
     /** One notification for each session: a new alert replaces the last one. */
-    fun alert(context: Context, a: Event.Alert, harness: String? = null, prompt: Prompt? = null) {
+    fun alert(context: Context, a: Event.Alert, harness: String? = null, prompt: Prompt? = null, path: String? = null) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        // The session is the sender: the question or the result is its message.
+        // The agent is the sender, by its own name ("Claude", never the window name "claude_2"). The folder is the sub text.
         val waiting = a.kind == "waiting"
-        val heading = if (waiting) "${a.session} waits for you" else "${a.session} finished"
-        val body = if (waiting) a.title.ifBlank { a.text } else a.text
+        val agent = agentName(harness)
+        val heading = when {
+            waiting && prompt != null -> "$agent asks you a question"
+            waiting -> "$agent is waiting for you"
+            else -> "$agent finished"
+        }
+        // The window title of a done alert is the task: "Fix the login bug". agentd's own line is the fallback.
+        val body = if (waiting) a.title.ifBlank { a.text } else a.title.ifBlank { "Your turn." }
         val b = Notification.Builder(context, ALERTS)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(heading)
             .setContentText(body)
+            .setSubText(projectName(path))
             .setCategory(if (waiting) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setContentIntent(open(context, a.session))
             .setAutoCancel(true)
         // Buttons: a typed reply, and for a question the first and the last answer (the rest are in the app).
         val reply = Notification.Action.Builder(null, "Reply", receiver(context, a.session, ACTION_REPLY, 0, mutable = true))
-            .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to ${a.session}").build()).build()
+            .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to $agent").build()).build()
         if (waiting && prompt != null && prompt.options.isNotEmpty()) {
             val picks = listOf(0, prompt.options.lastIndex).distinct()
             picks.forEachIndexed { n, i ->
@@ -227,19 +251,20 @@ object Notify {
         b.addAction(reply)
         // A bubble that fails must not lose the alert: the plain notification still goes out.
         if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) {
-            runCatching { bubble(context, b, a.session, body, harness) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }
+            runCatching { bubble(context, b, a.session, body, harness, path = path) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }
         }
         context.getSystemService(NotificationManager::class.java).notify(a.session.hashCode(), b.build())
     }
 
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
     @androidx.annotation.RequiresApi(30)
-    private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand) {
-        // Each session is a person of its own: its name, and the mark of its harness as the face.
+    private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand, path: String? = null) {
+        // Each session is a person of its own: the agent and its folder ("Claude · QuickBuds"), and the mark of its harness as the face.
         val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(brandBitmap(brandOfHarness(harness ?: ""), 288))
-        val person = android.app.Person.Builder().setKey(session).setName(session).setIcon(icon).build()
+        val name = sessionTitle(harness, path) ?: session
+        val person = android.app.Person.Builder().setKey(session).setName(name).setIcon(icon).build()
         val shortcut = android.content.pm.ShortcutInfo.Builder(context, session)
-            .setShortLabel(session).setLongLived(true)
+            .setShortLabel(name).setLongLived(true)
             .setLocusId(android.content.LocusId(session))
             .setIcon(icon)
             .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_SESSION, session))
@@ -250,7 +275,7 @@ object Notify {
             context, session.hashCode(), Intent(context, BubbleActivity::class.java).putExtra(EXTRA_SESSION, session),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        b.setStyle(Notification.MessagingStyle(person).setConversationTitle(session).addMessage(text, System.currentTimeMillis(), person))
+        b.setStyle(Notification.MessagingStyle(person).setConversationTitle(name).addMessage(text, System.currentTimeMillis(), person))
         b.setLargeIcon(icon).setShortcutId(session).setLocusId(android.content.LocusId(session))
         // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.
         b.setBubbleMetadata(

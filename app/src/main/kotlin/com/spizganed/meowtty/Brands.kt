@@ -94,10 +94,11 @@ fun hasBrandIcon(brand: String?) = brand != null && (brand in BRAND_PATHS || bra
  * [onAccent] is true on an orange background: the mark then sits on a small dark disc, so its colour stays visible.
  */
 @Composable
-fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, onAccent: Boolean = false) {
+fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, onAccent: Boolean = false, useTint: Boolean = false) {
     // pi, the shell and the white marks take the text colour, so they show on a light theme too. On the dark disc they stay soft white.
+    // [useTint]: the mark takes [tint], as the icons of the app do (links of the About screen).
     val own = BRAND_COLORS[brand]?.let { Color(it) }?.takeIf { it.luminance() < 0.8f }
-    val color = own ?: if (onAccent) Color(0xFFE8E8E8) else MaterialTheme.colorScheme.onSurface
+    val color = if (useTint) tint else own ?: if (onAccent) Color(0xFFE8E8E8) else MaterialTheme.colorScheme.onSurface
     val mark: @Composable (Dp) -> Unit = { s ->
         when (brand) {
             "pi" -> Text("\u03c0", color = color, fontSize = (s.value + 2).sp, fontWeight = FontWeight.Bold)

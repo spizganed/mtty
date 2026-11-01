@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Terminal
@@ -39,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -57,7 +58,6 @@ class BubbleActivity : ComponentActivity() {
         lifecycleScope.launch { app.connectLink(agentd) }
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
-        val hidden = HiddenModels(prefs)
         val term = Term(this, agentd)
         setContent {
             MeowTheme {
@@ -67,19 +67,16 @@ class BubbleActivity : ComponentActivity() {
                 val usage by agentd.usage.collectAsState()
                 val sessions by agentd.sessions.collectAsState()
                 val current by agentd.current.collectAsState()
-                val hiddenModels by hidden.map.collectAsState()
                 val snackbar = remember { SnackbarHostState() }
                 var terminalWanted by remember { mutableStateOf(false) }
-                var newOpen by remember { mutableStateOf(false) }
                 var usageOpen by remember { mutableStateOf(false) }
                 // A new session starts in its own bubble: wait for its name in the list, then open the bubble.
                 var known by remember { mutableStateOf<Set<String>?>(null) }
-                LaunchedEffect(sessions, newOpen) {
-                    if (newOpen) return@LaunchedEffect
+                LaunchedEffect(sessions) {
                     val names = sessions.map { it.name }.toSet()
                     val before = known
                     if (before != null && Build.VERSION.SDK_INT >= 30) {
-                        sessions.filter { it.name !in before }.forEach { Notify.openBubble(this@BubbleActivity, it.name, it.window) }
+                        sessions.filter { it.name !in before }.forEach { Notify.openBubble(this@BubbleActivity, it.name, it.window, it.path) }
                     }
                     if (sessions.isNotEmpty() || connected) known = names
                 }
@@ -94,26 +91,25 @@ class BubbleActivity : ComponentActivity() {
                             Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                 brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
                                 Text(
-                                    session, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
-                                    fontSize = TextSize.title, maxLines = 1,
+                                    sessionTitle(current?.window, current?.path) ?: session, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
+                                    fontSize = TextSize.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
                             }
-                            // The same ring as the app: the use of the plan and of the context.
-                            usage?.takeIf { it.fiveHour != null || it.context != null }?.let { u -> UsageRing(u) { usageOpen = true } }
-                            if (chatAvailable) IconButton({ terminalWanted = !terminalWanted }) {
-                                Icon(
-                                    if (terminal) Icons.Rounded.ChatBubbleOutline else Icons.Rounded.Terminal,
-                                    if (terminal) "Show chat" else "Show terminal", tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            // The app opens on this session.
+                            // In order: the app (opens it on this session), the chat or terminal switch, the usage ring.
                             IconButton({
                                 startActivity(
                                     Intent(this@BubbleActivity, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session)
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                                 )
-                            }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open the app", tint = MaterialTheme.colorScheme.onSurface) }
-                            IconButton({ newOpen = true }) { Icon(Icons.Rounded.Add, "New session", tint = MaterialTheme.colorScheme.onSurface) }
+                            }, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, MaterialTheme.colorScheme.primary) }
+                            if (chatAvailable) IconButton({ terminalWanted = !terminalWanted }) {
+                                Icon(
+                                    if (terminal) Icons.Rounded.ChatBubbleOutline else Icons.Rounded.Terminal,
+                                    if (terminal) "Show chat" else "Show terminal", tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            // The same ring as the app: the use of the plan and of the context.
+                            usage?.takeIf { it.fiveHour != null || it.context != null }?.let { u -> UsageRing(u) { usageOpen = true } }
                         }
                         SessionPane(
                             agentd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = {},
@@ -121,12 +117,6 @@ class BubbleActivity : ComponentActivity() {
                         )
                     }
                     usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
-                    if (newOpen) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                        NewSessionScreen(agentd, launch, hiddenModels, onStart = { fields ->
-                            agentd.send("new", *fields)
-                            newOpen = false
-                        }, onBack = { newOpen = false })
-                    }
                 }
             }
         }

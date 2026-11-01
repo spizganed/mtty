@@ -38,7 +38,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     Spacer(Modifier.height(Space.sm))
     Text(
-        "Add a second Claude subscription. Pick the account for each session in New session. The app remembers the last pick.",
+        "More Claude subscriptions. Pick one in New session.",
         color = muted, fontSize = TextSize.small,
     )
     accounts.forEach { a ->

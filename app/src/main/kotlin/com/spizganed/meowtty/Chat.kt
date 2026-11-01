@@ -1044,8 +1044,8 @@ private fun CodeBlock(code: String, lang: String) {
 fun UsageRing(usage: Usage, onClick: () -> Unit) {
     val percent = usage.fiveHour?.percent ?: usage.context?.percent ?: 0f
     val sweep by animateFloatAsState(percent / 100f, Motion.settle(), label = "ring")
-    // Below 60 % the arc has the text colour: the grey of levelColor is too close to the track.
-    val color by animateColorAsState(if (percent >= 60f) levelColor(percent) else MaterialTheme.colorScheme.onSurface, tween(Motion.SMALL), label = "ring-color")
+    // The fill shows the level: the arc keeps the accent at every level.
+    val color by animateColorAsState(MaterialTheme.colorScheme.primary, tween(Motion.SMALL), label = "ring-color")
     val track = MaterialTheme.colorScheme.outlineVariant
     val label = when {
         usage.fiveHour != null -> "Usage: 5 hours ${percent.toInt()} percent"

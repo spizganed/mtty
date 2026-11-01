@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -76,13 +78,21 @@ internal fun ColumnScope.SessionPane(
         val said = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (said != null) draft = if (draft.isBlank()) said else "$draft $said"
     }
-    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+    // The height of the shown terminal with the keyboard down. Under the chat the terminal keeps it: one size in both
+    // views, so a switch does not resize tmux, and the input bar of Claude Code stays where it is.
+    var termHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val imeShown = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    Box(
+        Modifier.weight(1f).fillMaxWidth().clipToBounds()
+            .onSizeChanged { if (terminal && !imeShown && it.height > 0) termHeight = it.height },
+    ) {
         if (wanted == null) {
             empty()
         } else {
             // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
             // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
             val screenHeight = LocalConfiguration.current.screenHeightDp
+            val underHeight = with(androidx.compose.ui.platform.LocalDensity.current) { if (termHeight > 0) termHeight.toDp() else (screenHeight * 0.7f).dp }
             // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat covers it.
             AndroidView(
                 { term.view },
@@ -90,11 +100,38 @@ internal fun ColumnScope.SessionPane(
                 // The terminal keeps a dark ground in every theme: its default text is white.
                 modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = Space.xs)
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                    .requiredHeight((screenHeight * 0.7f).dp).padding(horizontal = Space.xs),
+                    .requiredHeight(underHeight).padding(horizontal = Space.xs),
             )
             if (terminal) TermSlider(agentd, term, Modifier.align(Alignment.CenterEnd))
-            if (terminal) TermSlider(agentd, term, Modifier.align(Alignment.CenterEnd))
-            androidx.compose.animation.AnimatedVisibility(!terminal, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
+            // The switch to the terminal: the chat sinks back while the terminal rolls down from the top, as an old
+            // screen that warms up, with a glowing line at its lower edge. The switch back: the chat comes forward.
+            val roll = remember { androidx.compose.animation.core.Animatable(if (terminal) 1f else 0f) }
+            val reduced = Motion.reduced()
+            LaunchedEffect(terminal) {
+                if (!terminal) roll.snapTo(0f)
+                else if (reduced) roll.snapTo(1f)
+                else { roll.snapTo(0f); roll.animateTo(1f, tween(Motion.VIEW, easing = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0.8f, 0.2f, 1f))) }
+            }
+            if (terminal && roll.value < 1f) {
+                val glow = MaterialTheme.colorScheme.primary
+                val ground = MaterialTheme.colorScheme.background
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val edge = size.height * roll.value
+                    // Covers the part of the terminal that is not rolled down yet.
+                    drawRect(ground, androidx.compose.ui.geometry.Offset(0f, edge), androidx.compose.ui.geometry.Size(size.width, size.height - edge))
+                    val line = 3.dp.toPx()
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(listOf(glow.copy(alpha = 0f), glow.copy(alpha = 0.9f * (1f - roll.value))), edge - 24.dp.toPx(), edge),
+                        androidx.compose.ui.geometry.Offset(0f, edge - 24.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 24.dp.toPx()),
+                    )
+                    drawRect(glow.copy(alpha = 1f - roll.value), androidx.compose.ui.geometry.Offset(0f, edge - line / 2), androidx.compose.ui.geometry.Size(size.width, line))
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                !terminal,
+                enter = fadeIn(tween(Motion.VIEW)) + androidx.compose.animation.scaleIn(tween(Motion.VIEW, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)), 0.92f),
+                exit = fadeOut(tween(Motion.VIEW / 2)) + androidx.compose.animation.scaleOut(tween(Motion.VIEW / 2), 0.92f),
+            ) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ChatView(
                         agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value,

@@ -148,7 +148,11 @@ data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
 data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?)
 
 /** The state of the "update everything" run. */
-data class SystemUpdate(val running: Boolean = false, val line: String = "", val error: String? = null)
+/** The update of the Linux system and the agents: [step] of [steps] done, and the last lines of its output. */
+data class SystemUpdate(
+    val running: Boolean = false, val line: String = "", val error: String? = null,
+    val step: Int = 0, val steps: Int = 0, val log: List<String> = emptyList(),
+)
 
 /** A git host account (GitHub or GitLab). [user] is the signed-in name, or null. [state]: idle, waiting (for the code at [url]), working, installing. */
 data class Account(
@@ -409,7 +413,10 @@ class Agentd(private val url: String) {
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0)
                 }
             }
-            "system" -> system.value = SystemUpdate(m.getBoolean("running"), m.optString("line"), m.text("error"))
+            "system" -> system.value = SystemUpdate(
+                m.getBoolean("running"), m.optString("line"), m.text("error"), m.optInt("step"), m.optInt("steps"),
+                m.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+            )
             "agents" -> {
                 val list = m.getJSONArray("list")
                 agents.value = (0 until list.length()).map {

@@ -78,18 +78,29 @@ enum class ChatStyle(val label: String) { Bubbles("Bubbles"), Terminal("Terminal
 enum class ChatText(val label: String, val scale: Float) { Normal("Normal", 1f), Compact("Compact", 0.87f) }
 
 /** The look the user picks. System follows the phone: OLED in dark mode, Light in light mode. */
-enum class ThemeMode(val label: String) { System("System"), Oled("OLED"), Dark("Dark"), Light("Light") }
+enum class ThemeMode(val label: String) { Oled("OLED"), Dark("Dark"), Light("Light"), System("System") }
+
+/** The defaults of the app. A list of choices shows the default first, with "(default)". */
+object Defaults {
+    val theme = ThemeMode.Oled
+    val chatText = ChatText.Compact
+    val chatStyle = ChatStyle.Bubbles
+    const val SHELL = "fish"
+}
+
+/** The label of a choice in a list: the default gets "(default)". */
+fun choiceLabel(label: String, isDefault: Boolean) = if (isDefault) "$label (default)" else label
 
 /** The cat orange (art/trace.py PALETTE): the default accent. */
 const val DEFAULT_ACCENT = 0xFFC88814.toInt()
 
 /** The theme choice of the user, kept in the app preferences. Both activities read the same state. */
 object AppTheme {
-    var mode by mutableStateOf(ThemeMode.System)
+    var mode by mutableStateOf(Defaults.theme)
         private set
     var accent by mutableStateOf(DEFAULT_ACCENT)
         private set
-    var chatText by mutableStateOf(ChatText.Normal)
+    var chatText by mutableStateOf(Defaults.chatText)
         private set
     var chatStyle by mutableStateOf(ChatStyle.Bubbles)
         private set
@@ -99,9 +110,9 @@ object AppTheme {
         if (prefs != null) return
         val p = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
         prefs = p
-        mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: ThemeMode.System
+        mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: Defaults.theme
         accent = p.getInt(ACCENT, DEFAULT_ACCENT)
-        chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: ChatText.Normal
+        chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
         chatStyle = ChatStyle.entries.firstOrNull { it.name == p.getString(CHAT_STYLE, null) } ?: ChatStyle.Bubbles
     }
 

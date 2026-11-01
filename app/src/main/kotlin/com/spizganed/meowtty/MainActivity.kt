@@ -31,6 +31,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -83,6 +85,11 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -159,6 +166,8 @@ internal object Motion {
     const val SCREEN = 250
     const val FADE_IN = 220 // a new character of a streaming reply
     const val PULSE = 1200 // one beat of the working dot
+    const val VIEW = 420 // the switch between the chat and the terminal
+    const val PAGE = 380 // a screen in or out (a push)
     /** True when the system animations are off. The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {
@@ -168,7 +177,20 @@ internal object Motion {
     /** A new bubble: a spring with a small overshoot. */
     fun <T> pop() = spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
     fun <T> settle() = spring<T>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
+
+    /**
+     * A screen in or out: a push. [forward]: the new screen slides in from the right edge, opaque, over the old one,
+     * which moves a quarter to the left and dims. Back does the reverse. One smooth curve for both, so nothing jumps.
+     */
+    fun page(forward: Boolean): androidx.compose.animation.ContentTransform {
+        val ease = androidx.compose.animation.core.FastOutSlowInEasing
+        val enter = slideInHorizontally(tween(PAGE, easing = ease)) { w -> if (forward) w else -w / 4 }
+        val exit = slideOutHorizontally(tween(PAGE, easing = ease)) { w -> if (forward) -w / 4 else w } +
+            fadeOut(tween(PAGE, easing = ease), targetAlpha = if (forward) 0.4f else 1f)
+        return (enter togetherWith exit).apply { targetContentZIndex = if (forward) 1f else -1f }
+    }
 }
+
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
@@ -276,7 +298,8 @@ class MainActivity : ComponentActivity() {
 internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSurface) {
     Image(
         painterResource(R.drawable.logo_head_cut), null,
-        Modifier.height(height.dp),
+        // The picture is 684 x 580: the width follows the height.
+        Modifier.height(height.dp).aspectRatio(684f / 580f),
         colorFilter = ColorFilter.tint(tint),
     )
 }
@@ -315,15 +338,14 @@ private fun Main(
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
     LaunchedEffect(linkColor) { term.view.linkColor = linkColor }
     var screen by remember { mutableStateOf(Screen.Main) }
+    // The place in the Settings list: it stays while About or another screen covers Settings.
+    val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by agentd.agents.collectAsState()
     val recentChats by agentd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
     val accounts by agentd.accounts.collectAsState()
-    val accountsHint by launch.accountsHint.collectAsState()
     LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents"); agentd.send("history") } }
-    // A connected account ends the card for good.
-    LaunchedEffect(accounts) { if (accounts.any { it.user != null }) launch.accountsHintDone() }
     BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else Screen.Main }
     // The services notification opens this screen.
     LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
@@ -389,25 +411,24 @@ private fun Main(
                 agentd.attach(it)
                 scope.launch { drawer.close() }
             }, onNew = {
+                // A screen slides in over the drawer: the drawer goes at once, so two animations do not run together.
                 screen = Screen.NewSession
-                scope.launch { drawer.close() }
-            }, onKill = { agentd.send("kill", "session" to it) }, onHistory = {
-                screen = Screen.History
-                scope.launch { drawer.close() }
-            }, onFiles = {
-                filesTarget = null
-                screen = Screen.Files
-                scope.launch { drawer.close() }
-            }, onSettings = {
-                agentd.send("shells")
-                agentd.harness.value.forEach { h ->
-                    agentd.send("models", "harness" to h)
+                scope.launch { drawer.snapTo(DrawerValue.Closed) }
+            }, onKill = { agentd.send("kill", "session" to it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
+                if (sc.screen == Screen.Settings) {
+                    agentd.send("shells")
+                    agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
                 }
-                settingsStart = null
+                filesTarget = null
+                settingsStart = sc.page
+                screen = sc.screen
+                scope.launch { drawer.snapTo(DrawerValue.Closed) }
+            }, onEditShortcuts = {
+                settingsStart = "Shortcuts"
                 screen = Screen.Settings
-                scope.launch { drawer.close() }
+                scope.launch { drawer.snapTo(DrawerValue.Closed) }
             }, bubbles = launch.bubbles.collectAsState().value, onBubble = { s ->
-                if (Build.VERSION.SDK_INT >= 30) Notify.openBubble(appContext, s.name, s.window)
+                if (Build.VERSION.SDK_INT >= 30) Notify.openBubble(appContext, s.name, s.window, s.path)
                 scope.launch { drawer.close() }
             })
         },
@@ -416,7 +437,8 @@ private fun Main(
         val usage = usage.takeIf { current != null && wanted != null }
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
             TopBar(
-                title = current?.path?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: "MeowTTY",
+                title = current?.path?.let { p -> if (p.trimEnd('/').isEmpty()) "Linux system" else p.trimEnd('/').substringAfterLast('/') } ?: "MeowTTY",
+                path = current?.path,
                 harness = current?.window,
                 busy = current?.busy == true,
                 connected = connected,
@@ -434,12 +456,8 @@ private fun Main(
                 empty = {
                     EmptyState(
                         connected,
-                        showAccounts = connected && accountsHint && accounts.isNotEmpty() && accounts.none { it.user != null },
                         showAgents = connected && agentList.isNotEmpty() && agentList.none { it.installed },
                         onAgents = { settingsStart = "agents"; screen = Screen.Settings },
-                        onAccounts = { settingsStart = "accounts"; screen = Screen.Settings },
-                        onLater = { launch.accountsHintLater() },
-                        onNever = { launch.accountsHintDone() },
                         recent = recentChats.take(3),
                         onResume = { e -> agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id) },
                         onHistory = { screen = Screen.History },
@@ -487,15 +505,7 @@ private fun Main(
     val shells by agentd.shells.collectAsState()
     AnimatedContent(
         screen,
-        transitionSpec = {
-            if (targetState != Screen.Main) {
-                slideInHorizontally(tween(Motion.SCREEN, easing = LinearOutSlowInEasing)) { it } togetherWith
-                    fadeOut(tween(Motion.SMALL))
-            } else {
-                fadeIn(tween(Motion.SMALL)) togetherWith
-                    slideOutHorizontally(tween(Motion.SMALL, easing = FastOutLinearInEasing)) { it }
-            }
-        },
+        transitionSpec = { Motion.page(forward = targetState.depth > initialState.depth) },
         label = "screen",
     ) { s ->
         when (s) {
@@ -521,6 +531,7 @@ private fun Main(
                 onKeys = { screen = Screen.Keys },
                 onGuides = { screen = Screen.Guides },
                 onBack = { screen = Screen.Main },
+                listScroll = settingsScroll,
             )
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = Screen.Settings })
             Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
@@ -560,6 +571,7 @@ private val HOME = Regex("^/data/data/[^/]+/files/home")
 @Composable
 private fun TopBar(
     title: String,
+    path: String?,
     harness: String?,
     busy: Boolean,
     connected: Boolean,
@@ -570,54 +582,56 @@ private fun TopBar(
     onView: () -> Unit,
     onUsage: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = MaterialTheme.colorScheme.onSurface) }
-        val brand = harness?.let(::brandOfHarness)
-        val accent = MaterialTheme.colorScheme.primary
+        IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = cs.onSurface) }
         Spacer(Modifier.width(Space.xs))
-        if (harness == null) {
-            // The mark of the app shows only when no session is open: an open session needs the room for its own pill.
-            Column(verticalArrangement = Arrangement.Center) {
-                Row(
-                    Modifier.clip(Corners.pill).background(accent).padding(start = 10.dp, end = Space.md, top = Space.xs, bottom = Space.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
-                    Spacer(Modifier.width(7.dp))
-                    // The name of the mark, not the name of the build: the Dev app shows "MeowTTY Dev" in the drawer only.
-                    Text("MeowTTY", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = TextSize.body)
+        // No pill: with no session the bar is empty; with a session it names the agent, the folder and its path.
+        AnimatedContent(
+            harness?.let { title to it },
+            Modifier.weight(1f),
+            transitionSpec = { (fadeIn(tween(Motion.SCREEN)) + slideInVertically(tween(Motion.SCREEN)) { it / 3 }) togetherWith fadeOut(tween(Motion.SMALL)) },
+            label = "session-title",
+        ) { open ->
+            if (open == null) {
+                if (!connected) Text("Not connected", color = cs.error, maxLines = 1, fontSize = TextSize.small)
+                else Spacer(Modifier.fillMaxWidth())
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                val brand = brandOfHarness(open.second)
+                // An agent with no brand mark gets the terminal symbol.
+                if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 22.dp)
+                else Icon(Icons.Rounded.Terminal, null, Modifier.size(22.dp), tint = cs.primary)
+                Spacer(Modifier.width(Space.md))
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(open.first, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.title)
+                    Text(
+                        if (!connected) "Not connected" else shortPath(path),
+                        color = if (connected) cs.onSurfaceVariant else cs.error, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = TextSize.caption, fontFamily = FontFamily.Monospace,
+                    )
                 }
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = Space.md, top = Space.xxs))
-            }
-            Spacer(Modifier.weight(1f))
-        } else {
-            // The open session: a pill as wide as its text, with the icon of the agent, the project name and the state dot.
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Row(
-                    Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surface).border(1.dp, accent.copy(alpha = 0.6f), Corners.pill).padding(start = Space.md, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // An agent with no brand mark gets the terminal symbol.
-                    if (hasBrandIcon(brand)) BrandIcon(brand!!, MaterialTheme.colorScheme.onSurface, 16.dp)
-                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.width(Space.sm))
-                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.body, modifier = Modifier.weight(1f, fill = false))
-                    Spacer(Modifier.width(10.dp))
-                    StateDot(busy, connected)
-                }
-                if (!connected) Text("Not connected", color = MaterialTheme.colorScheme.error, maxLines = 1, fontSize = TextSize.caption, modifier = Modifier.padding(start = Space.md, top = Space.xxs))
+                Spacer(Modifier.width(Space.sm))
+                StateDot(busy, connected)
             }
         }
         if (canChat) {
             IconButton(onView) {
-                AnimatedContent(terminal, transitionSpec = { fadeIn(tween(Motion.SMALL)) togetherWith fadeOut(tween(Motion.PRESS)) }, label = "view") { t ->
-                    if (t) Icon(Icons.AutoMirrored.Rounded.Chat, "Show chat", tint = MaterialTheme.colorScheme.onSurface)
-                    else Icon(Icons.Rounded.Terminal, "Show terminal", tint = MaterialTheme.colorScheme.onSurface)
+                AnimatedContent(terminal, transitionSpec = { (fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f)) togetherWith (fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f)) }, label = "view") { t ->
+                    if (t) Icon(Icons.AutoMirrored.Rounded.Chat, "Show chat", tint = cs.primary)
+                    else Icon(Icons.Rounded.Terminal, "Show terminal", tint = cs.primary)
                 }
             }
         }
         if (usage?.fiveHour != null || usage?.context != null) UsageRing(usage, onUsage)
     }
+}
+
+/** A path for the top bar: the home folder of the Linux system is "~". */
+internal fun shortPath(path: String?): String = when {
+    path.isNullOrBlank() -> ""
+    path == "/root" -> "~"
+    path.startsWith("/root/") -> "~" + path.removePrefix("/root")
+    else -> path
 }
 
 /**
@@ -671,18 +685,26 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
 internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) }) { k ->
+        when (k.latch) {
+            "ctrl" -> term.ctrl.value = !ctrl
+            "alt" -> term.alt.value = !alt
+            else -> term.type(keyBytes(k.send))
+        }
+    }
+}
+
+/** The keys in a tray on the surface colour, rounded at the top: it reads as one panel under the terminal. */
+@Composable
+internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, onKey: (KeyDef) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 6.dp, vertical = Space.sm),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         keys.chunked(KEYS_PER_ROW).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                row.forEach { k ->
-                    Key(k.label, latched = (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt)) {
-                        when (k.latch) {
-                            "ctrl" -> term.ctrl.value = !ctrl
-                            "alt" -> term.alt.value = !alt
-                            else -> term.type(keyBytes(k.send))
-                        }
-                    }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { k -> Key(k.label, latched(k)) { onKey(k) } }
                 // A short last line keeps the width of its keys.
                 repeat(KEYS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -690,34 +712,43 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     }
 }
 
-/** One key: a rounded cap that darkens while pressed. A latched key (Ctrl, Alt) takes the accent colour. */
+/** The arrows and Enter as icons: the text arrows of the font are thin and small. */
+private val KEY_ICONS = mapOf(
+    "↑" to Icons.Rounded.KeyboardArrowUp, "↓" to Icons.Rounded.KeyboardArrowDown,
+    "←" to Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "→" to Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+    "⏎" to Icons.AutoMirrored.Rounded.KeyboardReturn,
+)
+
+/** One key: a cap that sinks under the finger and flashes the accent. A latched key (Ctrl, Alt) is filled with the accent. */
 @Composable
 private fun RowScope.Key(label: String, latched: Boolean = false, onClick: () -> Unit) {
     val view = LocalView.current
+    val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) 0.94f else 1f, tween(Motion.PRESS), label = "press")
-    val cap = MaterialTheme.colorScheme.surfaceVariant
+    val s by animateFloatAsState(if (pressed) 0.9f else 1f, if (pressed) tween(Motion.PRESS) else Motion.pop(), label = "press")
+    val fill by androidx.compose.animation.animateColorAsState(
+        when { latched -> cs.primary; pressed -> cs.primary.copy(alpha = 0.35f); else -> cs.surfaceVariant },
+        tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
+    )
+    val ink = if (latched) cs.onPrimary else cs.onSurface
     Box(
-        Modifier.weight(1f).height(42.dp).scale(s).clip(RoundedCornerShape(10.dp))
-            .background(
-                when {
-                    latched -> MaterialTheme.colorScheme.primary
-                    pressed -> cap.copy(alpha = 1f)
-                    else -> cap.copy(alpha = 0.55f)
-                },
-            )
+        Modifier.weight(1f).height(40.dp).scale(s).clip(Corners.medium).background(fill)
             .clickable(source, null) {
                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()
-            },
+            }
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        val icon = KEY_ICONS[label]
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = if (latched) ink else cs.primary)
+        else Text(
             label,
-            color = if (latched) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            fontSize = TextSize.body,
-            fontFamily = FontFamily.Monospace,
+            color = ink,
+            fontSize = if (label.length > 2) TextSize.small else TextSize.body,
+            fontWeight = if (label.length > 1) FontWeight.SemiBold else FontWeight.Normal,
+            fontFamily = if (label.length > 2) FontFamily.Default else FontFamily.Monospace,
             maxLines = 1,
         )
     }
@@ -749,7 +780,8 @@ internal fun Composer(
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@rememberLauncherForActivityResult
         onUpload(name, bytes)
     }
-    Column(Modifier.fillMaxWidth().padding(Space.sm).alpha(if (enabled) 1f else 0.4f)) {
+    // Little space on top: the model row sits right above the box.
+    Column(Modifier.fillMaxWidth().padding(start = Space.sm, end = Space.sm, bottom = Space.sm, top = Space.xxs).alpha(if (enabled) 1f else 0.4f)) {
         AnimatedVisibility(draft.startsWith("/") && ' ' !in draft) {
             SlashHints(draft, commands, onDraft)
         }
@@ -928,7 +960,7 @@ private fun PreviewNote(text: String) {
 
 @Composable
 private fun EmptyState(
-    connected: Boolean, showAgents: Boolean, onAgents: () -> Unit, showAccounts: Boolean, onAccounts: () -> Unit, onLater: () -> Unit, onNever: () -> Unit,
+    connected: Boolean, showAgents: Boolean, onAgents: () -> Unit,
     recent: List<HistoryEntry>, onResume: (HistoryEntry) -> Unit, onHistory: () -> Unit, onNew: () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -936,9 +968,12 @@ private fun EmptyState(
             Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = Space.lg),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+        // The top bar has no mark when no session is open: the empty screen carries it.
+        LogoHead(56, MaterialTheme.colorScheme.primary)
+        Text("MeowTTY", Modifier.padding(top = Space.md, bottom = Space.xl), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
         if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            OutlinedButton(onHistory) { Text("Open a session") }
+            OutlinedButton(onHistory) { Text("History") }
             Button(onNew) { Text("New session") }
         }
         // Earlier chats: one tap continues one.
@@ -948,7 +983,7 @@ private fun EmptyState(
                 recent.forEach { e -> HistoryRow(e) { onResume(e) } }
             }
         }
-        // First-run cards. A new app has no agent: one tap opens the list. Then the accounts card follows.
+        // First run: a new app has no agent. One tap opens the list.
         AnimatedVisibility(showAgents, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
             Column(
                 Modifier.padding(top = Space.xxl, start = Space.xl, end = Space.xl).fillMaxWidth().clip(Corners.large)
@@ -964,27 +999,6 @@ private fun EmptyState(
                 Button(onAgents) { Text("Choose agents") }
             }
         }
-        // The tools for open source work are ready, and one tap connects the accounts.
-        AnimatedVisibility(showAccounts, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
-            Column(
-                Modifier.padding(top = Space.xxl, start = Space.xl, end = Space.xl).fillMaxWidth().clip(Corners.large)
-                    .background(MaterialTheme.colorScheme.surface).padding(Space.lg),
-            ) {
-                Text("Connect GitHub and GitLab", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    "Then agents can clone, push and open pull requests for you. The gh and glab tools are ready in the Linux system. " +
-                        "You can also connect later in Settings, GitHub and GitLab.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-                )
-                Spacer(Modifier.height(Space.sm))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onAccounts) { Text("Connect") }
-                    TextButton(onLater) { Text("Not now") }
-                    TextButton(onNever) { Text("Don't ask again") }
-                }
-            }
-        }
         }
     }
 }
@@ -997,9 +1011,9 @@ private fun SessionDrawer(
     onPick: (String) -> Unit,
     onNew: () -> Unit,
     onKill: (String) -> Unit,
-    onHistory: () -> Unit,
-    onFiles: () -> Unit,
-    onSettings: () -> Unit,
+    shortcuts: ShortcutPrefs,
+    onShortcut: (Shortcut) -> Unit,
+    onEditShortcuts: () -> Unit,
     bubbles: Boolean,
     onBubble: (Session) -> Unit,
 ) {
@@ -1036,6 +1050,15 @@ private fun SessionDrawer(
                 color = if (waiting > 0 || working > 0) cs.primary else cs.onSurfaceVariant, fontSize = TextSize.small,
                 modifier = Modifier.padding(start = 14.dp, top = 6.dp),
             )
+        }
+        // The main action, right under the mark: the grid of shortcuts has the foot of the drawer.
+        Button(
+            onNew, Modifier.fillMaxWidth().padding(horizontal = Space.lg).padding(bottom = Space.sm).heightIn(min = 52.dp),
+            shape = Corners.large, colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+        ) {
+            Icon(Icons.Rounded.Add, null)
+            Spacer(Modifier.width(Space.sm))
+            Text("New session", fontWeight = FontWeight.Bold)
         }
         if (sessions.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -1121,29 +1144,9 @@ private fun SessionDrawer(
             }
         }
         }
-        // The main action stays in reach at the bottom, above the small tools.
-        Button(
-            onNew, Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm).heightIn(min = 52.dp),
-            shape = Corners.large, colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-        ) {
-            Icon(Icons.Rounded.Add, null)
-            Spacer(Modifier.width(Space.sm))
-            Text("New session", fontWeight = FontWeight.Bold)
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.md).padding(bottom = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            for ((icon, label, act) in listOf(
-                Triple(Icons.Rounded.History, "History", onHistory), Triple(Icons.Rounded.Folder, "Files", onFiles),
-                Triple(Icons.Rounded.Settings, "Settings", onSettings),
-            )) {
-                Column(
-                    Modifier.weight(1f).heightIn(min = 56.dp).clip(Corners.large).background(cs.surface)
-                        .clickable(onClick = act).padding(vertical = Space.sm),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(icon, null, tint = cs.onSurface)
-                    Text(label, color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-                }
-            }
+        // The shortcuts: a grid of up to 4 x 2 at the foot. A long press opens their page in Settings.
+        Box(Modifier.padding(horizontal = Space.md).padding(top = Space.sm, bottom = Space.md)) {
+            ShortcutGrid(shortcuts, editing = false, onOpen = onShortcut, onEdit = onEditShortcuts)
         }
     }
 }

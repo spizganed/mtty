@@ -348,9 +348,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     Column {
         Spacer(Modifier.height(Space.sm))
         Text(
-            "A Linux desktop runs in the Linux system. Drag to move the pointer, tap to click, tap twice to double click, " +
-                "hold and drag to move a window, drag with two fingers to scroll, tap with two fingers to right click. " +
-                "A tap on a text field opens the Android keyboard. The desktop opens in landscape.",
+            "A Linux desktop on this phone. It opens in landscape.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         Spacer(Modifier.height(Space.md))
@@ -405,7 +403,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             TextButton({ defs = userland.desktopDefs(); kind = userland.desktopDef(); installed = kind?.let { userland.desktopInstalled(it) } ?: false }) { Text("Reload the list") }
         }
         Text(
-            "To add a desktop, make a folder in ~/.config/meowtty/desktops with an install.sh and a start.sh (README.txt there). No rebuild of the app is needed.",
+            "More desktops: ~/.config/meowtty/desktops (see README.txt).",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
     }

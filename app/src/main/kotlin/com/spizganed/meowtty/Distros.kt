@@ -65,13 +65,12 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
 
     Text(
-        "Each Linux system has its own files, programs and agent logins. One is in use: the sessions, services, Syncthing and " +
-            "Tailscale run in it. Install another one to try it; the one in use keeps working until you switch.",
+        "Each system has its own files, programs and logins. The sessions run in the one in use.",
         Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.md))
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Distro.entries.forEach { d ->
+        Distro.ordered.forEach { d ->
             val installed = d in installedSet
             val now = d == inUse
             Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {

@@ -48,7 +48,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
     var tokenFor by remember { mutableStateOf<Account?>(null) }
     Spacer(Modifier.height(Space.sm))
     Text(
-        "Connect your accounts so agents can clone, push and open pull requests. The gh and glab tools in this Linux system use them.",
+        "Agents can then clone, push and open pull requests.",
         color = muted, fontSize = TextSize.small,
     )
     val missing = accounts.any { !it.installed }

@@ -78,7 +78,7 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
     val running by userland.running.collectAsState()
     val steps by userland.steps.collectAsState()
     var page by remember { mutableStateOf(if (running || steps.isNotEmpty()) Page.Install else Page.Welcome) }
-    var distro by remember { mutableStateOf(Distro.Arch) }
+    var distro by remember { mutableStateOf(Distro.RECOMMENDED) }
     var modules by remember { mutableStateOf(emptySet<String>()) }
     BackHandler(page == Page.KeepAlive) { page = Page.Welcome }
     BackHandler(page == Page.Install && !running) { page = Page.KeepAlive }
@@ -138,13 +138,13 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
     val context = LocalContext.current
     val free = remember { freeMb(context) }
     SetupFrame("Continue", enabled = free >= needMb(distro, modules), onAction = onNext) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoHead(100) }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoHead(100, MaterialTheme.colorScheme.primary) }
         Spacer(Modifier.height(Space.lg))
         Title("Welcome to MeowTTY")
         Body("MeowTTY runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")
         Spacer(Modifier.height(Space.lg))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Distro.entries.forEach { d ->
+            Distro.ordered.forEach { d ->
                 val on = d == distro
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large)
@@ -153,7 +153,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(d.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text("${d.line} ${d.size} MB download.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
                     }
                     if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)

@@ -56,7 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 fun ModeButton(mode: String, onClick: () -> Unit) {
     val view = LocalView.current
     Row(
-        Modifier.padding(start = Space.xs).heightIn(min = 48.dp).clip(Corners.pill).clickable {
+        Modifier.padding(start = Space.xs).heightIn(min = 40.dp).clip(Corners.pill).clickable {
             view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
             onClick()
         }.padding(horizontal = 10.dp),
@@ -70,7 +70,7 @@ fun ModeButton(mode: String, onClick: () -> Unit) {
 @Composable
 fun ModelPill(usage: Usage, onClick: () -> Unit) {
     Row(
-        Modifier.padding(start = Space.md).heightIn(min = 48.dp).clip(Corners.pill).clickable(onClick = onClick)
+        Modifier.padding(start = Space.md).heightIn(min = 40.dp).clip(Corners.pill).clickable(onClick = onClick)
             .padding(horizontal = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -149,7 +149,7 @@ fun ModelSheet(
                 }
                 if (!bypassAllowed) {
                     Text(
-                        "Bypass is off. Turn on \"Allow bypass permissions\" in Settings and start a new session to use it.",
+                        "Bypass is off for this session. Pick Bypass in New session to use it in the next one.",
                         color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.sm),
                     )
                 }
@@ -163,6 +163,8 @@ fun ModelSheet(
 }
 
 /** What each permission mode does, in one line. */
+internal val PERMISSION_HELP get() = MODE_HELP
+
 private val MODE_HELP = mapOf(
     "manual" to "Asks before each edit and each command.",
     "acceptEdits" to "Edits files with no question. Asks before commands.",
@@ -205,7 +207,7 @@ fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
             Text("OpenCode Go key", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(Space.sm))
             Text(
-                "The OpenCode Go models need the API key of an OpenCode workspace with a Go subscription ($10 a month). Find it on opencode.ai, in the workspace.",
+                "Paste the API key of your OpenCode Go workspace (opencode.ai).",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(Space.lg))
@@ -285,6 +287,9 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keys row of the terminal tab. */
     val keys = KeysPrefs(prefs)
 
+    /** The shortcuts at the foot of the session drawer. */
+    val shortcuts = ShortcutPrefs(prefs)
+
     /** Bypass is the default of a new window: the agent runs every command with no question. Null: Claude Code's own mode. */
     val mode = MutableStateFlow(prefs.getString(MODE, "bypassPermissions"))
     /** Bypass stays in the Shift+Tab cycle, so a window can go back to it after another mode. */
@@ -306,18 +311,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     fun setBubbles(on: Boolean) {
         bubbles.value = on
         prefs.edit().putBoolean(Notify.BUBBLES, on).apply()
-    }
-
-    /** True until the person answers the "Connect GitHub and GitLab" card. */
-    val accountsHint = MutableStateFlow(!prefs.getBoolean(ACCOUNTS_HINT_DONE, false))
-
-    /** "Not now": the card goes until the next start of the app. */
-    fun accountsHintLater() { accountsHint.value = false }
-
-    /** "Don't ask again", or an account is connected: the card never comes back. */
-    fun accountsHintDone() {
-        accountsHint.value = false
-        prefs.edit().putBoolean(ACCOUNTS_HINT_DONE, true).apply()
     }
 
     /** The choices of the last session started: the New session screen opens with them. Null: no choice yet. */
@@ -373,36 +366,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val LAST_ACCOUNT = "last.account"
         const val LAST_EFFORT = "last.effort"
         const val LAST_SESSION = "last.session"
-        const val ACCOUNTS_HINT_DONE = "accounts.hint.done"
-    }
-}
-
-/** The settings section for new windows: the permission mode, and the bypass switch with its risk. */
-@Composable
-fun PermissionSettings(launch: LaunchPrefs) {
-    val mode by launch.mode.collectAsState()
-    val bypass by launch.bypass.collectAsState()
-    Text("Permission mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(Space.sm))
-    Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Chip("Claude's own", mode == null) { launch.setMode(null) }
-        PERMISSION_MODES.forEach { (id, name) -> Chip(name, mode == id) { launch.setMode(id) } }
-    }
-    Spacer(Modifier.height(Space.md))
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setBypass(!bypass) }
-            .padding(vertical = Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = Space.md)) {
-            Text("Allow bypass permissions", color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                "Puts Bypass in the Shift+Tab cycle and in the mode chips. In Bypass, the agent runs every command with no question.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = TextSize.caption,
-            )
-        }
-        Switch(bypass, { launch.setBypass(it) })
     }
 }
 
@@ -414,13 +377,15 @@ fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
     Text("Shell", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(Space.xs))
     Text(
-        "fish suggests commands as you type and colors them. Agents always run their commands in bash, so scripts and agent tools work the same with either choice. " +
-            "Pick bash if you want bash in your own windows too.",
+        "For your own terminal windows. Agents always use bash.",
         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
     )
     Spacer(Modifier.height(Space.sm))
     Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        shells.forEach { s -> Chip(s, s == (shell?.takeIf { it in shells } ?: shells.first())) { launch.setShell(s) } }
+        // fish is the default: it comes first, and it is the pick until the user picks another shell.
+        val ordered = shells.sortedBy { it != Defaults.SHELL }
+        val picked = shell?.takeIf { it in shells } ?: ordered.first()
+        ordered.forEach { s -> Chip(choiceLabel(s, s == Defaults.SHELL), s == picked) { launch.setShell(s) } }
     }
 }
 

@@ -108,6 +108,8 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
             runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
+        // A tap leaves the scroll-back (tmux copy mode): in it, the keys would go to tmux, not to the program.
+        agentd.send("scroll-end")
         view.requestFocus()
         view.context.getSystemService(InputMethodManager::class.java).showSoftInput(view, 0)
     }

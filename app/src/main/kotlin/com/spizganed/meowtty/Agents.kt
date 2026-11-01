@@ -28,6 +28,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 
 /** The agents page of Settings: each agent is installed or removed here. A new app has none installed. */
@@ -38,7 +42,9 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
     LaunchedEffect(Unit) { agentd.send("system") }
     var removing by remember { mutableStateOf<Agent?>(null) }
     Spacer(Modifier.height(Space.sm))
-    Text("Choose the agents you want. Each one downloads on its own. You can remove one at any time. Pi is the best fit for models on this phone.", color = muted, fontSize = TextSize.small)
+    SystemUpdateCard(agentd, system)
+    Spacer(Modifier.height(Space.sm))
+    Text("Install the agents you want. Remove one at any time.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
     agents.forEach { a ->
         Column(Modifier.fillMaxWidth().padding(top = Space.md).clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -65,19 +71,6 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
             a.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
     }
-    // Update everything: the distro packages and each installed agent.
-    Column(Modifier.fillMaxWidth().padding(top = Space.lg)) {
-        if (system.running) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                WorkingSpinner()
-                Spacer(Modifier.width(10.dp))
-                Text(system.line, color = muted, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        } else {
-            OutlinedButton({ agentd.send("system-update") }, Modifier.fillMaxWidth()) { Text("Update the Linux system and the agents") }
-            system.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        }
-    }
     removing?.let { a ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -86,5 +79,48 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
             confirmButton = { TextButton({ agentd.send("agent-remove", "id" to a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * One button updates the packages of the Linux system and each installed agent. While it runs: a progress bar by
+ * steps, the step in work, and the output as a small terminal. The output of the last run stays below the button.
+ */
+@Composable
+private fun SystemUpdateCard(agentd: Agentd, system: SystemUpdate) {
+    val cs = MaterialTheme.colorScheme
+    var showLog by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Updates", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
+                Text("The Linux system and every agent", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+            }
+            if (system.running) WorkingSpinner()
+            else Button({ showLog = true; agentd.send("system-update") }) { Text("Update all") }
+        }
+        androidx.compose.animation.AnimatedVisibility(system.running) {
+            Column(Modifier.padding(top = Space.md)) {
+                val target = if (system.steps > 0) (system.step.toFloat() / system.steps).coerceIn(0f, 1f) else 0f
+                val shown by androidx.compose.animation.core.animateFloatAsState(target, Motion.settle(), label = "update")
+                androidx.compose.material3.LinearProgressIndicator({ shown }, Modifier.fillMaxWidth().height(6.dp).clip(Corners.pill), color = cs.primary, trackColor = cs.surfaceVariant)
+                Text(
+                    if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting",
+                    Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.caption,
+                )
+            }
+        }
+        system.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        // The output: open while it runs, and after a run until the page closes.
+        androidx.compose.animation.AnimatedVisibility(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) {
+            val scroll = rememberScrollState()
+            LaunchedEffect(system.log.size) { scroll.animateScrollTo(scroll.maxValue) }
+            Text(
+                system.log.joinToString("\n"),
+                Modifier.padding(top = Space.md).fillMaxWidth().height(180.dp).clip(Corners.medium)
+                    .background(LocalAppColors.current.terminal).verticalScroll(scroll).padding(Space.md),
+                color = Color(0xFFD8D6D2), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 16.sp,
+            )
+        }
     }
 }

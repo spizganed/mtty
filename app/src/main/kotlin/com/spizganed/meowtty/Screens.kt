@@ -91,6 +91,13 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
@@ -115,7 +122,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
-enum class Screen { Main, Settings, NewSession, About, Files, History, Keys, Guides, Services }
+/** The screens over the main one. [depth]: how far from the main screen, so a change knows if it goes in or back. */
+enum class Screen(val depth: Int) { Main(0), Settings(1), NewSession(1), Files(1), History(1), About(2), Keys(2), Guides(2), Services(2) }
 
 @Composable
 private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
@@ -181,8 +189,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Spacer(Modifier.height(Space.sm))
         Text(
-            "An alert comes when an agent waits for you or finishes, and only while the app is not in front. " +
-                "With bubbles on, each session is its own bubble with the mark of its agent. You can also open any session as a bubble from the session list.",
+            "An alert comes when an agent waits for you or finishes.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         BubbleSettings(launch) { if (it && !allowed) openSystem(true) }
@@ -211,7 +218,7 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Chat bubbles", color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "An alert shows as a floating bubble. A tap opens the chat over any app, and you can answer in it.",
+                "Chat with a session over any app.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
@@ -230,7 +237,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Voice input", color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "A microphone button in the message box. Speak, and the text comes into the box. The speech service of the phone does the work.",
+                "A microphone button in the message box.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
@@ -240,8 +247,8 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
-    Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"), Desktop("Desktop"),
-    Tools("Developer tools"), Linux("Linux systems"), Guide("Setup guide"),
+    Appearance("Appearance"), Agents("Agents"), Accounts("GitHub and GitLab"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal"), Notifications("Notifications and bubbles"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Backup("Backup and restore"), Sync("Syncthing"), Tailscale("Tailscale"), Storage("Storage"), Desktop("Desktop"),
+    Tools("Developer tools"), Linux("Linux systems"), Guide("Setup guide"), Shortcuts("Shortcuts"), AllAccounts("Accounts and providers"),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -256,12 +263,16 @@ private fun SettingsGroup(title: String, content: @Composable androidx.compose.f
 
 /** One row of a Settings group: an icon, the name of the page, and one line about what is in it. */
 @Composable
-private fun SettingsRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+private fun SettingsRow(icon: ImageVector?, title: String, summary: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        // No icon: the row is about the app itself, so it carries the mark of the app.
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+            else LogoHead(18, MaterialTheme.colorScheme.primary)
+        }
         Spacer(Modifier.width(Space.lg))
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -297,76 +308,99 @@ fun SettingsScreen(
     onKeys: () -> Unit,
     onGuides: () -> Unit,
     onBack: () -> Unit,
+    listScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
 ) {
-    var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts" -> SettingsPage.Accounts; "agents" -> SettingsPage.Agents; "opencode" -> SettingsPage.OpenCode; else -> null }) }
+    var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == startPage } }) }
     BackHandler(page != null) { page = null }
     val accounts by agentd.accounts.collectAsState()
     val claudeAccounts by agentd.claudeAccounts.collectAsState()
     val agents by agentd.agents.collectAsState()
     LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents"); agentd.send("claude-accounts") }
-    // The list keeps its place while a sub-page shows. Each sub-page starts at its top.
-    val listScroll = rememberScrollState()
-    val pageScroll = remember(page) { androidx.compose.foundation.ScrollState(0) }
-    ScreenFrame(page?.title ?: "Settings", { if (page != null) page = null else onBack() }) {
-        Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (page == null) listScroll else pageScroll).padding(bottom = Space.xxl)) {
-            when (page) {
+    // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
+    // Each page starts at its top. A page slides in from the right; Back slides it out.
+    androidx.compose.animation.AnimatedContent(
+        page,
+        transitionSpec = { Motion.page(forward = targetState != null) },
+        label = "settings-page",
+    ) { shown ->
+    ScreenFrame(shown?.title ?: "Settings", { if (shown != null) page = null else onBack() }) {
+        Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else rememberScrollState()).padding(bottom = Space.xxl)) {
+            when (shown) {
                 null -> {
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
                     val have = agents.filter { it.installed }.map { it.name }
                     SettingsGroup("Look and feel") {
-                        SettingsRow(Icons.Rounded.Palette, "Appearance", "${AppTheme.mode.label} theme, accent colour, ${AppTheme.chatText.label.lowercase()} chat text") { page = SettingsPage.Appearance }
-                        SettingsRow(Icons.Rounded.Terminal, "Terminal and windows", "Permission mode, shell, keyboard, keys row") { page = SettingsPage.Windows }
-                        SettingsRow(Icons.Rounded.Notifications, "Notifications", "Alerts and chat bubbles") { page = SettingsPage.Notifications }
+                        SettingsRow(Icons.Rounded.Palette, "Appearance", "${AppTheme.mode.label} theme, accent colour, ${AppTheme.chatStyle.label.lowercase()}") { page = SettingsPage.Appearance }
+                        SettingsRow(Icons.Rounded.Terminal, "Terminal", "Shell, voice input, keys row") { page = SettingsPage.Windows }
+                        SettingsRow(Icons.Rounded.Notifications, "Notifications and bubbles", "Alerts and floating chat bubbles") { page = SettingsPage.Notifications }
+                        SettingsRow(Icons.Rounded.Apps, "Shortcuts", "The buttons of the session list") { page = SettingsPage.Shortcuts }
                     }
                     SettingsGroup("Agents and models") {
-                        SettingsRow(Icons.Rounded.Download, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
+                        SettingsRow(Icons.Rounded.SmartToy, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
+                        SettingsRow(Icons.Rounded.Key, "Accounts and providers", "Claude, OpenCode, OpenRouter, pi" + if (accounts.any { it.installed }) ", GitHub" else "") { page = SettingsPage.AllAccounts }
                         SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
                         SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
-                        SettingsRow(Icons.Rounded.Cloud, "Cloud providers", "Keys for cloud models") { page = SettingsPage.Providers }
-                    }
-                    SettingsGroup("Accounts") {
-                        SettingsRow(Icons.Rounded.Person, "Claude Code", if (claudeAccounts.size > 1) claudeAccounts.joinToString(" · ") { it.name } else "Use more than one Claude subscription") { page = SettingsPage.Claude }
-                        SettingsRow(Icons.Rounded.Key, "OpenCode", "Sign in or paste a key for OpenCode") { page = SettingsPage.OpenCode }
-                        SettingsRow(Icons.Rounded.Person, "GitHub and GitLab", if (who.isEmpty()) "Connect GitHub and GitLab" else who.joinToString(" · ")) { page = SettingsPage.Accounts }
                     }
                     SettingsGroup("System") {
                         SettingsRow(Icons.Rounded.Layers, "Linux systems", "Debian, Ubuntu, Arch: install, switch, copy files") { page = SettingsPage.Linux }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
-                        SettingsRow(Icons.Rounded.Sync, "Sync", "Syncthing: folders and computers") { page = SettingsPage.Sync }
-                        SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                         SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
-                        SettingsRow(Icons.Rounded.Layers, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
-                        SettingsRow(Icons.Rounded.Layers, "Developer tools", "Optional installs, such as Android app builds") { page = SettingsPage.Tools }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
+                    }
+                    SettingsGroup("Features") {
+                        SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
+                        SettingsRow(Icons.Rounded.Sync, "Syncthing", "Sync folders with your computers") { page = SettingsPage.Sync }
+                        SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
+                        SettingsRow(Icons.Rounded.Build, "Developer tools", "Optional installs, such as Android app builds") { page = SettingsPage.Tools }
                     }
                     SettingsGroup("Help") {
                         SettingsRow(Icons.Rounded.Checklist, "Setup guide", "Notifications, battery and process limits") { page = SettingsPage.Guide }
                         SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
-                        SettingsRow(Icons.Rounded.Info, "About", "Version, build, links and credits", onAbout)
+                        SettingsRow(null, "About MeowTTY", "Version, links and credits", onAbout)
                     }
                 }
                 SettingsPage.Appearance -> AppearancePanel()
+                SettingsPage.AllAccounts -> {
+                    // Every login in one place. A section shows only when its tool is installed.
+                    val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()
+                    if ("claude" in installedAgents || agents.isEmpty()) { SectionTitle("Claude Code"); ClaudeAccountsPanel(agentd, claudeAccounts) }
+                    if ("opencode" in installedAgents) { SectionTitle("OpenCode"); OpenCodeAccounts(agentd) }
+                    SectionTitle("OpenRouter")
+                    OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
+                    if ("pi" in installedAgents) { SectionTitle("Pi providers"); PiProvidersSettings(pi, onPiInstall, onPiKey) }
+                    val git = accounts.filter { it.installed }
+                    if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(agentd, git) }
+                }
                 SettingsPage.Agents -> AgentsPanel(agentd, agents)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(agentd)
                 SettingsPage.Windows -> {
                     Spacer(Modifier.height(Space.sm))
-                    PermissionSettings(launch)
-                    Spacer(Modifier.height(Space.lg))
-                    ShellSettings(launch, shells)
-                    Spacer(Modifier.height(Space.lg))
-                    Spacer(Modifier.height(Space.lg))
-                    VoiceSettings(launch)
-                    Spacer(Modifier.height(Space.sm))
-                    OutlinedButton(onKeys) { Text("Keys row") }
+                    SettingsCard { ShellSettings(launch, shells) }
+                    Spacer(Modifier.height(Space.md))
+                    SettingsCard { VoiceSettings(launch) }
+                    Spacer(Modifier.height(Space.md))
+                    // The keys row as the terminal shows it. A tap on the card edits it.
+                    SettingsCard(Modifier.clickable(onClick = onKeys)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Keys row", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text("The keys under the terminal", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, "Edit the keys row", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(Space.md))
+                        KeysTray(launch.keys.keys.collectAsState().value) { onKeys() }
+                    }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Guide -> SetupGuidePanel { page = SettingsPage.Linux }
                 SettingsPage.Models -> {
                     var open by remember { mutableStateOf(emptySet<String>()) }
-                    models.filterValues { it.list.isNotEmpty() }.forEach { (harness, m) ->
+                    // Each Claude account has the same models: only the main account shows its list.
+                    models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") }.forEach { (harness, m) ->
                         // A long catalog (OpenCode lists 78 models) starts collapsed: the sections below it stay in reach.
                         val long = m.list.size > 8
                         val shown = !long || harness in open
@@ -439,8 +473,10 @@ fun SettingsScreen(
                 SettingsPage.Storage -> StoragePanel(agentd)
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Tools -> ToolsSettings()
+                SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
             }
         }
+    }
     }
 }
 
@@ -466,8 +502,8 @@ private fun AboutRow(brand: String?, title: String, summary: String, onClick: ()
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
-            if (brand == null) Icon(Icons.Rounded.MenuBook, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-            else BrandIcon(brand, MaterialTheme.colorScheme.onSurface, 22.dp)
+            if (brand == null) Icon(Icons.Rounded.MenuBook, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            else BrandIcon(brand, MaterialTheme.colorScheme.primary, 22.dp, useTint = true)
         }
         Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
@@ -492,39 +528,68 @@ private class BuildInfo(context: Context) {
     }.getOrDefault("")
 }
 
-/** The app name, the facts of the build, the links and the credit. */
+/** The mark, the name, the version, one line about the app, the links as tiles, the licence and the credits. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val links = LocalUriHandler.current
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val cs = MaterialTheme.colorScheme
+    val muted = cs.onSurfaceVariant
     val build = remember { BuildInfo(context) }
     ScreenFrame("About", onBack) {
-        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
+        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(Space.lg))
-            Text("MeowTTY", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+            // The mark of the app on a disc. It pops in once when the screen opens.
+            val reduced = Motion.reduced()
+            val pop = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0.6f) }
+            LaunchedEffect(Unit) { pop.animateTo(1f, Motion.pop()) }
+            Box(
+                Modifier.size(120.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(androidx.compose.foundation.shape.CircleShape).background(cs.surface),
+                contentAlignment = Alignment.Center,
+            ) { LogoHead(58, cs.primary) }
+            Text("MeowTTY", Modifier.padding(top = Space.md), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
             Text("Version ${build.version} (${build.code})", color = muted)
-            Spacer(Modifier.height(Space.sm))
-            Text("A terminal and chat app for coding agents on your phone. Free and open source.", color = MaterialTheme.colorScheme.onSurface)
-            Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.xs), color = muted, fontSize = TextSize.small)
-
-            SectionTitle("Links")
-            AboutRow("github", "GitHub", "The code, the issues and the releases") { links.openUri("https://github.com/spizganed/MeowTTY") }
-            AboutRow(null, "Changelog", "What changed in each version") { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
-            AboutRow(null, "Licence", "GNU AGPL v3.0 or later: the full text") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
-
-            SectionTitle("Support")
-            Text("MeowTTY is free. If you like it, you can support the work.", color = muted, fontSize = TextSize.small)
-            Spacer(Modifier.height(Space.sm))
-            AboutRow("kofi", "Support on Ko-fi", "A one-time tip, or a cup each month") { links.openUri("https://ko-fi.com/spizganed") }
-
-            SectionTitle("Credits")
             Text(
-                "The terminal is our own. The Linux system runs with proot. " +
-                    "Claude Code, Codex, OpenCode and pi are the agents of other makers.",
-                color = muted, fontSize = TextSize.small,
+                "AI agents and a full Linux system on your phone. Free and open source.",
+                Modifier.padding(top = Space.md, start = Space.lg, end = Space.lg), color = cs.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+            Spacer(Modifier.height(Space.xl))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                AboutTile("github", null, "Source", Modifier.weight(1f)) { links.openUri("https://github.com/spizganed/MeowTTY") }
+                AboutTile("kofi", null, "Ko-fi", Modifier.weight(1f)) { links.openUri("https://ko-fi.com/spizganed") }
+            }
+            Spacer(Modifier.height(Space.sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                AboutTile(null, Icons.Rounded.MenuBook, "Changelog", Modifier.weight(1f)) { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
+                AboutTile(null, Icons.Rounded.Language, "meowtty.dev", Modifier.weight(1f)) { links.openUri("https://meowtty.dev") }
+            }
+            Column(Modifier.fillMaxWidth()) {
+                SectionTitle("Licence")
+                AboutRow(null, "GNU AGPL v3.0 or later", "The full text. A commercial licence is also available.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
+                SectionTitle("Credits")
+                Text(
+                    "The terminal is our own. The Linux system runs with proot. " +
+                        "Claude Code, Codex, OpenCode and pi are the agents of other makers.",
+                    color = muted, fontSize = TextSize.small,
+                )
+                Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.caption)
+            }
         }
+    }
+}
+
+/** A link of the About screen as a tile: a mark in the accent and a name. */
+@Composable
+private fun AboutTile(brand: String?, icon: ImageVector?, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.heightIn(min = 52.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(horizontal = Space.md),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        if (brand != null) BrandIcon(brand, MaterialTheme.colorScheme.primary, 20.dp, useTint = true)
+        else if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(Space.sm))
+        Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -537,7 +602,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var keyFor by remember { mutableStateOf<PiProvider?>(null) }
     Text(
-        "Use pi with a cloud provider. A key is an API key from the provider. Pi lists the models of each provider that has a key.",
+        "Add an API key to use the models of a provider in pi.",
         color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.sm))
@@ -582,6 +647,9 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
 }
 
 /** The optional Local AI models. Nothing is in the app: a button downloads the model and builds llama.cpp, once. */
+/** The Local AI models that run well on a mid-range phone: good answers at a usable speed. */
+private val RECOMMENDED_LOCAL = setOf("qwen3.5-4b", "lfm3")
+
 @Composable
 private fun LocalAiSettings(
     agentd: Agentd,
@@ -594,7 +662,7 @@ private fun LocalAiSettings(
     // Live stats: ask agentd every 2 s while Settings is open.
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
     Text(
-        "A small model runs on this phone with pi. The first install builds llama.cpp: several minutes.",
+        "Models that run on this phone, with pi.",
         color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.sm),
     )
     HuggingFaceSearch(agentd)
@@ -609,7 +677,12 @@ private fun LocalAiSettings(
         )
     }
     SectionTitle("Models")
-    local.forEach { (id, m) ->
+    // What fits a phone: the reference is a mid-range phone (Nothing Phone 3a, 12 GB of memory).
+    Text(
+        "Up to 4B runs well on a mid-range phone. Low-end phones can be too slow for any model. Flagship phones run larger ones.",
+        Modifier.padding(horizontal = Space.xs, vertical = Space.xs), color = muted, fontSize = TextSize.small,
+    )
+    local.entries.sortedBy { it.key !in RECOMMENDED_LOCAL }.forEach { (id, m) ->
         Row(
             Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large)
                 .background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.lg),
@@ -623,7 +696,16 @@ private fun LocalAiSettings(
             }
             Spacer(Modifier.width(Space.md))
             Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
-                Text(m.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(m.name, Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    if (id in RECOMMENDED_LOCAL) {
+                        Spacer(Modifier.width(Space.sm))
+                        Text(
+                            "Recommended", Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)).padding(horizontal = Space.sm, vertical = Space.xxs),
+                            color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        )
+                    }
+                }
                 val state = when (m.state) {
                     "ready" -> stats[id]?.takeIf { it.running }?.let {
                         "Running" + (if (it.genTps > 0) " · read ${"%.0f".format(it.promptTps)} · write ${"%.1f".format(it.genTps)} tokens/s" else "")
@@ -777,16 +859,21 @@ fun NewSessionScreen(
         agentd.send("projects")
         harnesses.forEach { agentd.send("models", "harness" to it) }
     }
-    // The last project stays picked while it exists. Else the newest project is the first choice.
+    // The last folder stays picked while it exists. A project that is gone from ~/projects gives way to the newest one.
+    // "/" (the Linux system) and a folder outside ~/projects stay as they are.
+    var otherPath by remember { mutableStateOf(launch.lastProject?.takeIf { p -> p != "/" && projects.none { it.path == p } }.orEmpty()) }
     LaunchedEffect(projects) {
-        if (projects.isNotEmpty() && (project == null || projects.none { it.path == project })) project = projects.first().path
+        val p = project
+        val gone = p != null && p != "/" && projects.none { it.path == p } && projects.any { it.path.substringBeforeLast('/') == p.substringBeforeLast('/') }
+        if (projects.isNotEmpty() && (p == null || gone)) project = projects.first().path
     }
+    val mode by launch.mode.collectAsState()
 
     ScreenFrame("New session", onBack) {
         Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Project", Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm),
+                    "Folder", Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm),
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
                 )
                 IconButton({ creating = !creating }) { Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary) }
@@ -809,7 +896,7 @@ fun NewSessionScreen(
                 }
             }
             if (projects.isEmpty()) {
-                Text("No projects in ~/projects yet. Tap + to make one.", Modifier.padding(vertical = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No projects in ~/projects yet. Tap + to make one, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 projects.forEach { p ->
@@ -837,6 +924,19 @@ fun NewSessionScreen(
                             Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                }
+                // Not only projects: the whole Linux system, so an agent can set up or repair it, and any other folder.
+                FolderRow(Icons.Rounded.Dns, "Linux system", "The whole system, from /. Set up or repair it with an agent.", project == "/") { project = "/" }
+                val otherOn = project != null && project != "/" && projects.none { it.path == project }
+                FolderRow(Icons.Rounded.FolderOpen, "Other folder", if (otherOn) project!! else "Any folder of the Linux system", otherOn) {
+                    project = otherPath.ifBlank { "/root" }
+                    if (otherPath.isBlank()) otherPath = "/root"
+                }
+                AnimatedVisibility(otherOn) {
+                    OutlinedTextField(
+                        otherPath, { otherPath = it.trim(); if (it.isNotBlank()) project = it.trim() },
+                        Modifier.fillMaxWidth().padding(top = Space.xs), label = { Text("Folder path") }, singleLine = true, shape = Corners.large,
+                    )
                 }
             }
 
@@ -951,6 +1051,15 @@ fun NewSessionScreen(
                     }
                 }
             }
+            if (harness == "claude") {
+                // The mode of the new window. The app keeps the last pick for the next session.
+                SectionTitle("Permission mode")
+                val modeScroll = rememberScrollState()
+                Row(Modifier.fadeEdges(modeScroll, true).horizontalScroll(modeScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    PERMISSION_MODES.forEach { (id, label) -> Chip(label, mode == id) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } }
+                }
+                Text(PERMISSION_HELP[mode].orEmpty(), Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+            }
             Spacer(Modifier.height(Space.xl))
         }
         Button(
@@ -966,7 +1075,7 @@ fun NewSessionScreen(
             },
             Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp),
             enabled = project != null,
-        ) { Text(when { project != null -> "Start session"; projects.isEmpty() -> "Make a project first"; else -> "Pick a project to start" }) }
+        ) { Text(if (project != null) "Start session" else "Pick a folder to start") }
     }
 
     if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
@@ -1003,6 +1112,24 @@ private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> U
     }
 }
 
+/** A start folder that is not a project: the Linux system, or a folder by its path. */
+@Composable
+private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick).padding(horizontal = Space.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(Space.md))
+        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
 /** The group caption of a model in the New session list: where the model runs. */
 private fun sourceLabel(harness: String, m: Model) = when (harness) {
     "claude" -> "Claude"
@@ -1028,7 +1155,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var asking by remember { mutableStateOf(false) }
     Text(
-        "One key for many models, with free ones. Get a key at openrouter.ai. The free models that can call tools show in the Claude Code model list.",
+        "One key for many models, free ones too (openrouter.ai).",
         color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.sm))
@@ -1148,7 +1275,7 @@ private fun BackupSettings() {
         return
     }
     Text(
-        "One encrypted file with your projects, chats, logins, keys and app settings. The agents and caches download again.",
+        "One encrypted file: projects, chats, logins and settings.",
         color = muted, fontSize = TextSize.small,
     )
 
@@ -1178,7 +1305,7 @@ private fun BackupSettings() {
     SettingsCard(Modifier.padding(top = Space.lg)) {
         Text("Import", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            "Puts the files of a backup into this install and replaces files with the same name. All sessions stop.",
+            "Replaces files with the same name. All sessions stop.",
             color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs),
         )
         OutlinedButton(
@@ -1263,8 +1390,7 @@ private fun SyncSettings() {
         return
     }
     Text(
-        "Syncthing keeps folders equal on your phone and your computers. It runs in the Linux system of this app and starts with the app. " +
-            "Add computers and accept their folders here. Each computer must also add the device ID of this phone.",
+        "Keeps folders the same on this phone and your computers.",
         color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.lg))
@@ -1352,8 +1478,7 @@ private fun TailscaleSettings() {
         return
     }
     Text(
-        "This runs Tailscale inside the Linux system, with no VPN of Android. Programs there, such as Syncthing, git and ssh, reach your tailnet through a proxy " +
-            "(socks5://127.0.0.1:$TS_SOCKS). Other apps do not: for them, keep the Tailscale app. The device joins your tailnet as a new device.",
+        "Your tailnet for the Linux system (proxy socks5://127.0.0.1:$TS_SOCKS). Other apps need the Tailscale app.",
         color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.lg))
@@ -1421,8 +1546,7 @@ private fun TailscaleSettings() {
             }
             val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
             Text(
-                "From any device of your tailnet: ssh root@$host. It opens a shell in this Linux system. No keys, no port 22. " +
-                    "Your tailnet policy can ask for a browser check at the first connection.",
+                "From your tailnet: ssh root@$host",
                 Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.caption,
             )
             CopyText("Copy the command", "ssh root@$host")

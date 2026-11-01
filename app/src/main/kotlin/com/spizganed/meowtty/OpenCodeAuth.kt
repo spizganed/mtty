@@ -108,7 +108,7 @@ fun OpenCodeAccounts(agentd: Agentd) {
             return@Column
         }
         Text(
-            "Free OpenCode models need no account. Connect a service to use its models in OpenCode. OpenCode keeps the keys on this phone.",
+            "Free models need no account. Connect a service for its models.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         Text("Connected", Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
