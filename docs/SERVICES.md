@@ -48,6 +48,13 @@ Rules:
 The app starts the entries with `autostart = true` when it opens. A service with `restart = true` starts again
 2 seconds after it stops. A service that the user switches off stays off.
 
+How a service starts and stops:
+- Start, stop and restart of one service run one after the other (one queue for each service). A quick off and on cannot start a second copy.
+- The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (and the id in the proot command line). Stop sends SIGKILL to all of them and waits up to 5 s until none is left.
+  Was: stop killed only proot; the program inside it lived on as an orphan, and each restart added a copy. Is: the program goes too.
+- Start first ends any copy that still runs, also one of an earlier app process.
+- Syncthing and Tailscale are services too (`ensureSyncthing`, `ensureTailscale`). Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct.
+
 ## The CLI
 
 `meowtty-svc` runs in the same Linux system and asks the app through agentd.
@@ -64,7 +71,7 @@ meowtty-svc logs report 50      # the last 50 lines (200 by default)
 
 Exit code 0 on success, 1 when the app says no, 3 when agentd does not answer.
 
-The CLI starts and stops a service now. It does not change the file: an agent that wants a lasting change edits
+The CLI waits until the service started or stopped, then prints the real state. It starts and stops a service now. It does not change the file: an agent that wants a lasting change edits
 `services.toml`.
 
 ## Logs

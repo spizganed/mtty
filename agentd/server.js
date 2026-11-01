@@ -78,7 +78,7 @@ for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.
 const SHELLS = ['fish', 'bash'];
 // Root in proot is a sandbox: IS_SANDBOX=1 lets Claude Code run bypass permissions there, also from a shell window.
 const SHELL_ENV = process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '';
-const SHELL_PATH = SHELL_ENV + 'PATH="/usr/games:$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.local/share/meowtty/pi/node_modules/.bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"';
+const SHELL_PATH = SHELL_ENV + 'PATH="/usr/games:$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"';
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
 const PI_DIR = join(CONF, 'pi-agent'); // agent dir of the pi harness: its model config
@@ -249,6 +249,28 @@ const TOOLS = [
   ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata'], ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion'],
 ];
 const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
+// One global npm prefix for the Linux system: ~/.local. Installs of older versions move there once, so `pi update`,
+// the Codex update notice and `npm install -g` by the user or an agent all reach the copy that runs.
+function ensureNpmPrefix() {
+  const rc = join(HOME, '.npmrc');
+  let text = '';
+  try { text = readFileSync(rc, 'utf8'); } catch {}
+  if (!/^prefix\s*=/m.test(text)) {
+    try { writeFileSync(rc, (text && !text.endsWith('\n') ? text + '\n' : text) + `prefix=${join(HOME, '.local')}\n`); } catch {}
+  }
+  const oldPi = join(LOCAL_DIR, 'pi', 'node_modules', PI_PKG);
+  const oldCodex = join(LOCAL_DIR, 'codex');
+  const moves = [];
+  if (existsSync(oldPi) && !existsSync(join(NPM_ROOT, PI_PKG)))
+    moves.push(`${NPM} install -g ${PI_PKG} && ${NPM} uninstall --prefix "$HOME/.local/share/meowtty/pi" ${PI_PKG}`);
+  if (existsSync(join(oldCodex, 'bin', 'codex')) && !existsSync(join(NPM_ROOT, '@openai', 'codex')))
+    moves.push(`${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/meowtty/codex"`);
+  if (!moves.length) return;
+  run('sh', ['-c', moves.join('\n')], { timeout: 600000 }).then(() => tellAgents()).catch(e => {
+    try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} npm move failed: ${e.message || e}\n`); } catch {}
+  });
+}
+
 function ensureTools() {
   const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null'
     : cmd.startsWith('/') ? `[ -e ${cmd} ]` : `command -v ${cmd} >/dev/null`);
@@ -1276,7 +1298,14 @@ const NODE_SETUP = `if [ ! -x "${NODE_DIR}/node/bin/npm" ]; then
   curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE" | tar -xz -C "${NODE_DIR}/node" --strip-components=1
 fi
 export PATH="${NODE_DIR}/node/bin:$PATH"`;
-const CODEX_DIR = '$HOME/.local/share/meowtty/codex';
+// npm agents (pi, Codex) are normal global npm installs in one prefix, ~/.local (set in ~/.npmrc): `npm install -g`,
+// `pi update` and the update notices of the agents all work on the same copy. ~/.local/bin is in every PATH.
+const NPM_PREFIX = '$HOME/.local';
+const NPM_ROOT = join(HOME, '.local', 'lib', 'node_modules');
+const NPM = `PATH="${NODE_DIR}/node/bin:$PATH" npm`;
+const PI_PKG = '@mariozechner/pi-coding-agent';
+// The web tools of pi (meowtty-web.ts) load these from the pi folder: they stay a local install there.
+const PI_WEB_DEPS = '@mozilla/readability linkedom turndown';
 const AGENTS = {
   claude: {
     name: 'Claude Code', about: "Anthropic's coding agent. Needs a Claude plan or an API key.",
@@ -1286,7 +1315,7 @@ const AGENTS = {
   },
   pi: {
     name: 'Pi', about: 'A light agent. The best fit for models on this phone and for cheap cloud models.',
-    remove: 'rm -rf "$HOME/.local/share/meowtty/pi"',
+    remove: `${NPM} uninstall -g ${PI_PKG}; rm -rf "$HOME/.local/share/meowtty/pi"`,
   },
   opencode: {
     name: 'OpenCode', about: 'An open source agent. Free models need no account.',
@@ -1296,9 +1325,9 @@ const AGENTS = {
   },
   codex: {
     name: 'Codex', about: "OpenAI's coding agent. Needs a ChatGPT plan or an API key.",
-    check: `test -x "${CODEX_DIR}/bin/codex"`,
-    install: `${NODE_SETUP}\nnpm install -g --prefix "${CODEX_DIR}" @openai/codex`,
-    remove: `rm -rf "${CODEX_DIR}"`,
+    check: `test -d "${NPM_ROOT}/@openai/codex"`,
+    install: `${NODE_SETUP}\nnpm install -g @openai/codex`,
+    remove: `${NPM} uninstall -g @openai/codex`,
   },
 };
 const agentJob = {}; // id -> { what: 'install' | 'remove', line }
@@ -1366,8 +1395,8 @@ async function systemUpdate() {
     'fi',
     have.includes('claude') ? step('Updating Claude Code', 'claude update') : '',
     have.includes('opencode') ? step('Updating OpenCode', OPENCODE_INSTALL) : '',
-    have.includes('pi') ? step('Updating pi', `PATH="${NODE_DIR}/node/bin:$PATH" npm install --prefix "$HOME/.local/share/meowtty/pi" @mariozechner/pi-coding-agent@latest @mozilla/readability linkedom turndown`) : '',
-    have.includes('codex') ? step('Updating Codex', `PATH="${NODE_DIR}/node/bin:$PATH" npm update -g --prefix "${CODEX_DIR}"`) : '',
+    have.includes('pi') ? step('Updating pi', `${NPM} install -g ${PI_PKG}@latest && ${NPM} install --prefix "$HOME/.local/share/meowtty/pi" ${PI_WEB_DEPS}`) : '',
+    have.includes('codex') ? step('Updating Codex', `${NPM} install -g @openai/codex@latest`) : '',
     '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
   ].filter(Boolean).join('\n');
   // pacman has one step, apt two: count the steps of the package manager in use.
@@ -1400,8 +1429,7 @@ async function systemUpdate() {
 // The Codex harness: OpenAI's Codex CLI with its own terminal screen. Settings, Agents installs it (npm, in our own folder); the script only starts it.
 // Sign in from the chat screen (ChatGPT, device code or API key). The chat comes from the rollout file of the window.
 const CODEX_SCRIPT = `set -e
-D="$HOME/.local/share/meowtty/codex"
-export PATH="$D/bin:$HOME/.local/share/meowtty/lfm3/node/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.local/share/meowtty/lfm3/node/bin:$PATH"
 C="$HOME/.config/meowtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 if ! command -v codex >/dev/null; then
@@ -1635,7 +1663,7 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
-if [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent" ] || [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/turndown" ]; then
+if [ ! -d "$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent" ] || [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/turndown" ]; then
   echo "Installing pi."
   # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
   if [ ! -x "$D/node/bin/npm" ]; then
@@ -1646,7 +1674,7 @@ if [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-ag
   fi
   export PATH="$D/node/bin:$PATH"
   mkdir -p "$HOME/.local/share/meowtty/pi"
-  npm install --prefix "$HOME/.local/share/meowtty/pi" @mariozechner/pi-coding-agent @mozilla/readability linkedom turndown >"$D/npm.log" 2>&1 || {
+  { npm install -g @mariozechner/pi-coding-agent && npm install --prefix "$HOME/.local/share/meowtty/pi" @mozilla/readability linkedom turndown; } >"$D/npm.log" 2>&1 || {
     echo "pi install failed: $(grep 'npm ERR!' "$D/npm.log" | grep -v 'ERR! *$' | head -3 | cut -c9- | tr '\\n' ' ')"
     exit 1
   }
@@ -1680,7 +1708,7 @@ fi
 
 // The web tools extension: it lives in the pi folder so that it finds the packages installed there.
 const PI_WEB = '$HOME/.local/share/meowtty/pi/meowtty-web.ts';
-const PI_CLI = '$HOME/.local/share/meowtty/pi/node_modules/@mariozechner/pi-coding-agent/dist/cli.js';
+const PI_CLI = '$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js';
 
 // The window command of the local harness for one model.
 function localCommand(model = 'lfm3') {
@@ -1721,7 +1749,7 @@ HARNESS.pi ??= piCommand();
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
 const LOCAL_DIR = join(HOME, '.local', 'share', 'meowtty');
-const localReady = model => ['lfm3/llama.cpp/build/bin/llama', 'pi/node_modules/@mariozechner/pi-coding-agent', `lfm3/${LOCAL_MODELS[model].file}`]
+const localReady = model => ['lfm3/llama.cpp/build/bin/llama', '../../lib/node_modules/@mariozechner/pi-coding-agent', `lfm3/${LOCAL_MODELS[model].file}`]
   .every(f => existsSync(join(LOCAL_DIR, f)));
 // Accounts for the git hosts: GitHub through gh, GitLab through glab. Both CLIs come with the userland packages.
 const GIT_HOSTS = {
@@ -1983,7 +2011,7 @@ const PI_PROVIDERS = [
   { id: 'anthropic', name: 'Anthropic (API key)' }, { id: 'openai', name: 'OpenAI' }, { id: 'google', name: 'Google Gemini' },
 ];
 const piAuthPath = () => join(PI_DIR, 'auth.json');
-const piInstalled = () => existsSync(join(LOCAL_DIR, 'pi/node_modules/@mariozechner/pi-coding-agent'));
+const piInstalled = () => existsSync(join(NPM_ROOT, PI_PKG));
 let piInstall = null; // { line } of a running pi install
 
 function piStatus() {
@@ -3182,7 +3210,7 @@ function serve(key, checkLimits) {
         const timer = setTimeout(() => {
           svcWait.delete(req);
           reply({ t: 'svc-res', req, ok: false, error: 'The app did not answer. Open MeowTTY and try again.' });
-        }, 5000);
+        }, 20000); // the app answers when the service really started or stopped: a stop can wait 5 s, a restart 10 s
         svcWait.set(req, { reply, timer });
         for (const c of clients) if (c !== reply) c({ t: 'svc', req, cmd: m.cmd, id: m.id, lines: m.lines });
         return;
@@ -3193,6 +3221,7 @@ function serve(key, checkLimits) {
     });
     ws.on('close', () => { clients.delete(reply); clearInterval(tick); clearInterval(chatTick); detach(); });
   });
+  ensureNpmPrefix();
   ensureTools();
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }

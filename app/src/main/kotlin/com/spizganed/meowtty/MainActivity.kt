@@ -225,8 +225,9 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 app.userland.startAgentd()?.let { agentd.open(it) }
+                                // Tailscale is a service: its entry starts it when "start with the app" is on.
+                                app.services.ensureTailscale()
                                 if (prefs.getBoolean("ts", false)) {
-                                    app.userland.startTailscale()
                                     // SSH follows its own start choice. tailscaled needs a moment before it takes the setting.
                                     val ssh = prefs.getBoolean("ts.ssh", false)
                                     launch(kotlinx.coroutines.Dispatchers.IO) {

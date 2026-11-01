@@ -22,9 +22,13 @@ class LinkService : Service() {
         if (running && intent?.action != ACTION_EXIT) return START_STICKY
         if (intent?.action == ACTION_EXIT) {
             running = false
-            (application as App).services.stopAll()
-            (application as App).agentd.close()
-            (application as App).userland.stopAgentd()
+            // The services stop and wait until each is gone: not on the main thread.
+            val app = application as App
+            Thread {
+                app.services.stopAll()
+                app.agentd.close()
+                app.userland.stopAgentd()
+            }.start()
             stopSelf()
             return START_NOT_STICKY
         }

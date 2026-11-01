@@ -210,8 +210,8 @@ class Services(private val context: Context, private val userland: Userland) {
     /** The last lines of each log, for the Logs page. */
     val logs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
 
-    private val procs = mutableMapOf<String, Process>()
-    private val stopped = mutableSetOf<String>() // stopped by the user: no restart
+    private val procs = java.util.concurrent.ConcurrentHashMap<String, Process>()
+    private val stopped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>() // stopped by the user: no restart
     private var mtime = -1L
     private var lock: PowerManager.WakeLock? = null
 
@@ -233,7 +233,7 @@ class Services(private val context: Context, private val userland: Userland) {
             else if (!p.isAlive) procs.remove(id)
         }
         states.value = parsed.associate { it.id to (procs[it.id]?.let { p -> if (p.isAlive) SvcState.Running else SvcState.Stopped } ?: SvcState.Stopped) }
-        for (s in parsed) if (s.autostart && s.error == null && procs[s.id]?.isAlive != true) start(s.id)
+        for (s in parsed) if (s.autostart && s.error == null && s.id !in stopped && procs[s.id]?.isAlive != true) start(s.id)
         notifyState()
     }
 
@@ -246,13 +246,49 @@ class Services(private val context: Context, private val userland: Userland) {
         }
     }
 
-    /** Starts the service. A start by the user (or the app) clears the crash count; a restart after a crash does not. */
-    fun start(id: String) = start(id, afterCrash = false)
+    /**
+     * One queue for each service: start, stop and restart of one service run one after the other, never at the same
+     * time. So a quick off and on cannot start a second copy while the first one still runs.
+     */
+    private val lanes = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ExecutorService>()
+    private fun lane(id: String) = lanes.getOrPut(id) { java.util.concurrent.Executors.newSingleThreadExecutor() }
 
-    private fun start(id: String, afterCrash: Boolean) {
+    /** Processes that a stop ended on purpose: their end is no crash, and starts no restart. */
+    private val ended = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Process, Boolean>())
+
+    /** Starts the service. A start by the user (or the app) clears the crash count; a restart after a crash does not. */
+    fun start(id: String) { lane(id).execute { startNow(id, afterCrash = false) } }
+
+    fun stop(id: String) {
+        stopped += id
+        lane(id).execute { stopNow(id) }
+    }
+
+    fun restart(id: String) {
+        lane(id).execute {
+            stopNow(id)
+            startNow(id, afterCrash = false)
+        }
+    }
+
+    /** Stops every service and waits until each is gone: the app exits or switches the Linux system next. */
+    fun stopAll() {
+        val ids = (procs.keys + list.value.map { it.id }).toSet()
+        stopped += ids
+        for (id in ids) stopNow(id)
+    }
+
+    private fun startNow(id: String, afterCrash: Boolean) {
         val s = list.value.firstOrNull { it.id == id } ?: return
         if (s.error != null) return
         if (procs[id]?.isAlive == true) return
+        // A copy that this app process does not know (a start before an app restart, or a stop that failed) goes first.
+        if (userland.serviceRunning(id)) {
+            userland.killService(id)
+            if (!userland.awaitServiceGone(id, GONE_MS)) {
+                setState(id, SvcState.Failed); setReason(id, "An old copy does not stop. Restart the app."); notifyState(); return
+            }
+        }
         stopped.remove(id)
         if (!afterCrash) quickFails.remove(id)
         setReason(id, null)
@@ -278,7 +314,10 @@ class Services(private val context: Context, private val userland: Userland) {
             val lastLine = synchronized(tail) { tail.lastOrNull { it.isNotBlank() } }?.substringAfter(": line 1: ")?.trim()
             synchronized(tail) { tail.addLast("— stopped (exit $code) —") }
             logs.value = logs.value + (id to synchronized(tail) { tail.toList() })
-            if (procs[id] === p) procs.remove(id)
+            // A newer process of this service runs already: this end changes nothing.
+            if (procs[id] !== p && procs[id] != null) return@Thread
+            procs.remove(id)
+            if (ended.remove(p)) { notifyState(); return@Thread }
             val wantsRestart = list.value.firstOrNull { it.id == id }?.restart == true && id !in stopped
             val quick = System.currentTimeMillis() - startedAt < QUICK_MS
             val fails = if (quick) (quickFails[id] ?: 0) + 1 else 0
@@ -305,7 +344,7 @@ class Services(private val context: Context, private val userland: Userland) {
                     setReason(id, "Crashed (exit $code). Starts again in ${wait / 1000} s.")
                     notifyState()
                     Thread.sleep(wait)
-                    if (id !in stopped) start(id, afterCrash = true)
+                    if (id !in stopped) lane(id).execute { startNow(id, afterCrash = true) }
                     return@Thread
                 }
             }
@@ -313,34 +352,19 @@ class Services(private val context: Context, private val userland: Userland) {
         }.start()
     }
 
-    fun stop(id: String) {
-        stopped += id
+    /** Ends every process of the service and waits until they are gone (at most GONE_MS). */
+    private fun stopNow(id: String) {
         setReason(id, null)
-        val p = procs[id] ?: run {
-            userland.killService(id)
-            setState(id, SvcState.Stopped); notifyState(); return
-        }
+        val p = procs[id]
+        if (p != null) ended += p
         runCatching { userland.killService(id) }
-        runCatching { p.destroy() }
-        Thread {
-            if (!p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) runCatching { p.destroyForcibly() }
-            if (procs[id] === p) procs.remove(id)
-            setState(id, SvcState.Stopped)
-            notifyState()
-        }.start()
+        runCatching { p?.destroyForcibly() }
+        val gone = userland.awaitServiceGone(id, GONE_MS)
+        if (p != null && procs[id] === p) procs.remove(id)
+        if (gone) setState(id, SvcState.Stopped)
+        else { setState(id, SvcState.Failed); setReason(id, "Does not stop. Restart the app.") }
+        notifyState()
     }
-
-    fun restart(id: String) {
-        stop(id)
-        // The old process can take a moment to go: the entry leaves the map first, so the new one starts for sure.
-        Thread {
-            Thread.sleep(1200)
-            procs.remove(id)
-            start(id)
-        }.start()
-    }
-
-    fun stopAll() { for (id in procs.keys.toList()) stop(id) }
 
     /**
      * The Syncthing entry of an install that used the Sync page: the app adds it once, with the old switch as
@@ -348,15 +372,31 @@ class Services(private val context: Context, private val userland: Userland) {
      */
     fun ensureSyncthing() {
         if (!userland.syncthingInstalled()) return
-        if (list.value.any { it.id == "syncthing" }) return
+        // An entry of an older app has no proxy: it gets the one of today, and runs again with it.
+        list.value.firstOrNull { it.id == "syncthing" }?.let { old ->
+            if (old.env["ALL_PROXY"] == null) { save(old.copy(env = old.env + SYNCTHING_PROXY)); if (state("syncthing") == SvcState.Running) restart("syncthing") }
+            return
+        }
         if (runCatching { file().readText() }.getOrDefault("").contains("[service.syncthing]")) return
         val on = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean("sync", false)
         add(SvcEntry(
             id = "syncthing", label = "Syncthing",
             command = "syncthing serve --no-browser --no-upgrade --home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT",
             cwd = "/root", port = SYNC_PORT, autostart = on, restart = true,
-            env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1"),
+            env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1") + SYNCTHING_PROXY,
         ))
+    }
+
+    /**
+     * Tailscale runs as a service too, so it has the same start, stop and log as every service. The "ts" choice of the
+     * app (start with the app) becomes the autostart of the entry.
+     */
+    fun ensureTailscale() {
+        if (!userland.tailscaleInstalled()) return
+        if (list.value.any { it.id == "tailscale" }) return
+        if (runCatching { file().readText() }.getOrDefault("").contains("[service.tailscale]")) return
+        val on = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean("ts", false)
+        add(SvcEntry(id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null, autostart = on, restart = true, env = emptyMap()))
     }
 
     /** The CLI: list, status, start, stop, restart or logs. The answer is the JSON that `meowtty-svc --json` prints. */
@@ -372,8 +412,13 @@ class Services(private val context: Context, private val userland: Userland) {
             "start", "stop", "restart" -> {
                 if (!known) JSONObject().put("ok", false).put("error", "No service $id")
                 else {
-                    when (cmd) { "start" -> start(id!!); "stop" -> stop(id); else -> restart(id) }
-                    JSONObject().put("ok", true).put("state", state(id!!).name.lowercase())
+                    // The answer comes when the queue of the service has done the command: the state is the real one.
+                    if (cmd == "stop") stopped += id!!
+                    val job = lane(id!!).submit {
+                        when (cmd) { "start" -> startNow(id, afterCrash = false); "stop" -> stopNow(id); else -> { stopNow(id); startNow(id, afterCrash = false) } }
+                    }
+                    runCatching { job.get(2 * GONE_MS + 5_000, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    JSONObject().put("ok", true).put("state", state(id).name.lowercase())
                 }
             }
             "logs" -> JSONObject().put("ok", true).put("lines", JSONArray(logNow(id ?: "", lines)))
@@ -456,6 +501,16 @@ class Services(private val context: Context, private val userland: Userland) {
         const val QUICK_MS = 10_000L
         const val RESTART_MS = 2_000L
         const val MAX_QUICK_FAILS = 5
+        /**
+         * Syncthing reaches the tailnet (100.x) through the proxy of the Tailscale service. With Tailscale off, the dial
+         * falls back to a direct one (Syncthing does that unless ALL_PROXY_NO_FALLBACK is set). The local network stays direct.
+         */
+        val SYNCTHING_PROXY = mapOf(
+            "ALL_PROXY" to "socks5://127.0.0.1:$TS_SOCKS",
+            "NO_PROXY" to "127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fe80::/10",
+        )
+        /** How long a stop waits for the processes of a service to end. */
+        const val GONE_MS = 5_000L
     }
 
     private fun keepAwake() {

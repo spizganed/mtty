@@ -1459,11 +1459,25 @@ private fun SyncSettings() {
             }
         }, enabled = !busy) { Text("Install Syncthing") }
     } else {
-        SwitchRow("Run Syncthing", if (id != null) "Running" else if (wanted) "Starting…" else "Stopped", wanted) { on ->
+        val svcLogs by app.services.logs.collectAsState()
+        val svcReasons by app.services.reasons.collectAsState()
+        LaunchedEffect(Unit) { app.services.ensureSyncthing() }
+        val runState = when {
+            svcStates["syncthing"] == SvcState.Failed -> svcReasons["syncthing"] ?: "Failed. See the log below."
+            id != null -> "Running"
+            wanted -> "Starting… The log below shows what it does."
+            else -> "Stopped"
+        }
+        SwitchRow("Run Syncthing", runState, wanted) { on ->
             wanted = on
             prefs.edit().putBoolean("sync", on).apply()
-            scope.launch(Dispatchers.IO) { if (on) app.services.start("syncthing") else app.services.stop("syncthing") }
+            if (on) app.services.start("syncthing") else app.services.stop("syncthing")
         }
+        // The output of Syncthing, live, until it answers: a start that hangs or fails shows why.
+        val stLog = svcLogs["syncthing"].orEmpty()
+        var showLog by remember { mutableStateOf(false) }
+        if (id != null && stLog.isNotEmpty()) TextButton({ showLog = !showLog }) { Text(if (showLog) "Hide the log" else "Show the log") }
+        androidx.compose.animation.AnimatedVisibility(stLog.isNotEmpty() && (id == null || showLog)) { LogBox(stLog.takeLast(80), Modifier.padding(top = Space.md)) }
         if (id != null) {
             val api = remember(distro) { SyncApi(java.io.File(userland.root(distro), "root/.config/syncthing/config.xml")) }
             SyncPanel(api)
@@ -1508,7 +1522,14 @@ private fun TailscaleSettings() {
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var installedNow by remember { mutableStateOf(userland.tailscaleInstalled()) }
-    var wanted by remember { mutableStateOf(userland.tailscaleRunning()) }
+    val app = context.applicationContext as App
+    val svcStates by app.services.states.collectAsState()
+    val svcLogs by app.services.logs.collectAsState()
+    val svcReasons by app.services.reasons.collectAsState()
+    val svc = svcStates["tailscale"]
+    // The switch follows the service: this page and the Services screen show the same thing.
+    var wanted by remember { mutableStateOf(svc == SvcState.Running || svc == SvcState.Starting) }
+    LaunchedEffect(svc) { wanted = svc == SvcState.Running || svc == SvcState.Starting }
     var autoStart by remember { mutableStateOf(prefs.getBoolean("ts", false)) }
     var sshAuto by remember { mutableStateOf(prefs.getBoolean("ts.ssh", false)) }
     var sshBusy by remember { mutableStateOf(false) }
@@ -1543,24 +1564,34 @@ private fun TailscaleSettings() {
                 busy = false; failed = error != null
                 line = error ?: "Installed."
                 installedNow = userland.tailscaleInstalled()
+                app.services.ensureTailscale()
             }
         }, enabled = !busy) { Text("Install Tailscale") }
     } else {
+        LaunchedEffect(Unit) { app.services.ensureTailscale() }
         val runState = when {
+            svc == SvcState.Failed -> svcReasons["tailscale"] ?: "Failed. See the log below."
             !wanted -> "Stopped"
-            status == null -> "Starting…"
+            status == null -> "Starting… The log below shows what it does."
             status?.state == "Running" -> "Connected"
             status?.state == "NeedsLogin" -> "Needs sign-in"
             else -> status?.state ?: ""
         }
         SwitchRow("Run Tailscale", runState, wanted) { on ->
             wanted = on
-            scope.launch(Dispatchers.IO) { if (on) userland.startTailscale() else userland.stopTailscale() }
+            if (on) app.services.start("tailscale") else { userland.stopTailscaleLogin(); app.services.stop("tailscale") }
         }
         SwitchRow("Start with the app", "Tailscale starts each time MeowTTY starts.", autoStart) { on ->
             autoStart = on
             prefs.edit().putBoolean("ts", on).apply()
+            app.services.list.value.firstOrNull { it.id == "tailscale" }?.let { e -> scope.launch(Dispatchers.IO) { app.services.save(e.copy(autostart = on)) } }
         }
+        // The output of tailscaled, live, while it is not connected: a start that hangs shows why.
+        val tsLog = svcLogs["tailscale"].orEmpty()
+        var showLog by remember { mutableStateOf(false) }
+        val connected = status?.state == "Running"
+        if (connected && tsLog.isNotEmpty()) TextButton({ showLog = !showLog }) { Text(if (showLog) "Hide the log" else "Show the log") }
+        androidx.compose.animation.AnimatedVisibility(tsLog.isNotEmpty() && (!connected || showLog)) { LogBox(tsLog.takeLast(80), Modifier.padding(top = Space.md)) }
         if (wanted && status?.state == "NeedsLogin") {
             Spacer(Modifier.height(Space.sm))
             if (loginUrl == null) Button({
@@ -1582,7 +1613,6 @@ private fun TailscaleSettings() {
             st.name?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
             st.ip?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
             Spacer(Modifier.height(Space.sm))
-            Text("Syncthing uses this connection after you switch Syncthing off and on.", color = muted, fontSize = TextSize.caption)
 
             SectionTitle("SSH")
             SwitchRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy) { on ->

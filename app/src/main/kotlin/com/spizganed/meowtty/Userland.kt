@@ -600,7 +600,6 @@ class Userland(private val context: Context) {
 
     // Syncthing (a temporary sync between the machines) ----------------------------------------------------------
 
-    private var syncthing: Process? = null
 
     fun syncthingInstalled() = installed.value?.let { File(root(it), "usr/local/bin/syncthing").exists() } == true
 
@@ -636,7 +635,6 @@ class Userland(private val context: Context) {
 
     // Tailscale in userspace mode ------------------------------------------------------------------------------------
 
-    private var tailscaled: Process? = null
     private var loginProcess: Process? = null
 
     private val tsDir = "/root/.local/share/tailscale"
@@ -674,26 +672,17 @@ class Userland(private val context: Context) {
      * Starts tailscaled without a network device (the app cannot make one). Programs in the Linux system reach the tailnet through
      * the SOCKS5 proxy on 127.0.0.1:[TS_SOCKS]. Other apps do not use it: the Tailscale app does that.
      */
-    fun startTailscale() {
-        val d = installed.value ?: return
-        if (tailscaled?.isAlive == true || !tailscaleInstalled()) return
-        val run = "mkdir -p $tsDir; exec tailscaled --tun=userspace-networking --state=$tsDir/tailscaled.state --socket=$tsDir/tailscaled.sock " +
-            "--socks5-server=127.0.0.1:$TS_SOCKS"
-        tailscaled = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", run)))
-            .redirectErrorStream(true).redirectOutput(File(root(d), "root/.config/meowtty/tailscaled.log")).start()
-    }
+    /** The command of the Tailscale service: Services runs it, so it has one start, one stop and one log. */
+    val tailscaledCommand get() = "mkdir -p $tsDir; exec tailscaled --tun=userspace-networking --state=$tsDir/tailscaled.state " +
+        "--socket=$tsDir/tailscaled.sock --socks5-server=127.0.0.1:$TS_SOCKS"
 
-    fun stopTailscale() {
-        runCatching { loginProcess?.destroy() }
-        runCatching { ProcessBuilder("/system/bin/pkill", "-f", "tailscaled --tun").start().waitFor() }
-        tailscaled?.let { if (!it.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) it.destroyForcibly() }
-        tailscaled = null
-    }
+    /** Ends a sign-in that waits: the Tailscale service stopped. */
+    fun stopTailscaleLogin() { runCatching { loginProcess?.destroy() } }
 
     /** What `tailscale status` says: the backend state ("NeedsLogin", "Running" ...), the address and the name; null when tailscaled does not answer. */
     data class TsStatus(val state: String, val ip: String?, val name: String?, val ssh: Boolean)
 
-    fun tailscaleRunning() = tailscaled?.isAlive == true
+    fun tailscaleRunning() = serviceRunning("tailscale")
 
     /** Switches Tailscale SSH on or off: `ssh root@<name>` from the tailnet opens a shell in the Linux system. Returns an error text, or null. */
     suspend fun tailscaleSsh(on: Boolean): String? = withContext(Dispatchers.IO) {
@@ -707,7 +696,7 @@ class Userland(private val context: Context) {
 
     suspend fun tailscaleStatus(): TsStatus? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
-        if (tailscaled?.isAlive != true) return@withContext null
+        if (!serviceRunning("tailscale")) return@withContext null
         runCatching {
             val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null; echo; echo '#prefs'; $tsCli debug prefs 2>/dev/null"))).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText()
@@ -734,25 +723,6 @@ class Userland(private val context: Context) {
         if (p.waitFor() != 0) tail.joinToString(" / ") else null
     }
 
-    /** Starts Syncthing in the Linux system. Its web page is at http://127.0.0.1:[SYNC_PORT]. */
-    fun startSyncthing() {
-        val d = installed.value ?: return
-        if (syncthing?.isAlive == true || !syncthingInstalled()) return
-        // One process, no self-update: the package manager updates it.
-        // With Tailscale in the app on, Syncthing reaches the tailnet through its proxy. The web page stays direct.
-        val proxy = if (context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean("ts", false))
-            "export ALL_PROXY=socks5://127.0.0.1:$TS_SOCKS NO_PROXY=127.0.0.1,localhost; " else ""
-        val run = proxy + "export STNOUPGRADE=1 STNORESTART=1 STNODEFAULTFOLDER=1; exec syncthing serve --no-browser --no-upgrade " +
-            "--home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT"
-        syncthing = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", run)))
-            .redirectErrorStream(true).redirectOutput(File(root(d), "root/.config/meowtty/syncthing.log")).start()
-    }
-
-    fun stopSyncthing() {
-        runCatching { ProcessBuilder("/system/bin/pkill", "-f", "syncthing serve").start().waitFor() }
-        syncthing?.let { if (!it.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) it.destroyForcibly() }
-        syncthing = null
-    }
 
     /** The device ID of the running Syncthing, or null when it does not answer. Reads the API key from its config. */
     suspend fun syncthingId(): String? = withContext(Dispatchers.IO) {
@@ -781,11 +751,42 @@ class Userland(private val context: Context) {
     }
 
     /**
-     * Stops every process of the service [id]. pkill reaches only the app's own processes. The command line holds the id in
-     * quotes (see [serviceProcess]), and proot ignores SIGTERM: SIGKILL on proot ends its children (--kill-on-exit).
+     * Every process of the service [id]: proot (its command line holds the id) and each process inside it (they have
+     * MEOWTTY_SVC=<id> in their environment, see [serviceProcess]). An orphan of an earlier stop counts too: SIGKILL on
+     * proot does not end the program inside it, which then lives on with parent 1. The app reads only its own processes.
      */
+    fun servicePids(id: String): Set<Int> {
+        val marker = "MEOWTTY_SVC='$id'"
+        val env = "MEOWTTY_SVC=$id"
+        val self = android.os.Process.myPid()
+        val out = mutableSetOf<Int>()
+        File("/proc").listFiles()?.forEach { f ->
+            val pid = f.name.toIntOrNull() ?: return@forEach
+            if (pid == self) return@forEach
+            val cmd = runCatching { File(f, "cmdline").readBytes() }.getOrNull() ?: return@forEach
+            if (String(cmd).replace('\u0000', ' ').contains(marker)) { out += pid; return@forEach }
+            val vars = runCatching { File(f, "environ").readBytes() }.getOrNull() ?: return@forEach
+            if (String(vars).split('\u0000').any { it == env }) out += pid
+        }
+        return out
+    }
+
+    /** Ends every process of the service [id] at once (SIGKILL). */
     fun killService(id: String) {
-        runCatching { ProcessBuilder("/system/bin/pkill", "-9", "-f", "MEOWTTY_SVC='$id'").start().waitFor() }
+        for (pid in servicePids(id)) runCatching { android.os.Process.sendSignal(pid, 9) }
+    }
+
+    /** True when a process of the service [id] runs, also an orphan of an earlier app process or stop. */
+    fun serviceRunning(id: String): Boolean = servicePids(id).isNotEmpty()
+
+    /** Waits until no process of the service [id] runs. False when one still runs after [ms]. */
+    fun awaitServiceGone(id: String, ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (!serviceRunning(id)) return true
+            Thread.sleep(100)
+        }
+        return !serviceRunning(id)
     }
 
     // The desktop module: a desktop is a folder of files in the Linux system, shown by Desktop.kt ---------------------

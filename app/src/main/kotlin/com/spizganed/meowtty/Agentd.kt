@@ -323,6 +323,14 @@ class Agentd(private val url: String) {
     var onServices: ((String, String?, Int) -> JSONObject?)? = null
 
     private val main = Handler(Looper.getMainLooper())
+
+    /** Answers a services command of the CLI (meowtty-svc). Runs on its own thread: the command can wait for the service. */
+    private fun svc(m: JSONObject) {
+        val req = m.optInt("req", -1)
+        val answer = runCatching { onServices?.invoke(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200)) }.getOrNull()
+            ?: JSONObject().put("ok", false).put("error", "The app does not know services")
+        ws?.send(answer.put("t", "svc").put("req", req).toString())
+    }
     private val http = OkHttpClient()
     private var ws: WebSocket? = null
     private var token = ""
@@ -367,6 +375,9 @@ class Agentd(private val url: String) {
                     val src = m.getString("src")
                     val pic = if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
                     main.post { images[src] = pic }
+                } else if (m.optString("t") == "svc") {
+                    // A services command waits until the service really started or stopped: off the main thread.
+                    Thread { svc(m) }.start()
                 } else {
                     main.post { handle(m) }
                 }
@@ -582,12 +593,6 @@ class Agentd(private val url: String) {
             )
             "ocauth-list" -> ocAccounts.value = m.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getString(it) } }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
-            "svc" -> {
-                val req = m.optInt("req", -1)
-                val answer = runCatching { onServices?.invoke(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200)) }.getOrNull()
-                    ?: JSONObject().put("ok", false).put("error", "The app does not know services")
-                ws?.send(answer.put("t", "svc").put("req", req).toString())
-            }
             "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))

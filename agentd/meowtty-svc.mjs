@@ -37,7 +37,7 @@ if (!port) { try { port = readFileSync(join(homedir(), '.config', 'meowtty/agent
 port = port || 8765;
 const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
 const stop = code => { try { ws.close(); } catch {} process.exit(code); };
-const timer = setTimeout(() => { console.error('meowtty-svc: the app did not answer'); stop(3); }, 8000);
+const timer = setTimeout(() => { console.error('meowtty-svc: the app did not answer'); stop(3); }, 25000); // the app waits for the service
 
 ws.on('open', () => ws.send(JSON.stringify({ t: 'svc', cmd, id, lines })));
 ws.on('error', e => { console.error(`meowtty-svc: cannot reach agentd on 127.0.0.1:${port}: ${e.message}`); stop(3); });
