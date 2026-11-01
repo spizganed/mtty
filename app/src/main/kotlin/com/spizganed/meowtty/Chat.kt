@@ -14,6 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import android.os.SystemClock
 import androidx.compose.foundation.shape.CircleShape
@@ -188,20 +191,42 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
 @Composable
 private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null) {
     val list = rememberLazyListState()
-    var seen by remember { mutableIntStateOf(0) }
-    LaunchedEffect(items.size) {
-        val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        if (items.isNotEmpty() && (seen == 0 || last >= seen - 2)) {
-            if (items.size - seen > 3) list.scrollToItem(items.size) else list.animateScrollToItem(items.size)
-        }
-        seen = items.size
-    }
     // A reset with no items can come for a moment: a status write, a transcript that is not written yet. The rows
     // stay for 600 ms, so the chat does not blink to the mark and back.
     var shown by remember { mutableStateOf(items) }
+    // Keys of the rows that pop in. A row leaves the set when its pop ends. The first load and a bulk load add none.
+    val pops = remember { mutableSetOf<String>() }
     LaunchedEffect(items) {
         if (items.isEmpty()) delay(600)
+        val added = items.map { it.key }.toSet() - shown.map { it.key }.toSet()
+        if (shown.isNotEmpty() && added.size <= 3) pops += added
         shown = items
+    }
+    // The chat follows the end while it is pinned. Only a drag of the user unpins it; a send pins it again.
+    var pinned by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        var dragging = false
+        launch {
+            list.interactionSource.interactions.collect {
+                if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragging = true; pinned = false }
+            }
+        }
+        snapshotFlow { list.isScrollInProgress }.collect { moving ->
+            if (!moving && dragging) { dragging = false; pinned = !list.canScrollForward }
+        }
+    }
+    var count by remember { mutableIntStateOf(0) }
+    LaunchedEffect(shown.size) {
+        val last = shown.lastOrNull()
+        if (last is ChatItem.User && last.id.startsWith(PENDING) && shown.size > count) pinned = true
+        if (pinned && shown.isNotEmpty()) {
+            if (shown.size - count > 3) list.scrollToItem(shown.size) else list.animateScrollToItem(shown.size)
+        }
+        count = shown.size
+    }
+    // A streaming reply grows the last row with no new item: follow it while pinned.
+    LaunchedEffect(list) {
+        snapshotFlow { list.canScrollForward }.collect { if (it && pinned) list.scrollToItem(Int.MAX_VALUE) }
     }
     // The empty screen and the list cross-fade, so the first message does not snap.
     androidx.compose.animation.Crossfade(shown.isEmpty(), animationSpec = tween(Motion.SCREEN), label = "chat-empty") { empty ->
@@ -219,7 +244,8 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
         items(shown, key = { it.key }) { item ->
             // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
-            Box(Modifier.animateItem(fadeInSpec = tween(Motion.SMALL), fadeOutSpec = null, placementSpec = Motion.settle())) {
+            val pop = remember { item.key in pops }
+            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = Motion.settle()).popIn(pop && (item is ChatItem.User || item is ChatItem.Reply), item is ChatItem.User) { pops -= item.key }) {
             ChatTextScale {
             when (item) {
                 is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
@@ -239,7 +265,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             // The row carries the word of the spinner, the time of the turn, the tokens or the speed.
             AnimatedVisibility(busy, exit = fadeOut(tween(Motion.PRESS))) {
                 Row(Modifier.padding(vertical = Space.md), verticalAlignment = Alignment.CenterVertically) {
-                    WorkingSpinner()
+                    TypingDots()
                     val speed = localStats.values.firstOrNull { it.running }
                     val speedSuffix = if (speed != null && speed.genTps > 0) "  ${"%.1f".format(speed.genTps)} tok/s" else ""
                     val label = when {
@@ -255,6 +281,53 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             }
         }
     }
+    }
+}
+
+/** Three dots that bounce one after the other: the working row. Still dots when the system animations are off. */
+@Composable
+internal fun TypingDots() {
+    val still = Motion.reduced()
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "typing")
+    val rise = with(androidx.compose.ui.platform.LocalDensity.current) { Space.xs.toPx() }
+    Row(Modifier.semantics { contentDescription = "Working" }, horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { i ->
+            val y by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.keyframes {
+                    durationMillis = Motion.TYPING
+                    0f at (i * Motion.TYPING / 6) using androidx.compose.animation.core.FastOutSlowInEasing
+                    1f at (i * Motion.TYPING / 6 + Motion.TYPING / 4) using androidx.compose.animation.core.FastOutSlowInEasing
+                    0f at (i * Motion.TYPING / 6 + Motion.TYPING / 2)
+                },
+            ), label = "dot$i")
+            Box(Modifier.size(Space.sm).graphicsLayer { translationY = if (still) 0f else -y * rise }
+                .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape))
+        }
+    }
+}
+
+/**
+ * A new bubble pops in like a message in Messenger: it grows from the bottom corner next to its side (right for the
+ * user, left for a reply), rises a little and fades in, with a small overshoot. Reduced motion: a fade only.
+ */
+@Composable
+private fun Modifier.popIn(on: Boolean, fromRight: Boolean, done: () -> Unit): Modifier {
+    if (!on) return this
+    val still = Motion.reduced()
+    val p = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (still) p.animateTo(1f, tween(Motion.SMALL)) else p.animateTo(1f, Motion.pop())
+        done()
+    }
+    val rise = with(androidx.compose.ui.platform.LocalDensity.current) { Space.lg.toPx() }
+    return graphicsLayer {
+        alpha = (p.value * 2f).coerceIn(0f, 1f)
+        if (!still) {
+            val k = 0.7f + 0.3f * p.value
+            scaleX = k; scaleY = k
+            translationY = (1f - p.value) * rise
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (fromRight) 1f else 0f, 1f)
+        }
     }
 }
 

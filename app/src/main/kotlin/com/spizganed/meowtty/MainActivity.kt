@@ -158,6 +158,7 @@ internal object Motion {
     const val SMALL = 180
     const val SCREEN = 250
     const val FADE_IN = 220 // a new character of a streaming reply
+    const val TYPING = 900 // one bounce of the three typing dots
     const val PULSE = 1200 // one beat of the working dot
     /** True when the system animations are off. The streaming text does not fade. */
     @Composable
@@ -165,6 +166,8 @@ internal object Motion {
         val r = androidx.compose.ui.platform.LocalContext.current.contentResolver
         return android.provider.Settings.Global.getFloat(r, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
+    /** A new bubble: a spring with a small overshoot. */
+    fun <T> pop() = spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
     fun <T> settle() = spring<T>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
 }
 
