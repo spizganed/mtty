@@ -128,7 +128,33 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (c == columns && r == rows) return
         columns = c
         rows = r
+        freeze()
         client.onResize(c, r)
+    }
+
+    // ---- No flash on a resize ----
+
+    /**
+     * After a resize the program redraws the screen (tmux clears it first). Until that output stops, the view
+     * keeps the last frame, so the user does not see a half-drawn screen. At most FREEZE_MS.
+     */
+    private var frozen = false
+    private var frozenAt = 0L
+    private var frozenCellHeight = 0
+    private val unfreeze = Runnable { frozen = false; invalidate() }
+
+    private fun freeze() {
+        if (!frozen) { frozenAt = System.currentTimeMillis(); frozenCellHeight = drawnCellHeight }
+        frozen = true
+        removeCallbacks(unfreeze)
+        postDelayed(unfreeze, FREEZE_MS)
+    }
+
+    /** Output came while frozen: wait until it is quiet for QUIET_MS, but not past FREEZE_MS in all. */
+    private fun outputWhileFrozen() {
+        removeCallbacks(unfreeze)
+        val left = FREEZE_MS - (System.currentTimeMillis() - frozenAt)
+        if (left <= 0) unfreeze.run() else postDelayed(unfreeze, minOf(QUIET_MS, left))
     }
 
     // ---- Output ----
@@ -174,6 +200,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** Call after new output. Keeps a scrolled-back view on the same text, and waits for synchronized output. */
     fun onScreenUpdated() {
         restartBlink()
+        if (frozen) outputWhileFrozen()
         val t = terminal ?: return
         val added = t.scrolledRows - lastScrolled
         lastScrolled = t.scrolledRows
@@ -198,11 +225,26 @@ class TermView(context: Context, private val client: Client) : View(context) {
         invalidate()
     }
 
+    /** The cell height of the last full frame: a frozen frame draws its rows at that height. */
+    private var drawnCellHeight = 0
+
     override fun onDraw(canvas: Canvas) {
         val t = terminal ?: return
         val start = System.nanoTime()
         val top = -scrollRows
         val useNodes = Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated
+        if (frozen && useNodes && nodes.isNotEmpty() && nodes.all { it == null || it.hasDisplayList() }) {
+            // The last frame as it was: the cached rows, not recorded again.
+            for (y in nodes.indices) {
+                val node = nodes[y] ?: continue
+                canvas.save()
+                canvas.translate(0f, (y * frozenCellHeight).toFloat())
+                canvas.drawRenderNode(node)
+                canvas.restore()
+            }
+            return
+        }
+        drawnCellHeight = cellHeight
         if (useNodes && nodes.size != rows) {
             nodes = arrayOfNulls(rows); nodeKeys = arrayOfNulls(rows); nodeVersions = LongArray(rows)
         }
@@ -811,6 +853,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         private const val HANDLE_DP = 9f
         private const val SELECTION_ALPHA = 0x66 shl 24
         private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
+        private const val FREEZE_MS = 300L
+        private const val QUIET_MS = 40L
         private val LINK = Regex("""https?://[^\s<>"'`]+[^\s<>"'`.,;:)\]}]""")
 
         private val KEYS: Map<Int, Key> = mapOf(
