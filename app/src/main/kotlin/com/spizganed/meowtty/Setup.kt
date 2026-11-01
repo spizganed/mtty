@@ -74,11 +74,12 @@ private enum class Page { Welcome, KeepAlive, Install }
  * keeps the process), so the user can leave this screen. [onInstall] starts it.
  */
 @Composable
-fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit) {
+fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
     val running by userland.running.collectAsState()
     val steps by userland.steps.collectAsState()
     var page by remember { mutableStateOf(if (running || steps.isNotEmpty()) Page.Install else Page.Welcome) }
     var distro by remember { mutableStateOf(Distro.Arch) }
+    var modules by remember { mutableStateOf(emptySet<String>()) }
     BackHandler(page == Page.KeepAlive) { page = Page.Welcome }
     BackHandler(page == Page.Install && !running) { page = Page.KeepAlive }
 
@@ -94,12 +95,12 @@ fun SetupScreen(userland: Userland, onInstall: (Distro) -> Unit) {
         label = "setup",
     ) { p ->
         when (p) {
-            Page.Welcome -> Welcome(userland, distro, { distro = it }) { page = Page.KeepAlive }
+            Page.Welcome -> Welcome(userland, distro, { distro = it }, modules, { modules = it }) { page = Page.KeepAlive }
             Page.KeepAlive -> KeepAlive {
-                onInstall(distro)
+                onInstall(distro, modules)
                 page = Page.Install
             }
-            Page.Install -> Install(steps, running) { onInstall(distro) }
+            Page.Install -> Install(steps, running) { onInstall(distro, modules) }
         }
     }
 }
@@ -129,13 +130,14 @@ private fun Body(text: String, modifier: Modifier = Modifier) =
 private fun freeMb(context: Context) = context.filesDir.usableSpace shr 20
 
 /** MB the install needs: the download, the unpacked distro, the packages and Claude Code. */
-private fun needMb(d: Distro) = if (d == Distro.Arch) 3000 else 1000
+private fun needMb(d: Distro, modules: Set<String> = emptySet()) =
+    (if (d == Distro.Arch) 3000 else 1000) + MODULES.filter { it.id in modules && d in it.distros }.sumOf { it.sizeMb }
 
 @Composable
-private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Unit, onNext: () -> Unit) {
+private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Unit, modules: Set<String>, onModules: (Set<String>) -> Unit, onNext: () -> Unit) {
     val context = LocalContext.current
     val free = remember { freeMb(context) }
-    SetupFrame("Continue", enabled = free >= needMb(distro), onAction = onNext) {
+    SetupFrame("Continue", enabled = free >= needMb(distro, modules), onAction = onNext) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoHead(100) }
         Spacer(Modifier.height(Space.lg))
         Title("Welcome to MeowTTY")
@@ -158,8 +160,32 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                 }
             }
         }
+        val offered = MODULES.filter { distro in it.distros }
+        if (offered.isNotEmpty()) {
+            Spacer(Modifier.height(Space.lg))
+            Text("Optional tools", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Body("Install them now, or later in Settings, Developer tools.")
+            Spacer(Modifier.height(Space.sm))
+            offered.forEach { m ->
+                val on = m.id in modules
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
+                        .clickable { onModules(if (on) modules - m.id else modules + m.id) }.padding(horizontal = Space.lg, vertical = Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("${m.line} About ${m.sizeMb} MB.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+                    }
+                    androidx.compose.material3.Checkbox(on, { onModules(if (on) modules - m.id else modules + m.id) })
+                }
+            }
+        } else if (MODULES.isNotEmpty()) {
+            Spacer(Modifier.height(Space.md))
+            Body("Optional developer tools need Debian or Ubuntu.")
+        }
         Spacer(Modifier.height(Space.md))
-        val need = needMb(distro)
+        val need = needMb(distro, modules)
         Body(
             if (free >= need) "Needs about ${need / 1000} GB. Free: ${free / 1000} GB."
             else "Needs about ${need / 1000} GB, but only ${free / 1000} GB is free. Free some space, then open the app again.",

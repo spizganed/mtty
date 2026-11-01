@@ -41,6 +41,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -566,5 +568,57 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                 TextButton(onClose) { Text("Close") }
             }
         }
+    }
+}
+
+/** The Developer tools page of Settings: the optional modules of [MODULES], each with its install button. */
+@Composable
+fun ToolsSettings() {
+    val userland = (LocalContext.current.applicationContext as App).userland
+    val scope = rememberCoroutineScope()
+    val distro by userland.installed.collectAsState()
+    var busy by remember { mutableStateOf<String?>(null) }
+    var line by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var log by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet()) }
+    Column {
+        Spacer(Modifier.height(Space.sm))
+        Text("Big optional installs for the Linux system in use.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+        Spacer(Modifier.height(Space.md))
+        MODULES.forEach { m ->
+            val fits = distro?.let { it in m.distros } ?: false
+            Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
+                Text(m.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text("${m.line} About ${m.sizeMb} MB.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                Spacer(Modifier.height(Space.sm))
+                when {
+                    m.id in done -> Text("Installed. Run it again to update.", color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small)
+                    !fits -> Text("Needs ${m.distros.joinToString(" or ") { it.label }}. Switch in Settings, Linux systems.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                }
+                if (fits) {
+                    Spacer(Modifier.height(Space.xs))
+                    Button({
+                        error = null; busy = m.id; line = "Starting…"
+                        scope.launch {
+                            error = userland.installModule(m) { line = it }
+                            done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null
+                        }
+                    }, enabled = busy == null) { Text(if (m.id in done) "Run again" else "Install") }
+                }
+                if (busy == m.id) { Spacer(Modifier.height(Space.sm)); androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()); Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2) }
+            }
+            Spacer(Modifier.height(Space.sm))
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        TextButton({ log = userland.moduleLog() }) { Text("Show the log") }
+    }
+    log?.let { text ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { log = null },
+            title = { Text("Install log") },
+            text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton({ log = null }) { Text("Close") } },
+        )
     }
 }

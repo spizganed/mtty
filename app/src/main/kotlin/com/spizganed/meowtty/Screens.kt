@@ -241,7 +241,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String) {
     Appearance("Appearance"), Agents("Agents"), Accounts("Accounts"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal and windows"), Notifications("Notifications"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Backup("Backup and restore"), Sync("Sync"), Tailscale("Tailscale"), Storage("Storage"), Desktop("Desktop"),
-    Linux("Linux systems"), Guide("Setup guide"),
+    Tools("Developer tools"), Linux("Linux systems"), Guide("Setup guide"),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -336,6 +336,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                         SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
                         SettingsRow(Icons.Rounded.Layers, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
+                        SettingsRow(Icons.Rounded.Layers, "Developer tools", "Optional installs, such as Android app builds") { page = SettingsPage.Tools }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
                     SettingsGroup("Help") {
@@ -437,6 +438,7 @@ fun SettingsScreen(
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Storage -> StoragePanel(agentd)
                 SettingsPage.Desktop -> DesktopSettings()
+                SettingsPage.Tools -> ToolsSettings()
             }
         }
     }

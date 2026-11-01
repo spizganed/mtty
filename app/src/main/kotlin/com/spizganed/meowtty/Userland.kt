@@ -31,6 +31,21 @@ enum class Distro(val label: String, val line: String, val size: Int) {
 /** A desktop of the desktop module. It is a folder of files in the Linux system (see assets/desktops/README.txt). */
 data class DesktopDef(val id: String, val label: String, val line: String, val sizeMb: Int, val probe: String)
 
+/**
+ * An optional module: a big install that the user picks at setup or later in Settings. The script is
+ * assets/modules/<id>.sh (copied from agentd/modules by setup/pack-agentd.sh). [probe] is a path from the root of the
+ * system that exists when the module is installed. [distros] lists the distro ids it supports.
+ */
+data class ModuleDef(val id: String, val label: String, val line: String, val sizeMb: Int, val probe: String, val distros: Set<Distro>)
+
+val MODULES = listOf(
+    ModuleDef(
+        "android-builds", "Android app builds",
+        "JDK 21, the Android command line tools, the SDK licenses and an aapt2 that runs on ARM. Build apps with gradlew. No Gradle is installed.",
+        700, "root/android-sdk/cmdline-tools/latest/bin/sdkmanager", setOf(Distro.Debian, Distro.Ubuntu),
+    ),
+)
+
 /** What [Userland.copyHome] copies. */
 enum class CopyWhat { Everything, Projects, Logins }
 
@@ -124,13 +139,15 @@ class Userland(private val context: Context) {
     }
 
     /** Runs the install of [d]. Returns true when all steps are done. */
-    suspend fun install(d: Distro): Boolean = withContext(Dispatchers.IO) {
-        val work: List<Pair<String, (Int) -> Unit>> = listOf(
+    suspend fun install(d: Distro, modules: Set<String> = emptySet()): Boolean = withContext(Dispatchers.IO) {
+        val extra = MODULES.filter { it.id in modules && d in it.distros }
+        val work = mutableListOf<Pair<String, (Int) -> Unit>>(
             "Download ${d.label}" to { i -> downloadAndUnpack(d, i) },
             "Unpack" to { i -> unpack(d, i); tarball(d).delete() },
             "Set up the package manager" to { i -> shell(i, d, setupScript(d)) },
             "Update the system, install bash, tmux, node, git, curl, gh and glab" to { i -> shell(i, d, packagesScript(d)) },
         )
+        for (m in extra) work += "Optional: ${m.label}" to { i: Int -> shell(i, d, moduleScript(m)) }
         steps.value = work.mapIndexed { i, (name, _) -> Step(name, if (mark(d, i).exists()) Step.State.Done else Step.State.Waiting) }
         running.value = true
         downloadDone = mark(d, 0).exists()
@@ -157,6 +174,36 @@ class Userland(private val context: Context) {
         } finally {
             running.value = false
         }
+    }
+
+    /** The script of a module, from the assets. */
+    private fun moduleScript(m: ModuleDef) = context.assets.open("modules/${m.id}.sh").bufferedReader().readText()
+
+    /** True when the module [m] is installed in the Linux system in use. */
+    fun moduleInstalled(m: ModuleDef): Boolean = installed.value?.let { File(root(it), m.probe).exists() } ?: false
+
+    /** Runs the script of [m] in the Linux system. [onLine] gets the output; /tmp/meowtty-module-install.log keeps all of it. Returns an error text, or null. */
+    suspend fun installModule(m: ModuleDef, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        val d = installed.value ?: return@withContext "No Linux system is installed."
+        if (d !in m.distros) return@withContext "${m.label} needs ${m.distros.joinToString(" or ") { it.label }}."
+        runCatching {
+            val log = File(root(d), "tmp/meowtty-module-install.log").apply { parentFile?.mkdirs(); writeText("") }
+            val script = File(root(d), "tmp/meowtty-module.sh").apply { writeText(moduleScript(m)) }
+            val p = prootEnv(ProcessBuilder(proot(d, "/bin/sh", "/tmp/meowtty-module.sh"))).redirectErrorStream(true).start()
+            var last = ""
+            p.inputStream.bufferedReader().forEachLine { line ->
+                log.appendText(line + "\n")
+                line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; onLine(it.take(120)) }
+            }
+            script.delete()
+            if (p.waitFor() != 0) last.ifBlank { "The install failed." } + " (see the log)" else null
+        }.getOrElse { it.message ?: it.toString() }
+    }
+
+    /** The end of the log of the last module install. */
+    fun moduleLog(): String {
+        val d = installed.value ?: return ""
+        return File(root(d), "tmp/meowtty-module-install.log").takeIf { it.isFile }?.readLines()?.takeLast(80)?.joinToString("\n").orEmpty()
     }
 
     private fun update(i: Int, f: (Step) -> Step) {

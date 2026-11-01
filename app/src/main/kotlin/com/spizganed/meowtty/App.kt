@@ -33,10 +33,10 @@ class App : Application() {
     val scope = MainScope()
 
     /** Installs [d] and keeps the process alive with the foreground service while it runs. */
-    fun install(d: Distro) {
+    fun install(d: Distro, modules: Set<String> = emptySet()) {
         if (userland.running.value) return
         if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
-        scope.launch { userland.install(d) }
+        scope.launch { userland.install(d, modules) }
     }
 
     /** True while MainActivity is in front. */

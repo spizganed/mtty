@@ -9,7 +9,8 @@ W=$(mktemp -d)
 cp agentd/server.js agentd/parsers.js agentd/screen.js agentd/go-proxy.js agentd/pi-bridge.ts agentd/meowtty-web.ts agentd/meowtty-svc.mjs agentd/meowtty-screen.mjs agentd/package.json "$W/"
 cp -r agentd/shell agentd/modules "$W/"
 tar -xzf agentd/prebuilt/node_modules-arm64.tar.gz -C "$W"
-mkdir -p app/src/main/assets
+mkdir -p app/src/main/assets/modules
+cp agentd/modules/*.sh app/src/main/assets/modules/
 tar -cf app/src/main/assets/agentd.tar -C "$W" .
 rm -rf "$W"
 ls -la app/src/main/assets/agentd.tar

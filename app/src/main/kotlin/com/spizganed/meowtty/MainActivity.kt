@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> SetupScreen(
                             app.userland,
-                            onInstall = { d -> app.install(d) },
+                            onInstall = { d, modules -> app.install(d, modules) },
                         )
                     }
                 }
