@@ -105,9 +105,10 @@ Where you run
 - You run on the phone of the user (Android, ARM64), in a Debian 13 userland under proot, inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
 - You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.
 - The user's own terminal windows run fish. Your commands run in bash ($SHELL is bash). Write bash syntax.
-- Installed: git, gh, curl, node, npm, tmux and apt. Not installed: python3, a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
+- Installed: git, gh, curl, node, npm, tmux, python3, ripgrep (rg), jq, adb, pp and apt. Not installed: a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
 - The projects are in ~/projects. Each session starts in one project folder: work there.
 - The phone is the device under test too. If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone and "adb shell" runs on it.
+- To test or drive an Android app, use pp (whiskerADB) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap "label" taps a node by its text, pp shot takes a screenshot, pp audit checks touch targets. Run pp with no arguments for the list. Read the text with pp texts before you take a screenshot. Run pp display hidden first, so your tests use a second screen with no window and the user keeps the phone; run pp display off when you finish. Never rotate the phone.
 - File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths.
 - You have network access. Use the web_search and web_fetch tools (pi) or curl to reach the internet. Do not say that you are sandboxed or offline.
 
@@ -225,23 +226,35 @@ async function opencodeRead(send, session, cwd) {
 const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
 
 // `mode` is the permission mode for the new window. `bypass` puts bypass permissions in the Shift+Tab cycle.
-// Programs every system needs: fish (the default shell of the user's windows), man pages, tree and sl.
-// A system made before they joined the setup list has some missing: install them in the background.
+// Programs every system needs. A system made before a program joined the list has some missing: install them in the
+// background at each start. Each entry: the command to look for, the apt package, the pacman package.
+// adb and python3 are there for whiskerADB (pp), which agents use to test Android apps.
+const TOOLS = [
+  ['fish', 'fish', 'fish'], ['man', 'man-db', 'man-db man-pages'], ['tree', 'tree', 'tree'], ['sl', 'sl', 'sl'],
+  ['adb', 'adb', 'android-tools'], ['python3', 'python3 python3-pil', 'python python-pillow'],
+  ['rg', 'ripgrep', 'ripgrep'], ['jq', 'jq', 'jq'], ['unzip', 'unzip', 'unzip'], ['nano', 'nano', 'nano'],
+];
+const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
 function ensureTools() {
+  const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null' : `command -v ${cmd} >/dev/null`);
   const script = `
-    missing=""
-    command -v fish >/dev/null || missing="$missing fish"
-    command -v man >/dev/null || missing="$missing man"
-    command -v tree >/dev/null || missing="$missing tree"
-    [ -x /usr/games/sl ] || command -v sl >/dev/null || missing="$missing sl"
-    [ -z "$missing" ] && exit 0
-    if command -v apt-get >/dev/null; then
-      export DEBIAN_FRONTEND=noninteractive
-      apt-get update >/dev/null 2>&1
-      apt-get -y install --no-install-recommends $(echo "$missing" | sed 's/man/man-db/')
-    else
-      pacman -Sy --noconfirm --needed $(echo "$missing" | sed 's/man/man-db man-pages/')
-    fi`;
+    apt=""; pac=""
+    ${TOOLS.map(t => `${probe(t)} || { apt="$apt ${t[1]}"; pac="$pac ${t[2]}"; }`).join('\n    ')}
+    if [ -n "$apt$pac" ]; then
+      if command -v apt-get >/dev/null; then
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update >/dev/null 2>&1
+        apt-get -y install --no-install-recommends $apt
+      else
+        pacman -Sy --noconfirm --needed $pac
+      fi
+    fi
+    # whiskerADB (pp): agents drive and test the Android apps of the phone with it. Clone once, then update.
+    dir="$HOME/.local/share/whiskerADB"
+    if [ -d "$dir/.git" ]; then (cd "$dir" && timeout 30 git pull -q --ff-only) || true
+    else timeout 120 git clone -q --depth 1 ${WHISKER_URL} "$dir" || true; fi
+    [ -x "$dir/bin/pp" ] && ln -sf "$dir/bin/pp" /usr/local/bin/pp && ln -sf "$dir/bin/adb-ready" /usr/local/bin/adb-ready
+    true`;
   run('sh', ['-c', script]).catch(e => {
     try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} tools install failed: ${e.message || e}\n`); } catch {}
   });
