@@ -57,7 +57,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - A session list with search, folding groups and swipe to close.
 
 **Terminal**
-- The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more. It is MeowTTY's own terminal, written from the xterm and DEC specs: 24-bit color, all underline styles, links (OSC 8), box drawing drawn as lines, reflow on resize, the Kitty keyboard protocol, mouse, and pinch to zoom.
+- The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more. It is MeowTTY's own terminal, written from the xterm and DEC specs: 24-bit color, all underline styles, links (OSC 8), box drawing drawn as lines, reflow on resize, the Kitty keyboard protocol, mouse, pinch to zoom, and a position bar at the edge while you scroll back.
 - **Agents read the screen:** `meowtty-screen <session>` prints a session's screen, `meowtty-screen last` the output and exit code of the last command of a shell (`--json` for styles).
 - **fish or bash:** your own terminal windows use fish by default (suggestions as you type, colors). Agents always run their commands in bash. Pick bash in Settings if you prefer it. In a fish window, `bash` starts bash.
 - **Edit the keys row:** reorder keys, remove keys, add your own (for example Ctrl+D).
