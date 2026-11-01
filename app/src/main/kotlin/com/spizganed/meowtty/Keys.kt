@@ -1,5 +1,14 @@
 package com.spizganed.meowtty
 
+import com.spizganed.meowtty.term.Key as TKey
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.rounded.Keyboard
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,8 +48,81 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One key of the keys row. [send] is the text it types (see [keyBytes]). [latch] is "ctrl" or "alt": the key holds for the next typed key. */
-data class KeyDef(val label: String, val send: String = "", val latch: String? = null)
+/**
+ * One key of the keys row. [send] is the text it types (see [keyBytes]). [latch] is "ctrl" or "alt": the key holds for
+ * the next typed key. [combo] is a key combo such as "ctrl+shift+t" (see [Combo]): the terminal encodes it at the press.
+ */
+data class KeyDef(val label: String, val send: String = "", val latch: String? = null, val combo: String? = null)
+
+/**
+ * A combo of up to 3 PC keys: modifiers ("ctrl", "alt", "shift") and one key, written as "ctrl+shift+t".
+ * The key is a name from [NAMED] or one character of a US keyboard.
+ */
+object Combo {
+    const val MAX_KEYS = 3
+    val MODS = listOf("ctrl", "alt", "shift")
+
+    /** The keys that are not text, by their name in a combo. */
+    val NAMED: Map<String, com.spizganed.meowtty.term.Key> = run {
+        mapOf(
+            "esc" to TKey.ESCAPE, "tab" to TKey.TAB, "enter" to TKey.ENTER, "backspace" to TKey.BACKSPACE, "up" to TKey.UP, "down" to TKey.DOWN, "left" to TKey.LEFT,
+            "right" to TKey.RIGHT, "home" to TKey.HOME, "end" to TKey.END, "pgup" to TKey.PAGE_UP, "pgdn" to TKey.PAGE_DOWN, "insert" to TKey.INSERT, "delete" to TKey.DELETE,
+            "f1" to TKey.F1, "f2" to TKey.F2, "f3" to TKey.F3, "f4" to TKey.F4, "f5" to TKey.F5, "f6" to TKey.F6, "f7" to TKey.F7, "f8" to TKey.F8, "f9" to TKey.F9, "f10" to TKey.F10, "f11" to TKey.F11, "f12" to TKey.F12,
+        )
+    }
+
+    /** The names on the caps of the picker and in labels. */
+    private val CAPS = mapOf(
+        "ctrl" to "Ctrl", "alt" to "Alt", "shift" to "Shift", "esc" to "Esc", "tab" to "Tab", "enter" to "⏎", "backspace" to "⌫",
+        "up" to "↑", "down" to "↓", "left" to "←", "right" to "→", "home" to "Home", "end" to "End", "pgup" to "PgUp", "pgdn" to "PgDn",
+        "insert" to "Ins", "delete" to "Del", "space" to "Space",
+    )
+
+    fun cap(name: String) = CAPS[name] ?: if (name.startsWith("f") && name.length > 1 && name.drop(1).all(Char::isDigit)) name.uppercase() else name.uppercase()
+
+    /** The full name: "Ctrl+Shift+T". */
+    fun pretty(combo: String) = combo.split('+').joinToString("+") { cap(it) }
+
+    /** A short label for a key cap: "^⇧T", "⌥W", "^F5". */
+    fun shortLabel(combo: String): String {
+        val parts = combo.split('+')
+        val mods = parts.dropLast(1)
+        return (if ("ctrl" in mods) "^" else "") + (if ("alt" in mods) "⌥" else "") + (if ("shift" in mods) "⇧" else "") + cap(parts.last())
+    }
+
+    /** The PC keyboard of the picker, row by row. */
+    val LAYOUT = listOf(
+        listOf("esc") + (1..12).map { "f$it" },
+        "`1234567890-=".map { it.toString() } + "backspace",
+        listOf("tab") + "qwertyuiop[]\\".map { it.toString() },
+        "asdfghjkl;'".map { it.toString() } + "enter",
+        "zxcvbnm,./".map { it.toString() } + "up",
+        listOf("ctrl", "alt", "shift", "space", "left", "down", "right"),
+        listOf("home", "end", "pgup", "pgdn", "insert", "delete"),
+    )
+
+    private const val PLAIN = "`1234567890-=[]\\;',./"
+    private const val SHIFTED = "~!@#$%^&*()_+{}|:\"<>?"
+
+    /** The bytes of the combo for the program in the terminal, or null when the combo is not valid. */
+    fun encode(t: com.spizganed.meowtty.term.Terminal, combo: String): String? {
+        val parts = combo.split('+')
+        val base = parts.last()
+        var mods = 0
+        parts.dropLast(1).forEach {
+            mods = mods or when (it) {
+                "ctrl" -> com.spizganed.meowtty.term.Keys.CTRL; "alt" -> com.spizganed.meowtty.term.Keys.ALT; "shift" -> com.spizganed.meowtty.term.Keys.SHIFT; else -> 0
+            }
+        }
+        NAMED[base]?.let { return com.spizganed.meowtty.term.Keys.key(t, it, mods) }
+        val c = if (base == "space") ' ' else base.singleOrNull() ?: return null
+        // Shift makes the character of the shifted key, as a keyboard does: the program gets the character, not the Shift.
+        val shifted = if (mods and com.spizganed.meowtty.term.Keys.SHIFT != 0) {
+            if (c.isLetter()) c.uppercaseChar() else PLAIN.indexOf(c).takeIf { it >= 0 }?.let { SHIFTED[it] } ?: c
+        } else c
+        return com.spizganed.meowtty.term.Keys.text(t, shifted.code, mods and com.spizganed.meowtty.term.Keys.SHIFT.inv())
+    }
+}
 
 /**
  * The bytes a key sends. `\\e` is Escape, `\\t` Tab, `\\r` Enter, `\\n` a line feed, `\\\\` a backslash. `^C` is Ctrl+C.
@@ -94,14 +176,14 @@ class KeysPrefs(private val prefs: SharedPreferences) {
     private fun load(): List<KeyDef> = runCatching {
         val a = JSONArray(prefs.getString(KEYS, null) ?: return@runCatching null)
         (0 until a.length()).map { i ->
-            a.getJSONObject(i).let { o -> KeyDef(o.getString("label"), o.optString("send"), o.optString("latch").ifEmpty { null }) }
+            a.getJSONObject(i).let { o -> KeyDef(o.getString("label"), o.optString("send"), o.optString("latch").ifEmpty { null }, o.optString("combo").ifEmpty { null }) }
         }
     }.getOrNull()?.takeIf { it.isNotEmpty() } ?: DEFAULT_KEYS
 
     fun set(list: List<KeyDef>) {
         keys.value = list
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("label", it.label).put("send", it.send).put("latch", it.latch ?: "")) }
+        list.forEach { a.put(JSONObject().put("label", it.label).put("send", it.send).put("latch", it.latch ?: "").put("combo", it.combo ?: "")) }
         prefs.edit().putString(KEYS, a.toString()).apply()
     }
 
@@ -113,22 +195,29 @@ class KeysPrefs(private val prefs: SharedPreferences) {
     private companion object { const val KEYS = "keys.row" }
 }
 
-/** The editor of the keys row: reorder, remove, add a key with its text, or go back to the defaults. */
+/** The editor of the keys row: the live row, reorder and remove, add a key combo from a PC keyboard or a text key, or go back to the defaults. */
 @Composable
 fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     val list by prefs.keys.collectAsState()
     var label by remember { mutableStateOf("") }
     var send by remember { mutableStateOf("") }
+    // The combo in work: the modifiers and one key.
+    var mods by remember { mutableStateOf(emptySet<String>()) }
+    var base by remember { mutableStateOf<String?>(null) }
+    var comboLabel by remember { mutableStateOf("") }
+    val combo = base?.let { b -> (Combo.MODS.filter { it in mods } + b).joinToString("+") }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    ScreenFrame("Keys row", onBack) {
+    ScreenFrame("Keys row", onBack, icon = androidx.compose.material.icons.Icons.Rounded.Keyboard) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
             Text("8 keys a line. Ctrl and Alt hold for the next key.", color = muted, fontSize = TextSize.small)
+            Spacer(Modifier.height(Space.md))
+            KeysTray(list) {}
             Spacer(Modifier.height(Space.md))
             list.forEachIndexed { i, k ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(k.label, Modifier.width(64.dp), color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(
-                        when (k.latch) { "ctrl" -> "Holds Ctrl"; "alt" -> "Holds Alt"; else -> k.send },
+                        when { k.latch == "ctrl" -> "Holds Ctrl"; k.latch == "alt" -> "Holds Alt"; k.combo != null -> Combo.pretty(k.combo); else -> k.send },
                         Modifier.weight(1f), color = muted, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, maxLines = 1,
                     )
                     IconButton({ prefs.set(list.toMutableList().apply { add(i - 1, removeAt(i)) }) }, enabled = i > 0) {
@@ -138,21 +227,78 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                         Icon(Icons.Rounded.KeyboardArrowDown, "Move ${k.label} down", tint = if (i < list.lastIndex) MaterialTheme.colorScheme.onSurface else muted.copy(alpha = 0.3f))
                     }
                     IconButton({ prefs.set(list.filterIndexed { j, _ -> j != i }.ifEmpty { DEFAULT_KEYS }) }) {
-                        Icon(Icons.Rounded.Close, "Remove ${k.label}", tint = muted)
+                        Icon(Icons.Rounded.Delete, "Remove ${k.label}", tint = muted)
                     }
                 }
             }
-            Text("Add a key", Modifier.padding(top = Space.xl, bottom = Space.sm), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+
+            Text("Add a key combo", Modifier.padding(top = Space.xl, bottom = Space.xs), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text("Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.", color = muted, fontSize = TextSize.small)
+            Spacer(Modifier.height(Space.sm))
+            ComboKeyboard(mods, base) { name ->
+                if (name in Combo.MODS) {
+                    // A modifier toggles. With a key picked, the combo keeps at most MAX_KEYS keys.
+                    val next = if (name in mods) mods - name else mods + name
+                    if (next.size + (if (base != null) 1 else 0) <= Combo.MAX_KEYS && next.size < Combo.MAX_KEYS) mods = next
+                } else {
+                    base = if (base == name) null else name
+                    if (base != null && mods.size >= Combo.MAX_KEYS) mods = mods.take(Combo.MAX_KEYS - 1).toSet()
+                }
+                comboLabel = ""
+            }
+            Spacer(Modifier.height(Space.md))
+            Text(combo?.let { Combo.pretty(it) } ?: "No key picked", color = if (combo != null) MaterialTheme.colorScheme.onSurface else muted, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(Space.sm))
+            OutlinedTextField(
+                comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null,
+                label = { Text("Label on the key") }, placeholder = { Text(combo?.let { Combo.shortLabel(it) } ?: "") },
+            )
+            Spacer(Modifier.height(Space.sm))
+            Button({
+                val c = combo ?: return@Button
+                prefs.set(list + KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c))
+                mods = emptySet(); base = null; comboLabel = ""
+            }, enabled = combo != null) { Text("Add combo") }
+
+            Text("Add a text key", Modifier.padding(top = Space.xl, bottom = Space.sm), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             OutlinedTextField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), label = { Text("Label (up to 5 characters)") }, singleLine = true)
             Spacer(Modifier.height(Space.sm))
             OutlinedTextField(
                 send, { send = it }, Modifier.fillMaxWidth(), label = { Text("Text to send") }, singleLine = true,
-                supportingText = { Text("\\e Escape, \\t Tab, \\r Enter, ^D Ctrl+D. Example: ^D for an end of input key.") },
+                supportingText = { Text("\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") },
             )
             Spacer(Modifier.height(Space.sm))
             Button({ prefs.set(list + KeyDef(label.trim(), send)); label = ""; send = "" }, enabled = label.isNotBlank() && send.isNotEmpty()) { Text("Add key") }
             Spacer(Modifier.height(Space.xl))
             OutlinedButton({ prefs.reset() }, enabled = list != DEFAULT_KEYS) { Text("Back to the default keys") }
+        }
+    }
+}
+
+/** A PC keyboard to pick a combo from. Picked keys fill with the accent. */
+@Composable
+private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Combo.LAYOUT.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                row.forEach { name ->
+                    val on = name in mods || name == base
+                    val fill by androidx.compose.animation.animateColorAsState(if (on) cs.primary else cs.surfaceVariant, androidx.compose.animation.core.tween(Motion.SMALL), label = "cap")
+                    // Wide keys (Space, Shift and the like) take more room, as on a real keyboard.
+                    val wide = if (name == "space") 3f else if (name.length > 1 && !name.startsWith("f")) 1.5f else 1f
+                    Box(
+                        Modifier.weight(wide).height(40.dp).clip(Corners.small).background(fill).clickable { onKey(name) }
+                            .semantics { contentDescription = Combo.cap(name) + if (on) ", picked" else "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(Combo.cap(name), color = if (on) cs.onPrimary else cs.onSurface, fontSize = TextSize.caption, maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }

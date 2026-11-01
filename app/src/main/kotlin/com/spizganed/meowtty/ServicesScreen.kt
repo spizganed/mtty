@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Dns
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -81,7 +82,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     }
     logOf?.let { s -> ServiceLogs(services, s, onBack = { logOf = null }); return }
 
-    ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }) {
+    ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }, icon = androidx.compose.material.icons.Icons.Rounded.Dns) {
         Text(
             "Websites, game servers and scripts that run on this phone. Ask your agent, for example \"host my site on localhost\" " +
                 "or \"set up a Minecraft server\": it adds the entry here. Then you start, stop and watch it here. " +

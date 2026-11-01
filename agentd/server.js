@@ -235,10 +235,23 @@ const TOOLS = [
   ['adb', 'adb', 'android-tools'], ['python3', 'python3 python3-pil', 'python python-pillow'],
   ['rg', 'ripgrep', 'ripgrep'], ['jq', 'jq', 'jq'], ['unzip', 'unzip', 'unzip'], ['nano', 'nano', 'nano'],
   ['zip', 'zip', 'zip'], ['htop', 'htop', 'htop'], ['rsync', 'rsync', 'rsync'], ['ssh', 'openssh-client', 'openssh'], ['file', 'file', 'file'],
+  // Network basics. The container images leave them out (a container usually cannot send ping packets; this app can).
+  ['ping', 'iputils-ping', 'iputils'], ['ip', 'iproute2', 'iproute2'], ['dig', 'bind9-dnsutils', 'bind'], ['nc', 'netcat-openbsd', 'openbsd-netcat'],
+  ['traceroute', 'traceroute', 'traceroute'], ['wget', 'wget', 'wget'],
+  // What a normal distro ships and the container images leave out. A name with a slash is a file to test for.
+  ['ps', 'procps', 'procps-ng'], ['killall', 'psmisc', 'psmisc'], ['less', 'less', 'less'], ['vim', 'vim', 'vim'],
+  ['sudo', 'sudo', 'sudo'], ['lsof', 'lsof', 'lsof'], ['hostname', 'hostname', 'inetutils'],
+  ['xz', 'xz-utils', 'xz'], ['bzip2', 'bzip2', 'bzip2'], ['zstd', 'zstd', 'zstd'], ['7z', '7zip', '7zip'],
+  ['gpg', 'gnupg', 'gnupg'], ['openssl', 'openssl', 'openssl'], ['sqlite3', 'sqlite3', 'sqlite'], ['bc', 'bc', 'bc'],
+  // A C and C++ compiler: npm and pip build native modules with it.
+  ['gcc', 'build-essential', 'gcc'], ['pkg-config', 'pkg-config', 'pkgconf'],
+  ['make', 'make', 'make'], ['pip3', 'python3-pip python3-venv', 'python-pip'],
+  ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata'], ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion'],
 ];
 const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
 function ensureTools() {
-  const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null' : `command -v ${cmd} >/dev/null`);
+  const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null'
+    : cmd.startsWith('/') ? `[ -e ${cmd} ]` : `command -v ${cmd} >/dev/null`);
   const script = `
     apt=""; pac=""
     ${TOOLS.map(t => `${probe(t)} || { apt="$apt ${t[1]}"; pac="$pac ${t[2]}"; }`).join('\n    ')}
@@ -246,9 +259,10 @@ function ensureTools() {
       if command -v apt-get >/dev/null; then
         export DEBIAN_FRONTEND=noninteractive
         apt-get update >/dev/null 2>&1
-        apt-get -y install --no-install-recommends $apt
+        # One missing name fails the whole list: then each package goes alone.
+        apt-get -y install --no-install-recommends $apt || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done
       else
-        pacman -Sy --noconfirm --needed $pac
+        pacman -Sy --noconfirm --needed $pac || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
       fi
     fi
     # whiskerADB (pp): agents drive and test the Android apps of the phone with it. Clone once, then update.
@@ -2609,19 +2623,31 @@ function run(cmd, args, opts = {}) {
 }
 
 // Storage: the size of folders, the build caches, and deletes. du is slow under proot (90 s for the home folder),
-// so a scan sends each folder as soon as it has its size, and sizes stay cached for 10 minutes.
-const duCache = new Map(); // path -> { at, bytes }
-function duBytes(p) {
+// so a scan sends each folder as soon as it has its size. The sizes stay in a file until a scan asks for fresh ones
+// ("Scan again"): the page opens on the last scan at once.
+const DU_FILE = join(HOME, '.cache', 'meowtty', 'du.json');
+const duCache = new Map((() => { try { return Object.entries(JSON.parse(readFileSync(DU_FILE, 'utf8'))); } catch { return []; } })()); // path -> { at, bytes }
+let duSave = null;
+function saveDu() {
+  clearTimeout(duSave);
+  duSave = setTimeout(() => {
+    try { mkdirSync(dirname(DU_FILE), { recursive: true }); writeFileSync(DU_FILE, JSON.stringify(Object.fromEntries(duCache))); } catch {}
+  }, 2000);
+}
+function duBytes(p, fresh) {
   const hit = duCache.get(p);
-  if (hit && Date.now() - hit.at < 600000) return Promise.resolve(hit.bytes);
+  if (hit && !fresh) return Promise.resolve(hit.bytes);
   return new Promise(res => execFile('du', ['-x', '-s', '-k', p], { maxBuffer: 1024 * 1024, timeout: 900000 }, (err, out) => {
     // du exits with 1 when it cannot read a folder, but its total is still right for the rest.
     const kb = Number(String(out || '').split('\t')[0]);
     const bytes = Number.isFinite(kb) ? kb * 1024 : 0;
     duCache.set(p, { at: Date.now(), bytes });
+    saveDu();
     res(bytes);
   }));
 }
+// The time of the oldest size in a list: the page says how old the scan is.
+const oldestAt = paths => paths.reduce((m, p) => Math.min(m, duCache.get(p)?.at || Date.now()), Date.now());
 async function diskFree() {
   try {
     const line = (await run('df', ['-k', '-P', HOME])).trim().split('\n').pop().split(/\s+/);
@@ -2629,14 +2655,14 @@ async function diskFree() {
   } catch { return { total: 0, free: 0 }; }
 }
 // The children of one folder with their sizes. [send] gets the growing list; [live] says if the app still wants it.
-async function storageScan(path, send, live) {
+async function storageScan(path, send, live, fresh) {
   const dir = resolve(path || HOME);
   let list = [];
   try { list = readdirSync(dir, { withFileTypes: true }); } catch (e) { send({ path: dir, entries: [], done: true, error: e.message }); return; }
   const entries = [];
   const parent = dir === '/' ? null : dirname(dir);
   const disk = await diskFree();
-  const push = done => send({ path: dir, parent, entries: [...entries].sort((a, b) => b.bytes - a.bytes), done, ...disk });
+  const push = done => send({ path: dir, parent, entries: [...entries].sort((a, b) => b.bytes - a.bytes), done, ...disk, at: oldestAt(entries.filter(e => e.dir).map(e => e.path)) });
   for (const e of list) {
     const p = join(dir, e.name);
     if (!e.isDirectory()) { try { entries.push({ name: e.name, path: p, bytes: lstatSync(p).size, dir: false }); } catch {} }
@@ -2649,7 +2675,10 @@ async function storageScan(path, send, live) {
     while (i < dirs.length && live()) {
       const e = dirs[i++];
       const p = join(dir, e.name);
-      entries.push({ name: e.name, path: p, bytes: await duBytes(p), dir: true });
+      const bytes = await duBytes(p, fresh);
+      // The app left this folder while du ran: its result must not replace the folder that shows now.
+      if (!live()) return;
+      entries.push({ name: e.name, path: p, bytes, dir: true });
       push(false);
     }
   };
@@ -2675,9 +2704,9 @@ const PROJECT_CACHE = {
   '.dart_tool': () => 'Dart tool cache',
   '.cxx': () => 'Android NDK build',
 };
-async function storageCaches(send, live) {
+async function storageCaches(send, live, fresh) {
   const items = [];
-  const push = done => send({ items: [...items].sort((a, b) => b.bytes - a.bytes), done });
+  const push = done => send({ items: [...items].sort((a, b) => b.bytes - a.bytes), done, at: oldestAt(items.map(f => f.path)) });
   const found = [];
   for (const [rel, label] of GLOBAL_CACHES) { const p = join(HOME, rel); if (existsSync(p)) found.push({ path: p, label }); }
   if (existsSync('/var/cache/apt/archives')) found.push({ path: '/var/cache/apt/archives', label: 'apt downloads' });
@@ -2696,7 +2725,8 @@ async function storageCaches(send, live) {
   const worker = async () => {
     while (i < found.length && live()) {
       const f = found[i++];
-      const bytes = await duBytes(f.path);
+      const bytes = await duBytes(f.path, fresh);
+      if (!live()) return;
       if (bytes > 0) items.push({ ...f, bytes });
       push(false);
     }
@@ -2716,6 +2746,7 @@ function storageDelete(path) {
   } else rmSync(p, { recursive: true, force: true });
   // Every cached size above this path is wrong now.
   for (const k of [...duCache.keys()]) if (p === k || p.startsWith(k + '/') || k.startsWith(p + '/')) duCache.delete(k);
+  saveDu();
   return bytes;
 }
 
@@ -2977,6 +3008,15 @@ function serve(key, checkLimits) {
         if (mode === '1') await tmux('send-keys', '-t', s, '-X', 'cancel').catch(() => {});
         reply(await paneScrollbar(s));
       },
+      // A drag on the thumb of the slider: show the pane `pos` lines up from the bottom (tmux copy mode, goto-line).
+      'scroll-to': async m => {
+        const s = m.session || session;
+        const pos = Math.max(0, Math.floor(Number(m.pos) || 0));
+        const mode = (await tmux('display', '-p', '-t', s, '#{pane_in_mode}').catch(() => '0')).trim();
+        if (mode !== '1') await tmux('copy-mode', '-t', s).catch(() => {});
+        await tmux('send-keys', '-t', s, '-X', 'goto-line', String(pos)).catch(() => {});
+        reply(await paneScrollbar(s));
+      },
       screen: async m => {
         try { reply({ t: 'screen', ...(await paneScreen(m.session || session, m.history)) }); }
         catch (e) { reply({ t: 'screen', session: m.session || session, error: e.message }); }
@@ -3011,8 +3051,9 @@ function serve(key, checkLimits) {
       },
       ls: m => reply({ t: 'dir', ...listDir(m.path) }),
       // One scan at a time for each connection: a new one stops sending the old one.
-      'storage-scan': m => { const id = ++storageRun.n; storageScan(m.path, r => reply({ t: 'storage', ...r }), () => storageRun.n === id); },
-      'storage-caches': () => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id); },
+      // `fresh`: measure again ("Scan again"). Without it, the sizes of the last scan come back at once.
+      'storage-scan': m => { const id = ++storageRun.n; storageScan(m.path, r => reply({ t: 'storage', ...r }), () => storageRun.n === id, !!m.fresh); },
+      'storage-caches': m => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id, !!m.fresh); },
       'storage-delete': m => { const freed = storageDelete(m.path); reply({ t: 'storage-deleted', path: m.path, freed }); },
       cat: async m => reply({ t: 'file', ...(await readTextFile(m.path, session)) }),
       // Resolves a path that an agent named in a reply (relative to the session folder, ~ or absolute, with an optional :line).

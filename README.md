@@ -8,6 +8,10 @@ MeowTTY is an Android app. It gives your phone a complete Linux system and a cha
 You talk to a coding agent (Claude Code, Codex, OpenCode, pi). The agent works inside the Linux system: it reads files, runs commands, installs packages, writes code, builds apps and tests them.
 You see the work as a clean chat. The real terminal is always one tap away.
 
+MeowTTY tries to be a full all-in-one development environment for developers and their agents: a clean, useful first screen, and everything customizable.
+MeowTTY was built partly on a PC and partly in MeowTTY itself. So were [QuickBuds](https://github.com/spizganed/QuickBuds) and other projects of the author.
+You do not need a PC or a laptop to build what you want. The only limit is packages and tools that exist only for x86.
+
 Status: a working prototype. Most features below run on a real phone. [What is tested](#what-is-tested) says which.
 
 ## Why does this work on a phone?
@@ -17,7 +21,7 @@ Android is built on the Linux kernel. What it lacks is the normal Linux programs
 
 MeowTTY adds them:
 
-- **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Debian, Ubuntu or Arch Linux ARM) into the app. You get `apt` or `pacman`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
+- **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Ubuntu, Debian or Arch Linux) into the app. You get `apt` or `pacman`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
 - **proot.** A small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone. It does not need an unlocked bootloader.
 - **agentd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
 

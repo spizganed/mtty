@@ -28,6 +28,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `models` | `harness` | Replies `models` |
 | `scrollbar` | `session` (optional) | Replies `scrollbar`: `mode` (pane is in tmux copy mode), `pos` (lines up from the bottom), `hist` (lines of history), `rows` |
 | `scroll-end` | `session` (optional) | Leaves tmux copy mode when the pane is in it, then replies `scrollbar` |
+| `scroll-to` | `pos`, `session` (optional) | Shows the pane `pos` lines up from the bottom (copy mode, `goto-line`), then replies `scrollbar` |
 | `shells` | | Replies `shells`: `list` of the installed shells: `fish` (default) and `bash` |
 | `commands` | | Replies `commands`: the slash commands for the chat box hints |
 | `image` | `src` | Replies `image`. `src` is a transcript image (`tx:<id>`) or an image file, relative to the session folder |

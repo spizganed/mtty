@@ -10,6 +10,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
@@ -240,6 +243,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         return@Crossfade
     }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
         items(shown, key = { it.key }) { item ->
             // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
@@ -280,8 +284,28 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             }
         }
     }
+    // Scrolled up: a button above the chat box goes back to the newest message. A long way jumps near the end at
+    // once, then the last rows scroll in, so the trip is fast but the eye still sees the direction.
+    val scope = rememberCoroutineScope()
+    AnimatedVisibility(
+        !pinned && list.canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = Space.sm),
+        enter = fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f), exit = fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f),
+    ) {
+        androidx.compose.material3.FilledTonalIconButton({
+            pinned = true
+            scope.launch {
+                val end = list.layoutInfo.totalItemsCount - 1
+                if (end - list.firstVisibleItemIndex > JUMP_ROWS) list.scrollToItem(end - JUMP_ROWS)
+                list.animateScrollToItem(end)
+            }
+        }) { Icon(Icons.Rounded.KeyboardArrowDown, "Go to the newest message", tint = MaterialTheme.colorScheme.primary) }
+    }
+    }
     }
 }
+
+/** The jump to the newest message scrolls the last rows; rows before them it skips at once. */
+private const val JUMP_ROWS = 6
 
 /**
  * A new bubble pops in like a message in Messenger: it grows from the bottom corner next to its side (right for the

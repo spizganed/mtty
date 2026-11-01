@@ -43,6 +43,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -160,25 +165,27 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         ) { FileViewer(open) }
         return
     }
-    ScreenFrame("Files", onBack) {
-        Row(Modifier.padding(horizontal = Space.lg, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Chip("Projects", !system) { system = false; agentd.send("ls", "path" to PROJECTS_ROOT) }
-            Chip("System", system) { system = true; agentd.send("ls", "path" to "/") }
+    ScreenFrame("Files", onBack, icon = Icons.Rounded.Folder) {
+        // One row: the two places at the left, the file actions as icons at the right.
+        Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            Chip("Projects", !system, icon = Icons.Rounded.FolderSpecial) { system = false; agentd.send("ls", "path" to PROJECTS_ROOT) }
+            Chip("System", system, icon = Icons.Rounded.Dns) { system = true; agentd.send("ls", "path" to "/") }
+            Spacer(Modifier.weight(1f))
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (distro != null && listing != null) {
+                IconButton({ newFile = true }, enabled = !busy) { Icon(Icons.AutoMirrored.Rounded.NoteAdd, "New file", tint = MaterialTheme.colorScheme.primary) }
+                IconButton({ importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Icon(Icons.Rounded.Download, "Import files", tint = MaterialTheme.colorScheme.primary) }
+            }
         }
         val dir = listing ?: return@ScreenFrame
         if (distro != null) FileDialogs(dir, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work)
-        if (distro != null) Row(Modifier.padding(horizontal = Space.lg, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton({ newFile = true }, enabled = !busy) { Text("New file") }
-            OutlinedButton({ importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Import") }
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        }
         message?.let { Text(it, Modifier.padding(horizontal = Space.lg, vertical = Space.xs), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs).heightIn(min = 48.dp)
                 .clip(Corners.large).clickable(enabled = up != null) { up?.let { agentd.send("ls", "path" to it) } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.KeyboardArrowUp, if (up != null) "Up one folder" else null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (up != null) "Up one folder" else null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (up != null) 1f else 0.38f))
             Spacer(Modifier.width(Space.md))
             Text(
                 dir.path.replace(Regex("^/root"), "~"), Modifier.weight(1f).horizontalScroll(rememberScrollState()),

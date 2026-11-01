@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Terminal
 import android.content.ClipboardManager
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
@@ -306,7 +307,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     }
 
     /** An alert opens as a floating bubble. Off by default. */
-    val bubbles = MutableStateFlow(prefs.getBoolean(Notify.BUBBLES, false))
+    val bubbles = MutableStateFlow(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT))
 
     fun setBubbles(on: Boolean) {
         bubbles.value = on
@@ -374,7 +375,10 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
 fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
     if (shells.isEmpty()) return
     val shell by launch.shell.collectAsState()
-    Text("Shell", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(androidx.compose.material.icons.Icons.Rounded.Terminal, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
+        Text("Shell", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    }
     Spacer(Modifier.height(Space.xs))
     Text(
         "For your own terminal windows. Agents always use bash.",

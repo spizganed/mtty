@@ -1,12 +1,19 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -74,22 +81,33 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             val installed = d in installedSet
             val now = d == inUse
             Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
-                Text(d.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text(
-                    when {
-                        now -> "In use"
-                        installing == d && running -> "Installing…"
-                        installed -> "Installed"
-                        else -> "${d.line} ${d.size} MB download."
-                    },
-                    color = if (now) MaterialTheme.colorScheme.primary else muted, fontSize = TextSize.caption,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BrandIcon(d.brand, MaterialTheme.colorScheme.onSurface, 24.dp)
+                    Spacer(Modifier.width(Space.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "",
+                            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            when {
+                                now -> "In use"
+                                installing == d && running -> "Installing…"
+                                installed -> d.line
+                                else -> "${d.line} ${d.size} MB download."
+                            },
+                            color = if (now) MaterialTheme.colorScheme.primary else muted, fontSize = TextSize.caption,
+                        )
+                    }
+                    // Installed: a check mark, and a bin to remove it. The system in use cannot go.
+                    if (installed) Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
+                    if (installed && !now) IconButton({ ask = DistroAsk.Remove(d) }, enabled = !running && !copyBusy) {
+                        Icon(Icons.Rounded.Delete, "Remove ${d.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 if (!now) Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                     when {
-                        installed -> {
-                            Button({ ask = DistroAsk.Use(d) }, enabled = !running && !copyBusy) { Text("Use this one") }
-                            TextButton({ ask = DistroAsk.Remove(d) }) { Text("Remove") }
-                        }
+                        installed -> Button({ ask = DistroAsk.Use(d) }, enabled = !running && !copyBusy) { Text("Use this one") }
                         installing == d && running -> {}
                         else -> OutlinedButton({ ask = DistroAsk.Install(d) }, enabled = !running) { Text("Install") }
                     }

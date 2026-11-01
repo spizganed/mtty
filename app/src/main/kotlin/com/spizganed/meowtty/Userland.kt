@@ -23,10 +23,13 @@ private const val SYNC_VERSION = "2.1.7"
 
 /** A distro the app can install. [size] is the download in MB. */
 enum class Distro(val label: String, val line: String, val size: Int) {
-    Arch("Arch Linux ARM", "The newest packages, updated all the time.", 201),
+    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201),
     Debian("Debian 13", "Stable and slow to change.", 50),
     Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates.", 35),
     ;
+
+    /** The key of its mark in Brands.kt. */
+    val brand get() = name.lowercase()
 
     companion object {
         /** The pick for most people: stable, long support, the most guides. It comes first in each list. */
@@ -433,6 +436,8 @@ class Userland(private val context: Context) {
         "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", "/proc/self/fd:/dev/fd",
         "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
         "-b", "${files.path}/shm:/dev/shm",
+        // The phone storage. Android checks "All files access" at each read, so the bind works the moment the user allows it.
+        "-b", "/storage", "-b", "/storage/emulated/0:/sdcard",
     ) + binds.flatMap { listOf("-b", it) } + listOf(
         "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",

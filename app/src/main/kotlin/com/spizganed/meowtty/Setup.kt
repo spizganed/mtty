@@ -152,6 +152,8 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                         .clickable { onDistro(d) }.padding(horizontal = Space.lg, vertical = Space.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    BrandIcon(d.brand, MaterialTheme.colorScheme.onSurface, 24.dp)
+                    Spacer(Modifier.width(Space.md))
                     Column(Modifier.weight(1f)) {
                         Text(d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text("${d.line} ${d.size} MB download.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
@@ -219,6 +221,16 @@ internal fun ColumnScope.KeepAliveItems() {
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notify = it }
+    var local by remember { mutableStateOf(localNetworkAllowed(context)) }
+    var storage by remember { mutableStateOf(storageAllowed()) }
+    var installs by remember { mutableStateOf(context.packageManager.canRequestPackageInstalls()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            local = localNetworkAllowed(context); storage = storageAllowed(); installs = context.packageManager.canRequestPackageInstalls()
+            delay(1000)
+        }
+    }
+    val askLocal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { local = it }
 
     run {
         Body("Agents work for minutes or hours. Android stops apps in the background to save power. Allow these, so an agent runs on with the screen off.")
@@ -230,7 +242,7 @@ internal fun ColumnScope.KeepAliveItems() {
         }
         // Optional: the answer is saved in the same place as the switch in Settings.
         val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
-        var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, false)) }
+        var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = Space.md)) {
                 Text("Chat bubbles (optional)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -242,6 +254,19 @@ internal fun ColumnScope.KeepAliveItems() {
             context.startActivity(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
             )
+        }
+        Spacer(Modifier.height(Space.md))
+        Body("Access for the Linux system and the agents:")
+        if (Build.VERSION.SDK_INT >= 37) {
+            Permission("Local network", "Your router, PCs, servers and NAS: ping, ssh, Syncthing, ADB on Wi-Fi. The internet works without it.", local, "Allow") {
+                askLocal.launch(LOCAL_NETWORK)
+            }
+        }
+        Permission("Phone storage", "Your photos, downloads and other files at /sdcard in the Linux system.", storage, "Allow") {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
+        }
+        Permission("Install apps", "The app updater and your agents install APKs on this phone.", installs, "Allow") {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
         }
         when {
             Build.VERSION.SDK_INT >= 34 -> Permission(
@@ -265,6 +290,31 @@ internal fun ColumnScope.KeepAliveItems() {
             }
         }
     }
+}
+
+internal fun localNetworkAllowed(context: Context) =
+    Build.VERSION.SDK_INT < 37 || context.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+internal fun storageAllowed() = android.os.Environment.isExternalStorageManager()
+
+/**
+ * Once after an update that added access: the special access pages (storage, installs) have no pop-up of their own,
+ * so a dialog sends the user to the setup guide page that has the buttons.
+ */
+@Composable
+internal fun AccessReminder(onOpen: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
+    var show by remember { mutableStateOf(!prefs.getBoolean("access.asked", false) && (!storageAllowed() || !context.packageManager.canRequestPackageInstalls())) }
+    if (!show) return
+    fun done() { prefs.edit().putBoolean("access.asked", true).apply(); show = false }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { done() },
+        title = { Text("Allow phone storage and app installs") },
+        text = { Text("The Linux system can use your phone files at /sdcard, and agents can install the apps they build. Android asks for each on its own page.") },
+        confirmButton = { androidx.compose.material3.TextButton({ done(); onOpen() }) { Text("Open the list") } },
+        dismissButton = { androidx.compose.material3.TextButton({ done() }) { Text("Not now") } },
+    )
 }
 
 private fun notifyAllowed(context: Context) =

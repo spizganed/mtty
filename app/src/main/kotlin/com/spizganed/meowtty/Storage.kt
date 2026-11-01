@@ -55,6 +55,17 @@ internal fun bytesText(b: Long): String = when {
 /** The folders that agentd never deletes (see storageDelete in agentd). */
 private val KEEP = setOf("/", "/root", "/root/projects", "/root/.config", "/root/.local", "/root/.local/share", "/root/.cache", "/root/.config/meowtty")
 
+/** "Scanned 5 min ago": the sizes come from the last scan until the user scans again. */
+private fun scannedText(at: Long): String {
+    val min = ((System.currentTimeMillis() - at) / 60_000).coerceAtLeast(0)
+    return "Scanned " + when {
+        at <= 0 || min < 1 -> "just now"
+        min < 60 -> "$min min ago"
+        min < 48 * 60 -> "${min / 60} h ago"
+        else -> "${min / (24 * 60)} days ago"
+    }
+}
+
 private fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 
 /**
@@ -95,13 +106,14 @@ fun StoragePanel(agentd: Agentd) {
                     color = cs.onSurface, fontWeight = FontWeight.SemiBold,
                 )
                 Text("A build or an install makes them again when it needs them.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+                if (c?.done == true) Text(scannedText(c.at), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
             }
             if (c?.done == false) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
         if (c != null && c.done && c.items.isNotEmpty()) {
             Row(Modifier.padding(vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Button({ deleting = "Delete all ${c.items.size} caches (${bytesText(total)})?" to c.items.map { it.path } }) { Text("Delete all") }
-                TextButton({ agentd.caches.value = null; agentd.send("storage-caches") }) { Text("Scan again") }
+                TextButton({ agentd.caches.value = null; agentd.send("storage-caches", "fresh" to true) }) { Text("Scan again") }
             }
         }
         c?.items?.forEach { item ->
@@ -125,6 +137,10 @@ fun StoragePanel(agentd: Agentd) {
             if (d?.done == false) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
         if (d?.done == false) Text("Measuring the folders. A big folder takes a minute.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+        if (d?.done == true && d.error == null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(scannedText(d.at), Modifier.weight(1f), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+            TextButton({ agentd.send("storage-scan", "path" to d.path, "fresh" to true) }) { Text("Scan again") }
+        }
         d?.error?.let { Text(it, color = cs.error, fontSize = TextSize.small) }
         val top = d?.entries?.maxOfOrNull { it.bytes }?.coerceAtLeast(1) ?: 1
         d?.entries?.forEach { e ->

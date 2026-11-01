@@ -99,6 +99,8 @@ object Notify {
     const val ALERTS = "alerts"
     const val LINK = "link_quiet"
     const val BUBBLES = "bubbles"
+    /** Chat bubbles are on until the user turns them off. */
+    const val BUBBLES_DEFAULT = true
     const val OPENED = "opened"
     const val EXTRA_SESSION = "session"
     const val EXTRA_SERVICES = "services"
@@ -250,7 +252,7 @@ object Notify {
         }
         b.addAction(reply)
         // A bubble that fails must not lose the alert: the plain notification still goes out.
-        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, false)) {
+        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, BUBBLES_DEFAULT)) {
             runCatching { bubble(context, b, a.session, body, harness, path = path) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }
         }
         context.getSystemService(NotificationManager::class.java).notify(a.session.hashCode(), b.build())

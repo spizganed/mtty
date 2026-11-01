@@ -49,6 +49,7 @@ internal fun ColumnScope.SessionPane(
     agentd: Agentd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
     usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
     onAccounts: (() -> Unit)? = null,
+    covered: Boolean = false,
 ) {
     val commands by agentd.commands.collectAsState()
     // The draft and the attached files survive a rebuild of the activity (a rotation of the bubble, a font change).
@@ -73,10 +74,19 @@ internal fun ColumnScope.SessionPane(
     LaunchedEffect(agentd) { agentd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    // The speech service of the phone shows its own sheet and returns the text.
-    val speak = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        val said = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (said != null) draft = if (draft.isBlank()) said else "$draft $said"
+    // Dictation with no dialog: the words go into the message box while the user speaks, after the text already there.
+    val dictation = remember { Dictation(context) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { dictation.destroy() } }
+    val listening by dictation.listening.collectAsState()
+    val voiceLevel by dictation.level.collectAsState()
+    fun listen() {
+        val before = draft
+        dictation.start({ text, _ -> draft = if (before.isBlank()) text else "$before $text" }) {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val askMic = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) listen() else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
     // The height of the shown terminal with the keyboard down. Under the chat the terminal keeps it: one size in both
     // views, so a switch does not resize tmux, and the input bar of Claude Code stays where it is.
@@ -93,10 +103,10 @@ internal fun ColumnScope.SessionPane(
             // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
             val screenHeight = LocalConfiguration.current.screenHeightDp
             val underHeight = with(androidx.compose.ui.platform.LocalDensity.current) { if (termHeight > 0) termHeight.toDp() else (screenHeight * 0.7f).dp }
-            // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat covers it.
+            // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat or a screen covers it.
             AndroidView(
                 { term.view },
-                update = { it.visibility = if (terminal) View.VISIBLE else View.INVISIBLE },
+                update = { it.visibility = if (terminal && !covered) View.VISIBLE else View.INVISIBLE },
                 // The terminal keeps a dark ground in every theme: its default text is white.
                 modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = Space.xs)
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
@@ -202,12 +212,15 @@ internal fun ColumnScope.SessionPane(
         onStop = { agentd.send("stop") },
         onVoice = if (voice) {
             {
-                val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                runCatching { speak.launch(intent) }.onFailure {
-                    android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
+                when {
+                    listening -> dictation.stop()
+                    !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
+                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> listen()
+                    else -> askMic.launch(android.Manifest.permission.RECORD_AUDIO)
                 }
             }
         } else null,
+        listening = listening,
+        voiceLevel = voiceLevel,
     )
 }

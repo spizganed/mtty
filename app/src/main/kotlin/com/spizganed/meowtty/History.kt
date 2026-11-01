@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.History
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,7 +74,7 @@ fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
     LaunchedEffect(Unit) { agentd.send("history") }
     BackHandler(onBack = onBack)
     var project by rememberSaveable { mutableStateOf<String?>(null) }
-    ScreenFrame("History", onBack) {
+    ScreenFrame("History", onBack, icon = androidx.compose.material.icons.Icons.Rounded.History) {
         val entries = list
         when {
             entries == null -> Text("Loading…", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)

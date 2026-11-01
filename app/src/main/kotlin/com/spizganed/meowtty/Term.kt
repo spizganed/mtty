@@ -68,6 +68,19 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
         if (view.columns > 0) onResize(view.columns, view.rows)
     }
 
+    /** Hides the keyboard when the terminal has it, and takes the focus away. */
+    fun hideKeyboard() {
+        if (!view.hasFocus()) return
+        view.context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+        view.clearFocus()
+    }
+
+    /** Types a key combo of the keys row ("ctrl+shift+t"), encoded for the key modes of the program. */
+    fun combo(combo: String) {
+        val t = terminal ?: return
+        Combo.encode(t, combo)?.let { agentd.keys(it.toByteArray()) }
+    }
+
     /** Sends bytes as if typed. Ctrl and Alt stay latched for the next typed key only. */
     fun type(bytes: ByteArray) = agentd.keys(bytes)
 

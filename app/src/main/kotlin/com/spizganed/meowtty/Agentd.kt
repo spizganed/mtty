@@ -130,9 +130,10 @@ data class LocalAi(val name: String, val size: String, val state: String, val li
 /** One child of a scanned folder, with its size in bytes. */
 data class StorageEntry(val name: String, val path: String, val bytes: Long, val dir: Boolean)
 /** A folder scan: it grows until [done]. [total] and [free] are the bytes of the phone storage. */
-data class StorageDir(val path: String, val parent: String?, val entries: List<StorageEntry>, val done: Boolean, val total: Long, val free: Long, val error: String?)
+/** [at]: when the oldest size in it was measured (ms since 1970). agentd keeps the sizes until a fresh scan. */
+data class StorageDir(val path: String, val parent: String?, val entries: List<StorageEntry>, val done: Boolean, val total: Long, val free: Long, val error: String?, val at: Long = 0)
 data class CacheItem(val path: String, val label: String, val project: String?, val bytes: Long)
-data class Caches(val items: List<CacheItem>, val done: Boolean)
+data class Caches(val items: List<CacheItem>, val done: Boolean, val at: Long = 0)
 
 /** A Hugging Face repo with GGUF files, from a search. */
 data class HfModel(val repo: String, val downloads: Long, val likes: Long)
@@ -527,14 +528,14 @@ class Agentd(private val url: String) {
                 storage.value = StorageDir(
                     m.getString("path"), m.optString("parent").takeIf { m.has("parent") && !m.isNull("parent") && it.isNotEmpty() },
                     (0 until l.length()).map { i -> l.getJSONObject(i).let { StorageEntry(it.getString("name"), it.getString("path"), it.optLong("bytes"), it.optBoolean("dir")) } },
-                    m.optBoolean("done"), m.optLong("total"), m.optLong("free"), m.optString("error").ifEmpty { null },
+                    m.optBoolean("done"), m.optLong("total"), m.optLong("free"), m.optString("error").ifEmpty { null }, m.optLong("at"),
                 )
             }
             "storage-caches" -> {
                 val l = m.getJSONArray("items")
                 caches.value = Caches(
                     (0 until l.length()).map { i -> l.getJSONObject(i).let { CacheItem(it.getString("path"), it.getString("label"), it.optString("project").ifEmpty { null }, it.optLong("bytes")) } },
-                    m.optBoolean("done"),
+                    m.optBoolean("done"), m.optLong("at"),
                 )
             }
             "storage-deleted" -> {

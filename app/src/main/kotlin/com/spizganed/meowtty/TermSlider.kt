@@ -1,17 +1,19 @@
 package com.spizganed.meowtty
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,44 +22,95 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.roundToInt
+
+/** The shortest time between two reads of the scroll position during a drag: about 16 reads each second. */
+private const val READ_GAP_MS = 60L
+/** While the pane is scrolled back, the position is read this often: new output moves it. */
+private const val POLL_MS = 250L
+/** The shortest time between two jumps that a thumb drag sends to tmux. */
+private const val JUMP_GAP_MS = 33L
 
 /**
  * A position indicator at the right edge of the terminal: where the view is in the scrollback of the pane.
- * It is only a picture: touches pass through. tmux keeps the history, so the indicator reads the position from
- * agentd (`scrollbar`) after each wheel event, and keeps reading while the pane is scrolled back.
+ * tmux keeps the history, so the indicator reads the position from agentd (`scrollbar`) during a scroll, at most
+ * every [READ_GAP_MS], and keeps reading while the pane is scrolled back.
+ * A drag on the thumb jumps through the history (`scroll-to`). Touches on the rest of the track go to the terminal.
  */
 @Composable
 fun TermSlider(agentd: Agentd, term: Term, modifier: Modifier = Modifier) {
     val bar by agentd.scrollbar.collectAsState()
     LaunchedEffect(Unit) {
+        var last = 0L
         term.wheel.collectLatest {
-            do {
-                delay(120)
-                agentd.send("scrollbar")
-                delay(150)
-            } while (agentd.scrollbar.value.mode)
+            // A throttle, not a debounce: the thumb moves during the drag, not only after it.
+            val wait = READ_GAP_MS - (System.currentTimeMillis() - last)
+            if (wait > 0) delay(wait)
+            last = System.currentTimeMillis()
+            agentd.send("scrollbar")
+            do { delay(POLL_MS); agentd.send("scrollbar") } while (agentd.scrollbar.value.mode)
         }
     }
-    AnimatedVisibility(bar.mode && bar.hist > 0, modifier.fillMaxHeight(), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.SCREEN))) {
+    // The line that a thumb drag asks for. A state flow keeps only the newest one.
+    val jump = remember { MutableStateFlow<Int?>(null) }
+    LaunchedEffect(Unit) { jump.filterNotNull().collect { agentd.send("scroll-to", "pos" to it); delay(JUMP_GAP_MS) } }
+    // While the finger is on the thumb, the thumb follows the finger, not the replies.
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    AnimatedVisibility(
+        (bar.mode && bar.hist > 0) || dragFraction != null, modifier.fillMaxHeight(),
+        enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.SCREEN)),
+    ) {
         var trackPx by remember { mutableStateOf(0) }
-        val thumbPx = with(LocalDensity.current) { 48.dp.toPx() }
+        val thumbHeight = 48.dp
+        val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { thumbHeight.toPx() }
+        val room = (trackPx - thumbPx).coerceAtLeast(1f)
         // The top is the oldest line (pos = hist). The bottom is the live screen (pos = 0).
-        val fraction = (1f - bar.pos.toFloat() / bar.hist.coerceAtLeast(1)).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxHeight().width(Space.sm + Space.xs).onSizeChanged { trackPx = it.height }) {
+        val read = (1f - bar.pos.toFloat() / bar.hist.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val fraction by animateFloatAsState(dragFraction ?: read, if (dragFraction != null) snap() else tween(READ_GAP_MS.toInt()), label = "thumb")
+        Box(Modifier.fillMaxHeight().width(thumbHeight).onSizeChanged { trackPx = it.height }) {
+            // The touch area is 48 dp square; the drawn thumb is a thin bar at its right edge.
             Box(
                 Modifier
-                    .offset { IntOffset(0, (fraction * (trackPx - thumbPx).coerceAtLeast(0f)).roundToInt()) }
-                    .padding(end = Space.xs).width(Space.sm).height(48.dp)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), RoundedCornerShape(Space.xs)),
-            )
+                    .offset { IntOffset(0, (fraction * room).roundToInt()) }
+                    .width(thumbHeight).height(thumbHeight)
+                    .semantics { contentDescription = "Scroll position" }
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragFraction = fraction },
+                            onDragEnd = {
+                                // At the bottom the pane leaves the scrollback, so the keys go to the program again.
+                                if (dragFraction == 1f) agentd.send("scroll-end")
+                                dragFraction = null
+                            },
+                            onDragCancel = { dragFraction = null },
+                        ) { change, dy ->
+                            change.consume()
+                            val f = ((dragFraction ?: fraction) + dy / room).coerceIn(0f, 1f)
+                            dragFraction = f
+                            jump.value = ((1f - f) * bar.hist).roundToInt()
+                        }
+                    },
+            ) {
+                Box(
+                    Modifier.align(Alignment.CenterEnd).padding(end = Space.xs).width(Space.sm).fillMaxHeight()
+                        .background(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (dragFraction != null) 0.7f else 0.4f),
+                            Corners.small,
+                        ),
+                )
+            }
         }
     }
 }

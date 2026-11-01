@@ -1,5 +1,8 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.CheckCircle
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -331,19 +335,31 @@ class RfbClient(private val port: Int) {
     }
 }
 
-/** The Desktop page of Settings: installs the desktop, starts it and opens it full screen. */
+/** The mark of a desktop, by the id of its folder. */
+private fun desktopBrand(id: String) = when {
+    "plasma" in id || "kde" in id -> "kde"
+    "xfce" in id -> "xfce"
+    else -> null
+}
+
+/**
+ * The Desktop page of Settings: installs the desktop, starts it and opens it full screen. The page reads the
+ * desktops and what is installed each time it opens. An install shows its output live.
+ */
 @Composable
 fun DesktopSettings(port: Int = DESKTOP_PORT) {
     val userland = (LocalContext.current.applicationContext as App).userland
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
-    var defs by remember { mutableStateOf(userland.desktopDefs()) }
+    val defs = remember { userland.desktopDefs() }
     var kind by remember { mutableStateOf(userland.desktopDef()) }
     var installed by remember { mutableStateOf(kind?.let { userland.desktopInstalled(it) } ?: false) }
     var running by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var log by remember { mutableStateOf<String?>(null) }
+    // The output of the install, or of a start that failed. It comes from a background thread: a state flow takes it.
+    val log = remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<String>()) }
+    val lines by log.collectAsState()
     LaunchedEffect(open, busy) { running = withContext(Dispatchers.IO) { userland.desktopRunning() } }
     Column {
         Spacer(Modifier.height(Space.sm))
@@ -359,63 +375,93 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             if (defs.size > 1) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     defs.forEach { def ->
-                        Chip(def.label, k.id == def.id) {
+                        Chip(def.label, k.id == def.id, brand = desktopBrand(def.id)) {
                             if (busy.isEmpty()) {
                                 if (running) { scope.launch { userland.stopDesktop() }; running = false }
                                 kind = def; userland.setDesktopDef(def); installed = userland.desktopInstalled(def)
+                                log.value = emptyList(); error = null
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(Space.xs))
-                Text(k.line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                 Spacer(Modifier.height(Space.md))
             }
-            if (!installed) {
-                Text("${k.label} is not installed." + if (k.sizeMb > 0) " It adds about ${k.sizeMb} MB to the Linux system." else "", color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(Space.sm))
-                Button({
-                    error = null; busy = "Installing…"
-                    scope.launch {
-                        error = userland.installDesktop(k) { busy = it }
-                        installed = userland.desktopInstalled(k); busy = ""
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    desktopBrand(k.id)?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 24.dp); Spacer(Modifier.width(Space.md)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(k.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(k.line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
                     }
-                }, enabled = busy.isEmpty()) { Text("Install ${k.label}") }
-            } else {
-                Button({
-                    error = null; busy = "Starting the desktop…"
-                    scope.launch {
-                        if (userland.startDesktop(k)) open = true else error = "The desktop did not start."
-                        busy = ""
-                    }
-                }, enabled = busy.isEmpty()) { Text("Open the desktop") }
-                if (running) {
-                    Spacer(Modifier.height(Space.sm))
-                    TextButton({ running = false; scope.launch { userland.stopDesktop() } }) { Text("Stop the desktop") }
+                    if (installed) Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
                 }
+                Spacer(Modifier.height(Space.md))
+                if (!installed) {
+                    Button({
+                        error = null; busy = "Installing…"; log.value = emptyList()
+                        scope.launch {
+                            error = userland.installDesktop(k) { line -> busy = line; log.value = (log.value + line).takeLast(LOG_LINES) }
+                            installed = userland.desktopInstalled(k); busy = ""
+                        }
+                    }, enabled = busy.isEmpty()) { Text("Install ${k.label}") }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Button({
+                            error = null; busy = "Starting the desktop…"
+                            scope.launch {
+                                if (userland.startDesktop(k)) { open = true; log.value = emptyList() }
+                                else { error = "The desktop did not start. The log is below."; log.value = userland.desktopLog().lines().takeLast(LOG_LINES) }
+                                busy = ""
+                            }
+                        }, enabled = busy.isEmpty()) { Text("Open the desktop") }
+                        if (running) TextButton({ running = false; scope.launch { userland.stopDesktop() } }) { Text("Stop") }
+                    }
+                }
+                if (busy.isNotEmpty() && lines.isEmpty()) { Spacer(Modifier.height(Space.sm)); Text(busy, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
+                error?.let { Spacer(Modifier.height(Space.sm)); Text(it, color = MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
+                androidx.compose.animation.AnimatedVisibility(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(top = Space.md)) }
             }
         }
-        if (busy.isNotEmpty()) { Spacer(Modifier.height(Space.sm)); Text(busy, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
-        error?.let { Spacer(Modifier.height(Space.sm)); Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(Space.md))
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            TextButton({ log = userland.desktopLog() }) { Text("Show the log") }
-            TextButton({ defs = userland.desktopDefs(); kind = userland.desktopDef(); installed = kind?.let { userland.desktopInstalled(it) } ?: false }) { Text("Reload the list") }
-        }
         Text(
             "More desktops: ~/.config/meowtty/desktops (see README.txt).",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
     }
-    log?.let { text ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { log = null },
-            title = { Text("Desktop log") },
-            text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, modifier = Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton({ log = null }) { Text("Close") } },
-        )
-    }
     if (open) DesktopScreen(port) { open = false }
+}
+
+/** The last lines of a desktop install that the page keeps. */
+private const val LOG_LINES = 200
+
+/** True when the chosen desktop is installed: the Desktop shortcut then starts it, not its settings page. */
+fun Userland.desktopReady(): Boolean = desktopDef()?.let { desktopInstalled(it) } == true
+
+/** Starts the chosen desktop and shows it full screen. A spinner shows while it starts. */
+@Composable
+fun DesktopLaunch(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val userland = (context.applicationContext as App).userland
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val k = userland.desktopDef()
+        if (k != null && userland.startDesktop(k)) ready = true
+        else {
+            android.widget.Toast.makeText(context, "The desktop did not start. Settings, Desktop shows the log.", android.widget.Toast.LENGTH_LONG).show()
+            onClose()
+        }
+    }
+    if (ready) DesktopScreen(DESKTOP_PORT, onClose)
+    else Dialog(onClose) {
+        Row(
+            Modifier.clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.xl),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(Space.xl), strokeWidth = Space.xxs)
+            Spacer(Modifier.width(Space.lg))
+            Text("Starting the desktop…", color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
 }
 
 /** Port of Xvnc in the Linux system. */

@@ -51,14 +51,21 @@ class LinkService : Service() {
             setReferenceCounted(false)
             acquire()
         }
+        // Without it Android drops multicast packets: Syncthing could not find devices on the Wi-Fi, and .local names fail.
+        if (multicast == null) multicast = getSystemService(android.net.wifi.WifiManager::class.java)?.createMulticastLock("meowtty")?.apply {
+            setReferenceCounted(false)
+            runCatching { acquire() }
+        }
         return START_STICKY
     }
 
     private var lock: PowerManager.WakeLock? = null
+    private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
 
     override fun onDestroy() {
         running = false
         lock?.release()
+        multicast?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }
 

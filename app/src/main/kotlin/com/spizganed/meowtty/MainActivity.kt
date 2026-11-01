@@ -53,6 +53,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -159,6 +166,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** Access to the local network: Android 17 asks the user for it ("Nearby devices"). */
+internal const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
 /** Shared motion. Press 100 ms, small change 180 ms, screen change 250 ms. Settle: about 0.5 s with a small overshoot. */
 internal object Motion {
     const val PRESS = 100
@@ -211,7 +221,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     when {
                         installed != null -> {
-                            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
                             LaunchedEffect(Unit) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 app.userland.startAgentd()?.let { agentd.open(it) }
@@ -226,9 +236,13 @@ class MainActivity : ComponentActivity() {
                                 }
                                 // Syncthing is a service now: the Services screen starts the entries that ask for it.
                                 app.services.ensureSyncthing()
-                                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                                    ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
+                                // Android 17 blocks the local network (the router, a PC, a NAS, ADB on Wi-Fi) for every
+                                // program of the app until the user allows it. The internet works without it.
+                                val wanted = listOfNotNull(
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                    LOCAL_NETWORK.takeIf { Build.VERSION.SDK_INT >= 37 },
+                                ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                                if (wanted.isNotEmpty()) ask.launch(wanted.toTypedArray())
                             }
                             Main(agentd, term, hidden, launch, wantServices = wantServices, servicesOpened = { wantServices = false })
                         }
@@ -280,7 +294,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // The app left the screen (Home, another app), not a rotation: the open sessions float as bubbles.
         if (!isChangingConfigurations && !isFinishing && Build.VERSION.SDK_INT >= 30 &&
-            getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(Notify.BUBBLES, false)
+            getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)
         ) Notify.showBackgroundBubbles(this, agentd.sessions.value)
     }
 
@@ -304,7 +318,7 @@ internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSur
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Main(
     agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs,
@@ -338,6 +352,7 @@ private fun Main(
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
     LaunchedEffect(linkColor) { term.view.linkColor = linkColor }
     var screen by remember { mutableStateOf(Screen.Main) }
+    var desktopOpen by remember { mutableStateOf(false) }
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
@@ -346,7 +361,12 @@ private fun Main(
     val recentChats by agentd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
     val accounts by agentd.accounts.collectAsState()
     LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents"); agentd.send("history") } }
-    BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else Screen.Main }
+    // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing.
+    val screens = androidx.compose.animation.core.updateTransition(screen, label = "screen")
+    val covered = screens.currentState != Screen.Main && screens.targetState != Screen.Main
+    // A screen over Main takes the keyboard away from the terminal; so does a session change (a shell that exits).
+    LaunchedEffect(screen) { if (screen != Screen.Main) term.hideKeyboard() }
+    LaunchedEffect(wanted) { term.hideKeyboard() }
     // The services notification opens this screen.
     LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
     val hidden by hiddenModels.map.collectAsState()
@@ -415,6 +435,8 @@ private fun Main(
                 screen = Screen.NewSession
                 scope.launch { drawer.snapTo(DrawerValue.Closed) }
             }, onKill = { agentd.send("kill", "session" to it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
+                // The drawer stays open under the screen: Back comes back to it.
+                if (sc == Shortcut.Desktop && (appContext as App).userland.desktopReady()) { desktopOpen = true; return@SessionDrawer }
                 if (sc.screen == Screen.Settings) {
                     agentd.send("shells")
                     agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
@@ -422,7 +444,6 @@ private fun Main(
                 filesTarget = null
                 settingsStart = sc.page
                 screen = sc.screen
-                scope.launch { drawer.snapTo(DrawerValue.Closed) }
             }, onEditShortcuts = {
                 settingsStart = "Shortcuts"
                 screen = Screen.Settings
@@ -435,7 +456,14 @@ private fun Main(
     ) {
         // The usage of a closed session stays in agentd's last message: show it only while a session is open.
         val usage = usage.takeIf { current != null && wanted != null }
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()) {
+        // The terminal takes the end size of the keyboard at once: one resize, not one each frame of the keyboard
+        // slide, so the program redraws once. The chat follows the keyboard frame by frame.
+        val terminalShown = terminal && wanted != null
+        Column(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                .then(if (terminalShown) Modifier.windowInsetsPadding(WindowInsets.imeAnimationTarget) else Modifier.imePadding()),
+        ) {
             TopBar(
                 title = current?.path?.let { p -> if (p.trimEnd('/').isEmpty()) "Linux system" else p.trimEnd('/').substringAfterLast('/') } ?: "MeowTTY",
                 path = current?.path,
@@ -451,6 +479,7 @@ private fun Main(
             )
             SessionPane(
                 agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
+                covered = covered,
                 onModel = { modelOpen = true },
                 onAccounts = { settingsStart = "opencode"; screen = Screen.Settings },
                 empty = {
@@ -500,14 +529,20 @@ private fun Main(
         }, onDismiss = { goKeyFor = null })
     }
 
+    // After the drawer, so Back closes the screen first, not the drawer under it.
+    BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else Screen.Main }
+    if (desktopOpen) DesktopLaunch { desktopOpen = false }
+    AccessReminder { settingsStart = "Guide"; screen = Screen.Settings }
     // Settings and New session cover Main and slide in from the right, as screens.
     val order = agentd.harness.collectAsState().value
     val shells by agentd.shells.collectAsState()
-    AnimatedContent(
-        screen,
+    screens.AnimatedContent(
+        // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
+        if (covered) Modifier.background(MaterialTheme.colorScheme.background) else Modifier,
         transitionSpec = { Motion.page(forward = targetState.depth > initialState.depth) },
-        label = "screen",
     ) { s ->
+        // A screen takes every touch: a tap on an empty part must not reach the terminal under it.
+        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().blockTouches()) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Settings -> SettingsScreen(
@@ -562,8 +597,12 @@ private fun Main(
                 screen = Screen.Main
             }, onBack = { screen = Screen.Main })
         }
+        }
     }
 }
+
+/** Takes every touch, so a screen over Main does not pass a tap through to the terminal under it. */
+internal fun Modifier.blockTouches() = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
 
 /** The userland home folder. The top bar shows it as "~". */
 private val HOME = Regex("^/data/data/[^/]+/files/home")
@@ -659,7 +698,7 @@ private fun StateDot(busy: Boolean, connected: Boolean) {
 }
 
 @Composable
-internal fun Chip(label: String, selected: Boolean, brand: String? = null, onClick: () -> Unit) {
+internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
         tween(Motion.SMALL), label = "chip",
@@ -671,6 +710,9 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, onCli
     ) {
         if (hasBrandIcon(brand)) {
             BrandIcon(brand!!, ink, 15.dp, onAccent = selected)
+            Spacer(Modifier.width(Space.sm))
+        } else if (icon != null) {
+            Icon(icon, null, Modifier.size(18.dp), tint = ink)
             Spacer(Modifier.width(Space.sm))
         }
         Text(label, color = ink, fontSize = TextSize.small)
@@ -689,7 +731,7 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
         when (k.latch) {
             "ctrl" -> term.ctrl.value = !ctrl
             "alt" -> term.alt.value = !alt
-            else -> term.type(keyBytes(k.send))
+            else -> if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send))
         }
     }
 }
@@ -767,6 +809,8 @@ internal fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onVoice: (() -> Unit)? = null,
+    listening: Boolean = false,
+    voiceLevel: Float = 0f,
     queued: List<Queued> = emptyList(),
     onUnqueue: (String) -> Unit = {},
     onTakeBack: (Queued) -> Unit = {},
@@ -863,7 +907,13 @@ internal fun Composer(
                 },
             )
             if (onVoice != null) IconButton(onVoice, enabled = enabled) {
-                Icon(Icons.Rounded.Mic, "Speak a message", tint = MaterialTheme.colorScheme.onSurface)
+                // While it listens: an accent disc behind the mic that grows with the voice.
+                val pulse by animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, tween(Motion.PRESS), label = "voice")
+                if (pulse > 0f) Box(Modifier.size(40.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)))
+                Icon(
+                    Icons.Rounded.Mic, if (listening) "Stop listening" else "Speak a message",
+                    tint = if (listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
             }
             // A message sent while the agent works waits for the turn to end, as in Claude Code.
             // The square sits next to Send and stops the turn.

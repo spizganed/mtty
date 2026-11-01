@@ -1,5 +1,11 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,7 +42,7 @@ import androidx.compose.ui.unit.sp
 
 /** The agents page of Settings: each agent is installed or removed here. A new app has none installed. */
 @Composable
-fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
+fun AgentsPanel(agentd: Agentd, agents: List<Agent>, settingsOf: Map<String, () -> Unit> = emptyMap()) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val system by agentd.system.collectAsState()
     LaunchedEffect(Unit) { agentd.send("system") }
@@ -57,7 +63,12 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
                 Text(a.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
                 when {
                     a.busy != null -> WorkingSpinner()
-                    a.installed -> OutlinedButton({ removing = a }) { Text("Remove") }
+                    a.installed -> {
+                        // The accounts and settings of this agent, then the installed mark and the bin.
+                        settingsOf[a.id]?.let { open -> IconButton(open) { Icon(Icons.Rounded.Settings, "${a.name} settings", tint = MaterialTheme.colorScheme.primary) } }
+                        Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
+                        IconButton({ removing = a }) { Icon(Icons.Rounded.Delete, "Remove ${a.name}", tint = muted) }
+                    }
                     else -> Button({ agentd.send("agent-install", "id" to a.id) }) { Text("Install") }
                 }
             }
@@ -67,7 +78,6 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>) {
                 (if (a.busy == "install") "Installing: " else "Removing: ") + a.line, Modifier.padding(top = 6.dp),
                 color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            if (a.installed && a.busy == null) Text("Installed", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption)
             a.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -113,14 +123,20 @@ private fun SystemUpdateCard(agentd: Agentd, system: SystemUpdate) {
         system.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         // The output: open while it runs, and after a run until the page closes.
         androidx.compose.animation.AnimatedVisibility(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) {
-            val scroll = rememberScrollState()
-            LaunchedEffect(system.log.size) { scroll.animateScrollTo(scroll.maxValue) }
-            Text(
-                system.log.joinToString("\n"),
-                Modifier.padding(top = Space.md).fillMaxWidth().height(180.dp).clip(Corners.medium)
-                    .background(LocalAppColors.current.terminal).verticalScroll(scroll).padding(Space.md),
-                color = Color(0xFFD8D6D2), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 16.sp,
-            )
+            LogBox(system.log, Modifier.padding(top = Space.md))
         }
     }
+}
+
+/** The output of a job as a small terminal that follows the newest line: the updates, a desktop install. */
+@Composable
+internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
+    Text(
+        lines.joinToString("\n"),
+        modifier.fillMaxWidth().height(180.dp).clip(Corners.medium)
+            .background(LocalAppColors.current.terminal).verticalScroll(scroll).padding(Space.md),
+        color = Color(0xFFD8D6D2), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 16.sp,
+    )
 }

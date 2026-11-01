@@ -7,6 +7,9 @@ import java.io.File
 import java.util.Locale
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.VpnLock
 import kotlinx.coroutines.withContext
@@ -26,6 +29,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -126,10 +130,13 @@ import kotlinx.coroutines.delay
 enum class Screen(val depth: Int) { Main(0), Settings(1), NewSession(1), Files(1), History(1), About(2), Keys(2), Guides(2), Services(2) }
 
 @Composable
-private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
+private fun ScreenBar(title: String, icon: ImageVector?, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
-        Spacer(Modifier.width(Space.sm))
+        Spacer(Modifier.width(Space.xs))
+        // The icon of the screen, the same one as on its row in Settings.
+        if (icon != null) { Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(Space.md)) }
+        else Spacer(Modifier.width(Space.xs))
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // The top right corner: a small note about the screen, for example the lines of a file.
         action?.let { Box(Modifier.padding(end = Space.md)) { it() } }
@@ -138,9 +145,9 @@ private fun ScreenBar(title: String, onBack: () -> Unit, action: (@Composable ()
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
-internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        ScreenBar(title, onBack, action)
+        ScreenBar(title, icon, onBack, action)
         content()
     }
 }
@@ -193,6 +200,13 @@ private fun NotificationSettings(launch: LaunchPrefs) {
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
         BubbleSettings(launch) { if (it && !allowed) openSystem(true) }
+        SettingsCard {
+            Text("The notification that always shows", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Android requires it for every app that runs in the background. Without it, Android stops MeowTTY and your agents with it. Expand it to stop the app.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+            )
+        }
         if (bubblesOn && !allowed) {
             Column(
                 Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
@@ -234,10 +248,11 @@ private fun VoiceSettings(launch: LaunchPrefs) {
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setVoice(!on) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(Icons.Rounded.Mic, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Voice input", color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "A microphone button in the message box.",
+                "A microphone button in the message box. Tap it and speak: the words show as you say them. Tap again to stop.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
@@ -246,9 +261,14 @@ private fun VoiceSettings(launch: LaunchPrefs) {
 }
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
-private enum class SettingsPage(val title: String) {
-    Appearance("Appearance"), Agents("Agents"), Accounts("GitHub and GitLab"), Claude("Claude Code accounts"), OpenCode("OpenCode accounts"), Windows("Terminal"), Notifications("Notifications and bubbles"), Models("Models"), Local("Local AI"), Providers("Cloud providers"), Backup("Backup and restore"), Sync("Syncthing"), Tailscale("Tailscale"), Storage("Storage"), Desktop("Desktop"),
-    Tools("Developer tools"), Linux("Linux systems"), Guide("Setup guide"), Shortcuts("Shortcuts"), AllAccounts("Accounts and providers"),
+private enum class SettingsPage(val title: String, val icon: ImageVector) {
+    Appearance("Appearance", Icons.Rounded.Palette), Agents("Agents", Icons.Rounded.SmartToy), Accounts("GitHub and GitLab", Icons.Rounded.Key),
+    Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
+    Notifications("Notifications and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
+    Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
+    Tailscale("Tailscale", Icons.Rounded.VpnLock), Storage("Storage", Icons.Rounded.Storage), Desktop("Desktop", Icons.Rounded.DesktopWindows),
+    Tools("Developer tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Guide("Setup guide", Icons.Rounded.Checklist),
+    Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -311,7 +331,12 @@ fun SettingsScreen(
     listScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
 ) {
     var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == startPage } }) }
-    BackHandler(page != null) { page = null }
+    // A page opened from another page (an agent's accounts from Agents) goes back to that page.
+    var from by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    var forward by remember { mutableStateOf(true) }
+    fun back() { forward = false; page = from; from = null }
+    fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
+    BackHandler(page != null) { back() }
     val accounts by agentd.accounts.collectAsState()
     val claudeAccounts by agentd.claudeAccounts.collectAsState()
     val agents by agentd.agents.collectAsState()
@@ -320,10 +345,10 @@ fun SettingsScreen(
     // Each page starts at its top. A page slides in from the right; Back slides it out.
     androidx.compose.animation.AnimatedContent(
         page,
-        transitionSpec = { Motion.page(forward = targetState != null) },
+        transitionSpec = { Motion.page(forward = targetState != null && (initialState == null || forward)) },
         label = "settings-page",
     ) { shown ->
-    ScreenFrame(shown?.title ?: "Settings", { if (shown != null) page = null else onBack() }) {
+    ScreenFrame(shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else rememberScrollState()).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
@@ -331,7 +356,8 @@ fun SettingsScreen(
                     val have = agents.filter { it.installed }.map { it.name }
                     SettingsGroup("Look and feel") {
                         SettingsRow(Icons.Rounded.Palette, "Appearance", "${AppTheme.mode.label} theme, accent colour, ${AppTheme.chatStyle.label.lowercase()}") { page = SettingsPage.Appearance }
-                        SettingsRow(Icons.Rounded.Terminal, "Terminal", "Shell, voice input, keys row") { page = SettingsPage.Windows }
+                        SettingsRow(Icons.Rounded.Forum, "Chat", "Voice input") { page = SettingsPage.Chat }
+                        SettingsRow(Icons.Rounded.Terminal, "Terminal", "Shell, keys row") { page = SettingsPage.Windows }
                         SettingsRow(Icons.Rounded.Notifications, "Notifications and bubbles", "Alerts and floating chat bubbles") { page = SettingsPage.Notifications }
                         SettingsRow(Icons.Rounded.Apps, "Shortcuts", "The buttons of the session list") { page = SettingsPage.Shortcuts }
                     }
@@ -355,7 +381,7 @@ fun SettingsScreen(
                     }
                     SettingsGroup("Help") {
                         SettingsRow(Icons.Rounded.Checklist, "Setup guide", "Notifications, battery and process limits") { page = SettingsPage.Guide }
-                        SettingsRow(Icons.Rounded.MenuBook, "Guides", "ADB, Tailscale, SSH", onGuides)
+                        SettingsRow(Icons.Rounded.MenuBook, "Guides", "Always-on ADB, Tailscale, Syncthing, SSH, example setups", onGuides)
                         SettingsRow(null, "About MeowTTY", "Version, links and credits", onAbout)
                     }
                 }
@@ -371,15 +397,21 @@ fun SettingsScreen(
                     val git = accounts.filter { it.installed }
                     if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(agentd, git) }
                 }
-                SettingsPage.Agents -> AgentsPanel(agentd, agents)
+                SettingsPage.Agents -> AgentsPanel(
+                    agentd, agents,
+                    mapOf(
+                        "claude" to { openFrom(SettingsPage.Agents, SettingsPage.Claude) },
+                        "opencode" to { openFrom(SettingsPage.Agents, SettingsPage.OpenCode) },
+                        "pi" to { openFrom(SettingsPage.Agents, SettingsPage.Pi) },
+                    ),
+                )
+                SettingsPage.Pi -> PiProvidersSettings(pi, onPiInstall, onPiKey)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(agentd)
                 SettingsPage.Windows -> {
                     Spacer(Modifier.height(Space.sm))
                     SettingsCard { ShellSettings(launch, shells) }
-                    Spacer(Modifier.height(Space.md))
-                    SettingsCard { VoiceSettings(launch) }
                     Spacer(Modifier.height(Space.md))
                     // The keys row as the terminal shows it. A tap on the card edits it.
                     SettingsCard(Modifier.clickable(onClick = onKeys)) {
@@ -395,6 +427,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
+                SettingsPage.Chat -> { Spacer(Modifier.height(Space.sm)); SettingsCard { VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Guide -> SetupGuidePanel { page = SettingsPage.Linux }
                 SettingsPage.Models -> {
@@ -417,12 +450,25 @@ fun SettingsScreen(
                                 "Models · ${harnessLabel(harness)}", Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
                             )
-                            if (long) Icon(
-                                if (shown) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                if (shown) "Collapse the ${harnessLabel(harness)} models" else "Show the ${harnessLabel(harness)} models",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                            if (long) {
+                                val turn by androidx.compose.animation.core.animateFloatAsState(if (shown) 180f else 0f, androidx.compose.animation.core.tween(Motion.SCREEN), label = "fold")
+                                Icon(
+                                    Icons.Rounded.ExpandMore,
+                                    if (shown) "Collapse the ${harnessLabel(harness)} models" else "Show the ${harnessLabel(harness)} models",
+                                    Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
+                        // The list unfolds: the height grows while the rows fade in. Folding does the reverse.
+                        androidx.compose.animation.AnimatedContent(
+                            shown,
+                            transitionSpec = {
+                                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.SCREEN, delayMillis = Motion.PRESS)) togetherWith
+                                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(Motion.PRESS))) using
+                                    androidx.compose.animation.SizeTransform(clip = true) { _, _ -> androidx.compose.animation.core.tween(Motion.SCREEN, easing = androidx.compose.animation.core.FastOutSlowInEasing) }
+                            },
+                            label = "models-fold",
+                        ) { shown -> Column {
                         if (!shown) {
                             val on = m.list.count { it.id !in hidden[harness].orEmpty() }
                             Text("$on of ${m.list.size} models in the model sheet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
@@ -456,6 +502,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        } }
                     }
 
                 }
@@ -536,7 +583,7 @@ fun AboutScreen(onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val muted = cs.onSurfaceVariant
     val build = remember { BuildInfo(context) }
-    ScreenFrame("About", onBack) {
+    ScreenFrame("About", onBack, icon = Icons.Rounded.Info) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(Space.lg))
             // The mark of the app on a disc. It pops in once when the screen opens.
@@ -550,7 +597,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Text("MeowTTY", Modifier.padding(top = Space.md), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
             Text("Version ${build.version} (${build.code})", color = muted)
             Text(
-                "AI agents and a full Linux system on your phone. Free and open source.",
+                "An all-in-one dev environment for developers and their agents, on your phone. A full Linux system, a clean first screen, and everything customizable. Free and open source.",
                 Modifier.padding(top = Space.md, start = Space.lg, end = Space.lg), color = cs.onSurface,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -567,6 +614,12 @@ fun AboutScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth()) {
                 SectionTitle("Licence")
                 AboutRow(null, "GNU AGPL v3.0 or later", "The full text. A commercial licence is also available.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
+                SectionTitle("Built with MeowTTY")
+                Text(
+                    "MeowTTY was built partly on a PC and partly in MeowTTY itself, and so were QuickBuds and other projects. " +
+                        "You do not need a PC or a laptop to build an app. The limit: packages and tools that exist only for x86.",
+                    color = muted, fontSize = TextSize.small,
+                )
                 SectionTitle("Credits")
                 Text(
                     "The terminal is our own. The Linux system runs with proot. " +
@@ -869,7 +922,7 @@ fun NewSessionScreen(
     }
     val mode by launch.mode.collectAsState()
 
-    ScreenFrame("New session", onBack) {
+    ScreenFrame("New session", onBack, icon = Icons.Rounded.Add) {
         Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
