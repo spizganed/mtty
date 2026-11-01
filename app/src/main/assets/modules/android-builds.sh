@@ -13,7 +13,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 step "1/5 JDK 21, unzip, qemu for x86 programs"
 apt-get update >/dev/null 2>&1 || true
-apt-get -y install --no-install-recommends openjdk-21-jdk-headless unzip curl ca-certificates qemu-user libc6-amd64-cross
+apt-get -y install --no-install-recommends openjdk-21-jdk-headless unzip curl ca-certificates qemu-user libc6-amd64-cross libgcc-s1-amd64-cross
 
 step "2/5 Android command line tools in $SDK"
 if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -44,5 +44,6 @@ grep -q ANDROID_HOME "$HOME/.bashrc" 2>/dev/null || echo "export ANDROID_HOME=$S
 mkdir -p "$HOME/.config/fish/conf.d"
 echo "set -gx ANDROID_HOME $SDK" > "$HOME/.config/fish/conf.d/android.fish"
 
+# The check must pass: a wrapper that cannot start aapt2 would fail every build later.
+/opt/aapt2-x86/aapt2 version || { echo "aapt2 does not run through qemu. See the lines above."; exit 1; }
 echo; echo "Done. In a project: sh gradlew assembleDebug. The first build downloads Gradle and SDK parts."
-"$SDK/build-tools/$BUILD_TOOLS/aapt2" version 2>&1 | head -1 || /opt/aapt2-x86/aapt2 version | head -1
