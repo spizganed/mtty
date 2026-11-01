@@ -739,6 +739,7 @@ internal fun Composer(
     queued: List<Queued> = emptyList(),
     onUnqueue: (String) -> Unit = {},
     onTakeBack: (Queued) -> Unit = {},
+    suggestion: String? = null,
 ) {
     val context = LocalView.current.context
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -751,6 +752,17 @@ internal fun Composer(
     Column(Modifier.fillMaxWidth().padding(Space.sm).alpha(if (enabled) 1f else 0.4f)) {
         AnimatedVisibility(draft.startsWith("/") && ' ' !in draft) {
             SlashHints(draft, commands, onDraft)
+        }
+        // The suggestion of Claude Code: a tap puts it in the box, to edit or send. It shows only while the box is empty and the agent waits.
+        AnimatedVisibility(!suggestion.isNullOrBlank() && draft.isBlank() && attachments.isEmpty() && !busy, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+            Row(
+                Modifier.padding(bottom = Space.sm).clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Use this suggestion") { suggestion?.let(onDraft) }
+                    .heightIn(min = 48.dp).padding(horizontal = Space.lg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(suggestion.orEmpty(), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
         var preview by remember { mutableStateOf<String?>(null) }
         AnimatedVisibility(attachments.isNotEmpty()) {

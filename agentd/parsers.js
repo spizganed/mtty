@@ -250,6 +250,36 @@ export function inputBox(text) {
   return out.join('\n').trim() || null;
 }
 
+/**
+ * The suggestion that Claude Code shows in its empty input box after a reply: dimmed text after the "❯" mark.
+ * [rows] is parseStyled output (rows of runs). Typed text is never dim, so a line with any text that is not dim gives null.
+ * The example prompt of an empty window ('Try "fix typecheck errors"') is a hint, not a suggestion: null too.
+ */
+export function ghostSuggestion(rows) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    const text = row.map(r => r.text).join('');
+    if (!/^\s*❯/.test(text)) continue;
+    // The runs after the mark: all of them dim, or there is no suggestion.
+    let seen = false;
+    const rest = [];
+    for (const r of row) {
+      let t = r.text;
+      if (!seen) {
+        const k = t.indexOf('❯');
+        if (k < 0) continue;
+        seen = true;
+        t = t.slice(k + 1);
+      }
+      if (t.trim()) rest.push({ t, dim: r.dim === true });
+    }
+    if (!rest.length || !rest.every(x => x.dim)) return null;
+    const s = rest.map(x => x.t).join('').trim();
+    return s && !/^Try "/.test(s) ? s : null;
+  }
+  return null;
+}
+
 // The model pill of an OpenCode window: the model that the prompt footer shows ("Build · GPT-6 Luna OpenCode Go"),
 // for a window that has no message yet. `names` maps "provider/model" to the name on the screen.
 export function ocFooterModel(text, names = new Map()) {

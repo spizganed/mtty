@@ -137,6 +137,7 @@ internal fun ColumnScope.SessionPane(
         commands = commands,
         attachments = attachments,
         agentd = agentd,
+        suggestion = current?.suggestion,
         busy = busy,
         queued = agentd.queue.collectAsState().value,
         onUnqueue = { agentd.send("unqueue", "id" to it) },

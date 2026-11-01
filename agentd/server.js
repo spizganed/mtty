@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { startGoProxy } from './go-proxy.js';
 import { parseStyled, rowText } from './screen.js';
-import { ART, CODEX_HIDDEN, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -508,6 +508,16 @@ async function ocAuthRead() {
   return ocAuthState(text);
 }
 
+/**
+ * The suggestion of a Claude Code window (the dim text in its empty input box), or null. The plain screen tells
+ * cheaply whether the prompt line has text; only then a styled capture shows whether that text is dim.
+ */
+async function suggestionOf(name, window, state, text) {
+  if (!isClaude(window) || state.busy || state.prompt) return null;
+  if (!/^\s*❯\s+\S/m.test(text)) return null;
+  try { return ghostSuggestion(parseStyled(await tmux('capture-pane', '-p', '-e', '-t', name))); } catch { return null; }
+}
+
 async function sessions() {
   let out;
   try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
@@ -520,7 +530,8 @@ async function sessions() {
     if (window === 'pi' || window === 'local') ready = piConns.has(`${sf}.pisock`);
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
-    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...screenState(text, window), ready, login: await loginState(name, text), attached: attached !== '0' };
+    const state = screenState(text, window);
+    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...state, suggestion: await suggestionOf(name, window, state, text), ready, login: await loginState(name, text), attached: attached !== '0' };
   }));
 }
 

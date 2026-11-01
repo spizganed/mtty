@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -266,4 +266,19 @@ test('backgroundShells: the count in the footer of Claude Code', () => {
   assert.equal(backgroundShells(foot(' (shift+tab to cycle)')), 0);
   // A count in the chat above the box is not the footer.
   assert.equal(backgroundShells(['I start 2 shells now.', BOX, '  ⏵⏵ auto mode on'].join('\n')), 0);
+});
+
+test('ghostSuggestion: dim text after the prompt mark is a suggestion', () => {
+  const dim = { dim: true };
+  assert.equal(ghostSuggestion([[{ text: '❯ ' }, { text: 'run the tests', ...dim }]]), 'run the tests');
+  assert.equal(ghostSuggestion([[{ text: ' ❯ ' }, { text: 'commit', ...dim }, { text: ' this', ...dim }]]), 'commit this');
+  // Typed text is not dim.
+  assert.equal(ghostSuggestion([[{ text: '❯ hello' }]]), null);
+  assert.equal(ghostSuggestion([[{ text: '❯ ' }, { text: 'hel' }, { text: 'lo', ...dim }]]), null);
+  // The example prompt of an empty window is a hint.
+  assert.equal(ghostSuggestion([[{ text: '❯ ' }, { text: 'Try "fix typecheck errors"', ...dim }]]), null);
+  assert.equal(ghostSuggestion([[{ text: '❯ ' }]]), null);
+  assert.equal(ghostSuggestion([[{ text: 'no prompt' }]]), null);
+  // The last prompt line counts.
+  assert.equal(ghostSuggestion([[{ text: '❯ old' }], [{ text: '❯ ' }, { text: 'next step', ...dim }]]), 'next step');
 });

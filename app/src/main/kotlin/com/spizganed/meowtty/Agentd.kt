@@ -30,6 +30,8 @@ data class Session(
     val login: Login?,
     /** The shells that run in the background now, as the footer of Claude Code counts them. */
     val shells: Int = 0,
+    /** The suggestion of Claude Code for the next message (dim text in its empty input box), or null. */
+    val suggestion: String? = null,
 )
 
 /**
@@ -661,6 +663,7 @@ class Agentd(private val url: String) {
             Login(it.optString("url").ifBlank { null }, it.optBoolean("code"), it.optString("title").ifBlank { null }, it.optString("hint").ifBlank { null }, it.optString("shown").ifBlank { null }, it.optBoolean("key"), it.optBoolean("back"))
         },
         o.optInt("shells"),
+        o.text("suggestion"),
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */
