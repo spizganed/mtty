@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { homedir, hostname, totalmem } from 'node:os';
+import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -748,17 +748,29 @@ async function send(session, text) {
   lastSent.set(session, text);
 }
 
+// Attachments live in the temp folder, never in a project. A file stays for ATTACH_KEEP_MS: the agent reads an image
+// when it is sent, and a text file when the message arrives. A sweep removes the old files.
+const ATTACH_DIR = join(tmpdir(), 'meowtty-attach');
+const ATTACH_KEEP_MS = 10 * 60 * 1000;
+function sweepAttachments() {
+  try {
+    for (const f of readdirSync(ATTACH_DIR)) {
+      const p = join(ATTACH_DIR, f);
+      if (Date.now() - statSync(p).mtimeMs > ATTACH_KEEP_MS) rmSync(p, { force: true });
+    }
+  } catch {}
+}
+rmSync(ATTACH_DIR, { recursive: true, force: true });
+setInterval(sweepAttachments, 60 * 1000).unref();
+
 async function upload(session, name, b64) {
   const data = Buffer.from(b64, 'base64');
   if (data.length > MAX_UPLOAD) throw new Error('file too large');
-  const dir = join((await tmux('display', '-p', '-t', session, '#{session_path}')).trim(), '.attach');
-  mkdirSync(dir, { recursive: true });
-  // The attachments are not part of the project: keep them out of git status.
-  const exclude = join(dirname(dir), '.git', 'info', 'exclude');
-  try { if (existsSync(dirname(exclude)) && !(existsSync(exclude) ? readFileSync(exclude, 'utf8') : '').includes('.attach/')) appendFileSync(exclude, '\n.attach/\n'); } catch {}
-  const file = basename(name).replace(/[^\w.-]/g, '_');
-  writeFileSync(join(dir, file), data);
-  return `.attach/${file}`;
+  mkdirSync(ATTACH_DIR, { recursive: true });
+  sweepAttachments();
+  const file = `${randomBytes(3).toString('hex')}-${basename(name).replace(/[^\w.-]/g, '_')}`;
+  writeFileSync(join(ATTACH_DIR, file), data);
+  return join(ATTACH_DIR, file);
 }
 
 // Reader: the Claude Code transcript JSONL as chat items for the app.

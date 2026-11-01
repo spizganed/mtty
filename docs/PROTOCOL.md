@@ -23,7 +23,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
 | `screen` | `session`, `history` (optional, rows of history, 10000 max) | Replies `screen`: the active pane as data |
 | `shell-commands` | `session`, `count` (20), `outputs` (1) | Replies `shell-commands`: the commands that the shell hooks logged, with the output of the last `outputs` ones |
-| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<session folder>/.attach/<name>`. Replies `uploaded` |
+| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<temp>/meowtty-attach/<id>-<name>`, outside every project; a sweep removes it after 10 min. Replies `uploaded` with the absolute path |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
 | `scrollbar` | `session` (optional) | Replies `scrollbar`: `mode` (pane is in tmux copy mode), `pos` (lines up from the bottom), `hist` (lines of history), `rows` |
