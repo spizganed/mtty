@@ -262,7 +262,7 @@ async function shells() {
 }
 
 // When the agent ends, the window becomes the user's shell: the user can work in the userland by hand, and the terminal does not show [exited].
-const withShell = (harness, cmd, shell) => (harness === 'shell' ? cmd : `${cmd}; exec ${userShell(shell, false)}`);
+const withShell = (harness, cmd, shell) => (harness === 'shell' ? cmd : `${cmd}; ${userShell(shell, false, true)}`);
 
 // The shell hooks of MeowTTY (agentd/shell): OSC 133 marks and the command log that `commands` reads.
 const SHELL_DIR = join(dirname(fileURLToPath(import.meta.url)), 'shell');
@@ -277,9 +277,10 @@ function withIntegration(shell) {
 }
 
 /** The command of the user's shell: `shell` (fish or bash; fish by default), and bash when fish is not installed. */
-function userShell(shell, withPath = true) {
+function userShell(shell, withPath = true, exec = false) {
   const want = SHELLS.includes(shell) ? shell : SHELLS[0];
-  const path = withPath ? `${SHELL_PATH} ` : SHELL_ENV;
+  // `exec` goes inside each branch: `exec if ...` is a syntax error in bash.
+  const path = (withPath ? `${SHELL_PATH} ` : SHELL_ENV) + (exec ? 'exec ' : '');
   if (want === 'bash') return `${path}${withIntegration('bash')}`;
   return `if command -v fish >/dev/null 2>&1; then ${path}${withIntegration('fish')}; else ${path}${withIntegration('bash')}; fi`;
 }
@@ -297,7 +298,8 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, c
   if (!isClaude(harness)) return cmd;
   claudeOnboard(harness, cwd || HOME);
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
-  const sandbox = process.getuid?.() === 0 && (mode === 'bypassPermissions' || bypass) ? 'IS_SANDBOX=1 ' : '';
+  // Also the default mode of settings.json can be bypassPermissions: then a window with no mode flag exits at once.
+  const sandbox = process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '';
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,100}$/.test(model)) throw new Error('bad model name');
   if (effort && !EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
