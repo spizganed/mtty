@@ -376,7 +376,8 @@ private fun Main(
     val drawer = rememberDrawerState(DrawerValue.Closed)
     // The drawer covers the message field: the keyboard goes, so it does not hide the buttons at the foot of the drawer.
     val focus = LocalFocusManager.current
-    LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == DrawerValue.Open) focus.clearFocus() }
+    // The terminal is an Android view: Compose focus does not reach it, so it gives up the keyboard itself.
+    LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == DrawerValue.Open) { focus.clearFocus(); term.hideKeyboard() } }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var draft by remember { mutableStateOf("") }
