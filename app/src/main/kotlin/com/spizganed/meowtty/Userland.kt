@@ -473,7 +473,16 @@ class Userland(private val context: Context) {
         val versionFile = File(files, "agentd.version")
         try {
             val tarBytes = context.assets.open("agentd.tar").use { it.readBytes() }
-            val version = java.security.MessageDigest.getInstance("SHA-1").digest(tarBytes).joinToString("") { "%02x".format(it) }
+            // A folder ~/.config/meowtty/agentd in the userland overrides the packed files, so agentd changes with no
+            // reinstall: edit the files there, then `pkill -f "node server.js"`; the app starts agentd again within 10 s.
+            // The tmux sessions keep running. node_modules stays the packed one.
+            val overlay = File(root(d), "root/.config/meowtty/agentd")
+            val overlayFiles = if (overlay.isDirectory) overlay.walkTopDown().filter { it.isFile && "node_modules" !in it.path }.toList() else emptyList()
+            val sha = java.security.MessageDigest.getInstance("SHA-1").apply {
+                update(tarBytes)
+                overlayFiles.sortedBy { it.path }.forEach { update("${it.path}:${it.length()}:${it.lastModified()}".toByteArray()) }
+            }
+            val version = sha.digest().joinToString("") { "%02x".format(it) }
             // An agentd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
             // old code and holds the port: when the packed agentd changed, stop the old one first.
             val changed = versionFile.takeIf { it.exists() }?.readText() != version
@@ -492,6 +501,7 @@ class Userland(private val context: Context) {
                 tar.writeBytes(tarBytes)
                 ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).start().waitFor()
                 tar.delete()
+                overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
                 agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/agentd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "agentd.log")).start()
             }

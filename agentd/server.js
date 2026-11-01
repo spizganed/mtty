@@ -521,6 +521,11 @@ async function setup() {
   if (!String(features).includes('hyperlinks')) {
     await tmux('set', '-as', 'terminal-features', '*:hyperlinks:usstyle:RGB:sync:clipboard:focus:extkeys').catch(() => {});
   }
+  // One wheel event scrolls 1 line, not the 5 of tmux: the app sends one event for each row of a finger drag.
+  for (const table of ['copy-mode', 'copy-mode-vi']) {
+    await tmux('bind', '-T', table, 'WheelUpPane', 'select-pane', ';', 'send', '-N1', '-X', 'scroll-up').catch(() => {});
+    await tmux('bind', '-T', table, 'WheelDownPane', 'select-pane', ';', 'send', '-N1', '-X', 'scroll-down').catch(() => {});
+  }
   // A tmux server from an older agentd can still hold the variables of an SSH login.
   const env = await tmux('show-environment', '-g').catch(() => '');
   for (const line of env.split('\n')) {
