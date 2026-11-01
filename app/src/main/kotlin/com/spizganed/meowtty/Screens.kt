@@ -1456,12 +1456,12 @@ private fun SyncSettings() {
                 failed = error != null
                 line = error ?: "Installed."
                 installedNow = userland.syncthingInstalled()
+                app.services.refreshFeatures()
             }
         }, enabled = !busy) { Text("Install Syncthing") }
     } else {
         val svcLogs by app.services.logs.collectAsState()
         val svcReasons by app.services.reasons.collectAsState()
-        LaunchedEffect(Unit) { app.services.ensureSyncthing() }
         val runState = when {
             svcStates["syncthing"] == SvcState.Failed -> svcReasons["syncthing"] ?: "Failed. See the log below."
             id != null -> "Running"
@@ -1526,7 +1526,7 @@ private fun TailscaleSettings() {
     val svcStates by app.services.states.collectAsState()
     val svcLogs by app.services.logs.collectAsState()
     val svcReasons by app.services.reasons.collectAsState()
-    val tsId = app.services.tailscaleId()
+    val tsId = "tailscale"
     val svc = svcStates[tsId]
     // The switch follows the service: this page and the Services screen show the same thing.
     var wanted by remember { mutableStateOf(svc == SvcState.Running || svc == SvcState.Starting) }
@@ -1565,11 +1565,10 @@ private fun TailscaleSettings() {
                 busy = false; failed = error != null
                 line = error ?: "Installed."
                 installedNow = userland.tailscaleInstalled()
-                app.services.ensureTailscale()
+                app.services.refreshFeatures()
             }
         }, enabled = !busy) { Text("Install Tailscale") }
     } else {
-        LaunchedEffect(Unit) { app.services.ensureTailscale() }
         val runState = when {
             svc == SvcState.Failed -> svcReasons[tsId] ?: "Failed. See the log below."
             !wanted -> "Stopped"
@@ -1585,7 +1584,7 @@ private fun TailscaleSettings() {
         SwitchRow("Start with the app", "Tailscale starts each time MeowTTY starts.", autoStart) { on ->
             autoStart = on
             prefs.edit().putBoolean("ts", on).apply()
-            app.services.list.value.firstOrNull { it.id == tsId }?.let { e -> scope.launch(Dispatchers.IO) { app.services.save(e.copy(autostart = on)) } }
+            app.services.refreshFeatures()
         }
         // The output of tailscaled, live, while it is not connected: a start that hangs shows why.
         val tsLog = svcLogs[tsId].orEmpty()

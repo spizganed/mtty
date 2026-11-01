@@ -20,6 +20,8 @@ data class SvcEntry(
     val restart: Boolean,
     val env: Map<String, String>,
     val error: String? = null,
+    /** A feature of the app (Syncthing, Tailscale): the app defines it, its own page drives it, the Services screen hides it. */
+    val feature: Boolean = false,
 )
 
 enum class SvcState { Stopped, Starting, Running, Failed }
@@ -221,11 +223,13 @@ class Services(private val context: Context, private val userland: Userland) {
 
     fun state(id: String) = states.value[id] ?: SvcState.Stopped
 
-    /** Reads the file and starts the services that ask for it. */
+    /** Reads the file and starts the services that ask for it. The features of the app join the list. */
     fun reload() {
         val f = file()
-        val text = runCatching { f.readText() }.getOrDefault("")
-        val parsed = ServicesToml.parse(text)
+        val raw = runCatching { f.readText() }.getOrDefault("")
+        val text = moveFeatures(raw)
+        if (text != raw) write(text)
+        val parsed = ServicesToml.parse(text).filter { it.id !in FEATURES } + features()
         list.value = parsed
         // An entry that left the file stops, unless its process is already gone.
         for ((id, p) in procs.toList()) {
@@ -366,47 +370,52 @@ class Services(private val context: Context, private val userland: Userland) {
         notifyState()
     }
 
+
+
+
+    private val prefs get() = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
+
     /**
-     * The Syncthing entry of an install that used the Sync page: the app adds it once, with the old switch as
-     * autostart. The Sync page then drives the service like any other entry.
+     * The features of the app that run as services: Syncthing and Tailscale, once installed. Their own pages start,
+     * stop and set them up; "start with the app" is a choice of the app ("sync", "ts"), not a line of services.toml.
      */
-    fun ensureSyncthing() {
-        if (!userland.syncthingInstalled()) return
-        // An entry of an older app has no proxy: it gets the one of today, and runs again with it.
-        list.value.firstOrNull { it.id == "syncthing" }?.let { old ->
-            if (old.env["ALL_PROXY"] == null) { save(old.copy(env = old.env + SYNCTHING_PROXY)); if (state("syncthing") == SvcState.Running) restart("syncthing") }
-            return
-        }
-        if (runCatching { file().readText() }.getOrDefault("").contains("[service.syncthing]")) return
-        val on = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean("sync", false)
-        add(SvcEntry(
+    private fun features(): List<SvcEntry> = buildList {
+        if (userland.syncthingInstalled()) add(SvcEntry(
             id = "syncthing", label = "Syncthing",
             command = "syncthing serve --no-browser --no-upgrade --home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT",
-            cwd = "/root", port = SYNC_PORT, autostart = on, restart = true,
-            env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1") + SYNCTHING_PROXY,
+            cwd = "/root", port = SYNC_PORT, autostart = prefs.getBoolean("sync", false), restart = true,
+            env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1") + SYNCTHING_PROXY, feature = true,
+        ))
+        if (userland.tailscaleInstalled()) add(SvcEntry(
+            id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null,
+            autostart = prefs.getBoolean("ts", false), restart = true, env = emptyMap(), feature = true,
         ))
     }
 
     /**
-     * Tailscale runs as a service too, so it has the same start, stop and log as every service. The "ts" choice of the
-     * app (start with the app) becomes the autostart of the entry.
+     * Older versions kept Syncthing and Tailscale in services.toml, and a user can have an own entry that runs one of
+     * them. Each such entry leaves the file: its autostart becomes the choice of the app, and its process ends, so the
+     * feature starts the only copy. Returns the new text of the file.
      */
-    fun ensureTailscale() {
-        if (!userland.tailscaleInstalled()) return
-        // A service of the user that runs tailscaled already is the Tailscale service: two daemons on one state fight.
-        // An entry that the app added next to it goes.
-        if (list.value.any { it.id != "tailscale" && "tailscaled" in it.command }) {
-            if (list.value.any { it.id == "tailscale" && it.command == userland.tailscaledCommand }) remove("tailscale")
-            return
+    private fun moveFeatures(text: String): String {
+        var t = text
+        for (e in ServicesToml.parse(text)) {
+            val key = when {
+                e.id == "syncthing" || "syncthing serve" in e.command -> "sync"
+                e.id == "tailscale" || "tailscaled" in e.command -> "ts"
+                else -> continue
+            }
+            if (e.autostart) prefs.edit().putBoolean(key, true).apply()
+            t = ServicesToml.remove(t, e.id)
+            if (e.id !in FEATURES) { stopped += e.id; userland.killService(e.id) }
         }
-        if (list.value.any { it.id == "tailscale" }) return
-        if (runCatching { file().readText() }.getOrDefault("").contains("[service.tailscale]")) return
-        val on = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean("ts", false)
-        add(SvcEntry(id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null, autostart = on, restart = true, env = emptyMap()))
+        return t
     }
 
-    /** The id of the service that runs tailscaled: the user's own entry, or the one of the app. */
-    fun tailscaleId(): String = list.value.firstOrNull { "tailscaled" in it.command && it.id != "tailscale" }?.id ?: "tailscale"
+    /** Updates the features in the list after an install or a change of "start with the app". Starts nothing. */
+    fun refreshFeatures() {
+        list.value = list.value.filter { !it.feature } + features()
+    }
 
     /** The CLI: list, status, start, stop, restart or logs. The answer is the JSON that `meowtty-svc --json` prints. */
     fun handle(cmd: String, id: String?, lines: Int): JSONObject {
@@ -518,6 +527,8 @@ class Services(private val context: Context, private val userland: Userland) {
             "ALL_PROXY" to "socks5://127.0.0.1:$TS_SOCKS",
             "NO_PROXY" to "127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fe80::/10",
         )
+        /** The ids of the features of the app: services.toml cannot hold an entry with one of them. */
+        val FEATURES = setOf("syncthing", "tailscale")
         /** How long a stop waits for the processes of a service to end. */
         const val GONE_MS = 5_000L
     }

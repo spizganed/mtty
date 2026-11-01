@@ -49,7 +49,6 @@ class App : Application() {
         Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.delay(1500); services.ensureSyncthing() }
         agentd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
         // agentd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts agentd. Start it again
         // after 10 s with no link. startAgentd does nothing while an agentd still holds the port.

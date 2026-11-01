@@ -673,7 +673,8 @@ class Userland(private val context: Context) {
      * the SOCKS5 proxy on 127.0.0.1:[TS_SOCKS]. Other apps do not use it: the Tailscale app does that.
      */
     /** The command of the Tailscale service: Services runs it, so it has one start, one stop and one log. */
-    val tailscaledCommand get() = "mkdir -p $tsDir; exec tailscaled --tun=userspace-networking --state=$tsDir/tailscaled.state " +
+    // --no-logs-no-support: no upload of logs to Tailscale (it fails in the app anyway). The local log stays on the page.
+    val tailscaledCommand get() = "mkdir -p $tsDir; exec tailscaled --tun=userspace-networking --no-logs-no-support --state=$tsDir/tailscaled.state " +
         "--socket=$tsDir/tailscaled.sock --socks5-server=127.0.0.1:$TS_SOCKS"
 
     /** Ends a sign-in that waits: the Tailscale service stopped. */

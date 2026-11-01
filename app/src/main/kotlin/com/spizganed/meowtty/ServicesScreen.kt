@@ -65,7 +65,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     val context = LocalContext.current
-    val list by services.list.collectAsState()
+    // Syncthing and Tailscale are features with pages of their own: not here.
+    val list = services.list.collectAsState().value.filter { !it.feature }
     val states by services.states.collectAsState()
     val reasons by services.reasons.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -176,7 +177,7 @@ private fun ServiceRow(
             )
             // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
             val context = androidx.compose.ui.platform.LocalContext.current
-            val tailnet = (context.applicationContext as App).services.states.collectAsState().value[(context.applicationContext as App).services.tailscaleId()] == SvcState.Running
+            val tailnet = (context.applicationContext as App).services.states.collectAsState().value["tailscale"] == SvcState.Running
             if (tailnet && s.port != null && s.error == null) {
                 val url = "http://${BuildConfig.TS_HOSTNAME}:${s.port}"
                 Text(
