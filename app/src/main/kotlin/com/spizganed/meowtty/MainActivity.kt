@@ -756,7 +756,7 @@ internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false
 }
 
 /** The arrows and Enter as icons: the text arrows of the font are thin and small. */
-private val KEY_ICONS = mapOf(
+internal val KEY_ICONS = mapOf(
     "↑" to Icons.Rounded.KeyboardArrowUp, "↓" to Icons.Rounded.KeyboardArrowDown,
     "←" to Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "→" to Icons.AutoMirrored.Rounded.KeyboardArrowRight,
     "⏎" to Icons.AutoMirrored.Rounded.KeyboardReturn,

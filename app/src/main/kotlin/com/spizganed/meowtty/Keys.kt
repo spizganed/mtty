@@ -1,5 +1,16 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.animateFloat
+import kotlin.math.roundToInt
 import com.spizganed.meowtty.term.Key as TKey
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.foundation.background
@@ -168,6 +179,16 @@ val DEFAULT_KEYS = listOf(
 )
 
 const val KEYS_PER_ROW = 8
+/** At most 3 lines of keys. */
+const val MAX_KEYS = 24
+
+/** Keys the editor offers to add, beside the defaults: more control keys, navigation and symbols. */
+val EXTRA_KEYS = listOf(
+    KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"),
+    KeyDef("Del", combo = "delete"), KeyDef("^D", "^D"), KeyDef("^Z", "^Z"), KeyDef("^L", "^L"), KeyDef("^R", "^R"),
+    KeyDef("^A", "^A"), KeyDef("^E", "^E"), KeyDef("^W", "^W"), KeyDef("\\", "\\\\"), KeyDef("_", "_"), KeyDef("*", "*"),
+    KeyDef("&", "&"), KeyDef(">", ">"), KeyDef("<", "<"), KeyDef("$", "$"), KeyDef("#", "#"), KeyDef("=", "="), KeyDef("'", "'"), KeyDef("\"", "\""),
+)
 
 /** The keys row of the terminal tab, as the user set it. Without a saved list the defaults show. */
 class KeysPrefs(private val prefs: SharedPreferences) {
@@ -178,9 +199,11 @@ class KeysPrefs(private val prefs: SharedPreferences) {
         (0 until a.length()).map { i ->
             a.getJSONObject(i).let { o -> KeyDef(o.getString("label"), o.optString("send"), o.optString("latch").ifEmpty { null }, o.optString("combo").ifEmpty { null }) }
         }
-    }.getOrNull()?.takeIf { it.isNotEmpty() } ?: DEFAULT_KEYS
+    }.getOrNull()?.distinct()?.takeIf { it.isNotEmpty() } ?: DEFAULT_KEYS
 
-    fun set(list: List<KeyDef>) {
+    fun set(all: List<KeyDef>) {
+        // Each key once: the editor grid tells the tiles apart by the key.
+        val list = all.distinct().take(MAX_KEYS)
         keys.value = list
         val a = JSONArray()
         list.forEach { a.put(JSONObject().put("label", it.label).put("send", it.send).put("latch", it.latch ?: "").put("combo", it.combo ?: "")) }
@@ -195,7 +218,11 @@ class KeysPrefs(private val prefs: SharedPreferences) {
     private companion object { const val KEYS = "keys.row" }
 }
 
-/** The editor of the keys row: the live row, reorder and remove, add a key combo from a PC keyboard or a text key, or go back to the defaults. */
+/**
+ * The editor of the keys row, as the shortcuts editor: the row as a grid in the edit mode (drag to move, tap to
+ * remove), the keys that can go in, and your own keys: a combo from a PC keyboard or a text key.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     val list by prefs.keys.collectAsState()
@@ -206,33 +233,37 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     var base by remember { mutableStateOf<String?>(null) }
     var comboLabel by remember { mutableStateOf("") }
     val combo = base?.let { b -> (Combo.MODS.filter { it in mods } + b).joinToString("+") }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val cs = MaterialTheme.colorScheme
+    val muted = cs.onSurfaceVariant
+    val view = androidx.compose.ui.platform.LocalView.current
+    val room = list.size < MAX_KEYS
+    fun add(k: KeyDef) {
+        if (!room || k in list) return
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        prefs.set(list + k)
+    }
     ScreenFrame("Keys row", onBack, icon = androidx.compose.material.icons.Icons.Rounded.Keyboard) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
-            Text("8 keys a line. Ctrl and Alt hold for the next key.", color = muted, fontSize = TextSize.small)
-            Spacer(Modifier.height(Space.md))
-            KeysTray(list) {}
-            Spacer(Modifier.height(Space.md))
-            list.forEachIndexed { i, k ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(k.label, Modifier.width(64.dp), color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(
-                        when { k.latch == "ctrl" -> "Holds Ctrl"; k.latch == "alt" -> "Holds Alt"; k.combo != null -> Combo.pretty(k.combo); else -> k.send },
-                        Modifier.weight(1f), color = muted, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, maxLines = 1,
-                    )
-                    IconButton({ prefs.set(list.toMutableList().apply { add(i - 1, removeAt(i)) }) }, enabled = i > 0) {
-                        Icon(Icons.Rounded.KeyboardArrowUp, "Move ${k.label} up", tint = if (i > 0) MaterialTheme.colorScheme.onSurface else muted.copy(alpha = 0.3f))
-                    }
-                    IconButton({ prefs.set(list.toMutableList().apply { add(i + 1, removeAt(i)) }) }, enabled = i < list.lastIndex) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, "Move ${k.label} down", tint = if (i < list.lastIndex) MaterialTheme.colorScheme.onSurface else muted.copy(alpha = 0.3f))
-                    }
-                    IconButton({ prefs.set(list.filterIndexed { j, _ -> j != i }.ifEmpty { DEFAULT_KEYS }) }) {
-                        Icon(Icons.Rounded.Delete, "Remove ${k.label}", tint = muted)
-                    }
+            Text("Up to $MAX_KEYS keys, $KEYS_PER_ROW a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key.", color = muted, fontSize = TextSize.small)
+            Spacer(Modifier.height(Space.lg))
+            KeyGrid(prefs)
+            if (!room) Text("The row is full. Remove a key to add another.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
+
+            SectionTitle("Add")
+            val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
+            if (rest.isEmpty()) Text("Every key is in the row.", color = muted, fontSize = TextSize.small)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                rest.forEach { k ->
+                    Box(
+                        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(Corners.medium).background(cs.surface)
+                            .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md)
+                            .semantics { contentDescription = "Add ${k.label}" },
+                        contentAlignment = Alignment.Center,
+                    ) { KeyFace(k.label, if (room) cs.onSurface else muted) }
                 }
             }
 
-            Text("Add a key combo", Modifier.padding(top = Space.xl, bottom = Space.xs), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            SectionTitle("Your own key combo")
             Text("Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.", color = muted, fontSize = TextSize.small)
             Spacer(Modifier.height(Space.sm))
             ComboKeyboard(mods, base) { name ->
@@ -247,7 +278,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                 comboLabel = ""
             }
             Spacer(Modifier.height(Space.md))
-            Text(combo?.let { Combo.pretty(it) } ?: "No key picked", color = if (combo != null) MaterialTheme.colorScheme.onSurface else muted, fontWeight = FontWeight.SemiBold)
+            Text(combo?.let { Combo.pretty(it) } ?: "No key picked", color = if (combo != null) cs.onSurface else muted, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(Space.sm))
             OutlinedTextField(
                 comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null,
@@ -256,11 +287,11 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
             Spacer(Modifier.height(Space.sm))
             Button({
                 val c = combo ?: return@Button
-                prefs.set(list + KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c))
+                add(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c))
                 mods = emptySet(); base = null; comboLabel = ""
-            }, enabled = combo != null) { Text("Add combo") }
+            }, enabled = combo != null && room) { Text("Add to the row") }
 
-            Text("Add a text key", Modifier.padding(top = Space.xl, bottom = Space.sm), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            SectionTitle("Your own text key")
             OutlinedTextField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), label = { Text("Label (up to 5 characters)") }, singleLine = true)
             Spacer(Modifier.height(Space.sm))
             OutlinedTextField(
@@ -268,9 +299,103 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                 supportingText = { Text("\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") },
             )
             Spacer(Modifier.height(Space.sm))
-            Button({ prefs.set(list + KeyDef(label.trim(), send)); label = ""; send = "" }, enabled = label.isNotBlank() && send.isNotEmpty()) { Text("Add key") }
+            Button({ add(KeyDef(label.trim(), send)); label = ""; send = "" }, enabled = label.isNotBlank() && send.isNotEmpty() && room) { Text("Add to the row") }
             Spacer(Modifier.height(Space.xl))
             OutlinedButton({ prefs.reset() }, enabled = list != DEFAULT_KEYS) { Text("Back to the default keys") }
+        }
+    }
+}
+
+/** The face of a key: an icon for the arrows and Enter, else its label. */
+@Composable
+private fun KeyFace(label: String, ink: androidx.compose.ui.graphics.Color) {
+    val icon = KEY_ICONS[label]
+    if (icon != null) Icon(icon, label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+    else Text(label, color = ink, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold, maxLines = 1)
+}
+
+/**
+ * The keys row in the edit mode, as the shortcut grid: the keys shake, a drag moves a key and the others make room,
+ * a tap removes it. The tray and the key size match the row under the terminal.
+ */
+@Composable
+private fun KeyGrid(prefs: KeysPrefs) {
+    val cs = MaterialTheme.colorScheme
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val list by prefs.keys.collectAsState()
+    var dragging by remember { mutableStateOf<KeyDef?>(null) }
+    var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val shake = if (!Motion.reduced()) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "shake")
+            .animateFloat(-1.5f, 1.5f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(140), androidx.compose.animation.core.RepeatMode.Reverse), label = "angle").value
+    } else 0f
+    val cols = KEYS_PER_ROW
+    val rows = ((list.size + cols - 1) / cols).coerceAtLeast(1)
+    val gap = Space.xs
+    val tileH = 40.dp
+    Box(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.sm)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(tileH * rows + gap * (rows - 1))) {
+            val tileW = (maxWidth - gap * (cols - 1)) / cols
+            val stepX = with(density) { (tileW + gap).toPx() }
+            val stepY = with(density) { (tileH + gap).toPx() }
+            fun place(i: Int) = androidx.compose.ui.unit.IntOffset(((i % cols) * stepX).roundToInt(), ((i / cols) * stepY).roundToInt())
+            list.forEachIndexed { i, k ->
+                androidx.compose.runtime.key(k) {
+                    val moving = dragging == k
+                    val home by androidx.compose.animation.core.animateIntOffsetAsState(place(i), Motion.settle(), label = "key")
+                    Box(
+                        Modifier
+                            .zIndex(if (moving) 1f else 0f)
+                            .offset { if (moving) place(i) + androidx.compose.ui.unit.IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) else home }
+                            .size(tileW, tileH)
+                            .graphicsLayer {
+                                rotationZ = if (moving) 0f else if (i % 2 == 0) shake else -shake
+                                val up = if (moving) 1.1f else 1f
+                                scaleX = up; scaleY = up
+                                shadowElevation = if (moving) 8.dp.toPx() else 0f
+                                shape = Corners.medium; clip = false
+                            }
+                            .pointerInput(k) {
+                                detectDragGestures(
+                                    onDragStart = { dragging = k; drag = androidx.compose.ui.geometry.Offset.Zero; view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) },
+                                    onDragEnd = { dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero },
+                                    onDragCancel = { dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero },
+                                ) { change, amount ->
+                                    change.consume()
+                                    drag += amount
+                                    val now = prefs.keys.value
+                                    val at = now.indexOf(k)
+                                    // The place under the finger: the key goes there, and the others make room.
+                                    val col = ((at % cols) + (drag.x / stepX).roundToInt()).coerceIn(0, cols - 1)
+                                    val row = ((at / cols) + (drag.y / stepY).roundToInt()).coerceIn(0, (now.size - 1) / cols)
+                                    val to = (row * cols + col).coerceIn(0, now.size - 1)
+                                    if (to != at) {
+                                        prefs.set(now.toMutableList().apply { add(to, removeAt(at)) })
+                                        val from = place(at); val dest = place(to)
+                                        drag -= androidx.compose.ui.geometry.Offset((dest.x - from.x).toFloat(), (dest.y - from.y).toFloat())
+                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                                    }
+                                }
+                            },
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().clip(Corners.medium).background(cs.surfaceVariant)
+                                .clickable {
+                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                                    prefs.set(prefs.keys.value - k)
+                                }
+                                .semantics { contentDescription = "Remove ${k.label}" },
+                            contentAlignment = Alignment.Center,
+                        ) { KeyFace(k.label, cs.onSurface) }
+                        // The badge of the edit mode: minus removes the key.
+                        Box(
+                            Modifier.align(Alignment.TopEnd).offset(Space.xs, -Space.xs).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(cs.primary),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Remove, null, Modifier.size(12.dp), tint = cs.onPrimary) }
+                    }
+                }
+            }
         }
     }
 }
