@@ -86,13 +86,15 @@ class Palette {
         private const val OPAQUE = 0xFF000000.toInt()
 
         /**
-         * The default colors: the 16 base colors are soft tones that read on a black ground (the xterm blue 0000EE and red
-         * CD0000 do not), the 6x6x6 cube and the 24 greys are those of xterm. The text is a warm off-white, as the chat text.
+         * The default colors: the 16 base colors are warm, muted tones that read on a black ground and sit next to the
+         * cat orange of the app: coral for red, sage for green, sand for yellow. The bright colors are a small step
+         * lighter, not a jump to full saturation. The 6x6x6 cube and the 24 greys are those of xterm. The text is a warm
+         * off-white, as the chat text.
          */
         val DEFAULTS = IntArray(SIZE).also { c ->
             val base = intArrayOf(
-                0x1E1E1E, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xD8D6D2,
-                0x7A7A7A, 0xFF7B86, 0xB5E08C, 0xF2D08A, 0x7CC0FF, 0xD890F0, 0x6FCFD9, 0xFFFFFF,
+                0x1C1B1A, 0xD9776B, 0x9DB87A, 0xE0B565, 0x7FA6D6, 0xC28FC9, 0x76B5B0, 0xD6D2CB,
+                0x6B6862, 0xE8918A, 0xB3CC92, 0xF0C980, 0x9BBCE6, 0xD3A7D9, 0x92C9C4, 0xF2EFEA,
             )
             for (i in 0 until 16) c[i] = base[i]
             for (i in 0 until 216) {

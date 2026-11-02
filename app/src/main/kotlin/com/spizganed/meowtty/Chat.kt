@@ -9,7 +9,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -128,6 +130,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -243,6 +246,33 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         return@Crossfade
     }
+    // Images that the user sends one after another show in one row. The first image of a run holds the whole run;
+    // the other images of the run show nothing.
+    val imageRuns = remember(shown) {
+        val runs = mutableMapOf<String, List<String>>()
+        var first: String? = null
+        for (item in shown) {
+            if (item is ChatItem.Image) {
+                if (first == null) { first = item.key; runs[item.key] = listOf(item.src) }
+                else runs[first!!] = runs.getValue(first!!) + item.src
+            } else first = null
+        }
+        runs
+    }
+    // Compact tool steps: a run of two or more tool and thinking cards in a row shows as one card. The first item of the
+    // run holds the whole run; the other items of the run show nothing.
+    val compact = AppTheme.toolSteps == ToolSteps.Compact
+    val toolRuns = remember(shown, compact) {
+        val runs = mutableMapOf<String, List<ChatItem>>()
+        if (compact) {
+            var run = mutableListOf<ChatItem>()
+            fun close() { if (run.count { it is ChatItem.Tool } >= 2) runs[run.first().key] = run; run = mutableListOf() }
+            for (item in shown) if (item is ChatItem.Tool || item is ChatItem.Thinking) run += item else close()
+            close()
+        }
+        runs
+    }
+    val inRun = remember(toolRuns) { toolRuns.values.flatMap { r -> r.drop(1).map { it.key } }.toSet() }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm)) {
         items(shown, key = { it.key }) { item ->
@@ -253,12 +283,14 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             when (item) {
                 is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
                 is ChatItem.Reply -> Reply(item.text, item.ts, item.speed, live = item.id == "live")
-                is ChatItem.Image -> Box(Modifier.fillMaxWidth().padding(vertical = Space.xs), contentAlignment = Alignment.CenterEnd) {
-                    ChatImage(item.src, "Image you sent")
+                is ChatItem.Image -> imageRuns[item.key]?.let { srcs -> ImageRow(srcs) }
+                is ChatItem.Tool -> when {
+                    item.key in inRun -> {}
+                    toolRuns[item.key] != null -> ToolGroup(toolRuns.getValue(item.key), busy, cwd)
+                    else -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 }
-                is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
-                is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
+                is ChatItem.Thinking -> if (item.key in inRun) {} else if (toolRuns[item.key] != null) ToolGroup(toolRuns.getValue(item.key), busy, cwd) else ThinkingCard(item.text, live = busy && item.id == "live-think")
             }
             }
             }
@@ -588,7 +620,12 @@ internal fun ShellSheet(shells: List<ChatItem.Tool>, onDismiss: () -> Unit) {
 /** Claude Code wraps a long paste in `<pasted_content id=...>` tags. The chat shows the text only, with no blank edge lines. */
 private val PASTE_TAG = Regex("</?pasted_content[^>]*>")
 
-internal fun cleanPaste(text: String) = text.replace(PASTE_TAG, "").trim()
+/** The marks that Claude Code puts in the text for each attached image. The images show below the bubble. */
+private val IMAGE_TAG = Regex("""\[Image #\d+]""")
+
+/** The text of a user message as the bubble shows it: no paste tags, no image marks, no empty lines at the ends. */
+internal fun cleanPaste(text: String) = text.replace(PASTE_TAG, "").replace(IMAGE_TAG, "")
+    .lines().joinToString("\n") { it.trimEnd() }.replace(Regex("\n{3,}"), "\n\n").trim()
 
 /**
  * A message the user can select with the normal long press and drag of Android. The copy button below a reply copies the
@@ -627,6 +664,52 @@ private fun summary(tool: ChatItem.Tool, cwd: String?): String {
 }
 
 /** A tool call as a card that folds. Open, it shows the input (a diff for Edit) and the result. */
+/**
+ * A run of tool steps as one card, as the agent TUI shows it. Folded, it shows the newest step and the count; the line
+ * changes in place while the agent works. A tap unfolds every step as its own card.
+ */
+@Composable
+private fun ToolGroup(run: List<ChatItem>, busy: Boolean, cwd: String?) {
+    var open by rememberSaveable(run.first().key) { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold")
+    val tools = run.filterIsInstance<ChatItem.Tool>()
+    val last = tools.last()
+    val failed = tools.count { it.error }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(if (AppTheme.chatStyle == ChatStyle.Terminal) 4.dp else 12.dp))
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = Space.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("${tools.size} steps", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
+            Spacer(Modifier.width(Space.sm))
+            // The newest step: it changes in place while the agent works.
+            AnimatedContent(last.id, Modifier.weight(1f), transitionSpec = { fadeIn(tween(Motion.SMALL)) togetherWith fadeOut(tween(Motion.PRESS)) }, label = "step") { _ ->
+                Text(
+                    "${last.name} · ${summary(last, cwd)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (failed > 0) Icon(Icons.Rounded.ErrorOutline, "$failed failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+            Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Show all steps", Modifier.padding(start = Space.xs).size(20.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)),
+            exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
+            Column(Modifier.padding(horizontal = Space.sm).padding(bottom = Space.sm)) {
+                run.forEach { item ->
+                    when (item) {
+                        is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
+                        is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
+                        else -> {}
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
     var open by rememberSaveable(tool.id) { mutableStateOf(false) }
@@ -935,18 +1018,29 @@ private fun inline(text: String): AnnotatedString {
     }
 }
 
+/** The images of one user message: one image at [Sizes.image], two or more as square thumbnails in a row at the right. */
+@Composable
+private fun ImageRow(srcs: List<String>) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = Space.xs).horizontalScroll(rememberScrollState(), reverseScrolling = true),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.End),
+    ) {
+        srcs.forEach { ChatImage(it, "Image you sent", thumb = srcs.size > 1, max = Sizes.image) }
+    }
+}
+
 /**
- * An image in the chat, at most 320 dp high. A tap opens the viewer on it.
+ * An image in the chat, at most [max] high and wide (320 dp by default), or a square thumbnail. A tap opens the viewer on it.
  * While it loads, a box of the final height holds its place.
  */
 @Composable
-private fun ChatImage(src: String, label: String) {
+private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: Dp = 320.dp) {
     val agentd = LocalAgentd.current ?: return
     val open = LocalOpenImage.current
     LaunchedEffect(src) { agentd.image(src) }
     when (val pic = agentd.images[src] ?: Pic.Loading) {
         Pic.Loading -> Box(
-            Modifier.size(200.dp, 160.dp).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
+            (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
         ) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
         is Pic.Failed -> Text(
@@ -955,10 +1049,15 @@ private fun ChatImage(src: String, label: String) {
             fontSize = TextSize.small,
         )
         is Pic.Ready -> {
-            Image(
+            if (thumb) Image(
                 pic.bitmap,
                 label,
-                Modifier.heightIn(max = 320.dp).widthIn(max = 320.dp).clip(Corners.medium).clickable { open(src) },
+                Modifier.size(Sizes.thumbnail).clip(Corners.medium).clickable { open(src) },
+                contentScale = ContentScale.Crop,
+            ) else Image(
+                pic.bitmap,
+                label,
+                Modifier.heightIn(max = max).widthIn(max = max).clip(Corners.medium).clickable { open(src) },
                 contentScale = ContentScale.Fit,
             )
         }

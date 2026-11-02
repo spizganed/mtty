@@ -136,6 +136,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloat
@@ -175,7 +176,7 @@ internal object Motion {
     const val SMALL = 180
     const val SCREEN = 250
     const val FADE_IN = 220 // a new character of a streaming reply
-    const val PULSE = 1200 // one beat of the working dot
+    const val PULSE = 1200 // one turn of the working ring
     const val VIEW = 420 // the switch between the chat and the terminal
     const val PAGE = 380 // a screen in or out (a push)
     /** True when the system animations are off. The streaming text does not fade. */
@@ -349,6 +350,12 @@ private fun Main(
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
     LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
+    // The terminal font. A font that is not downloaded yet leaves the system font in place.
+    LaunchedEffect(Fonts.picked, Fonts.loading.size) {
+        val faces = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Fonts.faces(appContext, Fonts.picked) }
+            ?: Fonts.faces(appContext, TermFont.System)!!
+        term.view.setFaces(faces.regular, faces.bold)
+    }
     var screen by remember { mutableStateOf(Screen.Main) }
     var desktopOpen by remember { mutableStateOf(false) }
     // The place in the Settings list: it stays while About or another screen covers Settings.
@@ -425,6 +432,8 @@ private fun Main(
         // Settings and New session cover this screen: TalkBack must not read the chat under them.
         modifier = if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier,
         gesturesEnabled = drawer.isOpen,
+        // A strong dim: on a black ground the default scrim does not part the menu from the terminal behind it.
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f),
         drawerContent = {
             SessionDrawer(sessions, wanted, onPick = {
                 agentd.attach(it)
@@ -620,7 +629,7 @@ private fun TopBar(
     onUsage: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = cs.onSurface) }
         Spacer(Modifier.width(Space.xs))
         // No pill: with no session the bar is empty; with a session it names the agent, the folder and its path.
@@ -635,20 +644,20 @@ private fun TopBar(
                 else Spacer(Modifier.fillMaxWidth())
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 val brand = brandOfHarness(open.second)
-                // An agent with no brand mark gets the terminal symbol.
-                if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 22.dp)
-                else Icon(Icons.Rounded.Terminal, null, Modifier.size(22.dp), tint = cs.primary)
-                Spacer(Modifier.width(Space.md))
+                // An agent with no brand mark gets the terminal symbol. The ring around it shows the state.
+                StateRing(busy, waiting = false, connected = connected, size = 36.dp) {
+                    if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 22.dp)
+                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(22.dp), tint = cs.primary)
+                }
+                Spacer(Modifier.width(Space.sm))
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(open.first, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.title)
                     Text(
-                        if (!connected) "Not connected" else shortPath(path),
+                        if (!connected) "Not connected" else (if (busy) "Working · " else "Idle · ") + shortPath(path),
                         color = if (connected) cs.onSurfaceVariant else cs.error, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontSize = TextSize.caption, fontFamily = FontFamily.Monospace,
                     )
                 }
-                Spacer(Modifier.width(Space.sm))
-                StateDot(busy, connected)
             }
         }
         if (canChat) {
@@ -672,27 +681,36 @@ internal fun shortPath(path: String?): String = when {
 }
 
 /**
- * The state of the session as a dot: green while the agent waits for you, the accent with a pulsing halo while it works,
- * red when agentd is not connected. The label says the same for screen readers.
+ * The state of a session as a ring around its mark: no ring while it is idle, a turning arc in the accent while the agent
+ * works, a full ring in the accent while it waits for you, and a full red ring when agentd is not connected. With reduced
+ * motion the arc does not turn. The label says the same for screen readers.
  */
 @Composable
-private fun StateDot(busy: Boolean, connected: Boolean) {
-    val c = when {
-        !connected -> MaterialTheme.colorScheme.error
-        busy -> MaterialTheme.colorScheme.primary
-        else -> StateColor.ok
-    }
-    val color by androidx.compose.animation.animateColorAsState(c, tween(Motion.SMALL), label = "state")
-    val pulse = busy && connected && !Motion.reduced()
-    val halo = if (pulse) {
-        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
-        t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(Motion.PULSE)), label = "halo").value
+private fun StateRing(busy: Boolean, waiting: Boolean, connected: Boolean, size: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val color = when { !connected -> cs.error; else -> cs.primary }
+    val shown by animateFloatAsState(if (!connected || busy || waiting) 1f else 0f, tween(Motion.SMALL), label = "ring")
+    val turning = busy && connected && !waiting && !Motion.reduced()
+    val angle = if (turning) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "ring-turn")
+        t.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(tween(Motion.PULSE, easing = androidx.compose.animation.core.LinearEasing)), label = "angle").value
     } else 0f
-    val label = when { !connected -> "Not connected"; busy -> "Working"; else -> "Ready" }
-    Box(Modifier.size(16.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        if (pulse) Box(Modifier.size(16.dp).scale(0.5f + 0.5f * halo).clip(CircleShape).background(color.copy(alpha = 0.5f * (1f - halo))))
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-    }
+    val label = when { !connected -> "Not connected"; waiting -> "Waiting for you"; busy -> "Working"; else -> "Idle" }
+    Box(
+        Modifier.size(size).semantics { contentDescription = label }.drawBehind {
+            if (shown == 0f) return@drawBehind
+            val stroke = 2.dp.toPx()
+            val inset = stroke / 2
+            val arc = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke)
+            val sweep = if (turning) 100f else 360f
+            drawArc(
+                color.copy(alpha = shown), angle - 90f, sweep, false,
+                androidx.compose.ui.geometry.Offset(inset, inset), arc,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+        },
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 @Composable
@@ -1137,7 +1155,10 @@ private fun SessionDrawer(
                         brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(Space.sm)) }
                         Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                         // A folded group still shows that a session in it waits for you.
-                        if (!open && list.any { it.prompt != null }) { StateDot(busy = true, connected = true); Spacer(Modifier.width(Space.sm)) }
+                        if (!open && list.any { it.prompt != null }) {
+                            Text("Waiting", color = cs.primary, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(Space.sm))
+                        }
                         Text("${list.size}", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
                         val turn by animateFloatAsState(if (open) 0f else -90f, tween(Motion.SMALL), label = "fold")
                         Icon(Icons.Rounded.ExpandMore, if (open) "Fold $label" else "Unfold $label", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
@@ -1148,6 +1169,14 @@ private fun SessionDrawer(
                   val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = {
                       if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { onKill(s.name); true } else false
                   })
+                  // The row leaves when agentd removes the session. A session that is still here after 2 s did not close:
+                  // the row springs back, so no red block stays in the list.
+                  LaunchedEffect(dismiss.currentValue) {
+                      if (dismiss.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                          kotlinx.coroutines.delay(2000)
+                          dismiss.reset()
+                      }
+                  }
                   androidx.compose.material3.SwipeToDismissBox(
                     state = dismiss, modifier = Modifier.animateItem(), enableDismissFromStartToEnd = false,
                     backgroundContent = {
@@ -1166,8 +1195,10 @@ private fun SessionDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // The disc takes the grey of the row, not black: the marks sit on the same surface as the rest.
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
-                            brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 18.dp) }
+                        StateRing(s.busy, waiting = s.prompt != null, connected = true, size = 44.dp) {
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+                                brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 18.dp) }
+                            }
                         }
                         Spacer(Modifier.width(Space.md))
                         Column(Modifier.weight(1f)) {
@@ -1180,7 +1211,6 @@ private fun SessionDrawer(
                                 fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                             )
                         }
-                        StateDot(busy = s.busy || s.prompt != null, connected = true)
                         // A session pops out as its own bubble over any app. The mark is the picture-in-picture one,
                         // in the accent: a frame with a small filled frame in the corner.
                         if (bubbles) IconButton({ onBubble(s) }) {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /** Quick picks for the accent. The first is the cat orange. */
 private val PRESETS = listOf(
@@ -82,6 +84,11 @@ fun AppearancePanel() {
     }
     Spacer(Modifier.height(Space.md))
     SettingsCard {
+        CardTitle("Terminal font")
+        TermFontList()
+    }
+    Spacer(Modifier.height(Space.md))
+    SettingsCard {
         CardTitle("Chat style")
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             ChatStyle.entries.sortedBy { it != Defaults.chatStyle }.forEach { st -> Chip(choiceLabel(st.label, st == Defaults.chatStyle), AppTheme.chatStyle == st) { AppTheme.pickChatStyle(st) } }
@@ -97,6 +104,15 @@ fun AppearancePanel() {
         }
         Text(
             if (AppTheme.chatText == ChatText.Compact) "Smaller chat text: more of the chat fits on one screen." else "The standard size of the chat text.",
+            Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
+        )
+        Spacer(Modifier.height(Space.lg))
+        CardTitle("Tool steps")
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            ToolSteps.entries.forEach { t -> Chip(choiceLabel(t.label, t == Defaults.toolSteps), AppTheme.toolSteps == t) { AppTheme.pickToolSteps(t) } }
+        }
+        Text(
+            if (AppTheme.toolSteps == ToolSteps.Compact) "The steps of a turn show as one card with the newest step. A tap shows all." else "Every step shows as its own card.",
             Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
         )
     }
@@ -217,5 +233,64 @@ private fun GradientSlider(label: String, value: Float, colors: List<Color>, onC
                 ),
             )
         }
+    }
+}
+
+/** The sample line that each font row shows in its own font, when the font is here. */
+private const val FONT_SAMPLE = "~/projects \u276F git status  0O 1lI {}"
+
+/**
+ * The fonts of the terminal. A row shows its name and a sample in the font. A tap on a font that is not here
+ * downloads it first; the font becomes the terminal font when the download ends.
+ */
+@Composable
+private fun TermFontList() {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var failed by remember { mutableStateOf<String?>(null) }
+    var version by remember { mutableStateOf(0) } // changes after a download, so the rows read the files again
+    Column {
+        TermFont.entries.forEach { f ->
+            val here = remember(f, version) { Fonts.has(context, f) }
+            val busy = Fonts.loading[f] == true
+            val family = remember(f, here) {
+                if (!here) null else Fonts.faces(context, f)?.let { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Typeface(it.regular)) }
+            }
+            val picked = Fonts.picked == f
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable(enabled = !busy) {
+                    if (here) { Fonts.pick(context, f); return@clickable }
+                    failed = null
+                    Fonts.loading[f] = true
+                    scope.launch {
+                        val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { Fonts.download(context, f) }.exceptionOrNull()
+                        }
+                        version++
+                        if (error == null) Fonts.pick(context, f) else failed = "${f.label}: ${error.message ?: "download failed"}"
+                        Fonts.loading.remove(f)
+                    }
+                }.padding(horizontal = Space.sm, vertical = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(choiceLabel(f.label, f == Defaults.termFont), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
+                    Text(
+                        if (family != null) FONT_SAMPLE else "Tap to download",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+                        fontFamily = family ?: androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1,
+                    )
+                }
+                when {
+                    busy -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    picked -> Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        failed?.let { Text(it, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
+        Text(
+            "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
+            Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+        )
     }
 }

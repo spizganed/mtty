@@ -131,7 +131,7 @@ enum class Screen(val depth: Int) { Main(0), Settings(1), NewSession(1), Files(1
 
 @Composable
 private fun ScreenBar(title: String, icon: ImageVector?, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
         Spacer(Modifier.width(Space.xs))
         // The icon of the screen, the same one as on its row in Settings.

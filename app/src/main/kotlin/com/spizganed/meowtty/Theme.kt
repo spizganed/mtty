@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.ui.draw.drawBehind
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.drawable.ColorDrawable
@@ -14,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,8 +73,17 @@ object Corners {
     val pill = RoundedCornerShape(50)
 }
 
+/** Fixed sizes of small parts. thumbnail: one image of a row of images in the chat. image: the longest side of one image. */
+object Sizes {
+    val thumbnail = 96.dp
+    val image = 220.dp
+}
+
 /** The look of the chat: rounded bubbles, or a terminal (monospace, square corners, "›" and "●" marks). */
 enum class ChatStyle(val label: String) { Bubbles("Bubbles"), Terminal("Terminal") }
+
+/** How the chat shows the tool steps of a turn: a run as one card that unfolds, or every step as its own card. */
+enum class ToolSteps(val label: String) { Compact("Compact"), Full("Full") }
 
 /** The size of the chat text. Compact fits more text on one screen. */
 enum class ChatText(val label: String, val scale: Float) { Normal("Normal", 1f), Compact("Compact", 0.87f) }
@@ -85,7 +96,9 @@ object Defaults {
     val theme = ThemeMode.Oled
     val chatText = ChatText.Compact
     val chatStyle = ChatStyle.Bubbles
+    val toolSteps = ToolSteps.Compact
     const val SHELL = "fish"
+    val termFont = TermFont.CascadiaMono
 }
 
 /** The label of a choice in a list: the default gets "(default)". */
@@ -104,6 +117,8 @@ object AppTheme {
         private set
     var chatStyle by mutableStateOf(ChatStyle.Bubbles)
         private set
+    var toolSteps by mutableStateOf(Defaults.toolSteps)
+        private set
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -114,6 +129,7 @@ object AppTheme {
         accent = p.getInt(ACCENT, DEFAULT_ACCENT)
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
         chatStyle = ChatStyle.entries.firstOrNull { it.name == p.getString(CHAT_STYLE, null) } ?: ChatStyle.Bubbles
+        toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
@@ -124,6 +140,8 @@ object AppTheme {
     private const val MODE = "theme.mode"
     private const val CHAT_TEXT = "chat.text"
     private const val CHAT_STYLE = "chat.style"
+    private const val TOOL_STEPS = "chat.toolSteps"
+    fun pickToolSteps(t: ToolSteps) { toolSteps = t; prefs?.edit()?.putString(TOOL_STEPS, t.name)?.apply() }
     fun pickChatStyle(s: ChatStyle) { chatStyle = s; prefs?.edit()?.putString(CHAT_STYLE, s.name)?.apply() }
     private const val ACCENT = "theme.accent"
 }
@@ -205,14 +223,15 @@ internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
             val primary = readable(accent, bg)
             darkColorScheme(
                 background = bg, onBackground = Color(0xFFE8E4DE),
-                surface = if (oled) Color(0xFF111312) else Color(0xFF222526),
-                surfaceVariant = if (oled) Color(0xFF232627) else Color(0xFF2F3334),
-                surfaceContainerLow = if (oled) Color(0xFF111312) else Color(0xFF222526),
-                surfaceContainer = if (oled) Color(0xFF1A1C1D) else Color(0xFF282B2C),
-                surfaceContainerHigh = if (oled) Color(0xFF232627) else Color(0xFF2F3334),
+                // OLED: each surface is one clear step above black, so cards, bars and panels do not run into the ground.
+                surface = if (oled) Color(0xFF171919) else Color(0xFF222526),
+                surfaceVariant = if (oled) Color(0xFF272A2B) else Color(0xFF2F3334),
+                surfaceContainerLow = if (oled) Color(0xFF171919) else Color(0xFF222526),
+                surfaceContainer = if (oled) Color(0xFF1F2122) else Color(0xFF282B2C),
+                surfaceContainerHigh = if (oled) Color(0xFF272A2B) else Color(0xFF2F3334),
                 primary = primary, onPrimary = onColor(primary),
                 onSurface = Color(0xFFE8E4DE), onSurfaceVariant = Color(0xFF9A9C9E),
-                outline = Color(0xFF585C5F), outlineVariant = Color(0xFF34383A),
+                outline = Color(0xFF585C5F), outlineVariant = if (oled) Color(0xFF2E3234) else Color(0xFF34383A),
                 error = Color(0xFFFF6B6B), onError = Color.Black,
             )
         }
@@ -223,7 +242,7 @@ internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
 @Composable
 fun MeowTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    remember { AppTheme.load(context) }
+    remember { AppTheme.load(context); Fonts.load(context) }
     val systemDark = isSystemInDarkTheme()
     val style = when (AppTheme.mode) {
         ThemeMode.System -> if (systemDark) Style.Oled else Style.Light
@@ -253,5 +272,15 @@ fun MeowTheme(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalAppColors provides remember(style) { appColors(style) }) {
         MaterialTheme(colorScheme = scheme, content = content)
+    }
+}
+
+/** A 1 dp line at the lower edge, in the outline colour: it parts a bar from the content below it on a black ground. */
+@Composable
+fun Modifier.hairline(): Modifier {
+    val color = MaterialTheme.colorScheme.outlineVariant
+    return this.drawBehind {
+        val w = 1.dp.toPx()
+        drawRect(color, androidx.compose.ui.geometry.Offset(0f, size.height - w), androidx.compose.ui.geometry.Size(size.width, w))
     }
 }

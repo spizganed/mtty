@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * The terminal view and the session it shows. A session attaches to agentd when the view first
  * reports its size, so tmux starts at the right size.
  */
+/** How long a new terminal size must hold before tmux gets it. */
+private const val RESIZE_WAIT_MS = 150L
+
 private val LINK = Regex("""https?://[^\s<>"\x60]+""")
 
 class Term(context: Context, private val agentd: Agentd) : TermView.Client {
@@ -42,7 +45,8 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
     }
 
     init {
-        view.setTypeface(Typeface.MONOSPACE)
+        // The default font at once, so the first layout measures the cells of the right font. MainActivity sets the pick.
+        Fonts.faces(context, Fonts.picked)?.let { view.setFaces(it.regular, it.bold) } ?: view.setTypeface(Typeface.MONOSPACE)
         view.setTextSize(textSize)
         view.isFocusable = true
         view.isFocusableInTouchMode = true
@@ -89,7 +93,22 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
 
     // TermView.Client
 
+    private var pending: Pair<Int, Int>? = null
+    private val resizeLater = Runnable { pending?.let { (c, r) -> pending = null; resize(c, r) } }
+
+    /**
+     * The first size attaches at once. A later size waits until the view keeps it for [RESIZE_WAIT_MS]: a layout
+     * that animates sends many sizes, and each resize makes tmux redraw the whole screen.
+     */
     override fun onResize(columns: Int, rows: Int) {
+        val n = name ?: return
+        view.removeCallbacks(resizeLater)
+        if (attached != n) { pending = null; resize(columns, rows); return }
+        pending = columns to rows
+        view.postDelayed(resizeLater, RESIZE_WAIT_MS)
+    }
+
+    private fun resize(columns: Int, rows: Int) {
         val t = terminal ?: return
         val n = name ?: return
         t.resize(columns, rows)
@@ -106,13 +125,11 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
 
     override fun write(text: String) = agentd.keys(text.toByteArray())
 
-    override fun onScale(scale: Float): Float {
-        if (scale < 0.9f || scale > 1.1f) {
-            textSize = (textSize * scale).toInt().coerceIn(minSize, maxSize)
-            view.setTextSize(textSize)
-            return 1f
-        }
-        return scale
+    override fun zoomSize(scale: Float) = (textSize * scale).toInt().coerceIn(minSize, maxSize)
+
+    override fun zoomTo(px: Int) {
+        textSize = px.coerceIn(minSize, maxSize)
+        view.setTextSize(textSize)
     }
 
     override fun onTap(column: Int, row: Int) {

@@ -3,3 +3,6 @@ license (see LICENSING.md).
 
 app/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt (tools/gen-width.py) and BoxTable.kt
 (tools/gen-box.py) are made from the Unicode Character Database, under the Unicode License v3 (https://www.unicode.org/license.txt).
+
+app/src/main/assets/fonts/CascadiaMono.ttf is Cascadia Mono by Microsoft, under the SIL Open Font License 1.1
+(app/src/main/assets/fonts/CascadiaMono-OFL.txt).

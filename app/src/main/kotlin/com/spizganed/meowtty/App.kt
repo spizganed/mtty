@@ -17,6 +17,9 @@ import kotlinx.coroutines.launch
 private const val AGENTD_URL = "ws://127.0.0.1:${BuildConfig.AGENTD_PORT}"
 
 /** Owns the agentd link and the userland, so they live on while the app is in the background. */
+/** How long the link of a closed bubble stays open. */
+private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
+
 class App : Application() {
     val agentd by lazy { Agentd(AGENTD_URL) }
     val userland by lazy { Userland(this) }
@@ -31,6 +34,27 @@ class App : Application() {
         if (!token.isNullOrEmpty()) link.open(token)
     }
     val scope = MainScope()
+
+    // The links of the bubbles, one for each session. A bubble that opens again gets its link back with the chat and
+    // the usage already loaded, so it shows at once. A link closes BUBBLE_KEEP_MS after its bubble closed.
+    private val bubbleLinks = mutableMapOf<String, Agentd>()
+    private val bubbleClose = mutableMapOf<String, kotlinx.coroutines.Job>()
+
+    /** The link for the bubble of [session]. Call on the main thread. */
+    fun bubbleLink(session: String): Agentd {
+        bubbleClose.remove(session)?.cancel()
+        return bubbleLinks.getOrPut(session) { newLink().also { it.attach(session); scope.launch { connectLink(it) } } }
+    }
+
+    /** The bubble of [session] closed: its link stays for a while, in case the bubble opens again. */
+    fun releaseBubbleLink(session: String) {
+        bubbleClose.remove(session)?.cancel()
+        bubbleClose[session] = scope.launch {
+            kotlinx.coroutines.delay(BUBBLE_KEEP_MS)
+            bubbleClose.remove(session)
+            bubbleLinks.remove(session)?.close()
+        }
+    }
 
     /** Installs [d] and keeps the process alive with the foreground service while it runs. */
     fun install(d: Distro, modules: Set<String> = emptySet()) {

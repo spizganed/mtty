@@ -6,6 +6,11 @@ if set -q __MEOWTTY_SI
     exit 0
 end
 set -g __MEOWTTY_SI 1
+
+# The MeowTTY colors and prompt, unless the user keeps their own (`set -g meowtty_theme 0` in config.fish).
+if not set -q meowtty_theme; or test "$meowtty_theme" != 0
+    source (status dirname)/theme.fish
+end
 set -g __mt_running 0
 
 function __mt_line

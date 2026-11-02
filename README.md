@@ -134,6 +134,15 @@ sh gradlew assembleRelease             # APK: app/build/outputs/apk/release/
 
 MeowTTY is free. You can support it on [Ko-fi](https://ko-fi.com/spizganed).
 
+## Credits
+
+MeowTTY ships these programs. Each keeps its own license.
+
+- **[PRoot](https://proot-me.github.io/)** (GPL-2.0) runs the Linux system with no root. MeowTTY would not exist without it. The app ships the Android build of PRoot from [termux/proot](https://github.com/termux/proot), which holds its source.
+- **[talloc](https://talloc.samba.org/)** (LGPL-3.0), a memory library that PRoot uses.
+- **[Cascadia Mono](https://github.com/microsoft/cascadia-code)** (SIL OFL 1.1, by Microsoft), the default terminal font.
+- **[libandroid-shmem](https://github.com/termux/libandroid-shmem)** (BSD-3-Clause), shared memory for PRoot on Android.
+
 ## License
 
 MeowTTY has two licenses (see `LICENSING.md`):

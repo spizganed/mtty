@@ -3,7 +3,6 @@ package com.spizganed.meowtty
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -48,14 +47,14 @@ import androidx.compose.ui.unit.sp
  * the message box with files and the microphone, other sessions, and a new session.
  */
 class BubbleActivity : ComponentActivity() {
-    private var link: Agentd? = null
+    private var session: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as App
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
-        val agentd = app.newLink().also { link = it; it.attach(session) }
-        lifecycleScope.launch { app.connectLink(agentd) }
+        this.session = session
+        val agentd = app.bubbleLink(session)
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
         val term = Term(this, agentd)
@@ -88,7 +87,7 @@ class BubbleActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxSize().imePadding()) {
                         // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.
-                        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                 brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
                                 Text(
@@ -124,7 +123,7 @@ class BubbleActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        link?.close()
+        session?.let { (application as App).releaseBubbleLink(it) }
         super.onDestroy()
     }
 }

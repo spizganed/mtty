@@ -48,8 +48,11 @@ class TermView(context: Context, private val client: Client) : View(context) {
         /** A long press on the cell. Return true if the client used it; else the view selects the word. */
         fun onLongPress(column: Int, row: Int): Boolean
 
-        /** A pinch. Return the scale the view keeps for the next event (1 after the client changed the text size). */
-        fun onScale(scale: Float): Float
+        /** The text size in pixels that a pinch of [scale] gives, inside the limits of the client. */
+        fun zoomSize(scale: Float): Int
+
+        /** The pinch ended: the client sets the text size to [px]. */
+        fun zoomTo(px: Int)
 
         /** Ctrl and Alt from the app's key row, as [Keys] modifier bits. */
         fun latchedModifiers(): Int
@@ -100,6 +103,12 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** Sets the text size in pixels. The cell size and the column and row counts follow. */
     fun setTextSize(px: Int) {
         paint.textSize = px.toFloat()
+        measureCells()
+    }
+
+    /** Sets the faces of a font that has its own bold. Italic is a slant of each face. */
+    fun setFaces(regular: Typeface, bold: Typeface) {
+        faces = arrayOf(regular, bold, Typeface.create(regular, Typeface.ITALIC), Typeface.create(bold, Typeface.ITALIC))
         measureCells()
     }
 
@@ -666,15 +675,74 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
     })
 
+    // ---- Pinch zoom ----
+    // During the pinch the view only scales its picture around the fingers: no reflow, no resize of tmux. A label shows the
+    // size and the grid that the pinch gives, and each step of 1 sp gives a haptic tick. When the fingers lift, the text
+    // size changes once.
+
+    private var zoomPx = 0
+    private var zoomLabel: String? = null
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val labelFill = Paint(Paint.ANTI_ALIAS_FLAG)
+
     private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         private var scale = 1f
-        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { scale = 1f; return true }
-        override fun onScale(detector: ScaleGestureDetector): Boolean {
-            scale *= detector.scaleFactor
-            scale = client.onScale(scale)
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            scale = 1f
+            zoomPx = paint.textSize.toInt()
+            pivotX = detector.focusX
+            pivotY = detector.focusY
             return true
         }
+
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            scale *= detector.scaleFactor
+            val px = client.zoomSize(scale)
+            // The scale stays inside the limits of the text size.
+            scale = px / paint.textSize
+            scaleX = scale
+            scaleY = scale
+            if (px != zoomPx) {
+                val sp = { v: Int -> (v / (resources.displayMetrics.density * resources.configuration.fontScale)).roundToInt() }
+                if (sp(px) != sp(zoomPx)) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                zoomPx = px
+            }
+            val sp = (px / (resources.displayMetrics.density * resources.configuration.fontScale)).roundToInt()
+            zoomLabel = "$sp sp · ${(width / (cellWidth * scale)).toInt()}×${(height / (cellHeight * scale)).toInt()}"
+            invalidate()
+            return true
+        }
+
+        override fun onScaleEnd(detector: ScaleGestureDetector) {
+            scaleX = 1f
+            scaleY = 1f
+            zoomLabel = null
+            if (zoomPx != paint.textSize.toInt()) client.zoomTo(zoomPx) else invalidate()
+        }
     })
+
+    /** The zoom label, over the text, at the top centre. It undoes the scale of the view, so it keeps its size. */
+    override fun onDrawForeground(canvas: Canvas) {
+        super.onDrawForeground(canvas)
+        val label = zoomLabel ?: return
+        canvas.save()
+        canvas.scale(1 / scaleX, 1 / scaleY, pivotX, pivotY)
+        val d = resources.displayMetrics.density
+        labelPaint.textSize = 14 * d * resources.configuration.fontScale
+        labelPaint.typeface = faces[0]
+        labelPaint.color = Palette.DEFAULTS[Palette.FOREGROUND]
+        labelFill.color = cursorColor.takeIf { it != 0 } ?: Palette.DEFAULTS[Palette.CURSOR]
+        val w = labelPaint.measureText(label) + 24 * d
+        val h = 36 * d
+        val left = (width - w) / 2
+        val top = 16 * d
+        labelFill.alpha = 230
+        canvas.drawRoundRect(left, top, left + w, top + h, h / 2, h / 2, labelFill)
+        labelPaint.color = Palette.DEFAULTS[Palette.BACKGROUND]
+        val fm = labelPaint.fontMetrics
+        canvas.drawText(label, left + 12 * d, top + h / 2 - (fm.ascent + fm.descent) / 2, labelPaint)
+        canvas.restore()
+    }
 
     /** Called when the view sends wheel events to a program (tmux): the slider reads the new position. */
     var onWheel: (() -> Unit)? = null
