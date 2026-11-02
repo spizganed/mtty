@@ -147,6 +147,7 @@ class Userland(private val context: Context) {
         }
         // The token and the port of the running agentd stay those of the target: the app holds them.
         val script = """
+            what=${what.name}
             cd /root
             keep=/tmp/meowtty-keep; mkdir -p ${'$'}keep
             for k in token agentd.port; do
@@ -160,8 +161,9 @@ class Userland(private val context: Context) {
             if [ ${'$'}# -gt 0 ]; then
               tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" | tar -xpf - -C /mnt/meowtty-to
             fi
-            # The session folders of Claude are symlinks into claude-transcripts (Syncthing). Copy their current files, not the links.
-            if [ -d .claude/projects ]; then
+            # The session folders of Claude can be symlinks into a Syncthing folder. A part copy has no Syncthing folder: it copies
+            # their current files, not the links. The whole setup brings the Syncthing folder, so the links stay links.
+            if [ -d .claude/projects ] && [ "$what" != Everything ]; then
               tar --exclude='.l2s.*' -chvf - .claude/projects | tar -xpf - -C /mnt/meowtty-to
             fi
             for k in token agentd.port; do
