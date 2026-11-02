@@ -1,6 +1,6 @@
 // A pi extension of MeowTTY. It runs inside the pi TUI process, so the terminal tab and the chat view share one session.
 // It sends the agent events to agentd as JSON lines on a unix socket and takes prompts, abort requests and thinking levels back.
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connect } from "node:net";
 
 const SOCKET = process.env.MEOWTTY_PI_SOCK;

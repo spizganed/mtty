@@ -266,11 +266,14 @@ function ensureNpmPrefix() {
   if (!/^prefix\s*=/m.test(text)) {
     try { writeFileSync(rc, (text && !text.endsWith('\n') ? text + '\n' : text) + `prefix=${join(HOME, '.local')}\n`); } catch {}
   }
-  const oldPi = join(LOCAL_DIR, 'pi', 'node_modules', PI_PKG);
+  const oldPi = join(LOCAL_DIR, 'pi', 'node_modules', PI_OLD_PKG);
   const oldCodex = join(LOCAL_DIR, 'codex');
   const moves = [];
   if (existsSync(oldPi) && !existsSync(join(NPM_ROOT, PI_PKG)))
-    moves.push(`${NPM} install -g ${PI_PKG} && ${NPM} uninstall --prefix "$HOME/.local/share/meowtty/pi" ${PI_PKG}`);
+    moves.push(`${NODE_SETUP}\nnpm install -g ${PI_PKG} && npm uninstall --prefix "$HOME/.local/share/meowtty/pi" ${PI_OLD_PKG}`);
+  // The old global package moves to the new one: the old one stays at 0.73.1.
+  if (existsSync(join(NPM_ROOT, PI_OLD_PKG)))
+    moves.push(`${NODE_SETUP}\nnpm uninstall -g ${PI_OLD_PKG}; [ -d "${NPM_ROOT_SH}/${PI_PKG}" ] || npm install -g ${PI_PKG}`);
   if (existsSync(join(oldCodex, 'bin', 'codex')) && !existsSync(join(NPM_ROOT, '@openai', 'codex')))
     moves.push(`${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/meowtty/codex"`);
   if (!moves.length) return;
@@ -1289,8 +1292,11 @@ export PATH="${NODE_DIR}/node/bin:$PATH"`;
 // `pi update` and the update notices of the agents all work on the same copy. ~/.local/bin is in every PATH.
 const NPM_PREFIX = '$HOME/.local';
 const NPM_ROOT = join(HOME, '.local', 'lib', 'node_modules');
+const NPM_ROOT_SH = '$HOME/.local/lib/node_modules';
 const NPM = `PATH="${NODE_DIR}/node/bin:$PATH" npm`;
-const PI_PKG = '@mariozechner/pi-coding-agent';
+// The old package name stays at 0.73.1 and is deprecated. The new one needs Node 22.19 or newer (NODE_SETUP gives it).
+const PI_OLD_PKG = '@mariozechner/pi-coding-agent';
+const PI_PKG = '@earendil-works/pi-coding-agent';
 // The web tools of pi (meowtty-web.ts) load these from the pi folder: they stay a local install there.
 const PI_WEB_DEPS = '@mozilla/readability linkedom turndown';
 const AGENTS = {
@@ -1650,7 +1656,7 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
-if [ ! -d "$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent" ] || [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/turndown" ]; then
+if [ ! -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ] || [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/turndown" ]; then
   echo "Installing pi."
   # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
   if [ ! -x "$D/node/bin/npm" ]; then
@@ -1661,7 +1667,7 @@ if [ ! -d "$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent" ] || [ !
   fi
   export PATH="$D/node/bin:$PATH"
   mkdir -p "$HOME/.local/share/meowtty/pi"
-  { npm install -g @mariozechner/pi-coding-agent && npm install --prefix "$HOME/.local/share/meowtty/pi" @mozilla/readability linkedom turndown; } >"$D/npm.log" 2>&1 || {
+  { npm uninstall -g @mariozechner/pi-coding-agent; npm install -g @earendil-works/pi-coding-agent && npm install --prefix "$HOME/.local/share/meowtty/pi" @mozilla/readability linkedom turndown; } >"$D/npm.log" 2>&1 || {
     echo "pi install failed: $(grep 'npm ERR!' "$D/npm.log" | grep -v 'ERR! *$' | head -3 | cut -c9- | tr '\\n' ' ')"
     exit 1
   }
@@ -1695,7 +1701,7 @@ fi
 
 // The web tools extension: it lives in the pi folder so that it finds the packages installed there.
 const PI_WEB = '$HOME/.local/share/meowtty/pi/meowtty-web.ts';
-const PI_CLI = '$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js';
+const PI_CLI = '$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js';
 
 // The window command of the local harness for one model.
 function localCommand(model = 'lfm3') {
@@ -1736,7 +1742,7 @@ HARNESS.pi ??= piCommand();
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
 const LOCAL_DIR = join(HOME, '.local', 'share', 'meowtty');
-const localReady = model => ['lfm3/llama.cpp/build/bin/llama', '../../lib/node_modules/@mariozechner/pi-coding-agent', `lfm3/${LOCAL_MODELS[model].file}`]
+const localReady = model => ['lfm3/llama.cpp/build/bin/llama', '../../lib/node_modules/@earendil-works/pi-coding-agent', `lfm3/${LOCAL_MODELS[model].file}`]
   .every(f => existsSync(join(LOCAL_DIR, f)));
 // Accounts for the git hosts: GitHub through gh, GitLab through glab. Both CLIs come with the userland packages.
 const GIT_HOSTS = {

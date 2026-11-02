@@ -1,6 +1,6 @@
 // A pi extension of MeowTTY: two web tools for small models, without keys.
 // web_search: DuckDuckGo HTML results. web_fetch: a page as Markdown. Reddit, YouTube transcripts and plain text have their own paths.
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
