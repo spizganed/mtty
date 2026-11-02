@@ -334,16 +334,19 @@ class Agentd(private val url: String) {
         val req = m.optInt("req", -1)
         if (m.optBoolean("cancel")) { runs.remove(req)?.invoke(); return }
         fun out(j: JSONObject) { ws?.send(j.put("t", "run").put("req", req).toString()) }
-        val handler = onRun
-        if (handler == null) { out(JSONObject().put("done", true).put("code", -1).put("error", "The app cannot run commands")); return }
+        // agentd sends the command to every link of the app. Only the main link has a handler; a bubble link stays
+        // silent, or its answer would come first and fail the command.
+        val handler = onRun ?: return
         handler(m, { j -> if (j.optBoolean("done")) runs.remove(req); out(j) }, { runs[req] = it })
     }
 
     /** Answers a services command of the CLI (meowtty-svc). Runs on its own thread: the command can wait for the service. */
     private fun svc(m: JSONObject) {
         val req = m.optInt("req", -1)
-        val answer = runCatching { onServices?.invoke(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200)) }.getOrNull()
-            ?: JSONObject().put("ok", false).put("error", "The app does not know services")
+        // Only the main link knows the services. A bubble link stays silent, as in [run].
+        val handler = onServices ?: return
+        val answer = runCatching { handler(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200)) }.getOrNull()
+            ?: JSONObject().put("ok", false).put("error", "The services command failed")
         ws?.send(answer.put("t", "svc").put("req", req).toString())
     }
     private val http = OkHttpClient()
