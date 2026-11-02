@@ -348,7 +348,7 @@ private fun Main(
     val bypassAllowed by launch.bypass.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-    LaunchedEffect(linkColor) { term.view.linkColor = linkColor }
+    LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
     var screen by remember { mutableStateOf(Screen.Main) }
     var desktopOpen by remember { mutableStateOf(false) }
     // The place in the Settings list: it stays while About or another screen covers Settings.
@@ -743,11 +743,11 @@ internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false
             .padding(horizontal = 6.dp, vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        keys.chunked(KEYS_PER_ROW).forEach { row ->
+        keys.chunked(KeysLayout.perRow).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { k -> Key(k.label, latched(k)) { onKey(k) } }
                 // A short last line keeps the width of its keys.
-                repeat(KEYS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(KeysLayout.perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -774,7 +774,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, onClick: () ->
     )
     val ink = if (latched) cs.onPrimary else cs.onSurface
     Box(
-        Modifier.weight(1f).height(40.dp).scale(s).clip(Corners.medium).background(fill)
+        Modifier.weight(1f).height(KeysLayout.height.dp).scale(s).clip(Corners.medium).background(fill)
             .clickable(source, null) {
                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()

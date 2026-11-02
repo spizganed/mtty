@@ -84,10 +84,11 @@ class BubbleActivity : ComponentActivity() {
                 LaunchedEffect(connected) { if (connected) term.show(session) }
                 val terminal = terminalWanted || !chatAvailable
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-                LaunchedEffect(linkColor) { term.view.linkColor = linkColor }
+                LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxSize().imePadding()) {
-                        Row(Modifier.fillMaxWidth().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                        // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.
+                        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                 brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
                                 Text(

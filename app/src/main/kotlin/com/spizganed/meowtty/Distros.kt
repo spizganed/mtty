@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +69,11 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     var installing by remember { mutableStateOf<Distro?>(null) }
     var copyLine by remember { mutableStateOf<String?>(null) }
     var copyBusy by remember { mutableStateOf(false) }
+    var copyFiles by remember { mutableIntStateOf(0) }
+    var copyStarted by remember { mutableLongStateOf(0L) }
+    var copyNow by remember { mutableLongStateOf(0L) }
+    // The clock of the copy: one tick a second, so the user sees that it runs.
+    LaunchedEffect(copyBusy) { while (copyBusy) { copyNow = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     // A remove or an install changes the state on disk: count to read it again.
     var changes by remember { mutableIntStateOf(0) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -137,7 +145,13 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                 }
             }
         }
-        copyLine?.let { Text(it, Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.caption) }
+        if (copyBusy) {
+            val s = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Space.md))
+            Text("Copying: %d:%02d, %d files".format(s / 60, s % 60, copyFiles), Modifier.padding(top = Space.xs), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
+            OutlinedButton({ userland.cancelCopy() }, Modifier.padding(top = Space.xs)) { Text("Cancel") }
+        }
+        copyLine?.let { Text(it, Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.caption, maxLines = 3) }
     }
 
     ask?.let { a ->
@@ -181,10 +195,29 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         is DistroAsk.Copy -> {
                             val to = inUse ?: return@TextButton
                             copyBusy = true
+                            copyFiles = 0
+                            copyStarted = System.currentTimeMillis(); copyNow = copyStarted
+                            copyLine = "Starting…"
                             scope.launch {
-                                val error = userland.copyHome(a.from, to, a.what) { copyLine = it }
-                                copyLine = error ?: "Done. Open a new session to use the copied files."
+                                var shown = 0L
+                                val error = userland.copyHome(a.from, to, a.what) { l ->
+                                    // tar -v prints one name per file: count them, and show a name only 4 times a second.
+                                    if (l.startsWith("Copying") || l == "Done") { copyLine = l; return@copyHome }
+                                    copyFiles++
+                                    val t = System.currentTimeMillis()
+                                    if (t - shown > 250) { shown = t; copyLine = l }
+                                }
                                 copyBusy = false
+                                copyLine = if (error != null) "Failed: $error" else {
+                                    // Check the result: does Claude start in the target, and how new is its newest session?
+                                    copyLine = "Copied $copyFiles files. Checking…"
+                                    val check = withContext(Dispatchers.IO) {
+                                        val out = StringBuilder()
+                                        userland.runIn(to, "claude --version 2>&1 | head -1; ls -t .claude/projects/*/*.jsonl 2>/dev/null | head -1 | xargs -r stat -c 'Newest session: %y' | cut -c1-35") { out.appendLine(it) }
+                                        out.toString().trim()
+                                    }
+                                    "Done: $copyFiles files.\n" + (if (check.isBlank()) "Claude does not start in ${to.label}." else "Claude: $check")
+                                }
                             }
                         }
                     }

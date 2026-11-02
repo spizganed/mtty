@@ -64,6 +64,8 @@ const clients = new Set(); // reply functions of the open connections
 // The services CLI talks to the app through this connection: a request goes to the app, and its answer comes back.
 const svcWait = new Map(); // request id -> the connection that waits for the answer
 let svcSeq = 0;
+const runWait = new Map(); // meowtty-run: request id -> the connection that reads the output
+let runSeq = 0;
 const localStatsCache = new Map(); // model id -> {promptTps, genTps, rssMb, running}
 // session name -> the reply functions of every connection that shows it: the app and its bubbles can show one session at once.
 const sessionReply = new Map();
@@ -121,6 +123,7 @@ How the user sees you
 Servers, services and scripts
 - The user can ask you to host something: a website, a game server (Minecraft), an API, a script that keeps running. Add it as an entry in ~/.config/meowtty/services.toml; the app shows it at once in Settings, "Servers, services and scripts". The user starts, stops and watches it there.
 - The command meowtty-screen reads the screen of a session (a shell where a dev server runs, another agent): "meowtty-screen <session>" prints it, "meowtty-screen last <session>" prints the output and exit code of the last command of a shell session, --json gives colors and styles too. "meowtty-screen list" names the sessions.
+- The command meowtty-run runs a command in another installed Linux system, or copies files into this one: "meowtty-run list", "meowtty-run ubuntu <command>", "meowtty-run copy debian projects|logins|everything". It prints the output as it comes and returns the exit code.
 - The command meowtty-svc (no arguments) prints its usage: list, status, start, stop, restart, logs. One entry: [service.<id>] with label, command, cwd, port, autostart, restart and env. Prepare the files first (install, download, config), then add the entry, then start it with meowtty-svc.
 - Ports below 1024 do not work. Pick a free port from 1024 up. With Tailscale on, the user's other devices reach the port at http://<name>:<port>; the name of this device is in "tailscale --socket=/root/.local/share/tailscale/tailscaled.sock status".
 - Large optional installs are modules: "meowtty-module list" shows them and "meowtty-module install android-builds" sets up Android app builds (JDK 21, Android command line tools, licenses, aapt2). Run it when the user asks to build an Android app; it takes several minutes. No Gradle is installed: use the gradlew of the project.
@@ -2873,7 +2876,7 @@ esac
 }
 
 function installSvcCli() {
-  for (const name of ['meowtty-svc', 'meowtty-screen']) {
+  for (const name of ['meowtty-svc', 'meowtty-screen', 'meowtty-run']) {
     try {
       const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
@@ -3220,6 +3223,24 @@ function serve(key, checkLimits) {
         }, 20000); // the app answers when the service really started or stopped: a stop can wait 5 s, a restart 10 s
         svcWait.set(req, { reply, timer });
         for (const c of clients) if (c !== reply) c({ t: 'svc', req, cmd: m.cmd, id: m.id, lines: m.lines });
+        return;
+      }
+      // meowtty-run: the same way. The app streams lines back ({line}, then {done}); the CLI closing the link cancels it.
+      if (m.t === 'run') {
+        if (m.req != null) {
+          const w = runWait.get(m.req);
+          if (w) { if (m.done) runWait.delete(m.req); w.reply({ ...m, t: 'run-res' }); }
+          return;
+        }
+        const app = [...clients].filter(c => c !== reply);
+        if (!app.length) return reply({ t: 'run-res', done: true, code: 3, error: 'The app did not answer. Open MeowTTY and try again.' });
+        const req = ++runSeq;
+        runWait.set(req, { reply });
+                ws.once('close', () => {
+          if (!runWait.delete(req)) return;
+          for (const c of clients) c({ t: 'run', req, cancel: true });
+        });
+        for (const c of app) c({ t: 'run', req, op: m.op, distro: m.distro, command: m.command, what: m.what });
         return;
       }
       const h = handlers[m.t];

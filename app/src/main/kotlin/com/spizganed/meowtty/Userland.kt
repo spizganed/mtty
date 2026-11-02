@@ -108,9 +108,39 @@ class Userland(private val context: Context) {
      * The copy runs in [from], so proot gives its hard links (link2symlink) as files; the target is bound in.
      * Existing files in [to] are replaced. Returns an error text, or null.
      */
+    @Volatile private var copyProcess: Process? = null
+    @Volatile private var copyCancelled = false
+
+    /** Stops a running [copyHome]. The files that tar wrote stay. */
+    fun cancelCopy() { copyCancelled = true; copyProcess?.let { killTree(it) } }
+
+    /** Stops [p] and the programs under it: proot starts them as its children, and they do not end with it. */
+    fun killTree(p: Process) {
+        val pid = runCatching { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) }.getOrNull()
+        fun children(parent: Int): List<Int> = runCatching {
+            val q = ProcessBuilder("/system/bin/pgrep", "-P", parent.toString()).start()
+            q.inputStream.bufferedReader().readLines().mapNotNull { it.trim().toIntOrNull() }.also { q.waitFor() }
+        }.getOrDefault(emptyList())
+        fun tree(parent: Int): List<Int> = children(parent).flatMap { listOf(it) + tree(it) }
+        val all = pid?.let { tree(it) }.orEmpty()
+        p.destroyForcibly()
+        all.forEach { runCatching { android.os.Process.killProcess(it) } }
+    }
+
+    /**
+     * Runs [command] with bash inside [d] and sends each output line to [onLine]. [started] gets the process,
+     * so the caller can stop it. Returns the exit code, or -1 when the process did not start.
+     */
+    fun runIn(d: Distro, command: String, started: (Process) -> Unit = {}, onLine: (String) -> Unit): Int = runCatching {
+        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", command))).redirectErrorStream(true).start()
+        started(p)
+        p.inputStream.bufferedReader().forEachLine { onLine(it) }
+        p.waitFor()
+    }.getOrElse { onLine(it.message ?: it.toString()); -1 }
+
     suspend fun copyHome(from: Distro, to: Distro, what: CopyWhat, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
         val parts = when (what) {
-            CopyWhat.Logins -> ".claude .claude-* .claude.json .codex .config/opencode .local/share/opencode .config/gh .config/glab-cli .gitconfig .ssh"
+            CopyWhat.Logins -> ".claude .claude-* .claude.json .local/share/claude .local/bin/claude .codex .config/opencode .local/share/opencode .config/gh .config/glab-cli .gitconfig .ssh"
             CopyWhat.Projects -> "projects"
             // Every entry of the home folder. The caches are not part of a setup.
             CopyWhat.Everything -> "$(ls -A | grep -vx -e .cache -e .npm)"
@@ -128,7 +158,11 @@ class Userland(private val context: Context) {
             # tar, not cp: proot shows a hard link as a link to a path of this system, which the target cannot follow.
             # --hard-dereference stores each hard link as a file, symlinks stay links, and the .l2s helper files of proot stay out.
             if [ ${'$'}# -gt 0 ]; then
-              tar --hard-dereference --exclude='.l2s.*' -cf - "${'$'}@" | tar -xpf - -C /mnt/meowtty-to
+              tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" | tar -xpf - -C /mnt/meowtty-to
+            fi
+            # The session folders of Claude are symlinks into claude-transcripts (Syncthing). Copy their current files, not the links.
+            if [ -d .claude/projects ]; then
+              tar --exclude='.l2s.*' -chvf - .claude/projects | tar -xpf - -C /mnt/meowtty-to
             fi
             for k in token agentd.port; do
               if [ -e ${'$'}keep/${'$'}k ]; then cp -p ${'$'}keep/${'$'}k /mnt/meowtty-to/.config/meowtty/; fi
@@ -143,9 +177,17 @@ class Userland(private val context: Context) {
         runCatching {
             val p = prootEnv(ProcessBuilder(proot(from, "/bin/bash", "-c", "set -e\n$script", binds = listOf("${root(to).path}/root:/mnt/meowtty-to", "${root(to).path}/usr/local/bin:/mnt/meowtty-to-bin"))))
                 .redirectErrorStream(true).start()
+            copyProcess = p
             var last = ""
+            // tar -v prints one file name per line: the caller counts them and shows the last one.
             p.inputStream.bufferedReader().forEachLine { last = it; onLine(it) }
-            if (p.waitFor() != 0) last.ifBlank { "The copy failed." } else null
+            val rc = p.waitFor()
+            copyProcess = null
+            when {
+                copyCancelled -> { copyCancelled = false; "Cancelled. Some files are copied already." }
+                rc != 0 -> last.ifBlank { "The copy failed." }
+                else -> null
+            }
         }.getOrElse { it.message ?: it.toString() }
     }
 
@@ -484,7 +526,7 @@ class Userland(private val context: Context) {
         // Man pages stay: man is a basic tool (the user, 2026-11-01). A container image can skip them with NoExtract.
         Distro.Arch -> """
             sed -i '/^NoExtract.*usr\/share\/man/d' /etc/pacman.conf
-            pacman -Syu --noconfirm --needed bash fish tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less tree sl
+            pacman -Syu --noconfirm --needed bash fish tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less tree sl fastfetch
         """.trimIndent()
         // Debian and Ubuntu: skip docs, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
         // Man pages stay. The Ubuntu image skips them in its own excludes file: that one goes.
@@ -498,6 +540,8 @@ class Userland(private val context: Context) {
             export DEBIAN_FRONTEND=noninteractive
             apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
             apt-get -y install --no-install-recommends bash fish tmux nodejs git curl ca-certificates procps gh glab man-db less tree sl
+            # fastfetch is in universe on Ubuntu: a failure here must not stop the install.
+            apt-get -y install --no-install-recommends fastfetch || true
             # Ubuntu's base packages came without their man pages: install the ones of the common commands again.
             [ ${'$'}minimized = 1 ] && apt-get -y install --reinstall --no-install-recommends coreutils bash grep sed findutils tar gzip util-linux diffutils procps
             rm -rf /usr/share/doc/* /usr/share/info/*

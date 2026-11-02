@@ -191,6 +191,7 @@ export function spinnerStatus(text) {
 const SPINNER_TEXT = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*\\(`, 'u');
 // The line a turn leaves when it ends: "✻ Cooked for 1s · done 12:43 PM".
 const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u');
+const TIP = /^\s*(?:[⎿⏺💡]\s*)*Tip:/;
 const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
 const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
 export function liveReply(text) {
@@ -201,9 +202,13 @@ export function liveReply(text) {
   if (cut < 0) cut = lines.length;
   // A tool block is the "⎿" line and the deeper lines under it. A diff line ("  12 + code") is a tool block too.
   // A prompt of the user starts with "❯" and wraps under it: it is not an answer.
-  let tool = false, user = false;
+  // A tip wraps like a tool block: its next lines, indented, belong to it.
+  let tool = false, user = false, tip = false;
   const kind = lines.map(l => {
-    if (!l.trim()) { tool = false; user = false; return 'blank'; }
+    if (!l.trim()) { tool = false; user = false; tip = false; return 'blank'; }
+    if (TIP.test(l)) { tip = true; return 'noise'; }
+    if (tip && /^\s{2,}\S/.test(l)) return 'noise';
+    tip = false;
     if (/^\s*❯/.test(l)) { user = true; return 'user'; }
     if (user) return 'user';
     const ind = l.length - l.trimStart().length;

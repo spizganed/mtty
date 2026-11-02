@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
 
 /** The agents page of Settings: each agent is installed or removed here. A new app has none installed. */
 @Composable
-fun AgentsPanel(agentd: Agentd, agents: List<Agent>, settingsOf: Map<String, () -> Unit> = emptyMap()) {
+fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val system by agentd.system.collectAsState()
     LaunchedEffect(Unit) { agentd.send("system") }
@@ -64,8 +64,8 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, settingsOf: Map<String, () 
                 when {
                     a.busy != null -> WorkingSpinner()
                     a.installed -> {
-                        // The accounts and settings of this agent, then the installed mark and the bin.
-                        settingsOf[a.id]?.let { open -> IconButton(open) { Icon(Icons.Rounded.Settings, "${a.name} settings", tint = MaterialTheme.colorScheme.primary) } }
+                        // The page of this agent (version, update, accounts, models, remove), then the installed mark and the bin.
+                        IconButton({ onOpen(a) }) { Icon(Icons.Rounded.Settings, "${a.name} settings", tint = MaterialTheme.colorScheme.primary) }
                         Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
                         IconButton({ removing = a }) { Icon(Icons.Rounded.Delete, "Remove ${a.name}", tint = muted) }
                     }
@@ -138,5 +138,67 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().height(180.dp).clip(Corners.medium)
             .background(LocalAppColors.current.terminal).verticalScroll(scroll).padding(Space.md),
         color = Color(0xFFD8D6D2), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 16.sp,
+    )
+}
+
+/** What the sign-in of an agent needs, for an agent that has no accounts page of its own. */
+private fun signInHint(id: String) = when (id) {
+    "codex" -> "Sign in from a shell session: run codex login. Or set an OpenAI API key in the environment."
+    else -> "This agent has no account page. Sign in from a shell session."
+}
+
+/** The command that prints the version of an agent. The folders of its program are on the PATH. */
+private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencode/bin:\$PATH; $id --version 2>&1 | head -1"
+
+/**
+ * The page of one agent: its version, an update, its accounts, the models, and the removal. [onAccounts] is null when
+ * the agent has no accounts page (Codex): the page says how to sign in. [onRemoved] runs after a remove starts.
+ */
+@Composable
+fun AgentPage(agentd: Agentd, a: Agent, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemoved: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
+    var version by remember(a.id) { mutableStateOf("…") }
+    var removing by remember { mutableStateOf(false) }
+    // The version is read again after an install ends (busy goes from "install" to null).
+    LaunchedEffect(a.id, a.busy, a.installed) {
+        if (a.busy != null || !a.installed) return@LaunchedEffect
+        val d = userland.installed.value ?: return@LaunchedEffect
+        version = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val out = StringBuilder(); userland.runIn(d, versionCommand(a.id)) { out.append(it) }; out.toString().trim().ifBlank { "unknown" }
+        }
+    }
+    Spacer(Modifier.height(Space.sm))
+    Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
+        Text(a.about, color = cs.onSurface, fontSize = TextSize.small)
+        Spacer(Modifier.height(Space.sm))
+        Text("Version", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+        Text(if (a.installed) version else "Not installed", color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small)
+        Spacer(Modifier.height(Space.md))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            if (a.busy != null) WorkingSpinner()
+            else Button({ agentd.send("agent-install", "id" to a.id) }) { Text(if (a.installed) "Update" else "Install") }
+            if (a.busy != null) Text((if (a.busy == "install") "Installing: " else "Removing: ") + a.line, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        a.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    }
+    if (a.installed) {
+        Spacer(Modifier.height(Space.md))
+        Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
+            Text("Account", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+            if (onAccounts != null) OutlinedButton(onAccounts, Modifier.padding(top = Space.sm)) { Text("Accounts and keys") }
+            else Text(signInHint(a.id), Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+            Text("Models", Modifier.padding(top = Space.md), color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+            OutlinedButton(onModels, Modifier.padding(top = Space.sm)) { Text("Choose the models in the list") }
+        }
+        Spacer(Modifier.height(Space.md))
+        TextButton({ removing = true }) { Text("Remove ${a.name}", color = cs.error) }
+    }
+    if (removing) AlertDialog(
+        onDismissRequest = { removing = false },
+        title = { Text("Remove ${a.name}?") },
+        text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
+        confirmButton = { TextButton({ agentd.send("agent-remove", "id" to a.id); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
+        dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
     )
 }

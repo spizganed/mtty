@@ -179,6 +179,12 @@ val DEFAULT_KEYS = listOf(
 )
 
 const val KEYS_PER_ROW = 8
+
+/** The size of the keys row, set in the keys editor: the keys in a line (4 to 10) and the height of a key (32 to 56 dp). */
+object KeysLayout {
+    var perRow by androidx.compose.runtime.mutableIntStateOf(KEYS_PER_ROW)
+    var height by androidx.compose.runtime.mutableIntStateOf(40)
+}
 /** At most 3 lines of keys. */
 const val MAX_KEYS = 24
 
@@ -193,6 +199,17 @@ val EXTRA_KEYS = listOf(
 /** The keys row of the terminal tab, as the user set it. Without a saved list the defaults show. */
 class KeysPrefs(private val prefs: SharedPreferences) {
     val keys = MutableStateFlow(load())
+
+    init {
+        KeysLayout.perRow = prefs.getInt(PER_ROW, KEYS_PER_ROW).coerceIn(4, 10)
+        KeysLayout.height = prefs.getInt(KEY_H, 40).coerceIn(32, 56)
+    }
+
+    /** Sets the number of keys in a line and the height of a key, and saves both. */
+    fun setLayout(perRow: Int, height: Int) {
+        KeysLayout.perRow = perRow.coerceIn(4, 10); KeysLayout.height = height.coerceIn(32, 56)
+        prefs.edit().putInt(PER_ROW, KeysLayout.perRow).putInt(KEY_H, KeysLayout.height).apply()
+    }
 
     private fun load(): List<KeyDef> = runCatching {
         val a = JSONArray(prefs.getString(KEYS, null) ?: return@runCatching null)
@@ -212,10 +229,11 @@ class KeysPrefs(private val prefs: SharedPreferences) {
 
     fun reset() {
         keys.value = DEFAULT_KEYS
-        prefs.edit().remove(KEYS).apply()
+        KeysLayout.perRow = KEYS_PER_ROW; KeysLayout.height = 40
+        prefs.edit().remove(KEYS).remove(PER_ROW).remove(KEY_H).apply()
     }
 
-    private companion object { const val KEYS = "keys.row" }
+    private companion object { const val KEYS = "keys.row"; const val PER_ROW = "keys.perRow"; const val KEY_H = "keys.height" }
 }
 
 /**
@@ -244,10 +262,22 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     }
     ScreenFrame("Keys row", onBack, icon = androidx.compose.material.icons.Icons.Rounded.Keyboard) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
-            Text("Up to $MAX_KEYS keys, $KEYS_PER_ROW a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key.", color = muted, fontSize = TextSize.small)
+            Text("Up to $MAX_KEYS keys, ${KeysLayout.perRow} a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key.", color = muted, fontSize = TextSize.small)
             Spacer(Modifier.height(Space.lg))
             KeyGrid(prefs)
             if (!room) Text("The row is full. Remove a key to add another.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
+
+            SectionTitle("Size")
+            Text("Keys in a line: ${KeysLayout.perRow}", color = cs.onSurface, fontSize = TextSize.small)
+            androidx.compose.material3.Slider(
+                KeysLayout.perRow.toFloat(), { prefs.setLayout(it.toInt(), KeysLayout.height) }, valueRange = 4f..10f, steps = 5,
+                modifier = Modifier.semantics { contentDescription = "Keys in a line" },
+            )
+            Text("Key height: ${KeysLayout.height} dp", color = cs.onSurface, fontSize = TextSize.small)
+            androidx.compose.material3.Slider(
+                KeysLayout.height.toFloat(), { prefs.setLayout(KeysLayout.perRow, it.toInt()) }, valueRange = 32f..56f,
+                modifier = Modifier.semantics { contentDescription = "Key height" },
+            )
 
             SectionTitle("Add")
             val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
@@ -330,10 +360,10 @@ private fun KeyGrid(prefs: KeysPrefs) {
         androidx.compose.animation.core.rememberInfiniteTransition(label = "shake")
             .animateFloat(-1.5f, 1.5f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(140), androidx.compose.animation.core.RepeatMode.Reverse), label = "angle").value
     } else 0f
-    val cols = KEYS_PER_ROW
+    val cols = KeysLayout.perRow
     val rows = ((list.size + cols - 1) / cols).coerceAtLeast(1)
     val gap = Space.xs
-    val tileH = 40.dp
+    val tileH = KeysLayout.height.dp
     Box(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.sm)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(tileH * rows + gap * (rows - 1))) {
             val tileW = (maxWidth - gap * (cols - 1)) / cols

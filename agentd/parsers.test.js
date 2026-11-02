@@ -196,6 +196,11 @@ test('liveReply: no spinner frame lands in the bubble', () => {
   }
 });
 
+test('liveReply: a tip that wraps is not a reply', () => {
+  const pane = ['● The real answer.', '', '✻ Coalescing… (12s · ↓ 253 tokens · esc to interrupt)', '', 'Tip: Use /btw to ask a quick side question while', '  the agent works on a long task', '', BOX].join('\n');
+  assert.equal(liveReply(pane), 'The real answer.');
+});
+
 test('inputBox: the prompt that Claude Code put back', () => {
   assert.equal(inputBox(BOX), null);
   const rule = '─'.repeat(40);

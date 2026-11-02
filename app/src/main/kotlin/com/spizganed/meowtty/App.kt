@@ -50,6 +50,7 @@ class App : Application() {
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
         agentd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
+        agentd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // agentd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts agentd. Start it again
         // after 10 s with no link. startAgentd does nothing while an agentd still holds the port.
         scope.launch {
@@ -254,7 +255,11 @@ object Notify {
         if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, BUBBLES_DEFAULT)) {
             runCatching { bubble(context, b, a.session, body, harness, path = path) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }
         }
-        context.getSystemService(NotificationManager::class.java).notify(a.session.hashCode(), b.build())
+        // The app was in the background: the session floats already as a background bubble. Update that one in place.
+        // A second notification (another tag) for the same conversation shows a second bubble.
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val floating = nm.activeNotifications.any { it.tag == BACKGROUND && it.id == a.session.hashCode() }
+        if (floating) nm.notify(BACKGROUND, a.session.hashCode(), b.build()) else nm.notify(a.session.hashCode(), b.build())
     }
 
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */

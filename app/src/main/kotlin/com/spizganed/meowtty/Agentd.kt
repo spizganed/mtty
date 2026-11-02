@@ -322,7 +322,24 @@ class Agentd(private val url: String) {
     /** A services command from the CLI: (command, id, lines) as the answer, or null. The app owns the services. */
     var onServices: ((String, String?, Int) -> JSONObject?)? = null
 
+    /**
+     * A command of meowtty-run (see [RunCommand]): sends each output line to the first callback.
+     * The second callback gets the function that stops the command.
+     */
+    var onRun: ((JSONObject, (JSONObject) -> Unit, (() -> Unit) -> Unit) -> Unit)? = null
+    private val runs = java.util.concurrent.ConcurrentHashMap<Int, () -> Unit>()
+
     private val main = Handler(Looper.getMainLooper())
+
+    /** Runs a command of meowtty-run in its own thread and streams the output lines back, then {done, code}. */
+    private fun run(m: JSONObject) {
+        val req = m.optInt("req", -1)
+        if (m.optBoolean("cancel")) { runs.remove(req)?.invoke(); return }
+        fun out(j: JSONObject) { ws?.send(j.put("t", "run").put("req", req).toString()) }
+        val handler = onRun
+        if (handler == null) { out(JSONObject().put("done", true).put("code", -1).put("error", "The app cannot run commands")); return }
+        handler(m, { j -> if (j.optBoolean("done")) runs.remove(req); out(j) }, { runs[req] = it })
+    }
 
     /** Answers a services command of the CLI (meowtty-svc). Runs on its own thread: the command can wait for the service. */
     private fun svc(m: JSONObject) {
@@ -375,6 +392,8 @@ class Agentd(private val url: String) {
                     val src = m.getString("src")
                     val pic = if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
                     main.post { images[src] = pic }
+                } else if (m.optString("t") == "run") {
+                    Thread { run(m) }.start()
                 } else if (m.optString("t") == "svc") {
                     // A services command waits until the service really started or stopped: off the main thread.
                     Thread { svc(m) }.start()

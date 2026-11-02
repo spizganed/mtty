@@ -267,8 +267,8 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Notifications("Notifications and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Storage("Storage", Icons.Rounded.Storage), Desktop("Desktop", Icons.Rounded.DesktopWindows),
-    Tools("Developer tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Guide("Setup guide", Icons.Rounded.Checklist),
-    Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key),
+    Packages("Packages and tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Guide("Setup guide", Icons.Rounded.Checklist),
+    Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -334,6 +334,8 @@ fun SettingsScreen(
     // A page opened from another page (an agent's accounts from Agents) goes back to that page.
     var from by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var forward by remember { mutableStateOf(true) }
+    // The agent whose page shows (SettingsPage.Agent).
+    var agentId by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() { forward = false; page = from; from = null }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
     BackHandler(page != null) { back() }
@@ -348,7 +350,7 @@ fun SettingsScreen(
         transitionSpec = { Motion.page(forward = targetState != null && (initialState == null || forward)) },
         label = "settings-page",
     ) { shown ->
-    ScreenFrame(shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings) {
+    ScreenFrame(if (shown == SettingsPage.Agent) agents.firstOrNull { it.id == agentId }?.name ?: "Agent" else shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else rememberScrollState()).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
@@ -377,7 +379,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
                         SettingsRow(Icons.Rounded.Sync, "Syncthing", "Sync folders with your computers") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
-                        SettingsRow(Icons.Rounded.Build, "Developer tools", "Optional installs, such as Android app builds") { page = SettingsPage.Tools }
+                        SettingsRow(Icons.Rounded.Build, "Packages and tools", "Search, install and update programs; Android app builds") { page = SettingsPage.Packages }
                     }
                     SettingsGroup("Help") {
                         SettingsRow(Icons.Rounded.Checklist, "Setup guide", "Notifications, battery and process limits") { page = SettingsPage.Guide }
@@ -397,14 +399,20 @@ fun SettingsScreen(
                     val git = accounts.filter { it.installed }
                     if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(agentd, git) }
                 }
-                SettingsPage.Agents -> AgentsPanel(
-                    agentd, agents,
-                    mapOf(
-                        "claude" to { openFrom(SettingsPage.Agents, SettingsPage.Claude) },
-                        "opencode" to { openFrom(SettingsPage.Agents, SettingsPage.OpenCode) },
-                        "pi" to { openFrom(SettingsPage.Agents, SettingsPage.Pi) },
-                    ),
-                )
+                SettingsPage.Agents -> AgentsPanel(agentd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
+                SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
+                    AgentPage(
+                        agentd, a,
+                        onAccounts = when (a.id) {
+                            "claude" -> { { openFrom(SettingsPage.Agent, SettingsPage.Claude) } }
+                            "opencode" -> { { openFrom(SettingsPage.Agent, SettingsPage.OpenCode) } }
+                            "pi" -> { { openFrom(SettingsPage.Agent, SettingsPage.Pi) } }
+                            else -> null
+                        },
+                        onModels = { openFrom(SettingsPage.Agent, SettingsPage.Models) },
+                        onRemoved = { back() },
+                    )
+                }
                 SettingsPage.Pi -> PiProvidersSettings(pi, onPiInstall, onPiKey)
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)
@@ -519,7 +527,7 @@ fun SettingsScreen(
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Storage -> StoragePanel(agentd)
                 SettingsPage.Desktop -> DesktopSettings()
-                SettingsPage.Tools -> ToolsSettings()
+                SettingsPage.Packages -> PackagesSettings()
                 SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
             }
         }
