@@ -191,6 +191,8 @@ export function spinnerStatus(text) {
 const SPINNER_TEXT = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*\\(`, 'u');
 // The line a turn leaves when it ends: "✻ Cooked for 1s · done 12:43 PM".
 const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u');
+// The summary line of a thinking step: "∴ Thought for 3s (ctrl+o to expand)", and "∴ Thinking…" while it runs.
+const THOUGHT = /^\s*(?:[∴·✢✳✶✻✽*]\s*)?(?:Thought for \d|Thinking…)/;
 const TIP = /^\s*(?:[⎿⏺💡]\s*)*Tip:/;
 const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
 const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
@@ -215,7 +217,7 @@ export function liveReply(text) {
     if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
     if (tool && ind >= 4) return 'noise';
     tool = false;
-    if (LIVE_NOISE.test(l) || SPINNER_TEXT.test(l) || SPINNER_DONE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
+    if (LIVE_NOISE.test(l) || THOUGHT.test(l) || SPINNER_TEXT.test(l) || SPINNER_DONE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
     return 'text';
   });
   let i = cut - 1;

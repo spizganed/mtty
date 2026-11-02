@@ -201,6 +201,13 @@ test('liveReply: a tip that wraps is not a reply', () => {
   assert.equal(liveReply(pane), 'The real answer.');
 });
 
+test('liveReply: a thought summary is not a reply', () => {
+  for (const line of ['∴ Thought for 3s (ctrl+o to expand)', '∴ Thinking…', 'Thought for 12s)']) {
+    const pane = ['● The real answer.', '', line, '', BOX].join('\n');
+    assert.equal(liveReply(pane), 'The real answer.', line);
+  }
+});
+
 test('inputBox: the prompt that Claude Code put back', () => {
   assert.equal(inputBox(BOX), null);
   const rule = '─'.repeat(40);
