@@ -1272,6 +1272,8 @@ if ! command -v opencode >/dev/null; then
   echo "Installing OpenCode."
   ${OPENCODE_INSTALL}
 fi
+# The installer puts OpenCode on the PATH of bash only: a link in ~/.local/bin reaches every shell.
+[ -x "$HOME/.opencode/bin/opencode" ] && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode"
 C="$HOME/.config/meowtty"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 case "$(opencode --version 2>/dev/null)" in 2.*) exec opencode mini "$@" ;; *) exec opencode "$@" ;; esac
@@ -1313,8 +1315,8 @@ const AGENTS = {
   opencode: {
     name: 'OpenCode', about: 'An open source agent. Free models need no account.',
     check: 'test -x "$HOME/.opencode/bin/opencode" || command -v opencode',
-    install: OPENCODE_INSTALL,
-    remove: 'rm -rf "$HOME/.opencode"',
+    install: `${OPENCODE_INSTALL} && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode"`,
+    remove: 'rm -rf "$HOME/.opencode" "$HOME/.local/bin/opencode"',
   },
   codex: {
     name: 'Codex', about: "OpenAI's coding agent. Needs a ChatGPT plan or an API key.",

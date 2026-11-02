@@ -143,7 +143,7 @@ class Userland(private val context: Context) {
             CopyWhat.Logins -> ".claude .claude-* .claude.json .local/share/claude .local/bin/claude .codex .config/opencode .local/share/opencode .config/gh .config/glab-cli .gitconfig .ssh"
             CopyWhat.Projects -> "projects"
             // Every entry of the home folder. The caches are not part of a setup.
-            CopyWhat.Everything -> "$(ls -A | grep -vx -e .cache -e .npm)"
+            CopyWhat.Everything -> "$(ls -A | grep -vx -e .cache -e .npm -e .gradle)"
         }
         // The token and the port of the running agentd stay those of the target: the app holds them.
         val script = """
@@ -160,6 +160,11 @@ class Userland(private val context: Context) {
             # --hard-dereference stores each hard link as a file, symlinks stay links, and the .l2s helper files of proot stay out.
             if [ ${'$'}# -gt 0 ]; then
               tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" | tar -xpf - -C /mnt/meowtty-to
+            fi
+            # proot can keep a hard link as a symlink to a hidden .l2s.* file with an absolute path. The tar above leaves the
+            # .l2s files out, so such a link breaks in the target: store the content of the file in its place.
+            if [ ${'$'}# -gt 0 ]; then
+              find "${'$'}@" -type l -lname '*/.l2s.*' -print0 2>/dev/null | tar --null -T - -chf - | tar -xpf - -C /mnt/meowtty-to
             fi
             # The session folders of Claude can be symlinks into a Syncthing folder. A part copy has no Syncthing folder: it copies
             # their current files, not the links. The whole setup brings the Syncthing folder, so the links stay links.
