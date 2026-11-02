@@ -344,7 +344,7 @@ private fun Main(
     var usageOpen by remember { mutableStateOf(false) }
     val models by agentd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
-    /** The new session that waits for the OpenCode Go key: opencodeGO needs it before its first window. */
+    /** The new session that waits for the OpenCode Go key: the Go plan models of OpenCode need it before the first window. */
     val bypassAllowed by launch.bypass.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
@@ -399,8 +399,8 @@ private fun Main(
         val name = wanted
         if (connected && name != null) term.show(name)
     }
-    // opencodeGO needs its key before its first window. The model list of the open window loads once.
-    LaunchedEffect(connected) { if (connected) agentd.send("models", "harness" to "opencodeGO") }
+    // The Go plan models of OpenCode need the key before the first window. The model list loads once.
+    LaunchedEffect(connected) { if (connected) agentd.send("models", "harness" to "opencode") }
     LaunchedEffect(current?.window, connected) {
         val w = current?.window
         if (connected && w != null && w !in models) agentd.send("models", "harness" to w)
@@ -584,10 +584,9 @@ private fun Main(
                 )
             }
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
-                // The Go plan models need the Go key before the first session: all of opencodeGO, and the Go plan models of opencode.
+                // The Go plan models of opencode need the Go key before the first session.
                 val f = fields.toMap()
                 val needsKey = when (f["harness"]) {
-                    "opencodeGO" -> models["opencodeGO"]?.ready == false
                     "opencode" -> models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == f["model"] }?.group == "Go plan" } == true
                     else -> false
                 }

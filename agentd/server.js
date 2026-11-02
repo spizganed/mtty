@@ -9,7 +9,6 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
-import { startGoProxy } from './go-proxy.js';
 import { parseStyled, rowText } from './screen.js';
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
@@ -87,7 +86,6 @@ const PI_DIR = join(CONF, 'pi-agent'); // agent dir of the pi harness: its model
 
 const HARNESS = {
   claude: 'claude',
-  opencodeGO: 'CLAUDE_CONFIG_DIR=$HOME/.claude-go claude', // Claude Code on OpenCode Go models
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
   ...readJson(join(CONF, 'harness.json')),
@@ -137,7 +135,7 @@ Other agents
 const PROMPT = ENV_NOTES;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'opencodeGO', 'openrouter', 'pi', 'local', 'codex'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -371,8 +369,6 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, c
     resume ? `--resume ${resume}` : '',
   ].filter(Boolean).join(' ');
   // A model that Claude Code does not know is taken for a 200K window. The real window goes in an env var.
-  const window = harness === 'opencodeGO' && model ? goCache.list?.find(m => m.id === model && m.provider === 'opencode-go')?.context : null;
-  const ctxEnv = window ? `CLAUDE_CODE_MAX_CONTEXT_TOKENS=${window} ` : '';
   if (harness !== 'claude') shareClaudeConfig(harness);
   const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
   const statusLine = { type: 'command', command: own ? `tee "$MEOWTTY_STATUS" | ${own}` : 'cat > "$MEOWTTY_STATUS"' };
@@ -383,7 +379,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, c
   writeFileSync(file, JSON.stringify({ statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
   writeFileSync(prompt, PROMPT);
-  return `${sandbox}${ctxEnv}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
+  return `${sandbox}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
 }
 
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
@@ -638,7 +634,6 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
-  if (harness === 'opencodeGO') await goWarm();
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir }), shell);
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
@@ -764,7 +759,6 @@ async function selectWindow(session, harness, opts) {
   if (!names.includes(harness)) {
     if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
-    if (harness === 'opencodeGO') await goWarm();
     await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir }), opts.shell));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
@@ -1219,21 +1213,11 @@ function claudeModels(harness) {
 }
 // The effort levels of the Claude models: a model of the catalog lists its own.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const GO_URL = 'https://opencode.ai/inference/go/anthropic';
-const GO_CHAT_URL = 'https://opencode.ai/inference/go/openai/v1';
-// Claude Code talks to the local proxy (go-proxy.js), which passes a request on to the Anthropic route or turns it into OpenAI chat.
-const GO_PROXY_PORT = Number(process.env.MEOWTTY_PROXY_PORT || PORT + 100);
-const GO_PROXY_URL = `http://127.0.0.1:${GO_PROXY_PORT}`;
-const GO_DEFAULT = 'qwen3.8-max';
 // Used when models.dev cannot be reached.
 const GO_MODELS = [
   { id: 'qwen3.8-max', name: 'Qwen3.8 Max' }, { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash' },
   { id: 'minimax-m3', name: 'MiniMax-M3' }, { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
 ].map(m => ({ ...m, group: 'Go plan', note: '', usable: true, route: 'anthropic' }));
-// Source: opencode.ai/go. Shown above the model list in Settings.
-const GO_INFO = 'OpenCode Go costs $10 a month (Go Plus: $40). Each 5 hours the plan allows 20 % of the monthly use, each week 50 %. '
-  + 'Free models need no plan and have their own limits. Prices are for one million tokens, from models.dev. '
-  + 'Claude Code speaks the Anthropic format. Models on the Anthropic route run as they are. The models on the OpenAI route (DeepSeek, GLM, Kimi, MiMo and more) run through a proxy in agentd that translates; it is new, so tool calls can fail on some models.';
 const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Connect an account in Settings, OpenCode accounts, to use more models.';
 // The catalog stays on disk too: a new window needs the context window of its model before the first fetch.
 const GO_CACHE_FILE = join(HOME, '.cache', 'meowtty', 'go-models.json');
@@ -1273,13 +1257,6 @@ async function goModels() {
 }
 
 // A Go window waits for the catalog once, when it is empty, so its env gets the right context window.
-async function goWarm() { if (!goCache.list) await goModels(); }
-
-/** The route of a Go model for the proxy. A model the catalog does not know goes to the route its name suggests. */
-async function goRoute(model) {
-  const known = (await goModels()).find(m => m.provider === 'opencode-go' && m.id === model);
-  return known?.route || (/^(claude|qwen|minimax)/.test(model) ? 'anthropic' : 'chat');
-}
 
 // OpenCode 2 installs from the dev branch of the project (it adds an `opencode2` shim). opencode.ai/install is the v1 branch.
 const OPENCODE_INSTALL = 'curl -fsSL https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install | bash';
@@ -2072,44 +2049,23 @@ function piCommand(model, effort, resume) {
   return `(PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} update >/dev/null 2>&1 &) ; MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"${resume ? ' -c' : ''}`;
 }
 
-const goSettingsPath = () => join(CONFIG_DIR('opencodeGO'), 'settings.json');
-// The OpenCode Go key is read from three places: Claude Code's settings (opencodeGO), pi's auth.json and opencode.env (OpenCode and Codex).
-// Any of them counts. Saving one fills the others, and agentd copies an existing key into the missing ones at startup.
+// The OpenCode Go key is read from two places: pi's auth.json and opencode.env (OpenCode and Codex).
+// Either counts. Saving one fills the other, and agentd copies an existing key into the missing one at startup.
 function goKey() {
   const fromEnv = (() => { try { return readFileSync(OPENCODE_ENV, 'utf8').match(/^OPENCODE_API_KEY=(\S+)$/m)?.[1]; } catch { return null; } })();
-  return readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN || readJson(piAuthPath())['opencode-go']?.key || fromEnv || null;
+  return readJson(piAuthPath())['opencode-go']?.key || fromEnv || null;
 }
 function syncGoKey() {
   const key = goKey();
   if (!key) return;
   const current = (() => { try { return readFileSync(OPENCODE_ENV, 'utf8'); } catch { return ''; } })();
   if (!current.includes(`OPENCODE_API_KEY=${key}`)) { mkdirSync(CONF, { recursive: true }); writeFileSync(OPENCODE_ENV, `OPENCODE_API_KEY=${key}\n`, { mode: 0o600 }); }
-  if (!readJson(goSettingsPath()).env?.ANTHROPIC_AUTH_TOKEN) saveGoKey(key);
 }
 const goReady = () => !!goKey();
-// A key saved before the proxy points at the Go route directly: point it at the proxy.
-function ensureGoProxyUrl() {
-  const settings = readJson(goSettingsPath());
-  if (!settings.env?.ANTHROPIC_AUTH_TOKEN || settings.env.ANTHROPIC_BASE_URL === GO_PROXY_URL) return;
-  settings.env.ANTHROPIC_BASE_URL = GO_PROXY_URL;
-  writeFileSync(goSettingsPath(), JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
-}
 
-// The Go key goes into the Claude Code settings of the opencodeGO config dir, never to the app.
+// The Go key goes into opencode.env, never to the app.
 function saveGoKey(key) {
   if (!/^\S{10,300}$/.test(key || '')) throw new Error('The key has no spaces and 10 to 300 characters');
-  const path = goSettingsPath();
-  mkdirSync(CONFIG_DIR('opencodeGO'), { recursive: true });
-  const settings = readJson(path);
-  settings.env = {
-    ANTHROPIC_MODEL: GO_DEFAULT,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5', // background tasks
-    ...settings.env,
-    ANTHROPIC_BASE_URL: GO_PROXY_URL,
-    ANTHROPIC_AUTH_TOKEN: key,
-    CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1', // non-Claude models refuse the Claude beta options
-  };
-  writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
   mkdirSync(CONF, { recursive: true });
   writeFileSync(OPENCODE_ENV, `OPENCODE_API_KEY=${key}\n`, { mode: 0o600 });
 }
@@ -2272,7 +2228,6 @@ async function modelList(harness) {
     const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
     return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
   }
-  if (harness === 'opencodeGO') return { list: await goModels(), efforts: EFFORTS, ready: goReady(), info: GO_INFO };
   if (harness === 'codex') {
     const go = goReady() ? (await goModels()).filter(m => m.group !== 'Free').map(m => ({ ...m, usable: true })) : [];
     return { list: [...codexOwnModels(), ...go], efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in. OpenCode Go models run in Codex (OpenCode translates them) and need a Go key.' };
@@ -3199,7 +3154,7 @@ function serve(key, checkLimits) {
       },
       'go-key': async m => {
         saveGoKey(m.key);
-        for (const h of ['opencodeGO', 'opencode']) reply({ t: 'models', harness: h, ...(await modelList(h)) });
+        reply({ t: 'models', harness: 'opencode', ...(await modelList('opencode')) });
       },
       // A session that already exited gets the same answer: the app drops the row in both cases.
       kill: async m => { await tmux('kill-session', '-t', m.session).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
@@ -3261,8 +3216,6 @@ await setup();
 // The services CLI finds agentd by this file: a shell may have no MEOWTTY_PORT.
 writeFileSync(join(CONF, 'agentd.port'), String(PORT));
 syncGoKey();
-ensureGoProxyUrl();
-startGoProxy({ port: GO_PROXY_PORT, anthropicUrl: GO_URL, chatUrl: GO_CHAT_URL, routeOf: goRoute, log: m => console.error(m) });
 watchProjects();
 watchSessions();
 serve(token(), watchLimits());

@@ -155,7 +155,7 @@ private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencod
  * the agent has no accounts page (Codex): the page says how to sign in. [onRemoved] runs after a remove starts.
  */
 @Composable
-fun AgentPage(agentd: Agentd, a: Agent, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemoved: () -> Unit) {
+fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemoved: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
     var version by remember(a.id) { mutableStateOf("…") }
@@ -190,6 +190,14 @@ fun AgentPage(agentd: Agentd, a: Agent, onAccounts: (() -> Unit)?, onModels: () 
             else Text(signInHint(a.id), Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
             Text("Models", Modifier.padding(top = Space.md), color = cs.onSurface, fontWeight = FontWeight.SemiBold)
             OutlinedButton(onModels, Modifier.padding(top = Space.sm)) { Text("Choose the models in the list") }
+            Text("Default model", Modifier.padding(top = Space.md), color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+            val changes by launch.defaultsChanged.collectAsState()
+            val d = remember(a.id, changes) { launch.agentDefault(a.id) }
+            if (d == null) Text("None. Pick a model in New session and tap \"Make this the default\".", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+            else {
+                Text(d.model + (d.effort?.let { " · $it" } ?: ""), Modifier.padding(top = Space.xs), color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small)
+                TextButton({ launch.setAgentDefault(a.id, null) }) { Text("Remove the default") }
+            }
         }
         Spacer(Modifier.height(Space.md))
         TextButton({ removing = true }) { Text("Remove ${a.name}", color = cs.error) }

@@ -39,7 +39,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `claude-accounts` | | Lists the Claude Code accounts: `main` and the extra ones, each with `harness` (`claude`, `claude_<id>`), `name` and `signedIn`. Replies `claude-accounts` |
 | `claude-account-add` | `name` | Makes an account: its folder `~/.claude-<id>`, shared rules and skills, the harness `claude_<id>`. Stored in `~/.config/meowtty/claude-accounts.json`. Every client gets `claude-accounts` |
 | `claude-account-remove` | `id` | Deletes the account and its folder (login and chats). Refused while a session of it runs |
-| `go-key` | `key` | Saves the OpenCode Go key in `~/.claude-go/settings.json`. Replies `models` for `opencodeGO` |
+| `go-key` | `key` | Saves the OpenCode Go key in `~/.config/meowtty/opencode.env`. Replies `models` for `opencode` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
@@ -111,13 +111,11 @@ The status JSON gives the transcript path. A window from before agentd set this 
 ## Models
 
 `claude` lists the Claude Code aliases: opus, sonnet, haiku, fable.
-`opencodeGO` lists the whole OpenCode catalog from `https://models.dev/api.json` (kept for 1 h): the Go plan models and the free models. Each has a price note. `usable` is true for the models on the Anthropic route, the only route Claude Code speaks. The app shows only usable models in the model sheet and lists all in Settings, where each has a checkmark.
-`go-key` sets `ANTHROPIC_BASE_URL` to `https://opencode.ai/inference/go/anthropic`, the key as `ANTHROPIC_AUTH_TOKEN`, `qwen3.8-max` as the first model, and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`.
 
 ## Harnesses
 
 `local` lists the installed models: LFM3 1.7B (`lfm3`, port 8081, CPU on the fast cores) and LFM2.5 1.2B (`lfm2.5`, port 8082). All models run on the CPU: the Linux system has no GPU access. Each runs pi (`@mariozechner/pi-coding-agent`) on a llama.cpp server on the phone. The first install builds llama.cpp, installs pi and downloads the model (0.7 to 1 GB). pi writes no Claude transcript: agentd reads the pi session files for the chat view.
-`claude`, `opencodeGO`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
+`claude`, `opencode`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: it has its own login and chats, and shares `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
 agentd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
 A window starts clean, as a new login does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.

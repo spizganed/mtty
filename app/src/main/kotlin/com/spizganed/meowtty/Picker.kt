@@ -197,7 +197,7 @@ private fun OptionRow(title: String, help: String, on: Boolean, brand: String? =
     }
 }
 
-/** The OpenCode Go key. agentd saves it in the Claude Code settings of the opencodeGO harness. */
+/** The OpenCode Go key. agentd saves it in opencode.env. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
@@ -283,6 +283,9 @@ val PERMISSION_MODES = listOf(
     "bypassPermissions" to "Bypass",
 )
 
+/** The model, the source (the harness that serves it) and the effort of an agent default. */
+data class AgentDefault(val model: String, val source: String?, val effort: String?)
+
 /** How new Claude Code windows start: the permission mode, and if bypass permissions is in the Shift+Tab cycle. */
 class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keys row of the terminal tab. */
@@ -336,6 +339,21 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         prefs.edit().putString(LAST_PROJECT, project).putString(LAST_HARNESS, harness).putString(LAST_MODEL, model)
             .putString(LAST_EFFORT, effort).putString(LAST_SOURCE, source).apply()
     }
+
+    /** The default model of an agent: a new session of it starts with it. Null: no default, the agent picks. */
+    fun agentDefault(harness: String): AgentDefault? =
+        prefs.getString("default.$harness.model", null)?.let { AgentDefault(it, prefs.getString("default.$harness.source", null), prefs.getString("default.$harness.effort", null)) }
+
+    fun setAgentDefault(harness: String, d: AgentDefault?) {
+        prefs.edit().apply {
+            if (d == null) { remove("default.$harness.model"); remove("default.$harness.source"); remove("default.$harness.effort") }
+            else { putString("default.$harness.model", d.model); putString("default.$harness.source", d.source); putString("default.$harness.effort", d.effort) }
+        }.apply()
+        defaultsChanged.value++
+    }
+
+    /** Counts the changes of the agent defaults, so a screen that shows them updates. */
+    val defaultsChanged = MutableStateFlow(0)
 
     fun setShell(s: String) {
         shell.value = s

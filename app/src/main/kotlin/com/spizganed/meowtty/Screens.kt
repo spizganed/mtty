@@ -402,7 +402,7 @@ fun SettingsScreen(
                 SettingsPage.Agents -> AgentsPanel(agentd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
                     AgentPage(
-                        agentd, a,
+                        agentd, a, launch,
                         onAccounts = when (a.id) {
                             "claude" -> { { openFrom(SettingsPage.Agent, SettingsPage.Claude) } }
                             "opencode" -> { { openFrom(SettingsPage.Agent, SettingsPage.OpenCode) } }
@@ -911,6 +911,12 @@ fun NewSessionScreen(
     // The source of the picked model: the same id can belong to two harnesses, and the tap says which one.
     var modelSource by remember { mutableStateOf(launch.lastSource) }
     var effort by remember { mutableStateOf(launch.lastEffort) }
+    // A chip tap loads the default of that agent, when it has one. The first pass keeps the choices of the last session.
+    var firstChip by remember { mutableStateOf(true) }
+    LaunchedEffect(harness) {
+        if (firstChip) { firstChip = false; return@LaunchedEffect }
+        launch.agentDefault(harness)?.let { model = it.model; modelSource = it.source; effort = it.effort }
+    }
     var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
@@ -1029,8 +1035,8 @@ fun NewSessionScreen(
                 Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Pi also has /login.", Modifier.padding(top = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             if (harness != "shell") {
-                // Claude Code also runs the OpenCode Go models, and pi also runs the models on this phone.
-                val sources = when (harness) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
+                // Claude Code also runs the OpenRouter models, and pi also runs the models on this phone.
+                val sources = when (harness) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
                 // The same id can sit in two sources (Claude Haiku 5.5 is a Claude model and an OpenCode Go model).
                 // Both show, each under its own source, so a tap says which harness serves it.
                 val picks = sources.flatMap { h ->
@@ -1110,6 +1116,14 @@ fun NewSessionScreen(
                             levels.forEach { e -> Chip(e, e == effort) { effort = e } }
                         }
                     }
+                }
+            }
+            model?.let { m ->
+                val changes by launch.defaultsChanged.collectAsState()
+                val saved = remember(harness, changes) { launch.agentDefault(harness) }
+                val isDefault = saved != null && saved.model == m && saved.source == modelSource && saved.effort == effort
+                TextButton({ launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(m, modelSource, effort)); }, Modifier.padding(top = Space.sm)) {
+                    Text(if (isDefault) "Default of ${harnessLabel(harness)}: remove" else "Make this the default of ${harnessLabel(harness)}")
                 }
             }
             if (harness == "claude") {
@@ -1194,7 +1208,6 @@ private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boo
 /** The group caption of a model in the New session list: where the model runs. */
 private fun sourceLabel(harness: String, m: Model) = when (harness) {
     "claude" -> "Claude"
-    "opencodeGO" -> "OpenCode Go"
     "openrouter" -> "OpenRouter (free models)"
     "pi" -> "Cloud providers"
     "local" -> "On this phone"
@@ -1204,7 +1217,7 @@ private fun sourceLabel(harness: String, m: Model) = when (harness) {
 
 /** The harness that agentd starts: the chip names the agent, the model says which source runs it. */
 private fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
-    val sources = when (chip) { "claude" -> listOf("claude", "opencodeGO", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
+    val sources = when (chip) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
     val found = sources.filter { h -> models[h]?.list.orEmpty().any { it.id == model } }
     // A model id can live in more than one harness (Claude Code lists the Go ids too): take the one with a login.
     return found.firstOrNull { models[it]?.ready == true } ?: found.firstOrNull() ?: chip

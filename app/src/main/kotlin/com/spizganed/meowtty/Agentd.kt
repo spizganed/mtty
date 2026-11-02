@@ -209,7 +209,6 @@ fun harnessLabel(id: String) = when {
 private fun harnessLabelOf(id: String) = when (id) {
     "claude" -> "Claude Code"
     "opencode" -> "OpenCode"
-    "opencodeGO" -> "Claude Code · OpenCode Go"
     "openrouter" -> "Claude Code · OpenRouter"
     "pi" -> "Pi"
     "local" -> "Pi · on this phone"
@@ -223,7 +222,6 @@ fun harnessHint(id: String) = when (id) {
     "codex" -> "OpenAI's coding agent. Sign in with ChatGPT or an API key in the chat."
     "claude" -> "Anthropic's coding agent. Claude models need a Claude sign-in; Go and OpenRouter models need a key in Settings."
     "opencode" -> "An open coding agent. Free models need no account. Slow with a model on this phone."
-    "opencodeGO" -> "Claude Code with OpenCode Go models. Needs an OpenCode Go key."
     "pi" -> "A light agent. The best fit for models on this phone; cloud models need a key in Settings."
     "local" -> "pi on a model that runs on this phone. No account. Small models struggle with long tasks."
     "shell" -> "A plain terminal in the Linux system."
@@ -264,7 +262,7 @@ class Agentd(private val url: String) {
     val system = MutableStateFlow(SystemUpdate())
     val dir = MutableStateFlow<DirListing?>(null)
     val file = MutableStateFlow<FileView?>(null)
-    val harness = MutableStateFlow(listOf("claude", "opencode", "opencodeGO", "local", "shell"))
+    val harness = MutableStateFlow(listOf("claude", "opencode", "local", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
