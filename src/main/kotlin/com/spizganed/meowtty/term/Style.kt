@@ -85,11 +85,14 @@ class Palette {
         const val SIZE = 259
         private const val OPAQUE = 0xFF000000.toInt()
 
-        /** The xterm default colors: 16 base colors, the 6x6x6 cube and 24 greys. */
+        /**
+         * The default colors: the 16 base colors are soft tones that read on a black ground (the xterm blue 0000EE and red
+         * CD0000 do not), the 6x6x6 cube and the 24 greys are those of xterm. The text is a warm off-white, as the chat text.
+         */
         val DEFAULTS = IntArray(SIZE).also { c ->
             val base = intArrayOf(
-                0x000000, 0xCD0000, 0x00CD00, 0xCDCD00, 0x0000EE, 0xCD00CD, 0x00CDCD, 0xE5E5E5,
-                0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
+                0x1E1E1E, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xD8D6D2,
+                0x7A7A7A, 0xFF7B86, 0xB5E08C, 0xF2D08A, 0x7CC0FF, 0xD890F0, 0x6FCFD9, 0xFFFFFF,
             )
             for (i in 0 until 16) c[i] = base[i]
             for (i in 0 until 216) {
@@ -97,9 +100,9 @@ class Palette {
                 c[16 + i] = (level(i / 36) shl 16) or (level(i / 6 % 6) shl 8) or level(i % 6)
             }
             for (i in 0 until 24) c[232 + i] = (8 + 10 * i) * 0x010101
-            c[FOREGROUND] = 0xFFFFFF
+            c[FOREGROUND] = 0xE3E1DC
             c[BACKGROUND] = 0x000000
-            c[CURSOR] = 0xFFFFFF
+            c[CURSOR] = 0xC88814
             for (i in c.indices) c[i] = c[i] or OPAQUE
         }
     }

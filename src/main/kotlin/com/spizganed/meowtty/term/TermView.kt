@@ -70,6 +70,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
             invalidateAll()
         }
 
+    /** The accent of the app as ARGB, or 0. It colors the cursor while the program keeps the default cursor color. */
+    var cursorColor = 0
+
     /** The size in cells: 0 until the view has a size. */
     var columns = 0
         private set
@@ -454,7 +457,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         val r = (x + if (wide) 2 else 1) * cellWidth
         val top = (y * cellHeight).toFloat()
         val bottom = top + cellHeight
-        fill.color = t.palette.colors[Palette.CURSOR]
+        // The cursor takes the accent of the app, unless the program set its own cursor color (OSC 12).
+        fill.color = if (cursorColor != 0 && t.palette.colors[Palette.CURSOR] == Palette.DEFAULTS[Palette.CURSOR]) cursorColor else t.palette.colors[Palette.CURSOR]
         val composing = input?.composing ?: ""
         if (composing.isNotEmpty()) {
             // The soft keyboard composes a word: show it at the cursor, underlined.

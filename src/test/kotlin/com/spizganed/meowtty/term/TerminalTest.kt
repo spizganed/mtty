@@ -368,7 +368,7 @@ class TerminalTest {
 
     @Test fun oscForegroundQuery() {
         term().put("\u001b]10;?\u001b\\")
-        assertEquals("\u001b]10;rgb:ffff/ffff/ffff\u001b\\", host.written.toString())
+        assertEquals("\u001b]10;rgb:e3e3/e1e1/dcdc\u001b\\", host.written.toString())
     }
 
     @Test fun oscClipboard() {
