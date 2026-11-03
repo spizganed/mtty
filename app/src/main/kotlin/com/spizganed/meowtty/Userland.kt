@@ -725,8 +725,14 @@ class Userland(private val context: Context) {
      */
     /** The command of the Tailscale service: Services runs it, so it has one start, one stop and one log. */
     // --no-logs-no-support: no upload of logs to Tailscale (it fails in the app anyway). The local log stays on the page.
-    val tailscaledCommand get() = "mkdir -p $tsDir; exec tailscaled --tun=userspace-networking --no-logs-no-support --state=$tsDir/tailscaled.state " +
-        "--socket=$tsDir/tailscaled.sock --socks5-server=127.0.0.1:$TS_SOCKS"
+    // The watchdog: tailscaled can hang for ever in a netlink read (docs/TAILSCALE.md: proot keeps its fake netlink sockets per
+    // thread, and Go moves to another thread). When `tailscale status` gives no answer 2 times in a row, the watchdog ends
+    // tailscaled. The shell then exits, and Services starts the service again (restart = true).
+    val tailscaledCommand get() = "mkdir -p $tsDir; tailscaled --tun=userspace-networking --no-logs-no-support --state=$tsDir/tailscaled.state " +
+        "--socket=$tsDir/tailscaled.sock --socks5-server=127.0.0.1:$TS_SOCKS & d=\$!; " +
+        "( n=0; while sleep 20; do if timeout 10 $tsCli status --json 2>/dev/null | grep -q BackendState; then n=0; else n=\$((n+1)); fi; " +
+        "if [ \$n -ge 2 ]; then echo 'meowtty: tailscaled does not answer (proot netlink hang). It starts again.'; kill -9 \$d; exit; fi; done ) & w=\$!; " +
+        "trap 'kill \$w \$d 2>/dev/null' TERM INT; wait \$d; s=\$?; kill \$w 2>/dev/null; exit \$s"
 
     /** Ends a sign-in that waits: the Tailscale service stopped. */
     fun stopTailscaleLogin() { runCatching { loginProcess?.destroy() } }

@@ -532,7 +532,7 @@ class Services(private val context: Context, private val userland: Userland) {
 
         /**
          * Syncthing hung on the phone: a call that lists the network interfaces (a netlink RTM_GETADDR dump) never returns
-         * under proot. Syncthing makes it for each "default" listen address (0.0.0.0) in /rest/system/status and in the
+         * under proot (cause: docs/PROOT-NETLINK.md). Syncthing makes it for each "default" listen address (0.0.0.0) in /rest/system/status and in the
          * announcements, and a config change then waits for the lock that the call holds. Proven with a goroutine dump and
          * 300 loops of config changes with no hang. Fix: a listen address with a fixed host, and no local discovery. The
          * phone dials its peers (Tailscale address in the device entry), so it needs no inbound listener. Runs before each start.

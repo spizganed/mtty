@@ -55,7 +55,7 @@ How a service starts and stops:
 - Start first ends any copy that still runs, also one of an earlier app process.
 - Syncthing and Tailscale are features of the app, not entries of `services.toml`. They use the same start and stop (ids `syncthing` and `tailscale`, see `features()` in `Services.kt`), but their own Settings pages drive them, and the Services screen does not list them. `meowtty-svc` still knows them.
   "Start with the app" is a choice of the app (`sync`, `ts`). An entry in `services.toml` that runs one of them (an older app, or the user's own) leaves the file at the next start; its autostart carries over.
-- Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct. tailscaled runs with `--no-logs-no-support`: no log upload to Tailscale; the local log shows on the page.
+- Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct. tailscaled runs with `--no-logs-no-support`: no log upload to Tailscale; the local log shows on the page. A watchdog in its command starts it again when `tailscale status` gives no answer (`docs/PROOT-NETLINK.md`).
 
 ## The CLI
 
