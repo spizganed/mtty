@@ -66,8 +66,10 @@ The test needed 4 changes. The plan must make them in the source, not as binary 
 - The app cannot start a program from its data folder (targetSdk 29 and up). A program in the native library folder of the APK can start.
 
 Steps:
-1. Build the server with the NDK for Android (bionic), with its libraries (pixman, xkbfile, xfont2, freetype and others) and `xkbcomp`. The NDK runs only on x86_64: build in the GitHub workflow of `meowtty-xvfb`. Ship the files as `lib*.so` in the APK.
-2. The app starts the server. Paths: the socket and the lock in the guest `/tmp`, the keyboard data and the fonts from the guest.
+1. Done (2026-11-03): `build-android.sh` in `meowtty-xvfb` builds the server for Android (bionic, API 28) with 13 libraries from their release tarballs, linked in statically: one file of 2 MB. `patch-android.py` makes the 4 changes above in the source. No `xkbcomp` for Android: the server runs the command in `MEOWTTY_XKBCOMP`, a script that runs the `xkbcomp` of the Linux system. No GLX yet (`-Dglx=false`): OpenGL clients use EGL. No MIT-SHM (Android has no SysV shared memory). Measured through `run-as`, a client under proot:
+   - x11perf: PutImage 500x500 1270/s, copy 500x500 window to window 12000/s, 10x10 rectangles 17.0 M/s, GetProperty 3620/s.
+   - glmark2-es2 through the DRI3, Freedreno: 331.
+2. The app starts the server from its native library folder (`libmeowtty-xvfb.so`), in the root folder of the Linux system: `-nolock`, `-xkbdir` and `-fp` of the Linux system, `MEOWTTY_XKBCOMP` runs `xkbcomp` through proot, `MEOWTTY_XKM_DIR` is the guest `/tmp`. GLX: GL clients that use GLX (glxgears, SDL games by default) need it; add it, or set `SDL_VIDEO_X11_FORCE_EGL=1` and `QT_XCB_GL_INTEGRATION=xcb_egl`.
 3. The screen in an AHardwareBuffer: the app sends it to the server (`AHardwareBuffer_sendHandleToUnixSocket`), the server draws into it, the app shows it as a GL texture. No file, no upload.
 4. Later: the windows in shared buffers (`FdsFromPixmap`), for a GPU compositor in KWin.
 
