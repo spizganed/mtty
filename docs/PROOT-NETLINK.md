@@ -28,11 +28,11 @@ Test set (Dev system): a local headscale on 127.0.0.1:38080 as the control serve
 
 ## Real fix: upstream proot
 
-proot must share the fake netlink list between the threads of one process (the tracees that share a file table, `CLONE_FILES`). The project rule says: no own proot build. The text for an issue at termux/proot is below. File it only when the user agrees. Before it, check the bug with the newest Termux proot (5.1.107.102 on 2026-11-03; the app ships 5.1.107.101).
+proot must share the fake netlink list between the threads of one process (the tracees that share a file table, `CLONE_FILES`). The project rule says: no own proot build. The text for an issue at termux/proot is below. File it only when the user agrees. Checked 2026-11-03 with the newest Termux proot, 5.1.107.102: the bug is there.
 
 > **Fake netlink sockets: a recvfrom() from another thread blocks for ever**
 >
-> **Environment:** proot 5.1.107.101 (Termux package), run by a normal Android app (untrusted_app). Android 17 (API 37), Nothing Phone 3a. Ubuntu 26.04 rootfs. The code on master looks the same.
+> **Environment:** proot 5.1.107.102 and 5.1.107.101 (Termux packages), run by a normal Android app (untrusted_app). Android 17 (API 37), Nothing Phone 3a. Ubuntu 26.04 rootfs. The code on master looks the same.
 >
 > **What happens:** On this host `host_blocks_af_netlink()` is true, so proot replaces `AF_NETLINK` sockets and emulates them. The list `fake_netlink_fds` is per tracee. Threads share the fd table, but a thread does not see a fake socket that another thread opened after the clone. When thread B calls `recvfrom()` on a socket that thread A opened, proot passes the call to the kernel, on the empty replacement socket. It never returns.
 >
@@ -53,7 +53,7 @@ proot must share the fake netlink list between the threads of one process (the t
 >     }
 > }
 > ```
-> Under proot it hangs after 20 to 200 calls (three runs: 51, 196, 20), with and without `PROOT_NO_SECCOMP=1`, and with no extension options. The same static binary outside proot (adb shell) made 2.5 million calls in 60 s.
+> Under proot it hangs after 20 to 200 calls (5.1.107.102: 29, 41, 187; 5.1.107.101: 51, 196, 20), with and without `PROOT_NO_SECCOMP=1`, and with no extension options. The same static binary outside proot (adb shell) made 2.5 million calls in 60 s.
 >
 > **`proot -v 9` at the hang:** vpid 5 makes the socket and proot answers its `bind`/`sendto`/`recvfrom` (shown as `void`). Then:
 > ```
