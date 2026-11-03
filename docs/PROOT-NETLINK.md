@@ -28,7 +28,7 @@ Test set (Dev system): a local headscale on 127.0.0.1:38080 as the control serve
 
 ## Real fix: upstream proot
 
-proot must share the fake netlink list between the threads of one process (the tracees that share a file table, `CLONE_FILES`). The project rule says: no own proot build. The text for an issue at termux/proot is below. File it only when the user agrees. Checked 2026-11-03 with the newest Termux proot, 5.1.107.102: the bug is there.
+proot must share the fake netlink list between the threads of one process (the tracees that share a file table, `CLONE_FILES`). The project rule says: no own proot build. The text for an issue at termux/proot is below. Filed 2026-11-03: https://github.com/termux/proot/issues/425 (checked with proot 5.1.107.102 and .101). When a fixed proot comes, run `tools/fetch-proot.sh`, test the repro, and the Tailscale watchdog can go.
 
 > **Fake netlink sockets: a recvfrom() from another thread blocks for ever**
 >
