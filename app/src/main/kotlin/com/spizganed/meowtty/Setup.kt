@@ -1,6 +1,8 @@
 package com.spizganed.meowtty
 
 import android.Manifest
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -174,14 +176,14 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                 val on = m.id in modules
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
-                        .clickable { onModules(if (on) modules - m.id else modules + m.id) }.padding(horizontal = Space.lg, vertical = Space.sm),
+                        .toggleable(on, role = Role.Checkbox) { onModules(if (on) modules - m.id else modules + m.id) }.padding(horizontal = Space.lg, vertical = Space.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(m.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text("${m.line} About ${m.sizeMb} MB.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
                     }
-                    androidx.compose.material3.Checkbox(on, { onModules(if (on) modules - m.id else modules + m.id) })
+                    androidx.compose.material3.Checkbox(on, null)
                 }
             }
         } else if (MODULES.isNotEmpty()) {
@@ -245,12 +247,15 @@ internal fun ColumnScope.KeepAliveItems() {
         // Optional: the answer is saved in the same place as the switch in Settings.
         val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
         var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(bubbles, role = Role.Switch) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() }.padding(vertical = Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f).padding(end = Space.md)) {
                 Text("Chat bubbles (optional)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                 Text("An alert shows as a floating bubble. You can answer an agent from any app. Change it later in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
-            androidx.compose.material3.Switch(bubbles, { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() })
+            androidx.compose.material3.Switch(bubbles, null)
         }
         Permission("No battery limit", "Android does not stop MeowTTY to save power.", battery, "Allow") {
             context.startActivity(

@@ -152,6 +152,8 @@ class AppColors(
     val warn: Color,
     /** The terminal keeps a dark ground in every theme: its default text is white, and the agents use a dark theme. */
     val terminal: Color,
+    /** Text on the terminal ground: always light. */
+    val terminalText: Color,
     val diffAdd: Color,
     val diffRemove: Color,
     val codeString: Color,
@@ -170,19 +172,20 @@ internal enum class Style { Oled, Dark, Light }
 
 private fun appColors(style: Style) = when (style) {
     Style.Light -> AppColors(
-        ok = Color(0xFF2E7D32), warn = Color(0xFFB26A00), terminal = Color.Black,
+        ok = Color(0xFF2E7D32), warn = Color(0xFFB26A00), terminal = Color.Black, terminalText = TERMINAL_TEXT,
         diffAdd = Color(0xFFD7F0DC), diffRemove = Color(0xFFF8D7D5),
         codeString = Color(0xFF4E7A3E), codeNumber = Color(0xFFA0581C),
     )
     else -> AppColors(
         ok = Color(0xFF4CAF50), warn = Color(0xFFFFB300),
-        terminal = if (style == Style.Dark) DARK_BACKGROUND else Color.Black,
+        terminal = if (style == Style.Dark) DARK_BACKGROUND else Color.Black, terminalText = TERMINAL_TEXT,
         diffAdd = Color(0xFF1E3A26), diffRemove = Color(0xFF45201F),
         codeString = Color(0xFF9DB88F), codeNumber = Color(0xFFD9A66B),
     )
 }
 
 private val DARK_BACKGROUND = Color(0xFF17191A)
+private val TERMINAL_TEXT = Color(0xFFD8D6D2)
 
 private fun contrast(a: Color, b: Color): Float {
     val (hi, lo) = a.luminance().let { la -> b.luminance().let { lb -> if (la > lb) la to lb else lb to la } }

@@ -1,6 +1,10 @@
 package com.spizganed.meowtty
 
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -188,14 +192,17 @@ private fun ServiceRow(
             if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = TextSize.caption)
             // Autostart is not the switch at the end of the row: that switch starts and stops the service now.
             // A boolean is a switch, so this one has its own name next to it.
-            Row(Modifier.clip(Corners.medium).clickable { onAutostart(!s.autostart) }, verticalAlignment = Alignment.CenterVertically) {
-                Switch(s.autostart, onAutostart)
+            Row(Modifier.clip(Corners.medium).toggleable(s.autostart, role = Role.Switch, onValueChange = onAutostart), verticalAlignment = Alignment.CenterVertically) {
+                Switch(s.autostart, null)
                 Spacer(Modifier.width(Space.sm))
                 Text("Start with the app", color = muted, fontSize = TextSize.caption)
             }
         }
         if (s.port != null) TextButton(onOpen) { Text("Open") }
-        Switch(state == SvcState.Running || state == SvcState.Starting, onToggle, enabled = s.error == null)
+        Switch(
+            state == SvcState.Running || state == SvcState.Starting, onToggle,
+            Modifier.semantics { contentDescription = "Run ${s.label}" }, enabled = s.error == null,
+        )
         Box {
             IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = muted) }
             DropdownMenu(menu, { menu = false }) {
@@ -311,11 +318,11 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, mono
 private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     // The whole row is the switch.
     Row(
-        Modifier.padding(top = Space.xs).fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).clickable { onChange(!on) },
+        Modifier.padding(top = Space.xs).fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).toggleable(on, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-        Switch(on, onChange)
+        Switch(on, null)
     }
 }
 

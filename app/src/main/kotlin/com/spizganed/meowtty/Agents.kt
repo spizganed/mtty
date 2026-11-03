@@ -137,7 +137,7 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
         lines.joinToString("\n"),
         modifier.fillMaxWidth().height(180.dp).clip(Corners.medium)
             .background(LocalAppColors.current.terminal).verticalScroll(scroll).padding(Space.md),
-        color = Color(0xFFD8D6D2), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 16.sp,
+        color = LocalAppColors.current.terminalText, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 16.sp,
     )
 }
 

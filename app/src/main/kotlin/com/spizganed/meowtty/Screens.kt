@@ -1,6 +1,8 @@
 package com.spizganed.meowtty
 
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.content.Context
 import android.content.Intent
 import java.io.File
@@ -227,7 +229,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
 private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}) {
     val on by launch.bubbles.collectAsState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setBubbles(!on); onChange(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).toggleable(on, role = Role.Switch) { launch.setBubbles(it); onChange(it) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = Space.md)) {
@@ -237,7 +239,7 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
-        Switch(on, { launch.setBubbles(it); onChange(it) })
+        Switch(on, null)
     }
 }
 
@@ -246,7 +248,7 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
 private fun VoiceSettings(launch: LaunchPrefs) {
     val on by launch.voice.collectAsState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable { launch.setVoice(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).toggleable(on, role = Role.Switch) { launch.setVoice(it) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Mic, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
@@ -257,7 +259,7 @@ private fun VoiceSettings(launch: LaunchPrefs) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
-        Switch(on, { launch.setVoice(it) })
+        Switch(on, null)
     }
 }
 
@@ -493,10 +495,10 @@ fun SettingsScreen(
                                 models.forEach { model ->
                                     val dim = if (model.usable) 1f else 0.5f
                                     Row(
-                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).clickable { onToggle(harness, model.id) },
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).toggleable(model.id !in hidden[harness].orEmpty(), role = Role.Checkbox) { onToggle(harness, model.id) },
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Checkbox(model.id !in hidden[harness].orEmpty(), { onToggle(harness, model.id) })
+                                        Checkbox(model.id !in hidden[harness].orEmpty(), null)
                                         brandOfModel(model.id + " " + model.name).let { b ->
                                             if (b != null) BrandIcon(b, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp) else Spacer(Modifier.width(Space.lg))
                                             Spacer(Modifier.width(Space.sm))
@@ -1545,7 +1547,7 @@ private fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean
     val view = androidx.compose.ui.platform.LocalView.current
     val onChange = { v: Boolean -> Haptic.toggle(view, v); change(v) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable(enabled = !busy) { onChange(!on) },
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).toggleable(on, enabled = !busy, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
@@ -1553,7 +1555,7 @@ private fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean
             Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
         if (busy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = Space.sm), strokeWidth = 2.dp)
-        Switch(on, onChange, enabled = !busy)
+        Switch(on, null, enabled = !busy)
     }
 }
 

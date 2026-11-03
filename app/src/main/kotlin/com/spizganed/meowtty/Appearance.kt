@@ -133,12 +133,15 @@ private fun AccentPicker() {
     val accent = AppTheme.accent
     val isPreset = PRESETS.any { it and 0xFFFFFF == accent and 0xFFFFFF }
     var custom by remember { mutableStateOf(!isPreset) }
-    // Seven presets and the custom swatch fit one phone row. The default comes first.
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    // Seven presets and the custom swatch: two rows of four, so each touch target keeps 48 dp. The default comes first.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.sm), maxItemsInEachRow = 4,
+    ) {
         PRESETS.forEach { c ->
             val on = !custom && c and 0xFFFFFF == accent and 0xFFFFFF
             Box(
-                Modifier.size(40.dp).clip(CircleShape).clickable { custom = false; AppTheme.pickAccent(c) }
+                Modifier.size(48.dp).clip(CircleShape).clickable { custom = false; AppTheme.pickAccent(c) }
                     .semantics { contentDescription = if (c == DEFAULT_ACCENT) "Cat orange (default)" else "Accent #${hex(c)}" },
                 contentAlignment = Alignment.Center,
             ) {
@@ -149,7 +152,7 @@ private fun AccentPicker() {
         }
         // The custom swatch: a ring of all hues, filled with the colour once it is the custom one.
         Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable { custom = true }.semantics { contentDescription = "Custom accent colour" },
+            Modifier.size(48.dp).clip(CircleShape).clickable { custom = true }.semantics { contentDescription = "Custom accent colour" },
             contentAlignment = Alignment.Center,
         ) {
             val hues = (0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 0.8f, 1f))) }
