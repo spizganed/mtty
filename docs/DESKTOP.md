@@ -20,6 +20,28 @@ Settings, System, Desktop shows a Linux desktop full screen. No other app is inv
 - Tried and dropped: a GL texture in a SurfaceView, then a TextureView. The SurfaceView sat under the dialog window. The TextureView drew right (a readback matched the file) but did not show in the Compose dialog. The Bitmap path is simpler and fast enough.
 - Firefox: 157 crashes its content processes under proot ("Shared memory PlatformHandle is not safe to map"). Firefox ESR 153 runs, with the sandbox off (`MOZ_*` variables in `screen.sh`).
 
+## Benchmark
+
+`tools/desktop-bench.sh` runs on the phone host while the desktop of the Dev app shows (on the `pp display hidden` screen). The first run installs VLC, ffmpeg and Neverball and downloads Big Buck Bunny (CC BY 3.0, Blender Foundation). It measures 3 things:
+
+- VLC plays a 720p60 and a 1080p60 clip (30 s each, full screen). Result: the frames that VLC shows per second. VLC writes each lost frame in its verbose log.
+- Neverball plays a level for 20 s at 2400x1080, with no vsync. Result: the game frames per second (Mesa `GALLIUM_HUD`).
+- For each test: the frames per second that the app draws (the `fb` lines of the debug log).
+
+Two runs differ by about 10 frames/s. Compare the medians of 2 or 3 runs.
+
+Measured (2026-11-03, Dev Ubuntu, Plasma, Xvfb with DRI3, three bitmaps in turn):
+
+| Test | Guest | App |
+|---|---|---|
+| 720p60 | 40 to 55 frames/s | 40 to 50 frames/s |
+| 1080p60 | 34 to 53 frames/s | 16 to 17 frames/s |
+| Neverball | 30 to 38 fps | 26 to 31 frames/s |
+
+- With the app not in front (no draw), VLC showed 55 (720p) and 53 (1080p). The draw in the app takes CPU from the guest.
+- At 1080p the guest makes about 40 frames/s, but the app draws only 16. The copy of the full 10 MB screen and the upload to the GPU at each frame are the limit.
+- glmark2 runs at 368 fps in a window, so Neverball is not limited by the GPU.
+
 ## A desktop is a folder
 
 Each desktop is a folder of plain files in `~/.config/meowtty/desktops/<id>/` inside the Linux system. The app copies its built-in desktops there (`app/src/main/assets/desktops/`). To add a desktop, make a new folder. No rebuild of the app is needed.

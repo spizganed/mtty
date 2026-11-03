@@ -17,6 +17,9 @@ W=${MEOWTTY_W:-2400}; H=${MEOWTTY_H:-1080}
 # The terminal of the desktop gives the same setup as a MeowTTY window: PATH, IS_SANDBOX and the shell (agentd writes meowtty-shell).
 export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
 [ -x /usr/local/bin/meowtty-shell ] && export SHELL=/usr/local/bin/meowtty-shell
+# VLC: under proot it does not find its plugins by itself, and it stops when it runs as root (the desktop runs as root).
+for d in /usr/lib/*/vlc/plugins; do [ -d "$d" ] && export VLC_PLUGIN_PATH="$d"; done
+grep -q geteuid /usr/bin/vlc 2>/dev/null && sed -i 's/geteuid/getppid/' /usr/bin/vlc
 # Firefox: its sandbox does not run under proot.
 export MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
 # MEOWTTY_VNC=1 forces Xvnc (for a comparison of the two paths).
