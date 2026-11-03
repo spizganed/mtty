@@ -434,7 +434,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     }
     if (open) {
         var link by remember { mutableStateOf<DesktopLink?>(null) }
-        LaunchedEffect(Unit) { link = withContext(Dispatchers.IO) { userland.desktopFbFile() }?.let { FbClient(it, DESKTOP_FB_PORT) } ?: RfbClient(port) }
+        LaunchedEffect(Unit) { link = withContext(Dispatchers.IO) { userland.desktopLink(port) } }
         link?.let { DesktopScreen(it) { open = false } }
     }
 }
@@ -451,11 +451,11 @@ fun DesktopLaunch(onClose: () -> Unit) {
     val context = LocalContext.current
     val userland = (context.applicationContext as App).userland
     var ready by remember { mutableStateOf(false) }
-    var fb by remember { mutableStateOf<java.io.File?>(null) }
+    var picked by remember { mutableStateOf<DesktopLink?>(null) }
     LaunchedEffect(Unit) {
         val k = userland.desktopDef()
         // The port check is network work: off the main thread.
-        if (k != null && userland.startDesktop(k)) { fb = withContext(Dispatchers.IO) { userland.desktopFbFile() }; ready = true }
+        if (k != null && userland.startDesktop(k)) { picked = withContext(Dispatchers.IO) { userland.desktopLink() }; ready = true }
         else {
             android.widget.Toast.makeText(context, "The desktop did not start. Settings, Desktop shows the log.", android.widget.Toast.LENGTH_LONG).show()
             onClose()
@@ -463,7 +463,7 @@ fun DesktopLaunch(onClose: () -> Unit) {
     }
     if (ready) {
         // The mapped screen of Xvfb when the desktop runs it (the fast path); else the VNC picture of Xvnc.
-        val link = remember { fb?.let { FbClient(it, DESKTOP_FB_PORT) } ?: RfbClient(DESKTOP_PORT) }
+        val link = remember { picked ?: RfbClient(DESKTOP_PORT) }
         DesktopScreen(link, onClose)
     }
     else Dialog(onClose) {
@@ -484,6 +484,10 @@ const val DESKTOP_PORT = 5902
 const val DESKTOP_FB_PORT = 5903
 
 private const val HOLD_MS = 350L
+/** After a change of the shared screen buffer, the desktop redraws at every display frame for this long. */
+private const val LIVE_NS = 500_000_000L
+/** At most 60 redraws a second: a 120 Hz screen would draw each picture twice, and that takes GPU time from the apps. */
+private const val REDRAW_NS = 15_000_000L
 /** The pointer moves this many picture pixels for one pixel of finger distance. */
 private const val GAIN = 1.5f
 /** Finger distance of a two-finger drag for one wheel step. */
@@ -535,7 +539,18 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     return if (keyboard) byWidth else minOf(byWidth, box.height / client.height.coerceAtLeast(1).toFloat())
                 }
                 // The fast path: the picture is a GL view under the Canvas. The Canvas then draws only the pointer.
-                val renderer = (client as? FbClient)?.let { fb -> remember(fb) { FbRenderer(fb) } }
+                // The shared buffer shows the newest pixels at each draw. The reports of the helper come late when the
+                // CPU is busy (a video): after each report, redraw at every display frame for a while.
+                (client as? FbClient)?.takeIf { it.shared }?.let { fb ->
+                    LaunchedEffect(fb) {
+                        var last = 0L
+                        while (true) androidx.compose.runtime.withFrameNanos { now ->
+                            if (now - fb.lastChange < LIVE_NS && now - last >= REDRAW_NS) { last = now; fb.redraw() }
+                        }
+                    }
+                }
+                // The shared buffer of the native X server needs no GL view: the Canvas draws it.
+                val renderer = (client as? FbClient)?.takeIf { !it.shared }?.let { fb -> remember(fb) { FbRenderer(fb) } }
                 renderer?.ground = MaterialTheme.colorScheme.background.toArgb()
                 if (renderer != null) androidx.compose.ui.viewinterop.AndroidView(
                     { ctx ->
@@ -602,7 +617,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                         },
                 ) {
                     // Subscribe to the redraw: a new picture, or a new pointer shape.
-                    if (client is RfbClient) client.tick else (client as FbClient).cursorTick
+                    if (client is RfbClient) client.tick else (client as FbClient).let { it.tick; it.cursorTick }
                     if (client.width == 0) return@Canvas
                     val s = scale()
                     drawIntoCanvas { c ->
@@ -611,7 +626,8 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                         else (size.height / 2 - client.py * s).coerceIn(size.height - pictureH, 0f)
                         val dst = android.graphics.RectF((size.width - client.width * s) / 2, top, (size.width + client.width * s) / 2, top + pictureH)
                         if (client is RfbClient) client.bitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, null) }
-                        else if (renderer != null && renderer.dst != dst) { renderer.dst = dst; (client as FbClient).onFrame?.invoke() }
+                        else (client as FbClient).hwBitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, FbClient.SWAP); client.countFrame(0, 0) }
+                            ?: run { if (renderer != null && renderer.dst != dst) { renderer.dst = dst; client.onFrame?.invoke() } }
                         client.cursor?.let { cur ->
                             val ox = dst.left + (client.px - client.hotX) * s
                             val oy = dst.top + (client.py - client.hotY) * s

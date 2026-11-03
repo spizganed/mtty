@@ -74,7 +74,12 @@ Steps:
    - Android kills an app for `setuid` and `setgid`, even to its own ids (seccomp, SIGSYS). `patch-android.py` skips them (`v3`).
    - Seen: Plasma runs on it and shows in the app. Benchmark: VLC 720p60 39, 1080p60 36 frames/s; Neverball (EGL) 38 fps. No gain for GL and video: each GL frame still goes through a copy on the CPU (Present copies the DRI3 buffer into the screen), and the CPU reads GPU memory slowly. Step 3 removes that copy.
    - No GLX: `screen.sh` sets `SDL_VIDEO_X11_FORCE_EGL=1` and `QT_XCB_GL_INTEGRATION=xcb_egl`. glxgears and other GLX-only programs do not run on it yet.
-3. The screen in an AHardwareBuffer: the app sends it to the server (`AHardwareBuffer_sendHandleToUnixSocket`), the server draws into it, the app shows it as a GL texture. No file, no upload.
+3. Done (2026-11-03, `meowtty-xvfb` v4): the screen in an AHardwareBuffer. The app makes a `HardwareBuffer` (RGBX, CPU read and write often, GPU sampled) and listens on the abstract socket `meowtty-xbuf-<package>`. The server connects at its screen setup (`MEOWTTY_XBUF`), takes the buffer (`vfb-android.c`), locks it for the CPU once and draws the screen into it. `XBuffer.send` (JNI, `libmeowtty-xbuf.so`, `xbuf-jni.c`) sends it. The app draws it as a hardware `Bitmap` with the colour swap. No file, no copy, no upload. The `GLSurfaceView` path stays for the Xvfb under proot.
+   - The helper reports changes late when the CPU is busy. After each report, the app redraws at each display frame for 0.5 s, at most 60 times a second (`LIVE_NS`, `REDRAW_NS`). At 120 redraws a second, Neverball lost about 10 fps.
+   - After a restart of the app process, the app has no handle to the buffer: a start of the desktop then starts it again.
+   - glmark2-es2 at full screen with the app drawing: 153 to 154 fps (the GL path: 130 to 143; with no draw: 163 to 199).
+   - Benchmark with the app drawing: VLC 720p60 52, 1080p60 38 frames/s; Neverball 36 fps. The app draws 65 frames/s in each test (the GL path: 14 to 30 at 1080p). The guest is the limit now: VLC decodes on the CPU.
+   - Not seen: the CPU writes of the server reach the GPU with no cache flush on this phone (the picture updates). Another phone can need an unlock and lock after each change.
 4. Later: the windows in shared buffers (`FdsFromPixmap`), for a GPU compositor in KWin.
 
 ## A desktop is a folder

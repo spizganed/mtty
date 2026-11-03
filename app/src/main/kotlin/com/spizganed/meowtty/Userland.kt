@@ -978,7 +978,14 @@ class Userland(private val context: Context) {
     /** Starts `start.sh` of the desktop [k] and waits until its port answers. The output goes to /tmp/meowtty-desktop.log. */
     suspend fun startDesktop(k: DesktopDef): Boolean = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext false
-        if (desktopRunning()) return@withContext true
+        if (desktopRunning()) {
+            // A desktop on the shared buffer of an earlier app process: this process has no handle to that buffer.
+            val lost = desktopBuffer == null && desktopFbFile() == null && File(root(d), "tmp/.X11-unix/X2").exists() &&
+                !runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_PORT), 250) }; true }.getOrDefault(false)
+            if (!lost) return@withContext true
+            killService("desktop")
+            for (i in 0 until 20) { if (!desktopRunning()) break; Thread.sleep(250) }
+        }
         // GTK (Arch, Ubuntu 26.04) starts bwrap to load icons, and bwrap does not run under proot: a stand-in runs the loader with no sandbox.
         File(root(d), "usr/local/bin").mkdirs()
         File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
@@ -1013,6 +1020,30 @@ class Userland(private val context: Context) {
         File(root, "tmp/.X11-unix").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
         File(root, "tmp/.X11-unix/X2").delete()
         val fb = File(root, "tmp/meowtty-fb").apply { deleteRecursively(); mkdirs() }
+        // The screen in a buffer of the app (step 3): the server draws into it, the app shows it with no copy. The
+        // JNI library sends it when the server connects to the socket. Without the library: the screen file.
+        xbufServer?.let { runCatching { it.close() } }
+        xbufLink?.let { runCatching { it.close() } }
+        desktopBuffer?.close()
+        desktopBuffer = null
+        val buffer = if (XBuffer.loaded && android.os.Build.VERSION.SDK_INT >= 29) runCatching {
+            android.hardware.HardwareBuffer.create(w, h, android.hardware.HardwareBuffer.RGBX_8888, 1,
+                android.hardware.HardwareBuffer.USAGE_CPU_READ_OFTEN or android.hardware.HardwareBuffer.USAGE_CPU_WRITE_OFTEN or
+                    android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
+        }.getOrNull() else null
+        val name = "meowtty-xbuf-${context.packageName}"
+        val sent = java.util.concurrent.atomic.AtomicBoolean(false)
+        if (buffer != null) {
+            val server = android.net.LocalServerSocket(name).also { xbufServer = it }
+            Thread({
+                runCatching {
+                    val link = server.accept()
+                    xbufLink = link
+                    android.os.ParcelFileDescriptor.dup(link.fileDescriptor).use { sent.set(XBuffer.send(buffer, it.fd)) }
+                }
+                runCatching { server.close() }
+            }, "xbuf").apply { isDaemon = true }.start()
+        }
         // The server runs xkbcomp for the keymap. xkbcomp is in the Linux system: run it through proot. The server
         // gives paths of this side (the root folder of the system in front): they lose that part.
         val xkbcomp = File(files, "xkbcomp.sh")
@@ -1022,22 +1053,42 @@ class Userland(private val context: Context) {
                 "exec ${proot(d, "/usr/bin/xkbcomp").joinToString(" ") { sh(it) }} \"\$@\"\n",
         )
         val pb = prootEnv(ProcessBuilder(
-            bin.path, ":2", "-nolock", "-screen", "0", "${w}x${h}x24", "-fbdir", fb.path, "-dpi", "144", "-nolisten", "tcp",
+            bin.path, ":2", "-nolock", "-screen", "0", "${w}x${h}x24", *(if (buffer != null) emptyArray() else arrayOf("-fbdir", fb.path)),
+            "-dpi", "144", "-nolisten", "tcp",
             "+extension", "DAMAGE", "+extension", "XFIXES", "+extension", "XTEST",
             "-xkbdir", "${root.path}/usr/share/X11/xkb", "-fp", "${root.path}/usr/share/fonts/X11/misc,built-ins",
         )).directory(root).redirectErrorStream(true).redirectOutput(File(root, "tmp/meowtty-xserver.log"))
         pb.environment()["MEOWTTY_SVC"] = "desktop"
         pb.environment()["MEOWTTY_XKBCOMP"] = "sh ${xkbcomp.path}"
         pb.environment()["MEOWTTY_XKM_DIR"] = "${root.path}/tmp"
+        if (buffer != null) pb.environment()["MEOWTTY_XBUF"] = name
         val p = runCatching { pb.start() }.getOrNull() ?: return false
-        // Ready: the socket and the screen file exist.
+        // Ready: the socket exists, and the buffer went to the server (else the screen file exists).
         for (i in 0 until 40) {
             if (!p.isAlive) { android.util.Log.w("Desktop", "The native X server stopped: /tmp/meowtty-xserver.log"); return false }
-            if (File(root, "tmp/.X11-unix/X2").exists() && File(fb, "Xvfb_screen0").exists()) return true
+            if (File(root, "tmp/.X11-unix/X2").exists() && (if (buffer != null) sent.get() else File(fb, "Xvfb_screen0").exists())) {
+                desktopBuffer = buffer
+                return true
+            }
             Thread.sleep(250)
         }
         p.destroy()
         return false
+    }
+
+    /** The screen buffer that the native X server draws into, while the desktop of this app process runs. */
+    @Volatile private var desktopBuffer: android.hardware.HardwareBuffer? = null
+    private var xbufServer: android.net.LocalServerSocket? = null
+    /** The socket of the server to the app: it stays open while the server runs. */
+    private var xbufLink: android.net.LocalSocket? = null
+
+    /** The link to the running desktop: the shared buffer of the native X server, the screen file of Xvfb, or VNC on [port]. */
+    fun desktopLink(port: Int = DESKTOP_PORT): DesktopLink {
+        val b = desktopBuffer
+        val helper = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_FB_PORT), 250) }; true }.getOrDefault(false)
+        if (b != null && !b.isClosed && helper) return FbClient(null, b, DESKTOP_FB_PORT)
+        desktopFbFile()?.let { return FbClient(it, null, DESKTOP_FB_PORT) }
+        return RfbClient(port)
     }
 
     /** Stops the desktop and waits until its port is closed: a new start must not find the old one. */

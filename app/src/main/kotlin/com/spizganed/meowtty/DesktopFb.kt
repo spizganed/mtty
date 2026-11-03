@@ -52,8 +52,11 @@ interface DesktopLink {
  * and the pointer shape, and takes the input. The changed areas add up in [takeDamage]; [FbRenderer] uploads only that
  * area from the mapped file into a GPU texture, once for each display frame. The bytes stay B G R X: the texture has
  * that format, so no copy and no colour swap runs on the CPU.
+ *
+ * With [buffer] (the native X server, step 3) the server draws into that buffer, and the app draws it as [hwBitmap]:
+ * no file, no upload. A change only asks for a redraw ([tick]).
  */
-class FbClient(private val file: File, private val port: Int) : DesktopLink {
+class FbClient(private val file: File?, private val buffer: android.hardware.HardwareBuffer?, private val port: Int) : DesktopLink {
     override var status by mutableStateOf("Connecting…")
         private set
     override var width by mutableIntStateOf(0)
@@ -82,6 +85,19 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
     private var pixels: MappedByteBuffer? = null
     private var offset = 0
     private var stride = 0
+    /** The shared screen buffer as a bitmap, when the server draws into [buffer]. Bytes B G R X: draw it with [SWAP]. */
+    @Volatile var hwBitmap: Bitmap? = null
+        private set
+    /** Changes after each change of [hwBitmap]: the Compose draw reads it to redraw. */
+    var tick by mutableIntStateOf(0)
+        private set
+    /** When the helper last reported a change of the shared buffer (System.nanoTime). */
+    @Volatile var lastChange = 0L
+        private set
+    /** Asks for a redraw: the view calls it at each display frame while the picture changes (see [lastChange]). */
+    fun redraw() { tick++ }
+    /** True when the picture is the shared buffer: the GL view is not needed. */
+    val shared get() = buffer != null
     /** Called after a change of the screen: the view asks for a new frame. Set by the view, called on the fb thread. */
     @Volatile var onFrame: (() -> Unit)? = null
     /** The changed area that waits for the next frame: x0, y0, x1, y1. Empty when x1 <= x0. */
@@ -110,9 +126,16 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
     }
 
     private fun run() {
-        // Xvfb writes the file at its start; the helper starts a moment later.
-        for (i in 0 until 40) { if (file.length() > 100) break; Thread.sleep(250) }
-        map()
+        if (buffer != null) {
+            width = buffer.width; height = buffer.height
+            px = width / 2; py = height / 2
+            hwBitmap = Bitmap.wrapHardwareBuffer(buffer, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
+                ?: error("The screen buffer does not make a bitmap")
+        } else {
+            // Xvfb writes the file at its start; the helper starts a moment later.
+            for (i in 0 until 40) { if (file!!.length() > 100) break; Thread.sleep(250) }
+            map()
+        }
         var s: Socket? = null
         for (i in 0 until 40) {
             s = runCatching { Socket().also { it.tcpNoDelay = true; it.connect(InetSocketAddress("127.0.0.1", port), 1000) } }.getOrNull()
@@ -129,7 +152,7 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
             when (input.readUnsignedByte().toChar()) {
                 'D' -> {
                     val x = u16(); val y = u16(); val w = u16(); val h = u16()
-                    addDamage(x, y, x + w, y + h)
+                    if (hwBitmap != null) { lastChange = System.nanoTime(); tick++ } else addDamage(x, y, x + w, y + h)
                 }
                 'C' -> {
                     val w = u16(); val h = u16(); val hx = u16(); val hy = u16()
@@ -150,7 +173,7 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
 
     /** Maps the XWD file of Xvfb: a big-endian header, a colour map, then the pixels (32 bits, low byte first: B G R X). */
     private fun map() {
-        RandomAccessFile(file, "r").use { f ->
+        RandomAccessFile(file!!, "r").use { f ->
             val head = ByteBuffer.allocate(100).order(ByteOrder.BIG_ENDIAN)
             f.channel.read(head, 0)
             fun field(i: Int) = head.getInt(i * 4)
@@ -251,6 +274,16 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
     }
 
     companion object {
+        /** Draws B G R X bytes as colours: red and blue change places, the alpha is full. */
+        val SWAP = android.graphics.Paint().apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                0f, 0f, 1f, 0f, 0f,
+                0f, 1f, 0f, 0f, 0f,
+                1f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 255f,
+            ))
+            isFilterBitmap = true
+        }
         private val TEXT_CURSORS = setOf("xterm", "text", "ibeam")
 
         /** A text cursor is a tall thin shape with its hot spot in the middle; an arrow has its hot spot at a corner. */
