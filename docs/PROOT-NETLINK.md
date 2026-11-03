@@ -28,14 +28,38 @@ Test set (Dev system): a local headscale on 127.0.0.1:38080 as the control serve
 
 ## Real fix: upstream proot
 
-proot must share the fake netlink list between the threads of one process (the tracees that share a file table, `CLONE_FILES`). The project rule says: no own proot build. The text for an issue at termux/proot is below. File it when the user agrees.
+proot must share the fake netlink list between the threads of one process (the tracees that share a file table, `CLONE_FILES`). The project rule says: no own proot build. The text for an issue at termux/proot is below. File it only when the user agrees. Before it, check the bug with the newest Termux proot (5.1.107.102 on 2026-11-03; the app ships 5.1.107.101).
 
-> **Fake netlink sockets hang multi-threaded programs (Go)**
+> **Fake netlink sockets: a recvfrom() from another thread blocks for ever**
 >
-> On Android (untrusted_app), `host_blocks_af_netlink()` is true, so proot replaces `AF_NETLINK` sockets with `AF_UNIX` and emulates them. `fake_netlink_fds` is per tracee. Threads share the fd table, but a thread does not see the fake sockets that another thread opened after the clone. Go moves goroutines between threads, so `syscall.NetlinkRIB` (used by `net.Interfaces`) often does `socket`/`sendto` on one thread and `recvfrom` on another. The second thread's `recvfrom` goes to the real, empty `AF_UNIX` socket and blocks for ever.
+> **Environment:** proot 5.1.107.101 (Termux package), run by a normal Android app (untrusted_app). Android 17 (API 37), Nothing Phone 3a. Ubuntu 26.04 rootfs. The code on master looks the same.
 >
-> Repro: a Go loop of `syscall.NetlinkRIB(syscall.RTM_GETADDR, syscall.AF_UNSPEC)` in proot on Android 16 (Nothing Phone 3a) hangs after about 20 calls. `proot -v 9` shows `recvfrom` from a different vpid than the `socket` call, passed to the kernel. tailscaled and Syncthing hang the same way.
+> **What happens:** On this host `host_blocks_af_netlink()` is true, so proot replaces `AF_NETLINK` sockets and emulates them. The list `fake_netlink_fds` is per tracee. Threads share the fd table, but a thread does not see a fake socket that another thread opened after the clone. When thread B calls `recvfrom()` on a socket that thread A opened, proot passes the call to the kernel, on the empty replacement socket. It never returns.
 >
-> Also: `poll`/`epoll` never report a fake socket as readable.
+> Go moves goroutines between threads, so `syscall.NetlinkRIB()` (used by `net.Interfaces()`) hits this often. tailscaled and Syncthing hang this way at random.
 >
-> Suggested fix: keep the fake netlink state in a structure that tracees with a shared fd table (`CLONE_FILES`) share, as for the fd table itself.
+> **Repro** (Go, `CGO_ENABLED=0`):
+> ```go
+> package main
+> import ("fmt"; "syscall"; "time")
+> func main() {
+>     for i := 0; ; i++ {
+>         done := make(chan struct{})
+>         go func() { syscall.NetlinkRIB(syscall.RTM_GETADDR, syscall.AF_UNSPEC); close(done) }()
+>         select {
+>         case <-done:
+>         case <-time.After(4 * time.Second): fmt.Println("hang after", i, "calls"); return
+>         }
+>     }
+> }
+> ```
+> Under proot it hangs after 16 to 150 calls, with and without `PROOT_NO_SECCOMP=1`, and with no extension options. The same static binary outside proot (adb shell) made 2.5 million calls in 60 s.
+>
+> **`proot -v 9` at the hang:** vpid 5 makes the socket and proot answers its `bind`/`sendto`/`recvfrom` (shown as `void`). Then:
+> ```
+> vpid 1: sysenter start: recvfrom(0x5, ...)
+> vpid 1: sysenter end: recvfrom(0x5, ...)
+> ```
+> The call from vpid 1 goes to the kernel.
+>
+> **Suggested fix:** keep the fake netlink state in one structure that all tracees with a shared fd table use (`CLONE_FILES`), and drop it when the last one exits.
