@@ -38,7 +38,9 @@ export default function (pi: ExtensionAPI) {
       buffer = buffer.slice(i + 1);
       try {
         const m = JSON.parse(line);
-        if (m.t === "prompt") pi.sendUserMessage(m.text, { deliverAs: "followUp" });
+        // Idle: no deliverAs starts the turn now. omp queues an explicit "followUp" even when idle, and waits.
+        // Working: "followUp" waits for the end of the turn, as a message typed in the TUI does.
+        if (m.t === "prompt") pi.sendUserMessage(m.text, ctx && !ctx.isIdle() ? { deliverAs: "followUp" } : undefined);
         if (m.t === "abort") ctx?.abort();
         if (m.t === "thinking") pi.setThinkingLevel(m.level);
       } catch {}
