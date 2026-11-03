@@ -86,6 +86,13 @@ Steps:
    - KWin: `KWIN_COMPOSE=O2 kwin_x11 --replace` starts OpenGL compositing over GLX on the GPU, but the window contents are black. The EGL interface fails at once ("Invalid QOpenGLContext::globalShareContext()").
    - The server side works: the window pixmaps of the composite extension are dma-bufs from `/dev/dma_heap/system`, and `BuffersFromPixmap` gives the fd (a test client maps it and reads the right pixel). The block handler flushes their CPU cache after a drawing (`DMA_BUF_IOCTL_SYNC`).
    - The block is in the client Mesa: its kgsl path reports no dma-buf import (`pscreen->caps.dmabuf` comes from the DRM node, and `/dev/kgsl-3d0` is no DRM node), so `glXBindTexImageEXT` and `eglCreateImage` (EGL error 0x300C) fail. The driver has the import code (`kgsl_bo_from_dmabuf`). Fix: set the dma-buf caps for kgsl in the freedreno screen, in a Mesa of our own or upstream in `lfdevs/mesa-for-android-container`.
+   - Test (2026-11-03): the patch works. Fork `spizganed/mesa-for-android-container`, branch `meowtty-dmabuf`: the release tag `mesa-27.0.0-devel-20261025-r1` plus 1 line in `fd_init_screen_caps` (`caps->dmabuf` = import and export when it is 0), and the workflow `meowtty.yml` that builds the Ubuntu 26.04 tarball (6 min). Put into the Dev Ubuntu over the lfdevs files. `ei.c`: `EGL_EXT_image_dma_buf_import` shows and both imports work; `tfp.c` reads the right colours. KWin (`KWIN_COMPOSE=O2`, GLX) shows the windows with shadows and round corners.
+   - Benchmark with compositing (before: no compositor):
+     - KWin with vsync: VLC 720p60 57 (52), 1080p60 35 (38), Neverball 47 fps (36). The app gets only 30 frames/s (65).
+     - `KWIN_X11_REFRESH_RATE=60000`: no change.
+     - `vblank_mode=0` for KWin: VLC 58 and 37, Neverball 37 fps. The app gets 30 frames/s in the videos and 70 in Neverball.
+     - The cause of the 30 is not found. KWin logs "Bogus refresh rate 0" (RandR of Xvfb). The fake vblank of Present is 60 Hz.
+   - Undo the test Mesa in the Dev Ubuntu: extract the lfdevs release tarball again (`gpu.sh`).
    - Test programs: `/root/tfp` in the Dev Ubuntu (`tfp.c` binds a window pixmap, `bp.c` reads its fd, `ei.c` tries the EGL import).
 
 ## A desktop is a folder
