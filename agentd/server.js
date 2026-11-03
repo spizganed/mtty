@@ -258,10 +258,15 @@ const TOOLS = [
 const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
 // git creates objects with link(). proot turns each hard link into a symlink and hidden .l2s.* files, which break
 // Syncthing. createObject=rename avoids link(). Set it once in the global git config; keep a value the user chose.
-function ensureGitCreateObject() {
-  execFile('git', ['config', '--global', '--get', 'core.createObject'], err => {
-    if (err) execFile('git', ['config', '--global', 'core.createObject', 'rename'], () => {});
-  });
+// untrackedCache: proot makes each stat slow, and the cache skips the scan of folders that did not change.
+// git status in a repo of 20k files: 6.6 s without it, 4.5 s with it (Dev Ubuntu, 2026-11-03).
+const GIT_DEFAULTS = [['core.createObject', 'rename'], ['core.untrackedCache', 'true']];
+// One key after the other: two writes at a time collide on the lock file of ~/.gitconfig.
+function ensureGitDefaults(i = 0) {
+  if (i >= GIT_DEFAULTS.length) return;
+  const [key, value] = GIT_DEFAULTS[i];
+  const next = () => ensureGitDefaults(i + 1);
+  execFile('git', ['config', '--global', '--get', key], err => (err ? execFile('git', ['config', '--global', key, value], next) : next()));
 }
 // One global npm prefix for the Linux system: ~/.local. Installs of older versions move there once, so `pi update`,
 // the Codex update notice and `npm install -g` by the user or an agent all reach the copy that runs.
@@ -3241,7 +3246,7 @@ function serve(key, checkLimits) {
     ws.on('close', () => { clients.delete(reply); clearInterval(tick); clearInterval(chatTick); detach(); });
   });
   ensureNpmPrefix();
-  ensureGitCreateObject();
+  ensureGitDefaults();
   ensureTools();
   ensureDesktopShell();
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
