@@ -11,9 +11,12 @@ import java.io.InputStream
  * stops in the tracer: 2 GB of Arch took 300 s. Here the unpack needs no proot.
  * Left out: owners, times, device nodes, special mode bits. A hard link becomes a copy: Android forbids hard links.
  * [skip] holds paths (no leading "./") that the unpack leaves out with everything below them.
+ * [lenient]: an entry that fails (a symlink over a full folder, a file that cannot open) does not stop the unpack;
+ * the result lists the failures. A restore over an existing system uses it. Otherwise the first failure throws.
  */
 object TarExtract {
-    fun extract(input: InputStream, root: File, skip: List<String>, onEntry: () -> Unit = {}) {
+    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, onEntry: () -> Unit = {}): List<String> {
+        val failed = mutableListOf<String>()
         val rootPath = root.canonicalPath
         val safe = HashSet<String>()
         val header = ByteArray(512)
@@ -25,6 +28,8 @@ object TarExtract {
         fun ensureDir(dir: File) {
             if (dir.path in safe) return
             dir.mkdirs()
+            // A read-only folder of an existing system (Go modules, for example): the files in it must be replaced.
+            if (!dir.canWrite()) Os.chmod(dir.path, (Os.stat(dir.path).st_mode and 511) or 448)
             val c = dir.canonicalPath
             if (c != rootPath && !c.startsWith("$rootPath/")) throw java.io.IOException("The archive leaves its folder: ${dir.path}")
             safe += dir.path
@@ -61,7 +66,7 @@ object TarExtract {
             if (leave) { skipFully(input, data + pad(data)); continue }
 
             val f = File(root, rel)
-            when (type) {
+            try { when (type) {
                 '5' -> { ensureDir(f); Os.chmod(f.path, (mode and 511) or 448) }
                 '2' -> { ensureDir(f.parentFile!!); f.delete(); Os.symlink(link, f.path) }
                 '1' -> {
@@ -75,7 +80,11 @@ object TarExtract {
                 '0', '\u0000', '7' -> {
                     ensureDir(f.parentFile!!)
                     f.delete()
-                    FileOutputStream(f).use { out ->
+                    val stream = try { FileOutputStream(f) } catch (e: java.io.IOException) {
+                        if (!lenient) throw e
+                        failed += "$rel: ${e.message}"; skipFully(input, size + pad(size)); continue
+                    }
+                    stream.use { out ->
                         val buf = ByteArray(1 shl 16)
                         var left = size
                         while (left > 0) {
@@ -90,8 +99,13 @@ object TarExtract {
                     if (mode and 73 != 0) Os.chmod(f.path, (mode and 511) or 384)
                 }
                 else -> skipFully(input, data + pad(data))
+            } } catch (e: Exception) {
+                // A failure inside the data of a file (a full disk) puts the stream out of step: that one always stops.
+                if (!lenient || e is EOFException || data > 0) throw e
+                failed += "$rel: ${e.message}"
             }
         }
+        return failed
     }
 
     private fun pad(size: Long) = (512 - size % 512) % 512

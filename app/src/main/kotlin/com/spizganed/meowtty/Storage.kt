@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,12 +32,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,7 +49,6 @@ internal fun bytesText(b: Long): String = when {
 }
 
 /** The folders that agentd never deletes (see storageDelete in agentd). */
-private val KEEP = setOf("/", "/root", "/root/projects", "/root/.config", "/root/.local", "/root/.local/share", "/root/.cache", "/root/.config/meowtty")
 
 /** "Scanned 5 min ago": the sizes come from the last scan until the user scans again. */
 private fun scannedText(at: Long): String {
@@ -69,34 +64,24 @@ private fun scannedText(at: Long): String {
 private fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 
 /**
- * Storage, like TreeSize: the build caches that a build makes again, and the biggest folders with drill-down.
- * Every delete asks first. agentd refuses the folders that must stay (home, projects, config).
+ * Storage: the free space, and the build caches that a build makes again. Every delete asks first.
  */
 @Composable
 fun StoragePanel(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
-    var tab by rememberSaveable { mutableStateOf("caches") }
-    val dir by agentd.storage.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val caches by agentd.caches.collectAsState()
     var deleting by remember { mutableStateOf<Pair<String, List<String>>?>(null) } // the question, the paths
 
-    LaunchedEffect(tab) {
-        if (tab == "caches" && caches == null) agentd.send("storage-caches")
-        if (tab == "folders" && dir == null) agentd.send("storage-scan", "path" to "/root")
-    }
+    LaunchedEffect(Unit) { if (caches == null) agentd.send("storage-caches") }
 
-    dir?.takeIf { it.total > 0 }?.let { d ->
-        val used = d.total - d.free
-        Spacer(Modifier.height(Space.sm))
-        Text("${bytesText(d.free)} free of ${bytesText(d.total)}", color = cs.onSurface, fontSize = TextSize.small)
-        LinearProgressIndicator({ (used.toFloat() / d.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp))
-    }
-    Row(Modifier.padding(vertical = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Chip("Build caches", tab == "caches") { tab = "caches" }
-        Chip("Biggest folders", tab == "folders") { tab = "folders" }
-    }
+    // The free space of the phone storage that holds the Linux systems. It changes after each delete.
+    val disk = remember(caches) { android.os.StatFs(context.filesDir.path) }
+    Spacer(Modifier.height(Space.sm))
+    Text("${bytesText(disk.availableBytes)} free of ${bytesText(disk.totalBytes)}", color = cs.onSurface, fontSize = TextSize.small)
+    LinearProgressIndicator({ (1f - disk.availableBytes.toFloat() / disk.totalBytes).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = Space.lg))
 
-    if (tab == "caches") {
+    run {
         val c = caches
         val total = c?.items?.sumOf { it.bytes } ?: 0L
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -124,34 +109,6 @@ fun StoragePanel(agentd: Agentd) {
             )
         }
         if (c?.done == true && c.items.isEmpty()) Text("No build caches found.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
-    } else {
-        val d = dir
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.large)
-                .clickable(enabled = d?.parent != null) { d?.parent?.let { agentd.send("storage-scan", "path" to it) } },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.KeyboardArrowUp, if (d?.parent != null) "Up one folder" else null, tint = cs.primary)
-            Spacer(Modifier.width(Space.md))
-            Text(shortPath(d?.path ?: "/root"), Modifier.weight(1f), color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (d?.done == false) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        }
-        if (d?.done == false) Text("Measuring the folders. A big folder takes a minute.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-        if (d?.done == true && d.error == null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(scannedText(d.at), Modifier.weight(1f), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-            TextButton({ agentd.send("storage-scan", "path" to d.path, "fresh" to true) }) { Text("Scan again") }
-        }
-        d?.error?.let { Text(it, color = cs.error, fontSize = TextSize.small) }
-        val top = d?.entries?.maxOfOrNull { it.bytes }?.coerceAtLeast(1) ?: 1
-        d?.entries?.forEach { e ->
-            StorageRow(
-                icon = if (e.dir) Icons.Rounded.Folder else Icons.Rounded.Description, title = e.name, detail = null, bytes = e.bytes,
-                fraction = e.bytes.toFloat() / top,
-                onClick = if (e.dir) ({ agentd.send("storage-scan", "path" to e.path) }) else null,
-                // agentd refuses these folders: no Delete button for them.
-                onDelete = if (e.path in KEEP) null else ({ deleting = "Delete ${e.name} (${bytesText(e.bytes)})?\n${shortPath(e.path)}" to listOf(e.path) }),
-            )
-        }
     }
 
     deleting?.let { (question, paths) ->

@@ -7,6 +7,7 @@ import java.io.File
 import java.util.Locale
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
@@ -370,7 +371,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
                     }
                     SettingsGroup("System") {
-                        SettingsRow(Icons.Rounded.Layers, "Linux systems", "Debian, Ubuntu, Arch: install, switch, copy files") { page = SettingsPage.Linux }
+                        SettingsRow(Icons.Rounded.Layers, "Linux systems", "Ubuntu and others: install, switch, copy files") { page = SettingsPage.Linux }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
                         SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
@@ -1299,12 +1300,13 @@ internal fun Modifier.hScrollFaded(): Modifier {
     return fadeEdges(state, true).horizontalScroll(state)
 }
 
-/** Export and import of the home folder and the app settings, as one encrypted file ([Backup]). */
+/** Backup and restore of everything in the app, as one encrypted file ([Backup]), in a folder that the user picks. */
 @Composable
 private fun BackupSettings() {
     val context = LocalContext.current
     val userland = remember { (context.applicationContext as App).userland }
     val distro = userland.installed.collectAsState().value
+    val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var pass by remember { mutableStateOf("") }
@@ -1316,6 +1318,7 @@ private fun BackupSettings() {
     var restored by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
     var importPass by remember { mutableStateOf("") }
+    var folder by remember { mutableStateOf(prefs.getString("backupDir", null)?.let(android.net.Uri::parse)) }
 
     fun run(label: String, work: suspend () -> Unit) {
         busy = true; failed = false; status = label
@@ -1332,29 +1335,39 @@ private fun BackupSettings() {
     }
     fun mb(bytes: Long) = "${bytes / (1 shl 20)} MB"
 
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri == null || distro == null) return@rememberLauncherForActivityResult
-        run("Writing the backup…") {
-            context.contentResolver.openOutputStream(uri)!!.use { out ->
-                Backup.export(context, distro, out, pass.toCharArray(), withModels) { status = "Writing the backup… ${mb(it)}" }
-            }
-            status = "Backup saved."
+    /** Writes the backup as a new file in the folder [tree]. */
+    fun backUp(tree: android.net.Uri) = run("Writing the backup…") {
+        val r = context.contentResolver
+        val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+        val name = "meowtty-${java.time.LocalDateTime.now().toString().take(16).replace(':', '-')}.meowbak"
+        val file = android.provider.DocumentsContract.createDocument(r, parent, "application/octet-stream", name)
+            ?: error("The folder does not take a new file. Pick another folder.")
+        val warn = r.openOutputStream(file)!!.use { out ->
+            Backup.export(context, out, pass.toCharArray(), withModels) { status = "Writing the backup… ${mb(it)}" }
         }
+        status = "Saved $name." + (warn?.let { " $it" } ?: "")
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val rw = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, rw) }
+        prefs.edit().putString("backupDir", uri.toString()).apply()
+        folder = uri
+        backUp(uri)
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> confirm = uri }
+    /** The folder name for the screen: the last part of the tree id ("primary:Download/Backups" gives "Download/Backups"). */
+    val folderName = folder?.let { runCatching { android.provider.DocumentsContract.getTreeDocumentId(it).substringAfter(':').ifEmpty { "Phone storage" } }.getOrNull() }
+    val canWrite = folder?.let { f -> context.contentResolver.persistedUriPermissions.any { it.uri == f && it.isWritePermission } } == true
 
     Spacer(Modifier.height(Space.sm))
-    if (distro == null) {
-        Text("Install the Linux system first (it starts at the first launch). Then import.", color = muted, fontSize = TextSize.small)
-        return
-    }
     Text(
-        "One encrypted file: projects, chats, logins and settings.",
+        "One encrypted file with everything of the app: the Linux systems with their programs, projects, chats and logins, and the settings. A new phone needs no download after a restore.",
         color = muted, fontSize = TextSize.small,
     )
 
     SettingsCard(Modifier.padding(top = Space.lg)) {
-        Text("Export", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text("Back up", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text("Keep the passphrase: nobody can recover it.", color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs))
         OutlinedTextField(
             pass, { pass = it }, Modifier.fillMaxWidth().padding(top = Space.md), enabled = !busy,
@@ -1369,17 +1382,23 @@ private fun BackupSettings() {
         )
         Spacer(Modifier.height(Space.sm))
         SwitchRow("Include Local AI models", "1 to 5 GB for each model.", withModels, busy = busy) { withModels = it }
+        Row(Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Folder, null, tint = muted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(Space.md))
+            Text(if (canWrite) folderName ?: "" else "No folder yet", Modifier.weight(1f), color = if (canWrite) MaterialTheme.colorScheme.onSurface else muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (canWrite) TextButton({ pickFolder.launch(null) }, enabled = !busy) { Text("Change") }
+        }
         Button(
-            { export.launch("meowtty-${java.time.LocalDate.now()}.meowbak") },
-            Modifier.fillMaxWidth().padding(top = Space.md).heightIn(min = 48.dp),
-            enabled = !busy && pass.length >= 8 && pass == again,
-        ) { Text("Export a backup") }
+            { val f = folder; if (canWrite && f != null) backUp(f) else pickFolder.launch(null) },
+            Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 48.dp),
+            enabled = !busy && distro != null && pass.length >= 8 && pass == again,
+        ) { Text(if (canWrite) "Back up everything" else "Pick a folder and back up") }
     }
 
     SettingsCard(Modifier.padding(top = Space.lg)) {
-        Text("Import", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text("Restore", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            "Replaces files with the same name. All sessions stop.",
+            "Puts the backup back. Files with the same name are replaced. All sessions stop, and the app starts again.",
             color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs),
         )
         OutlinedButton(
@@ -1398,15 +1417,15 @@ private fun BackupSettings() {
     }
     if (restored) {
         Spacer(Modifier.height(Space.sm))
-        Button({ kotlin.system.exitProcess(0) }) { Text("Close the app") }
+        Button({ restartApp(context) }, Modifier.heightIn(min = 48.dp)) { Text("Start the app again") }
     }
     confirm?.let { uri ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Import this backup?") },
+            title = { Text("Restore this backup?") },
             text = {
                 Column {
-                    Text("All sessions stop. Files with the same name are replaced. Close and open the app after the import.")
+                    Text("All sessions stop. Files with the same name are replaced.")
                     OutlinedTextField(
                         importPass, { importPass = it }, Modifier.fillMaxWidth().padding(top = Space.lg),
                         label = { Text("Passphrase of the backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
@@ -1416,15 +1435,14 @@ private fun BackupSettings() {
             confirmButton = {
                 TextButton(enabled = importPass.isNotEmpty(), onClick = {
                     confirm = null
-                    run("Reading the backup…") {
-                        userland.stopAll()
-                        context.contentResolver.openInputStream(uri)!!.use { input ->
-                            Backup.import(context, distro, input, importPass.toCharArray()) { status = "Reading the backup… ${mb(it)}" }
+                    run("Checking the passphrase…") {
+                        val warn = context.contentResolver.openInputStream(uri)!!.use { input ->
+                            Backup.import(context, distro, input, importPass.toCharArray(), beforeWrite = { userland.stopAll() }) { status = "Restoring… ${mb(it)}" }
                         }
                         restored = true
-                        status = "Imported. Close the app and open it again."
+                        status = "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
                     }
-                }) { Text("Import") }
+                }) { Text("Restore") }
             },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
         )

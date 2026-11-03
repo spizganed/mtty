@@ -19,77 +19,93 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Export and import of the user's data: the home folder of the Linux system (projects, agent chats and settings,
- * GitHub and GitLab logins, keys) and the app settings, in one file. The file holds secrets, so it is always
- * encrypted with a passphrase. A fresh install imports it to get the same setup back.
+ * Backup and restore of everything in the app, in one file: each Linux system (programs, projects, agent chats,
+ * logins, keys), the fonts and the app settings. The file holds secrets, so it is always encrypted with a passphrase.
+ * A fresh install restores it and needs no download.
  *
- * File: MAGIC, salt, PBKDF2 iterations, then chunks of AES-256-GCM. Inside: gzip of a tar of the home folder.
- * What the agents install by themselves (agent programs, Node, llama.cpp, caches) is left out: it downloads again.
+ * File: MAGIC, salt, PBKDF2 iterations, then chunks of AES-256-GCM. Inside: gzip of a tar.
+ * MEOWBAK2 (now): a tar of the app data folder (filesDir), without caches and temp files.
+ * MEOWBAK1 (older versions): a tar of the home folder of one Linux system. A restore still reads it.
  */
 object Backup {
-    private const val MAGIC = "MEOWBAK1"
+    private const val MAGIC = "MEOWBAK2"
+    private const val MAGIC_HOME = "MEOWBAK1"
+    /** The app settings, in the data folder while a backup or a restore runs. */
+    private const val ALL_PREFS = "app-prefs.json"
     private const val ITERATIONS = 200_000
     private const val CHUNK = 1 shl 20
     private const val LAST = 1 shl 31
+    /** Where a home backup (MEOWBAK1) keeps the app settings. */
     private const val PREFS_FILE = ".config/meowtty/app-prefs.json"
     // Prefs that belong to one install: the distro.
     private val OWN_PREFS = setOf("distro")
 
-    /** Paths left out of the tar, relative to the home folder. */
-    private val LEFT_OUT = listOf(
-        ".cache", ".npm", ".local/share/claude", ".opencode/bin", ".opencode/node_modules", ".codex/cache",
-        ".config/opencode/node_modules", ".config/meowtty/token",
-    )
-    private val AGENT_PROGRAMS = listOf(".local/share/meowtty/pi", ".local/share/meowtty/codex", ".local/share/meowtty/lfm3/llama.cpp", ".local/share/meowtty/lfm3/node")
-
     private fun home(context: Context, distro: Distro) = File(Userland(context).root(distro), "root")
 
-    /** Writes the backup of [distro] to [out]. [progress] gets the number of bytes written. */
-    fun export(context: Context, distro: Distro, out: OutputStream, passphrase: CharArray, withModels: Boolean, progress: (Long) -> Unit) {
-        val home = home(context, distro)
-        val prefsFile = File(home, PREFS_FILE)
-        prefsFile.writeText(prefsToJson(context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)).toString())
+    /**
+     * Writes everything of the app to [out]. [withModels]: also the Local AI models (1 to 5 GB each).
+     * Returns null, or a warning when tar could not read some files (the backup holds all the others).
+     */
+    fun export(context: Context, out: OutputStream, passphrase: CharArray, withModels: Boolean, progress: (Long) -> Unit): String? {
+        val dir = context.filesDir
+        val prefsFile = File(dir, ALL_PREFS)
+        prefsFile.writeText(prefsToJson(context.getSharedPreferences("meowtty", Context.MODE_PRIVATE), all = true).toString())
         try {
-            val skip = LEFT_OUT + if (withModels) AGENT_PROGRAMS else listOf(".local/share/meowtty")
-            val tar = ProcessBuilder(listOf("/system/bin/tar", "-c", "-C", home.path) + skip.map { "--exclude=./$it" } + ".")
-                .redirectError(File("/dev/null")).start()
+            val skip = mutableListOf("./shm", "./*.tar.gz", "./*.part", "./*.sums")
+            for (d in Distro.entries) {
+                if (!File(dir, d.name.lowercase()).isDirectory) continue
+                val r = "./${d.name.lowercase()}"
+                // storage and sdcard: the mount points of the phone storage (proot binds), not files of the system.
+                skip += listOf("$r/tmp", "$r/var/cache", "$r/var/tmp", "$r/root/.cache", "$r/root/.npm", "$r/storage", "$r/sdcard") +
+                    listOf(".config/meowtty/token", ".config/meowtty/agentd.port").map { "$r/root/$it" }
+            }
+            if (!withModels) skip += "*.gguf"
+            val err = File(context.cacheDir, "backup-tar.err")
+            val tar = ProcessBuilder(listOf("/system/bin/tar", "-c", "-C", dir.path) + skip.map { "--exclude=$it" } + ".")
+                .redirectError(err).start()
             val sink = Counting(out, progress)
             Encrypt(sink, passphrase).use { enc ->
                 GZIPOutputStream(enc, 1 shl 16).use { gz -> tar.inputStream.use { it.copyTo(gz, 1 shl 16) } }
             }
-            if (tar.waitFor() != 0) throw IOException("tar stopped with code ${tar.exitValue()}")
+            // tar goes on after a file it cannot read and exits with 1 at the end.
+            return if (tar.waitFor() != 0) "Some files could not be read: " + err.readLines().firstOrNull().orEmpty().take(160) else null
         } finally {
             prefsFile.delete()
         }
     }
 
-    /** Restores [input] into the home folder of [distro] and the app settings. Stop the userland first. */
-    fun import(context: Context, distro: Distro, input: InputStream, passphrase: CharArray, progress: (Long) -> Unit) {
-        val home = home(context, distro)
-        val tar = ProcessBuilder("/system/bin/tar", "-x", "-o", "-C", home.path).redirectErrorStream(true).start()
-        val reader = Thread { tar.inputStream.readBytes() }.also { it.start() } // drains the messages of tar
-        try {
-            GZIPInputStream(Decrypt(Counting.reader(input, progress), passphrase), 1 shl 16).use { gz ->
-                tar.outputStream.use { gz.copyTo(it, 1 shl 16) }
-            }
-        } catch (e: IOException) {
-            tar.destroy()
-            throw e
-        } finally {
-            reader.join()
-        }
-        if (tar.waitFor() != 0) throw IOException("tar stopped with code ${tar.exitValue()}")
-        val prefsFile = File(home, PREFS_FILE)
+    /**
+     * Restores [input]. A full backup goes into the app data folder; an old home backup goes into the home folder of
+     * [distro]. [beforeWrite] runs after the passphrase check and before the first file changes: it stops the Linux
+     * system. Start the app again after it. Returns null, or a warning that names the entries that could not be written.
+     */
+    fun import(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? {
+        val dec = Decrypt(Counting.reader(input, progress), passphrase)
+        dec.open()
+        val full = dec.magic == MAGIC
+        if (!full && distro == null) throw IOException("This backup is from an older version: install a Linux system first, then restore it.")
+        beforeWrite()
+        val dir = if (full) context.filesDir else home(context, distro!!)
+        // Our own unpack, not toybox tar: toybox stops at a read-only folder of the old system and follows its absolute symlinks.
+        val failed = GZIPInputStream(dec, 1 shl 16).use { gz -> TarExtract.extract(gz, dir, emptyList(), lenient = true) }
+        val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
+        val prefsFile = File(dir, if (full) ALL_PREFS else PREFS_FILE)
         if (prefsFile.exists()) {
-            jsonToPrefs(JSONObject(prefsFile.readText()), context.getSharedPreferences("meowtty", Context.MODE_PRIVATE))
+            jsonToPrefs(JSONObject(prefsFile.readText()), prefs, all = full)
             prefsFile.delete()
         }
+        if (full) for (d in Distro.entries) {
+            // The backup leaves /tmp out. It must exist with the sticky bit (see Userland.unpack).
+            val root = File(dir, d.name.lowercase())
+            if (root.isDirectory) File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
+        }
+        return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
     }
 
     /** Each pref as [type, value], so an Int comes back as an Int. */
-    private fun prefsToJson(p: android.content.SharedPreferences) = JSONObject().also { o ->
+    private fun prefsToJson(p: android.content.SharedPreferences, all: Boolean) = JSONObject().also { o ->
         for ((k, v) in p.all) {
-            if (k in OWN_PREFS) continue
+            if (!all && k in OWN_PREFS) continue
             o.put(k, when (v) {
                 is Boolean -> JSONArray(listOf("b", v))
                 is Int -> JSONArray(listOf("i", v))
@@ -102,10 +118,10 @@ object Backup {
         }
     }
 
-    private fun jsonToPrefs(o: JSONObject, p: android.content.SharedPreferences) {
+    private fun jsonToPrefs(o: JSONObject, p: android.content.SharedPreferences, all: Boolean) {
         val e = p.edit()
         for (k in o.keys()) {
-            if (k in OWN_PREFS) continue
+            if (!all && k in OWN_PREFS) continue
             val a = o.getJSONArray(k)
             when (a.getString(0)) {
                 "b" -> e.putBoolean(k, a.getBoolean(1))
@@ -116,7 +132,7 @@ object Backup {
                 "set" -> e.putStringSet(k, a.getJSONArray(1).let { s -> (0 until s.length()).map { s.getString(it) }.toSet() })
             }
         }
-        e.apply()
+        e.commit()
     }
 
     private fun key(passphrase: CharArray, salt: ByteArray, iterations: Int) =
@@ -177,6 +193,11 @@ object Backup {
     private class Decrypt(input: InputStream, private val passphrase: CharArray) : InputStream() {
         private val inp = DataInputStream(input)
         private var key: SecretKeySpec? = null
+        /** The format of the file: [MAGIC] or [MAGIC_HOME]. Set by [open]. */
+        var magic = ""
+
+        /** Reads the header and the first chunk: a wrong passphrase fails here. */
+        fun open() { if (key == null) next() }
         private var buf = ByteArray(0)
         private var pos = 0
         private var chunk = 0L
@@ -198,8 +219,8 @@ object Backup {
         private fun next() {
             try {
                 if (key == null) {
-                    val magic = ByteArray(MAGIC.length).also { inp.readFully(it) }
-                    if (String(magic) != MAGIC) throw IOException("This is not a MeowTTY backup.")
+                    magic = String(ByteArray(MAGIC.length).also { inp.readFully(it) })
+                    if (magic != MAGIC && magic != MAGIC_HOME) throw IOException("This is not a MeowTTY backup.")
                     val salt = ByteArray(16).also { inp.readFully(it) }
                     key = key(passphrase, salt, inp.readInt())
                 }
