@@ -9,6 +9,12 @@ Settings, System, Desktop shows a Linux desktop full screen. No other app is inv
 - Fast path (2026-11-03): Xvfb keeps the screen in a file (`-fbdir /tmp/meowtty-fb`, an XWD image). The app maps the same file (`FbClient` in `DesktopFb.kt`). The helper `agentd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1:5903. A change copies the mapped screen into a Bitmap in one call (about 3 ms for 10 MB). The bytes stay B G R X; a colour matrix swaps blue and red at the draw, on the GPU. No pixel goes through a socket, and no pixel loop runs on the CPU.
 - Old path: Xvnc on 127.0.0.1:5902 and the own VNC client (`RfbClient`), Raw pixels. `screen.sh` uses it when Xvfb or python3-xlib is missing (an older install), or with `MEOWTTY_VNC=1`.
 - Measured (Dev app, Plasma, Firefox ESR on a Wikipedia page, 30 wheel steps a second, 2400x1080): VNC 43 updates/s (37 MB/s through the socket); fast path 80 to 90 updates/s. The app used about 36 % CPU in both.
+- GPU (2026-11-03): on an Adreno GPU (`/dev/kgsl-3d0`), `gpu.sh` installs the Mesa build of `lfdevs/mesa-for-android-container` (MIT, release `mesa-27.0.0-devel-20261025-r1`, a download at desktop install) and writes `/etc/meowtty-gpu`. Then `screen.sh` sets `MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw`: OpenGL runs in Zink on Turnip (Vulkan), and the Vulkan driver copies each frame to Xvfb with the CPU. Delete `/etc/meowtty-gpu` to go back to llvmpipe.
+  - Why Zink: the Freedreno OpenGL driver (`MESA_LOADER_DRIVER_OVERRIDE=kgsl`) needs DRI3 in the X server. Xvfb has no DRI3: the client stops with "XIO: fatal IO error 25". Termux:X11 has a small DRI3 that maps a linear dma-buf fd as the pixmap.
+  - `GALLIUM_DRIVER=zink` alone renders on the GPU but shows a black window. `LIBGL_KOPPER_DRI2=1` is necessary.
+  - Measured (Dev Ubuntu, Adreno 810, glmark2-es2 800x600, build, texture, phong, blur, jellyfish, terrain): GPU 180, llvmpipe 59. Terrain: 73 fps against 4 fps. The distro llvmpipe of Ubuntu 26.04 (LLVM 21) stopped with "Illegal instruction"; the llvmpipe of the new Mesa runs.
+  - Mesa 27 r1 has a 5x slowdown on Wayland (issue 111 of that repo). Our X11 path is not affected.
+  - Next steps: Plasma with a GL compositor and Qt Quick on GL (today `KWIN_COMPOSE=N`, `QT_QUICK_BACKEND=software`); a small DRI3 in Xvfb to skip the Vulkan copy; WebGL in Firefox ESR.
 - The screen size is the phone screen in landscape (`MEOWTTY_W`, `MEOWTTY_H`); Xvfb keeps it while it runs.
 - Tried and dropped: a GL texture in a SurfaceView, then a TextureView. The SurfaceView sat under the dialog window. The TextureView drew right (a readback matched the file) but did not show in the Compose dialog. The Bitmap path is simpler and fast enough.
 - Firefox: 157 crashes its content processes under proot ("Shared memory PlatformHandle is not safe to map"). Firefox ESR 153 runs, with the sandbox off (`MOZ_*` variables in `screen.sh`).
@@ -49,5 +55,5 @@ PulseAudio starts with the desktop (`screen.sh`) with only two modules: a socket
 ## Seen (2026-10-31, Dev app, Arch)
 
 - Full XFCE (panel, dock, wallpaper, terminal) fills the screen. A tap clicks at the pointer. Typing with the Android keyboard is exact: `echo hello world` ran.
-- Not done: open the keyboard by itself when a text field has focus (needs a focus signal from the guest, for example AT-SPI), start from the app, hardware keys, clipboard, speed measurement, GPU.
+- Not done: open the keyboard by itself when a text field has focus (needs a focus signal from the guest, for example AT-SPI), start from the app, hardware keys, clipboard, speed measurement.
 - Other distros: the client does not depend on the distro. Needed in the guest: Xvnc (Debian and Ubuntu: `tigervnc-standalone-server`; Arch: `tigervnc`), a desktop, and the bwrap stand-in where GTK needs it. Only Arch is tested.
