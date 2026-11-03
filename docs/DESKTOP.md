@@ -91,7 +91,9 @@ Steps:
      - KWin with vsync: VLC 720p60 57 (52), 1080p60 35 (38), Neverball 47 fps (36). The app gets only 30 frames/s (65).
      - `KWIN_X11_REFRESH_RATE=60000`: no change.
      - `vblank_mode=0` for KWin: VLC 58 and 37, Neverball 37 fps. The app gets 30 frames/s in the videos and 70 in Neverball.
-     - The cause of the 30 is not found. KWin logs "Bogus refresh rate 0" (RandR of Xvfb). The fake vblank of Present is 60 Hz.
+     - Found: the 30 comes from the test display (`pp display hidden`) while the phone screen is off; it is no cap of KWin. With the phone awake, the app gets 65 to 74 frames/s with compositing.
+     - Fair test, both with the phone awake (YouTube played on the phone at the same time), `vblank_mode=0`: compositing VLC 38 and 33, Neverball 29 fps; no compositor VLC 51 and 33, Neverball 30 fps. Compositing gives no speed: it costs about 25 % in the 720p video. Its gains are the look (shadows, translucent windows) and windows with no tearing.
+     - Benchmark rule: keep the phone awake, or the test display runs at 30 Hz.
    - Undo the test Mesa in the Dev Ubuntu: extract the lfdevs release tarball again (`gpu.sh`).
    - Test programs: `/root/tfp` in the Dev Ubuntu (`tfp.c` binds a window pixmap, `bp.c` reads its fd, `ei.c` tries the EGL import).
 
