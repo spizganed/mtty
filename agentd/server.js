@@ -288,6 +288,17 @@ function ensureNpmPrefix() {
   });
 }
 
+// The terminal of the desktop (Konsole, the XFCE terminal) starts $SHELL, and the desktop sets it to this script: the
+// same shell, PATH, IS_SANDBOX and hooks as a MeowTTY window. Written at each start, so it follows agentd.
+function ensureDesktopShell() {
+  const file = '/usr/local/bin/meowtty-shell';
+  const text = `#!/bin/sh\n# Written by agentd: the shell of a MeowTTY window, for the terminal of the desktop.\n${userShell('fish', true, true)}\n`;
+  try {
+    if (existsSync(file) && readFileSync(file, 'utf8') === text) return;
+    writeFileSync(file, text, { mode: 0o755 });
+  } catch {}
+}
+
 function ensureTools() {
   const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null'
     : cmd.startsWith('/') ? `[ -e ${cmd} ]` : `command -v ${cmd} >/dev/null`);
@@ -3232,6 +3243,7 @@ function serve(key, checkLimits) {
   ensureNpmPrefix();
   ensureGitCreateObject();
   ensureTools();
+  ensureDesktopShell();
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }
 

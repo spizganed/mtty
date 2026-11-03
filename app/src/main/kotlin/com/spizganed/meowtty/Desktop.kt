@@ -3,6 +3,9 @@ package com.spizganed.meowtty
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Dialpad
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -74,13 +77,13 @@ import java.util.concurrent.Executors
  * Only what the app needs: no security (the port is loopback only), 32-bit pixels, Raw and CopyRect updates,
  * and ExtendedDesktopSize, so the desktop takes the size of the screen.
  */
-class RfbClient(private val port: Int) {
+class RfbClient(private val port: Int) : DesktopLink {
     @Volatile var bitmap: Bitmap? = null
         private set
     /** Changes after each update of the picture: a Compose draw reads it to redraw. */
     var tick by mutableIntStateOf(0)
         private set
-    var status by mutableStateOf("Connecting…")
+    override var status by mutableStateOf("Connecting…")
         private set
 
     private var socket: Socket? = null
@@ -88,19 +91,19 @@ class RfbClient(private val port: Int) {
     private val writer = Executors.newSingleThreadExecutor()
     private var mask = 0
     /** The pointer position in picture pixels. The app draws the pointer itself, so it moves with no delay. */
-    var px by mutableIntStateOf(0)
+    override var px by mutableIntStateOf(0)
         private set
-    var py by mutableIntStateOf(0)
+    override var py by mutableIntStateOf(0)
         private set
     /** The pointer shape of the desktop, and the hot spot inside it. */
-    @Volatile var cursor: Bitmap? = null
+    @Volatile override var cursor: Bitmap? = null
         private set
-    @Volatile var hotX = 0
+    @Volatile override var hotX = 0
         private set
-    @Volatile var hotY = 0
+    @Volatile override var hotY = 0
         private set
     /** True when the pointer shape is a text cursor: a tap then opens the Android keyboard. */
-    @Volatile var textCursor = false
+    @Volatile override var textCursor = false
         private set
     private var updates = 0
     private var bytes = 0L
@@ -110,10 +113,10 @@ class RfbClient(private val port: Int) {
     private var wantW = 0
     private var wantH = 0
 
-    val width get() = bitmap?.width ?: 0
-    val height get() = bitmap?.height ?: 0
+    override val width get() = bitmap?.width ?: 0
+    override val height get() = bitmap?.height ?: 0
 
-    fun start() {
+    override fun start() {
         Thread({
             try { run() } catch (e: Throwable) {
                 status = if (e is java.net.ConnectException) "No desktop runs. Start Xvnc first." else "Disconnected: ${e.message ?: e}"
@@ -121,7 +124,7 @@ class RfbClient(private val port: Int) {
         }, "rfb").apply { isDaemon = true }.start()
     }
 
-    fun stop() {
+    override fun stop() {
         runCatching { socket?.close() }
         writer.shutdownNow()
     }
@@ -252,7 +255,7 @@ class RfbClient(private val port: Int) {
     }
 
     /** Asks the desktop to take this size. It waits until the server told its screen id. */
-    fun requestSize(w: Int, h: Int) {
+    override fun requestSize(w: Int, h: Int) {
         wantW = w and 1.inv(); wantH = h and 1.inv()
         if (screenId >= 0) setSize()
     }
@@ -280,29 +283,29 @@ class RfbClient(private val port: Int) {
         send(byteArrayOf(5, m.toByte(), (px shr 8).toByte(), px.toByte(), (py shr 8).toByte(), py.toByte()))
     }
 
-    fun move(dx: Float, dy: Float) {
+    override fun move(dx: Float, dy: Float) {
         px = (px + dx.toInt()).coerceIn(0, (width - 1).coerceAtLeast(0))
         py = (py + dy.toInt()).coerceIn(0, (height - 1).coerceAtLeast(0))
         sendPointer()
     }
 
-    fun press() { mask = 1; sendPointer() }
-    fun release() { mask = 0; sendPointer() }
-    fun click(button: Int = 1) { sendPointer(button); sendPointer(0) }
-    fun rightClick() = click(4)
-    fun middleClick() = click(2)
+    override fun press() { mask = 1; sendPointer() }
+    override fun release() { mask = 0; sendPointer() }
+    override fun click(button: Int) { sendPointer(button); sendPointer(0) }
+    override fun rightClick() = click(4)
+    override fun middleClick() = click(2)
     /** Button 4 scrolls up, button 5 scrolls down. */
-    fun wheel(up: Boolean) = click(if (up) 8 else 16)
+    override fun wheel(up: Boolean) = click(if (up) 8 else 16)
 
-    fun key(keysym: Int, down: Boolean) {
+    override fun key(keysym: Int, down: Boolean) {
         send(byteArrayOf(4, if (down) 1 else 0, 0, 0, (keysym shr 24).toByte(), (keysym shr 16).toByte(), (keysym shr 8).toByte(), keysym.toByte()))
     }
 
     /** The Ctrl and Alt buttons: they apply to the next key, then let go. */
-    var ctrl by mutableStateOf(false)
-    var alt by mutableStateOf(false)
+    override var ctrl by mutableStateOf(false)
+    override var alt by mutableStateOf(false)
 
-    fun tap(keysym: Int) {
+    override fun tap(keysym: Int) {
         val mods = listOfNotNull(if (ctrl) KEY_CONTROL else null, if (alt) KEY_ALT else null)
         mods.forEach { key(it, true) }
         key(keysym, true); key(keysym, false)
@@ -310,7 +313,7 @@ class RfbClient(private val port: Int) {
         if (mods.isNotEmpty()) { ctrl = false; alt = false }
     }
 
-    fun type(text: String) {
+    override fun type(text: String) {
         for (c in text.codePoints().toArray()) {
             val sym = when {
                 c == '\n'.code -> KEY_ENTER
@@ -428,7 +431,11 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
     }
-    if (open) DesktopScreen(port) { open = false }
+    if (open) {
+        var link by remember { mutableStateOf<DesktopLink?>(null) }
+        LaunchedEffect(Unit) { link = withContext(Dispatchers.IO) { userland.desktopFbFile() }?.let { FbClient(it, DESKTOP_FB_PORT) } ?: RfbClient(port) }
+        link?.let { DesktopScreen(it) { open = false } }
+    }
 }
 
 /** The last lines of a desktop install that the page keeps. */
@@ -443,15 +450,21 @@ fun DesktopLaunch(onClose: () -> Unit) {
     val context = LocalContext.current
     val userland = (context.applicationContext as App).userland
     var ready by remember { mutableStateOf(false) }
+    var fb by remember { mutableStateOf<java.io.File?>(null) }
     LaunchedEffect(Unit) {
         val k = userland.desktopDef()
-        if (k != null && userland.startDesktop(k)) ready = true
+        // The port check is network work: off the main thread.
+        if (k != null && userland.startDesktop(k)) { fb = withContext(Dispatchers.IO) { userland.desktopFbFile() }; ready = true }
         else {
             android.widget.Toast.makeText(context, "The desktop did not start. Settings, Desktop shows the log.", android.widget.Toast.LENGTH_LONG).show()
             onClose()
         }
     }
-    if (ready) DesktopScreen(DESKTOP_PORT, onClose)
+    if (ready) {
+        // The mapped screen of Xvfb when the desktop runs it (the fast path); else the VNC picture of Xvnc.
+        val link = remember { fb?.let { FbClient(it, DESKTOP_FB_PORT) } ?: RfbClient(DESKTOP_PORT) }
+        DesktopScreen(link, onClose)
+    }
     else Dialog(onClose) {
         Row(
             Modifier.clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.xl),
@@ -466,6 +479,8 @@ fun DesktopLaunch(onClose: () -> Unit) {
 
 /** Port of Xvnc in the Linux system. */
 const val DESKTOP_PORT = 5902
+/** Port of the desktop helper of the fast path (agentd/desktop/fb.py). */
+const val DESKTOP_FB_PORT = 5903
 
 private const val HOLD_MS = 350L
 /** The pointer moves this many picture pixels for one pixel of finger distance. */
@@ -476,11 +491,15 @@ private const val SCROLL_STEP = 40f
 private const val SENTINEL = "\u200B"
 
 @Composable
-private fun DesktopScreen(port: Int, onClose: () -> Unit) {
-    val client = remember { RfbClient(port).also { it.start() } }
+private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
+    remember(client) { client.start(); true }
     DisposableEffect(Unit) { onDispose { client.stop() } }
     var keyboard by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableIntStateOf(0) }
+    var keysShown by remember { mutableStateOf(false) }
+    // The keys row of the terminal, as the user set it in Settings, Terminal.
+    val keysContext = LocalContext.current
+    val keys = remember { KeysPrefs(keysContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)) }.keys.collectAsState().value
     // The desktop is landscape only while it is open (the app is portrait only otherwise): fixed, no rotation.
     val context = LocalContext.current
     DisposableEffect(Unit) {
@@ -559,15 +578,17 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                             }
                         },
                 ) {
-                    client.tick // subscribe to the redraw
-                    val bmp = client.bitmap ?: return@Canvas
+                    // Subscribe to the redraw: a new picture, or a new pointer shape.
+                    if (client is RfbClient) client.tick else (client as FbClient).let { it.tick; it.cursorTick }
+                    if (client.width == 0) return@Canvas
                     val s = scale()
                     drawIntoCanvas { c ->
-                        val pictureH = bmp.height * s
+                        val pictureH = client.height * s
                         val top = if (pictureH <= size.height) (size.height - pictureH) / 2
                         else (size.height / 2 - client.py * s).coerceIn(size.height - pictureH, 0f)
-                        val dst = android.graphics.RectF((size.width - bmp.width * s) / 2, top, (size.width + bmp.width * s) / 2, top + pictureH)
-                        c.nativeCanvas.drawBitmap(bmp, null, dst, null)
+                        val dst = android.graphics.RectF((size.width - client.width * s) / 2, top, (size.width + client.width * s) / 2, top + pictureH)
+                        if (client is RfbClient) client.bitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, null) }
+                        else (client as FbClient).bitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, FbClient.SWAP) }
                         client.cursor?.let { cur ->
                             val ox = dst.left + (client.px - client.hotX) * s
                             val oy = dst.top + (client.py - client.hotY) * s
@@ -596,24 +617,82 @@ private fun DesktopScreen(port: Int, onClose: () -> Unit) {
                         keyboardActions = KeyboardActions(onSend = { client.tap(RfbClient.KEY_ENTER) }),
                     )
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                TextButton({ keyboard = !keyboard }) { Text("Keyboard") }
-                TextButton({ client.tap(RfbClient.KEY_ESCAPE) }) { Text("Esc") }
-                TextButton({ client.tap(RfbClient.KEY_TAB) }) { Text("Tab") }
-                TextButton({ client.ctrl = !client.ctrl }) { Text("Ctrl", color = if (client.ctrl) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                TextButton({ client.alt = !client.alt }) { Text("Alt", color = if (client.alt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                TextButton({ client.tap(RfbClient.KEY_LEFT) }) { Text("←") }
-                TextButton({ client.tap(RfbClient.KEY_UP) }) { Text("↑") }
-                TextButton({ client.tap(RfbClient.KEY_DOWN) }) { Text("↓") }
-                TextButton({ client.tap(RfbClient.KEY_RIGHT) }) { Text("→") }
-                TextButton({ client.tap(RfbClient.KEY_ENTER) }) { Text("Enter") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClose) { Text("Close") }
+                // The keys row of the terminal floats over the bottom of the desktop. It shows and hides with the button at the side.
+                if (keysShown) Box(Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR)) {
+                    val ctrl = client.ctrl; val alt = client.alt
+                    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) }) { k -> desktopKey(client, k) }
+                }
+                Column(
+                    Modifier.align(Alignment.CenterEnd).padding(Space.xs),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
+                    SideButton(Icons.Rounded.Close, "Close the desktop", false, onClose)
+                    SideButton(Icons.Rounded.Keyboard, "Android keyboard", keyboard) { keyboard = !keyboard; if (keyboard) showKeyboard++ }
+                    SideButton(Icons.Rounded.Dialpad, if (keysShown) "Hide the keys row" else "Show the keys row", keysShown) { keysShown = !keysShown }
+                }
             }
         }
     }
 }
+
+/** The width of the column of buttons at the right edge of the desktop. */
+private val SIDE_BAR = 56.dp
+
+/** A round button at the side of the desktop, on a dim disc so it shows on any picture. [on]: filled with the accent. */
+@Composable
+private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.material3.FilledIconButton(
+        onClick, Modifier.size(48.dp),
+        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (on) cs.primary else cs.surface.copy(alpha = 0.8f),
+            contentColor = if (on) cs.onPrimary else cs.onSurface,
+        ),
+    ) { Icon(icon, label) }
+}
+
+/** The X keysyms of the named keys of a combo (see [Combo.NAMED]). */
+private val NAMED_KEYSYMS = mapOf(
+    "esc" to 0xff1b, "tab" to 0xff09, "enter" to 0xff0d, "backspace" to 0xff08, "up" to 0xff52, "down" to 0xff54, "left" to 0xff51,
+    "right" to 0xff53, "home" to 0xff50, "end" to 0xff57, "pgup" to 0xff55, "pgdn" to 0xff56, "insert" to 0xff63, "delete" to 0xffff, "space" to 0x20,
+) + (1..12).associate { "f$it" to 0xffbe + it - 1 }
+
+/** The terminal sequences of the default keys, as X keys. */
+private val SEQUENCES = mapOf("\\e[A" to 0xff52, "\\e[B" to 0xff54, "\\e[C" to 0xff53, "\\e[D" to 0xff51)
+
+/** Presses [keysym] with the modifiers [mods] down. */
+private fun chord(link: DesktopLink, mods: List<Int>, keysym: Int) {
+    mods.forEach { link.key(it, true) }
+    link.key(keysym, true); link.key(keysym, false)
+    mods.reversed().forEach { link.key(it, false) }
+}
+
+/** A key of the keys row on the desktop: the latches, the combos, and the text or terminal sequence of the key as X keys. */
+private fun desktopKey(link: DesktopLink, k: KeyDef) {
+    when {
+        k.latch == "ctrl" -> link.ctrl = !link.ctrl
+        k.latch == "alt" -> link.alt = !link.alt
+        k.combo != null -> {
+            val parts = k.combo.split('+')
+            val mods = parts.dropLast(1).mapNotNull { mapOf("ctrl" to RfbClient.KEY_CONTROL, "alt" to RfbClient.KEY_ALT, "shift" to KEY_SHIFT)[it] }
+            val base = parts.last()
+            (NAMED_KEYSYMS[base] ?: base.singleOrNull()?.code)?.let { chord(link, mods, it) }
+        }
+        k.send in SEQUENCES -> link.tap(SEQUENCES.getValue(k.send))
+        k.send == "\\e[Z" -> chord(link, listOf(KEY_SHIFT), RfbClient.KEY_TAB)
+        else -> for (b in String(keyBytes(k.send)).codePoints().toArray()) when {
+            b == 27 -> link.tap(RfbClient.KEY_ESCAPE)
+            b == 9 -> link.tap(RfbClient.KEY_TAB)
+            b == 13 || b == 10 -> link.tap(RfbClient.KEY_ENTER)
+            b == 127 -> link.tap(RfbClient.KEY_BACKSPACE)
+            // A control character (^C): Ctrl and its letter.
+            b < 32 -> chord(link, listOf(RfbClient.KEY_CONTROL), b + 0x60)
+            else -> link.type(String(Character.toChars(b)))
+        }
+    }
+}
+
+private const val KEY_SHIFT = 0xffe1
 
 /** The Developer tools page of Settings: the optional modules of [MODULES], each with its install button. */
 @Composable

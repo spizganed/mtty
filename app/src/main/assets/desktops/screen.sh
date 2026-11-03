@@ -1,0 +1,20 @@
+# The shared start of each desktop: the X screen and the environment. A start.sh sources it.
+# MEOWTTY_W and MEOWTTY_H: the size of the phone screen in landscape (the app sets them).
+export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg LIBGL_ALWAYS_SOFTWARE=1
+mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+W=${MEOWTTY_W:-2400}; H=${MEOWTTY_H:-1080}
+# The terminal of the desktop gives the same setup as a MeowTTY window: PATH, IS_SANDBOX and the shell (agentd writes meowtty-shell).
+export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
+[ -x /usr/local/bin/meowtty-shell ] && export SHELL=/usr/local/bin/meowtty-shell
+# Firefox: its sandbox does not run under proot.
+export MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+# MEOWTTY_VNC=1 forces Xvnc (for a comparison of the two paths).
+if [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
+  rm -rf /tmp/meowtty-fb; mkdir -p /tmp/meowtty-fb
+  Xvfb :2 -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X2 ] && break; sleep 0.5; done
+  python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
+else
+  Xvnc :2 -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport 5902 -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
+  sleep 3
+fi

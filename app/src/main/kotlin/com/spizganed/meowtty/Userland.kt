@@ -904,7 +904,8 @@ class Userland(private val context: Context) {
      */
     private fun seedDesktops(d: Distro) {
         val assets = context.assets
-        File(desktopsDir(d), "README.txt").apply { parentFile?.mkdirs(); writeBytes(assets.open("desktops/README.txt").readBytes()) }
+        // The shared files: the README and screen.sh (the X screen and the environment that each start.sh sources).
+        for (name in listOf("README.txt", "screen.sh", "firefox.sh")) File(desktopsDir(d), name).apply { parentFile?.mkdirs(); writeBytes(assets.open("desktops/$name").readBytes()) }
         for (id in assets.list("desktops").orEmpty().filter { assets.list("desktops/$it").orEmpty().isNotEmpty() }) {
             val dir = File(desktopsDir(d), id)
             if (dir.exists() && !File(dir, ".default").exists()) continue
@@ -933,10 +934,18 @@ class Userland(private val context: Context) {
     /** True when the programs of the desktop [k] are installed in the Linux system in use. */
     fun desktopInstalled(k: DesktopDef): Boolean = installed.value?.let { k.probe.isNotBlank() && File(root(it), k.probe).exists() } ?: false
 
-    /** True when the desktop answers on its port. */
-    fun desktopRunning(): Boolean = runCatching {
-        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_PORT), 250) }; true
-    }.getOrDefault(false)
+    /** True when the desktop answers on its port: Xvnc, or the helper of the mapped screen. */
+    fun desktopRunning(): Boolean = listOf(DESKTOP_PORT, DESKTOP_FB_PORT).any { port ->
+        runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 250) }; true }.getOrDefault(false)
+    }
+
+    /** The screen file of Xvfb (the fast path) when the running desktop has one, else null (Xvnc). */
+    fun desktopFbFile(): File? {
+        val d = installed.value ?: return null
+        val f = File(root(d), "tmp/meowtty-fb/Xvfb_screen0")
+        val helper = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_FB_PORT), 250) }; true }.getOrDefault(false)
+        return f.takeIf { helper && it.isFile }
+    }
 
     /** The logs of the last install and of the last start of a desktop: the end of each file. */
     fun desktopLog(): String {
@@ -972,7 +981,13 @@ class Userland(private val context: Context) {
         File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
         File(root(d), "root/.local/share/meowtty").mkdirs()
         File(root(d), "root/.local/share/meowtty/wallpaper.png").writeBytes(context.assets.open("wallpaper.png").readBytes())
-        val cmd = "sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
+        // The screen size for Xvfb: the whole phone screen in landscape (the real size, not the window). The keys row floats over the desktop.
+        val m = android.util.DisplayMetrics().also {
+            @Suppress("DEPRECATION") context.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(it)
+        }
+        val w = maxOf(m.widthPixels, m.heightPixels)
+        val h = minOf(m.widthPixels, m.heightPixels)
+        val cmd = "MEOWTTY_W=${w and 1.inv()} MEOWTTY_H=${h and 1.inv()} sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
         val p = serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
         Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
         for (i in 0 until 90) { if (desktopRunning()) return@withContext true; Thread.sleep(500) }

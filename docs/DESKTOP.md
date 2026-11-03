@@ -1,8 +1,17 @@
 # Desktop module
 
-One tap installs and starts a desktop. Both desktops start dark, with a black wallpaper and the MeowTTY logo (`assets/wallpaper.png`, made from `art/head.svg`). Two desktops: KDE Plasma (X11, where the distro has `kwin-x11`: Debian 13 and Ubuntu 26.04; Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself) and XFCE (light, all distros). Arch Linux ARM has no X11 KWin, so Arch offers XFCE only. The app picks Plasma first when it can. The code is in `Desktop.kt` and `Userland.kt` (`DesktopDef`, `desktopDefs`, `installDesktop`, `startDesktop`).
+One tap installs and starts a desktop. Each install brings a small set of apps: Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor (Plasma: Dolphin, KWrite, Gwenview, Okular, Konsole, the system monitor; XFCE: Thunar, Mousepad, Ristretto, Atril, the XFCE terminal, the task manager). The terminal of the desktop starts `meowtty-shell` (written by agentd): the same shell, PATH and `IS_SANDBOX` as a MeowTTY window. Plasma gets the MeowTTY colours (`plasma/MeowTTY.colors`, `plasma/theme.sh`): OLED black, the orange accent, the wallpaper. Both desktops start dark, with a black wallpaper and the MeowTTY logo (`assets/wallpaper.png`, made from `art/head.svg`). Two desktops: KDE Plasma (X11, where the distro has `kwin-x11`: Debian 13 and Ubuntu 26.04; Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself) and XFCE (light, all distros). Arch Linux ARM has no X11 KWin, so Arch offers XFCE only. The app picks Plasma first when it can. The code is in `Desktop.kt` and `Userland.kt` (`DesktopDef`, `desktopDefs`, `installDesktop`, `startDesktop`).
 
-Settings, System, Desktop shows a Linux desktop full screen. The app has its own VNC client (`Desktop.kt`): no other app is involved.
+Settings, System, Desktop shows a Linux desktop full screen. No other app is involved.
+
+## The picture path
+
+- Fast path (2026-11-03): Xvfb keeps the screen in a file (`-fbdir /tmp/meowtty-fb`, an XWD image). The app maps the same file (`FbClient` in `DesktopFb.kt`). The helper `agentd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1:5903. A change copies the mapped screen into a Bitmap in one call (about 3 ms for 10 MB). The bytes stay B G R X; a colour matrix swaps blue and red at the draw, on the GPU. No pixel goes through a socket, and no pixel loop runs on the CPU.
+- Old path: Xvnc on 127.0.0.1:5902 and the own VNC client (`RfbClient`), Raw pixels. `screen.sh` uses it when Xvfb or python3-xlib is missing (an older install), or with `MEOWTTY_VNC=1`.
+- Measured (Dev app, Plasma, Firefox ESR on a Wikipedia page, 30 wheel steps a second, 2400x1080): VNC 43 updates/s (37 MB/s through the socket); fast path 80 to 90 updates/s. The app used about 36 % CPU in both.
+- The screen size is the phone screen in landscape (`MEOWTTY_W`, `MEOWTTY_H`); Xvfb keeps it while it runs.
+- Tried and dropped: a GL texture in a SurfaceView, then a TextureView. The SurfaceView sat under the dialog window. The TextureView drew right (a readback matched the file) but did not show in the Compose dialog. The Bitmap path is simpler and fast enough.
+- Firefox: 157 crashes its content processes under proot ("Shared memory PlatformHandle is not safe to map"). Firefox ESR 153 runs, with the sandbox off (`MOZ_*` variables in `screen.sh`).
 
 ## A desktop is a folder
 
@@ -16,7 +25,7 @@ Each desktop is a folder of plain files in `~/.config/meowtty/desktops/<id>/` in
 | `order` | A number. A lower number comes first. Optional. |
 | `distros` | The distro ids this desktop is for, for example `debian ubuntu`. No file: all distros. |
 | `install.sh` | Installs the programs. It runs as root in the Linux system. It reads `/etc/os-release` and picks the package manager. |
-| `start.sh` | Starts Xvnc on 127.0.0.1:5902 (`-SecurityTypes None -localhost yes`) and the desktop. |
+| `start.sh` | Sources `../screen.sh` (the X screen, the helper and the environment), then starts the desktop. |
 
 A built-in folder holds a file named `.default`: the app replaces the folder at each start. Delete `.default` to keep your own changes. Settings, System, Desktop has "Reload the list" and "Show the log". The logs are `/tmp/meowtty-desktop-install.log` and `/tmp/meowtty-desktop.log`.
 
@@ -29,7 +38,8 @@ Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after abou
 - Drag: the pointer moves by the finger distance and stays where it is. Tap: click at the pointer. Tap twice: double click.
 - Hold, then drag: the button stays down (move a window). Lift the finger to let go.
 - Two fingers drag: scroll. Two fingers tap: right click.
-- The Keyboard button opens the Android keyboard. A hidden text field sends what you type. Esc, Tab and Enter are buttons.
+- Three round buttons at the right edge: Close, the Android keyboard, and the keys row. The keys row is the one of the terminal (Settings, Terminal), and it floats over the bottom of the desktop. Ctrl and Alt latch; the arrows and the terminal sequences become X keys.
+- The Android keyboard: a hidden text field sends what you type.
 - The desktop opens in landscape only, with no rotation (user choice, 2026-10-31). It takes the size of the screen when it opens (RFB ExtendedDesktopSize). The app goes back to portrait when you close it.
 
 ## Seen (2026-10-31, Dev app, Arch)
