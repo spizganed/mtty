@@ -1,7 +1,7 @@
 # The shared start of each desktop: the X screen and the environment. A start.sh sources it.
 # MEOWTTY_W and MEOWTTY_H: the size of the phone screen in landscape (the app sets them).
 export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg
-# OpenGL on the Adreno GPU when gpu.sh installed its Mesa. With our Xvfb (DRI3, setup/xvfb-dri3 of MeowTTY) the
+# OpenGL on the Adreno GPU when gpu.sh installed its Mesa. With our Xvfb (DRI3, spizganed/meowtty-xvfb) the
 # Adreno driver runs directly; with the distro Xvfb it goes through Zink. Else OpenGL runs on the CPU.
 XVFB=Xvfb
 if [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then
