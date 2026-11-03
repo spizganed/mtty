@@ -53,7 +53,7 @@ proot must share the fake netlink list between the threads of one process (the t
 >     }
 > }
 > ```
-> Under proot it hangs after 16 to 150 calls, with and without `PROOT_NO_SECCOMP=1`, and with no extension options. The same static binary outside proot (adb shell) made 2.5 million calls in 60 s.
+> Under proot it hangs after 20 to 200 calls (three runs: 51, 196, 20), with and without `PROOT_NO_SECCOMP=1`, and with no extension options. The same static binary outside proot (adb shell) made 2.5 million calls in 60 s.
 >
 > **`proot -v 9` at the hang:** vpid 5 makes the socket and proot answers its `bind`/`sendto`/`recvfrom` (shown as `void`). Then:
 > ```
