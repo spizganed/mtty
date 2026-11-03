@@ -88,20 +88,41 @@ enum class Shortcut(val label: String, val icon: ImageVector, val screen: Screen
     Settings("Settings", Icons.Rounded.Settings, Screen.Settings),
 }
 
-/** The shortcuts of the drawer, in their order. At most [MAX]: a grid of 4 x 2. Settings is always in the list. */
+/**
+ * The shortcuts of the drawer: [MAX] places in a grid of 4 x 2. Each place holds a shortcut or is blank, so a user can
+ * put a shortcut anywhere and the others do not move. Settings is always in the grid.
+ */
 class ShortcutPrefs(private val prefs: SharedPreferences) {
-    val list = MutableStateFlow(load())
+    val slots = MutableStateFlow(load())
 
-    private fun load(): List<Shortcut> {
-        val saved = prefs.getString(KEY, null)?.split(',')?.mapNotNull { n -> Shortcut.entries.firstOrNull { it.name == n } }
-        val l = (saved ?: DEFAULT).distinct().take(MAX)
-        return if (Shortcut.Settings in l) l else l.take(MAX - 1) + Shortcut.Settings
+    // Saved as names with blank places between commas: "History,,Files,Settings". The old form has no blanks.
+    private fun load(): List<Shortcut?> {
+        val saved = prefs.getString(KEY, null)?.split(',')?.map { n -> Shortcut.entries.firstOrNull { it.name == n } }
+        val seen = mutableSetOf<Shortcut>()
+        val l = (saved ?: DEFAULT).map { if (it != null && seen.add(it)) it else null }.take(MAX).toMutableList()
+        while (l.size < MAX) l += null
+        if (Shortcut.Settings !in l) l[l.indexOfFirst { it == null }.takeIf { it >= 0 } ?: (MAX - 1)] = Shortcut.Settings
+        return l
     }
 
-    fun set(l: List<Shortcut>) {
-        list.value = l
-        prefs.edit().putString(KEY, l.joinToString(",") { it.name }).apply()
+    fun set(l: List<Shortcut?>) {
+        slots.value = l
+        prefs.edit().putString(KEY, l.joinToString(",") { it?.name.orEmpty() }).apply()
     }
+
+    /** Puts [s] in the first blank place. False when the grid is full. */
+    fun add(s: Shortcut): Boolean {
+        val at = slots.value.indexOfFirst { it == null }
+        if (at < 0) return false
+        set(slots.value.toMutableList().apply { this[at] = s })
+        return true
+    }
+
+    /** Makes the place of [s] blank. The other shortcuts stay where they are. */
+    fun remove(s: Shortcut) = set(slots.value.map { if (it == s) null else it })
+
+    /** Moves the shortcut at [from] to [to]. A shortcut at [to] goes to [from]: the two swap. */
+    fun move(from: Int, to: Int) = set(slots.value.toMutableList().apply { this[to] = this[from].also { this[from] = this[to] } })
 
     companion object {
         const val MAX = 8
@@ -113,43 +134,54 @@ class ShortcutPrefs(private val prefs: SharedPreferences) {
 
 /**
  * The grid of shortcuts, 4 in a row. In the drawer a tap opens one, and a long press opens the Shortcuts page of Settings.
- * In [editing] (that page) the tiles shake: a drag moves a tile, a tap removes it. Settings has a lock: it cannot go.
+ * The drawer shows the rows down to the last shortcut; a blank place stays blank.
+ * In [editing] (that page) the tiles shake: a drag moves a tile to any place, a tap removes it. Settings has a lock: it cannot go.
  */
 @Composable
 fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> Unit, onEdit: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val view = LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val list by prefs.list.collectAsState()
+    val slots by prefs.slots.collectAsState()
     var dragging by remember { mutableStateOf<Shortcut?>(null) }
     var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var target by remember { mutableIntStateOf(-1) }
     val shake = if (editing && !Motion.reduced()) {
         rememberInfiniteTransition(label = "shake").animateFloat(-1.5f, 1.5f, infiniteRepeatable(tween(140), RepeatMode.Reverse), label = "angle").value
     } else 0f
     val cols = ShortcutPrefs.COLUMNS
-    val slots = if (editing) ShortcutPrefs.MAX else list.size
-    val rows = (slots + cols - 1) / cols
+    val used = if (editing) ShortcutPrefs.MAX else slots.indexOfLast { it != null } + 1
+    val rows = (used + cols - 1) / cols
     val gap = Space.sm
     val tileH = 64.dp
-    // One layer for all tiles: each tile sits at the place of its index and glides there when the order changes.
-    // A dragged tile keeps its gesture while it moves between rows.
+    // One layer for all tiles: each tile sits at the place of its index and glides there when it moves.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(tileH * rows + gap * (rows - 1).coerceAtLeast(0))) {
         val tileW = (maxWidth - gap * (cols - 1)) / cols
         val stepX = with(density) { (tileW + gap).toPx() }
         val stepY = with(density) { (tileH + gap).toPx() }
         fun place(i: Int) = IntOffset(((i % cols) * stepX).roundToInt(), ((i / cols) * stepY).roundToInt())
-        // The empty places of the edit mode: a shortcut can go there.
-        if (editing) for (i in list.size until slots) {
+        // The places of the edit mode. The place under a dragged tile lights up: the tile goes there when the finger lifts.
+        if (editing) for (i in 0 until ShortcutPrefs.MAX) {
+            val lit = dragging != null && i == target
+            val fill by androidx.compose.animation.animateColorAsState(if (lit) cs.primary.copy(alpha = 0.25f) else cs.surface.copy(alpha = 0.5f), tween(Motion.PRESS), label = "place")
             Box(
-                Modifier.offset { place(i) }.size(tileW, tileH).clip(Corners.large).background(cs.surface.copy(alpha = 0.5f)),
+                Modifier.offset { place(i) }.size(tileW, tileH).clip(Corners.large).background(fill),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Add, null, tint = cs.onSurfaceVariant) }
+            ) { if (slots[i] == null) Icon(Icons.Rounded.Add, null, tint = cs.onSurfaceVariant) }
         }
-        list.forEachIndexed { i, s ->
-            androidx.compose.runtime.key(s) {
+        slots.forEachIndexed { i, s ->
+            if (s != null) androidx.compose.runtime.key(s) {
                 val locked = s == Shortcut.Settings
                 val moving = dragging == s
                 val home by androidx.compose.animation.core.animateIntOffsetAsState(place(i), Motion.settle(), label = "tile")
+                fun drop() {
+                    val at = prefs.slots.value.indexOf(s)
+                    if (target in 0 until ShortcutPrefs.MAX && target != at) {
+                        prefs.move(at, target)
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    }
+                    dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero; target = -1
+                }
                 Box(
                     Modifier
                         .zIndex(if (moving) 1f else 0f)
@@ -165,24 +197,18 @@ fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> U
                         .then(
                             if (editing) Modifier.pointerInput(s) {
                                 detectDragGestures(
-                                    onDragStart = { dragging = s; drag = androidx.compose.ui.geometry.Offset.Zero; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
-                                    onDragEnd = { dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero },
-                                    onDragCancel = { dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero },
+                                    onDragStart = { dragging = s; drag = androidx.compose.ui.geometry.Offset.Zero; target = prefs.slots.value.indexOf(s); view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
+                                    onDragEnd = { drop() },
+                                    onDragCancel = { dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero; target = -1 },
                                 ) { change, amount ->
                                     change.consume()
                                     drag += amount
-                                    val now = prefs.list.value
-                                    val at = now.indexOf(s)
-                                    // The place under the finger: the tile goes there, and the others make room.
+                                    // The place under the finger. No tile moves before the drop.
+                                    val at = prefs.slots.value.indexOf(s)
                                     val col = ((at % cols) + (drag.x / stepX).roundToInt()).coerceIn(0, cols - 1)
-                                    val row = ((at / cols) + (drag.y / stepY).roundToInt()).coerceIn(0, (now.size - 1) / cols)
-                                    val to = (row * cols + col).coerceIn(0, now.size - 1)
-                                    if (to != at) {
-                                        prefs.set(now.toMutableList().apply { add(to, removeAt(at)) })
-                                        val from = place(at); val dest = place(to)
-                                        drag -= androidx.compose.ui.geometry.Offset((dest.x - from.x).toFloat(), (dest.y - from.y).toFloat())
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    }
+                                    val row = ((at / cols) + (drag.y / stepY).roundToInt()).coerceIn(0, ShortcutPrefs.MAX / cols - 1)
+                                    val to = row * cols + col
+                                    if (to != target) { target = to; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                                 }
                             } else Modifier,
                         ),
@@ -194,7 +220,7 @@ fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> U
                                 onLongClickLabel = if (editing) null else "Edit the shortcuts",
                             ) {
                                 if (!editing) onOpen(s)
-                                else if (!locked) { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); prefs.set(prefs.list.value - s) }
+                                else if (!locked) { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); prefs.remove(s) }
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -219,20 +245,19 @@ fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> U
     }
 }
 
-
 /** Settings, Shortcuts: the grid as the drawer shows it, in the edit mode, and the shortcuts that can go in. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShortcutsSettings(prefs: ShortcutPrefs) {
     val cs = MaterialTheme.colorScheme
     val view = LocalView.current
-    val list by prefs.list.collectAsState()
+    val list by prefs.slots.collectAsState()
     Spacer(Modifier.size(Space.sm))
-    Text("Up to 8. Drag to move, tap to remove.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
+    Text("Up to 8. Drag a shortcut to any place, blank or not. Tap to remove.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
     Spacer(Modifier.size(Space.lg))
     ShortcutGrid(prefs, editing = true, onOpen = {})
     SectionTitle("Add")
-    val room = list.size < ShortcutPrefs.MAX
+    val room = null in list
     val rest = Shortcut.entries.filter { it !in list }
     if (rest.isEmpty()) Text("Every shortcut is in the grid.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -241,7 +266,7 @@ fun ShortcutsSettings(prefs: ShortcutPrefs) {
                 Modifier.heightIn(min = 48.dp).clip(Corners.pill).background(cs.surface)
                     .combinedClickable(enabled = room) {
                         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                        prefs.set(list + s)
+                        prefs.add(s)
                     }
                     .padding(horizontal = Space.lg),
                 verticalAlignment = Alignment.CenterVertically,
