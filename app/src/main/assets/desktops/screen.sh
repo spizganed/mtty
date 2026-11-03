@@ -1,8 +1,13 @@
 # The shared start of each desktop: the X screen and the environment. A start.sh sources it.
 # MEOWTTY_W and MEOWTTY_H: the size of the phone screen in landscape (the app sets them).
 export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg
-# OpenGL: on the Adreno GPU through Zink when gpu.sh installed its Mesa, else on the CPU.
-if [ -e /etc/meowtty-gpu ]; then
+# OpenGL on the Adreno GPU when gpu.sh installed its Mesa. With our Xvfb (DRI3, setup/xvfb-dri3 of MeowTTY) the
+# Adreno driver runs directly; with the distro Xvfb it goes through Zink. Else OpenGL runs on the CPU.
+XVFB=Xvfb
+if [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then
+  XVFB=/usr/local/bin/Xvfb-meowtty
+  export MESA_LOADER_DRIVER_OVERRIDE=kgsl
+elif [ -e /etc/meowtty-gpu ]; then
   export MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw
 else
   export LIBGL_ALWAYS_SOFTWARE=1
@@ -26,7 +31,7 @@ if command -v pulseaudio >/dev/null; then
 fi
 if [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
   rm -rf /tmp/meowtty-fb; mkdir -p /tmp/meowtty-fb
-  Xvfb :2 -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
+  "$XVFB" :2 -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
   for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X2 ] && break; sleep 0.5; done
   python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
 else
