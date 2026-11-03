@@ -754,8 +754,12 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         private var scale = 1f
+        private var minScale = 1f
+        private var maxScale = 1f
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
             scale = 1f
+            minScale = client.zoomSize(0f) / paint.textSize
+            maxScale = client.zoomSize(Float.MAX_VALUE) / paint.textSize
             zoomPx = paint.textSize.toInt()
             pivotX = detector.focusX
             pivotY = detector.focusY
@@ -763,10 +767,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
 
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            scale *= detector.scaleFactor
+            // The scale stays inside the limits of the text size. Do not round it to the whole pixels of px:
+            // one step of a pinch is 1 to 3 %, so a rounded scale falls back to 1 and a zoom in never grows.
+            scale = (scale * detector.scaleFactor).coerceIn(minScale, maxScale)
             val px = client.zoomSize(scale)
-            // The scale stays inside the limits of the text size.
-            scale = px / paint.textSize
             scaleX = scale
             scaleY = scale
             if (px != zoomPx) {
