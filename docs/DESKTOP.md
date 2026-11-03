@@ -70,6 +70,10 @@ Steps:
    - x11perf: PutImage 500x500 1270/s, copy 500x500 window to window 12000/s, 10x10 rectangles 17.0 M/s, GetProperty 3620/s.
    - glmark2-es2 through the DRI3, Freedreno: 331.
 2. The app starts the server from its native library folder (`libmeowtty-xvfb.so`), in the root folder of the Linux system: `-nolock`, `-xkbdir` and `-fp` of the Linux system, `MEOWTTY_XKBCOMP` runs `xkbcomp` through proot, `MEOWTTY_XKM_DIR` is the guest `/tmp`. GLX: GL clients that use GLX (glxgears, SDL games by default) need it; add it, or set `SDL_VIDEO_X11_FORCE_EGL=1` and `QT_XCB_GL_INTEGRATION=xcb_egl`.
+   - Done (2026-11-03): `Userland.startNativeX` starts it before `start.sh`, and `screen.sh` then starts no Xvfb (`MEOWTTY_NATIVE_X=1`). `tools/fetch-xvfb.sh` puts the release binary into `jniLibs`. Its log: `/tmp/meowtty-xserver.log`. The file `/etc/meowtty-proot-x` in the Linux system gives the old Xvfb under proot.
+   - Android kills an app for `setuid` and `setgid`, even to its own ids (seccomp, SIGSYS). `patch-android.py` skips them (`v3`).
+   - Seen: Plasma runs on it and shows in the app. Benchmark: VLC 720p60 39, 1080p60 36 frames/s; Neverball (EGL) 38 fps. No gain for GL and video: each GL frame still goes through a copy on the CPU (Present copies the DRI3 buffer into the screen), and the CPU reads GPU memory slowly. Step 3 removes that copy.
+   - No GLX: `screen.sh` sets `SDL_VIDEO_X11_FORCE_EGL=1` and `QT_XCB_GL_INTEGRATION=xcb_egl`. glxgears and other GLX-only programs do not run on it yet.
 3. The screen in an AHardwareBuffer: the app sends it to the server (`AHardwareBuffer_sendHandleToUnixSocket`), the server draws into it, the app shows it as a GL texture. No file, no upload.
 4. Later: the windows in shared buffers (`FdsFromPixmap`), for a GPU compositor in KWin.
 

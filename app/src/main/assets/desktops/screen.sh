@@ -3,8 +3,13 @@
 export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg
 # OpenGL on the Adreno GPU when gpu.sh installed its Mesa. With our Xvfb (DRI3, spizganed/meowtty-xvfb) the
 # Adreno driver runs directly; with the distro Xvfb it goes through Zink. Else OpenGL runs on the CPU.
+# MEOWTTY_NATIVE_X=1: the app runs the native X server on :2 already (docs/DESKTOP.md, "A native X server"). It has DRI3.
 XVFB=Xvfb
-if [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then
+# The native server has no GLX yet: SDL and Qt take EGL, which needs only DRI3.
+[ -n "${MEOWTTY_NATIVE_X:-}" ] && export SDL_VIDEO_X11_FORCE_EGL=1 QT_XCB_GL_INTEGRATION=xcb_egl
+if [ -e /etc/meowtty-gpu ] && [ -n "${MEOWTTY_NATIVE_X:-}" ]; then
+  export MESA_LOADER_DRIVER_OVERRIDE=kgsl
+elif [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then
   XVFB=/usr/local/bin/Xvfb-meowtty
   export MESA_LOADER_DRIVER_OVERRIDE=kgsl
 elif [ -e /etc/meowtty-gpu ]; then
@@ -32,7 +37,9 @@ if command -v pulseaudio >/dev/null; then
     --load="module-pipe-sink file=/tmp/meowtty-audio format=s16le rate=48000 channels=2 sink_name=meowtty" >/tmp/pulse.log 2>&1 &
   export PULSE_SERVER=unix:/tmp/meowtty-pulse
 fi
-if [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
+if [ -n "${MEOWTTY_NATIVE_X:-}" ] && python3 -c 'import Xlib' 2>/dev/null; then
+  python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
+elif [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
   rm -rf /tmp/meowtty-fb; mkdir -p /tmp/meowtty-fb
   "$XVFB" :2 -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
   for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X2 ] && break; sleep 0.5; done

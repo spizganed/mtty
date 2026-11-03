@@ -990,11 +990,54 @@ class Userland(private val context: Context) {
         }
         val w = maxOf(m.widthPixels, m.heightPixels)
         val h = minOf(m.widthPixels, m.heightPixels)
-        val cmd = "MEOWTTY_W=${w and 1.inv()} MEOWTTY_H=${h and 1.inv()} sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
+        // The native X server when the APK has it; else screen.sh starts Xvfb under proot.
+        val native = startNativeX(d, w and 1.inv(), h and 1.inv())
+        val cmd = "${if (native) "MEOWTTY_NATIVE_X=1 " else ""}MEOWTTY_W=${w and 1.inv()} MEOWTTY_H=${h and 1.inv()} sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
         val p = serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
         Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
         for (i in 0 until 90) { if (desktopRunning()) return@withContext true; Thread.sleep(500) }
         false
+    }
+
+    /**
+     * Starts the native X server of the APK (`libmeowtty-xvfb.so`, built by spizganed/meowtty-xvfb) on display :2, outside
+     * proot (docs/DESKTOP.md, "A native X server"). It runs in the root folder of [d]: its socket and its screen file are
+     * in the /tmp of the Linux system, where the clients under proot find them. It has MEOWTTY_SVC=desktop, so a stop of
+     * the desktop service ends it too. False when the APK has no server or it does not start in 10 s.
+     */
+    private fun startNativeX(d: Distro, w: Int, h: Int): Boolean {
+        val bin = File(nld, "libmeowtty-xvfb.so")
+        val root = root(d)
+        // /etc/meowtty-proot-x in the Linux system: the old way, Xvfb under proot (screen.sh).
+        if (!bin.exists() || File(root, "etc/meowtty-proot-x").exists()) return false
+        File(root, "tmp/.X11-unix").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
+        File(root, "tmp/.X11-unix/X2").delete()
+        val fb = File(root, "tmp/meowtty-fb").apply { deleteRecursively(); mkdirs() }
+        // The server runs xkbcomp for the keymap. xkbcomp is in the Linux system: run it through proot. The server
+        // gives paths of this side (the root folder of the system in front): they lose that part.
+        val xkbcomp = File(files, "xkbcomp.sh")
+        xkbcomp.writeText(
+            "R=${sh(root.path)}\n" +
+                "for a; do shift; case \$a in \"-R\$R\"*) a=\"-R\${a#-R\$R}\" ;; \"\$R\"*) a=\"\${a#\$R}\" ;; esac; set -- \"\$@\" \"\$a\"; done\n" +
+                "exec ${proot(d, "/usr/bin/xkbcomp").joinToString(" ") { sh(it) }} \"\$@\"\n",
+        )
+        val pb = prootEnv(ProcessBuilder(
+            bin.path, ":2", "-nolock", "-screen", "0", "${w}x${h}x24", "-fbdir", fb.path, "-dpi", "144", "-nolisten", "tcp",
+            "+extension", "DAMAGE", "+extension", "XFIXES", "+extension", "XTEST",
+            "-xkbdir", "${root.path}/usr/share/X11/xkb", "-fp", "${root.path}/usr/share/fonts/X11/misc,built-ins",
+        )).directory(root).redirectErrorStream(true).redirectOutput(File(root, "tmp/meowtty-xserver.log"))
+        pb.environment()["MEOWTTY_SVC"] = "desktop"
+        pb.environment()["MEOWTTY_XKBCOMP"] = "sh ${xkbcomp.path}"
+        pb.environment()["MEOWTTY_XKM_DIR"] = "${root.path}/tmp"
+        val p = runCatching { pb.start() }.getOrNull() ?: return false
+        // Ready: the socket and the screen file exist.
+        for (i in 0 until 40) {
+            if (!p.isAlive) { android.util.Log.w("Desktop", "The native X server stopped: /tmp/meowtty-xserver.log"); return false }
+            if (File(root, "tmp/.X11-unix/X2").exists() && File(fb, "Xvfb_screen0").exists()) return true
+            Thread.sleep(250)
+        }
+        p.destroy()
+        return false
     }
 
     /** Stops the desktop and waits until its port is closed: a new start must not find the old one. */
