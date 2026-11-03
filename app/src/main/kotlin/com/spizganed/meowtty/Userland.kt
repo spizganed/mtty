@@ -905,7 +905,7 @@ class Userland(private val context: Context) {
     private fun seedDesktops(d: Distro) {
         val assets = context.assets
         // The shared files: the README and screen.sh (the X screen and the environment that each start.sh sources).
-        for (name in listOf("README.txt", "screen.sh", "firefox.sh")) File(desktopsDir(d), name).apply { parentFile?.mkdirs(); writeBytes(assets.open("desktops/$name").readBytes()) }
+        for (name in listOf("README.txt", "screen.sh", "firefox.sh", "gpu.sh")) File(desktopsDir(d), name).apply { parentFile?.mkdirs(); writeBytes(assets.open("desktops/$name").readBytes()) }
         for (id in assets.list("desktops").orEmpty().filter { assets.list("desktops/$it").orEmpty().isNotEmpty() }) {
             val dir = File(desktopsDir(d), id)
             if (dir.exists() && !File(dir, ".default").exists()) continue

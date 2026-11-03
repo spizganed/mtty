@@ -13,3 +13,4 @@ case "$ID" in
   *) echo "No recipe for $ID in this file. Add one."; exit 1 ;;
 esac
 . /root/.config/meowtty/desktops/firefox.sh
+. /root/.config/meowtty/desktops/gpu.sh

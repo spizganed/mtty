@@ -1,6 +1,12 @@
 # The shared start of each desktop: the X screen and the environment. A start.sh sources it.
 # MEOWTTY_W and MEOWTTY_H: the size of the phone screen in landscape (the app sets them).
-export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg LIBGL_ALWAYS_SOFTWARE=1
+export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg
+# OpenGL: on the Adreno GPU through Zink when gpu.sh installed its Mesa, else on the CPU.
+if [ -e /etc/meowtty-gpu ]; then
+  export MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw
+else
+  export LIBGL_ALWAYS_SOFTWARE=1
+fi
 mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 W=${MEOWTTY_W:-2400}; H=${MEOWTTY_H:-1080}
 # The terminal of the desktop gives the same setup as a MeowTTY window: PATH, IS_SANDBOX and the shell (agentd writes meowtty-shell).
