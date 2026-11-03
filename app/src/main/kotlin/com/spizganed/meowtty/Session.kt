@@ -137,6 +137,8 @@ internal fun ColumnScope.SessionPane(
                     drawRect(glow.copy(alpha = 1f - roll.value), androidx.compose.ui.geometry.Offset(0f, edge - line / 2), androidx.compose.ui.geometry.Size(size.width, line))
                 }
             }
+            // The chat leaves the screen while the terminal shows. Its scroll place stays here, one for each session.
+            val scroll = remember(current?.name) { ChatScroll() }
             androidx.compose.animation.AnimatedVisibility(
                 !terminal,
                 enter = fadeIn(tween(Motion.VIEW)) + androidx.compose.animation.scaleIn(tween(Motion.VIEW, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)), 0.92f),
@@ -145,7 +147,7 @@ internal fun ColumnScope.SessionPane(
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ChatView(
                         agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value,
-                        current?.ready == true, agentd.working.collectAsState().value,
+                        current?.ready == true, agentd.working.collectAsState().value, scroll,
                     )
                 }
             }

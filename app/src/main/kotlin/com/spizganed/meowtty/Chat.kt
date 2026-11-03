@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -170,12 +169,21 @@ private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
 
 /** The conversation as native UI. The newest item stays in view while the user is at the end. */
 @Composable
-fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null) {
-    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd, localStats, ready, working) }
+fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null, scroll: ChatScroll = remember { ChatScroll() }) {
+    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd, localStats, ready, working, scroll) }
+}
+
+/**
+ * The scroll place of a chat and its pin to the end. The session screen keeps it while the terminal covers the chat,
+ * so the chat comes back where the user left it, or at the end when it followed the end.
+ */
+class ChatScroll {
+    val list = androidx.compose.foundation.lazy.LazyListState()
+    var pinned by mutableStateOf(true)
 }
 
 @Composable
-private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null) {
+private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null, scroll: ChatScroll) {
     val sources = remember(items) { imageSources(items) }
     var viewing by remember { mutableStateOf<String?>(null) }
     // A tap on a path in a reply opens it in the Files screen. Any other link goes to the browser.
@@ -189,13 +197,13 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
             }
         }
     }
-    CompositionLocalProvider(LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides handler) { ChatList(items, busy, cwd, localStats, ready, working) }
+    CompositionLocalProvider(LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides handler) { ChatList(items, busy, cwd, localStats, ready, working, scroll) }
     viewing?.let { src -> ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null } }
 }
 
 @Composable
-private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null) {
-    val list = rememberLazyListState()
+private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null, scroll: ChatScroll) {
+    val list = scroll.list
     // A reset with no items can come for a moment: a status write, a transcript that is not written yet. The rows
     // stay for 600 ms, so the chat does not blink to the mark and back.
     var shown by remember { mutableStateOf(items) }
@@ -209,7 +217,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     }
     // The chat follows the end while it is pinned. A drag of the user unpins it at once. When any scroll ends, the chat is
     // pinned again only if it rests at the end. A growing reply does not change the flag: it is no scroll. A send pins it.
-    var pinned by remember { mutableStateOf(true) }
+    var pinned by scroll::pinned
     LaunchedEffect(list) {
         launch {
             list.interactionSource.interactions.collect {
