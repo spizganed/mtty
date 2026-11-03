@@ -144,7 +144,9 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
         Body("MeowTTY runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")
         Spacer(Modifier.height(Space.lg))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Distro.ordered.forEach { d ->
+            Distro.ordered.filter { it.listed }.forEachIndexed { n, d ->
+                // Ubuntu first, then the others under their own heading.
+                if (n == 1) Text("Other systems", Modifier.padding(top = Space.md, bottom = Space.xs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
                 val on = d == distro
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large)

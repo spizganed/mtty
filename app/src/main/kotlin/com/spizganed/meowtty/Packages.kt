@@ -45,19 +45,51 @@ private data class Pkg(val name: String, val line: String)
 /** A package name is letters, digits and `+ . _ -` only: it goes into a shell line, so nothing else passes. */
 private val PKG_NAME = Regex("[a-z0-9][a-z0-9+._-]*")
 
-/** The commands of the package manager of the system in use. [Distro.Arch] uses pacman; Debian and Ubuntu use apt. */
-private class Manager(val arch: Boolean) {
-    val search: (String) -> String = { q -> if (arch) "pacman -Ss -- '$q' | paste - - | head -60" else "apt-cache search --names-only -- '$q' | head -60" }
-    val installed = if (arch) "pacman -Qq" else "dpkg-query -W -f='\${Package}\\n'"
-    val update = if (arch) "pacman -Syu --noconfirm" else "apt-get update && apt-get -y full-upgrade && apt-get clean"
-    fun install(n: String) = if (arch) "pacman -S --noconfirm --needed $n" else "apt-get update -qq; apt-get -y install --no-install-recommends $n"
-    fun remove(n: String) = if (arch) "pacman -Rns --noconfirm $n" else "apt-get -y remove --purge $n && apt-get -y autoremove --purge"
+/** The commands of the package manager of the system in use. */
+private class Manager(val pm: Pm) {
+    val search: (String) -> String = { q ->
+        when (pm) {
+            Pm.Pacman -> "pacman -Ss -- '$q' | paste - - | head -60"
+            Pm.Dnf -> "dnf -q repoquery --latest-limit=1 --qf '%{name} - %{summary}\\n' -- '*$q*' 2>/dev/null | sort -u | head -60"
+            Pm.Apk -> "apk search -v -- '*$q*' | head -60"
+            Pm.Apt -> "apt-cache search --names-only -- '$q' | head -60"
+        }
+    }
+    val installed = when (pm) {
+        Pm.Pacman -> "pacman -Qq"
+        Pm.Dnf -> "rpm -qa --qf '%{NAME}\\n'"
+        Pm.Apk -> "apk info -q"
+        Pm.Apt -> "dpkg-query -W -f='\${Package}\\n'"
+    }
+    val update = when (pm) {
+        Pm.Pacman -> "pacman -Syu --noconfirm"
+        Pm.Dnf -> "dnf -y upgrade && dnf clean all"
+        Pm.Apk -> "apk update && apk upgrade"
+        Pm.Apt -> "apt-get update && apt-get -y full-upgrade && apt-get clean"
+    }
+    fun install(n: String) = when (pm) {
+        Pm.Pacman -> "pacman -S --noconfirm --needed $n"
+        Pm.Dnf -> "dnf -y install $n"
+        Pm.Apk -> "apk add $n"
+        Pm.Apt -> "apt-get update -qq; apt-get -y install --no-install-recommends $n"
+    }
+    fun remove(n: String) = when (pm) {
+        Pm.Pacman -> "pacman -Rns --noconfirm $n"
+        Pm.Dnf -> "dnf -y remove $n"
+        Pm.Apk -> "apk del $n"
+        Pm.Apt -> "apt-get -y remove --purge $n && apt-get -y autoremove --purge"
+    }
 
-    /** A line of [search] to a hit. apt: "name - text". pacman: "extra/name 1.0 [installed]<TAB>text". */
-    fun parse(l: String): Pkg? =
-        if (arch) l.substringBefore('\t').trim().substringAfter('/').substringBefore(' ').takeIf { PKG_NAME.matches(it) }?.let { Pkg(it, l.substringAfter('\t', "").trim()) }
-        else l.substringBefore(" - ").trim().takeIf { PKG_NAME.matches(it) }?.let { Pkg(it, l.substringAfter(" - ", "")) }
+    /** A line of [search] to a hit. apt and dnf: "name - text". pacman: "extra/name 1.0 [installed]<TAB>text". apk: "name-1.0-r0 - text". */
+    fun parse(l: String): Pkg? = when (pm) {
+        Pm.Pacman -> l.substringBefore('\t').trim().substringAfter('/').substringBefore(' ').takeIf { PKG_NAME.matches(it) }?.let { Pkg(it, l.substringAfter('\t', "").trim()) }
+        Pm.Apk -> APK_LINE.matchEntire(l.trim())?.let { m -> m.groupValues[1].takeIf { PKG_NAME.matches(it) }?.let { Pkg(it, m.groupValues[2]) } }
+        Pm.Apt, Pm.Dnf -> l.substringBefore(" - ").trim().takeIf { PKG_NAME.matches(it) }?.let { Pkg(it, l.substringAfter(" - ", "")) }
+    }
 }
+
+/** An apk search line: the name, then "-version-rN", then " - " and the text. */
+private val APK_LINE = Regex("""(.+?)-\d[^ ]*-r\d+ - (.*)""")
 
 /** The Packages page of Settings: search, install, remove and update the programs of the Linux system in use, then the developer tools. */
 @Composable
@@ -66,7 +98,7 @@ fun PackagesSettings() {
     val distro by userland.installed.collectAsState()
     val scope = rememberCoroutineScope()
     val d = distro ?: return
-    val mgr = remember(d) { Manager(d == Distro.Arch) }
+    val mgr = remember(d) { Manager(d.pm) }
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<Pkg>?>(null) }
     var have by remember { mutableStateOf(emptySet<String>()) }
@@ -96,7 +128,7 @@ fun PackagesSettings() {
 
     Column {
         Spacer(Modifier.height(Space.sm))
-        Text("Programs of ${d.label}, from its package manager (${if (d == Distro.Arch) "pacman" else "apt"}).", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+        Text("Programs of ${d.label}, from its package manager (${d.pm.cmd}).", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         Spacer(Modifier.height(Space.md))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             OutlinedTextField(

@@ -85,7 +85,9 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     )
     Spacer(Modifier.height(Space.md))
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Distro.ordered.forEach { d ->
+        Distro.ordered.filter { it.listed || it in installedSet }.forEachIndexed { n, d ->
+            // Ubuntu first, then the others under their own heading.
+            if (n == 1) Text("Other systems", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
             val installed = d in installedSet
             val now = d == inUse
             Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
@@ -231,7 +233,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
 }
 
 /** Starts the app again in a fresh process: every part reads the system in use at its start. */
-private fun restartApp(context: Context) {
+internal fun restartApp(context: Context) {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
     context.startActivity(Intent.makeRestartActivityTask(intent.component))
     Runtime.getRuntime().exit(0)

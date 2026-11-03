@@ -21,11 +21,20 @@ const val TS_SOCKS = BuildConfig.TS_SOCKS_PORT
 /** The Syncthing release the app installs. The same version runs on the computers, so the database format fits. */
 private const val SYNC_VERSION = "2.1.7"
 
-/** A distro the app can install. [size] is the download in MB. */
-enum class Distro(val label: String, val line: String, val size: Int) {
-    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201),
-    Debian("Debian 13", "Stable and slow to change.", 50),
-    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates.", 35),
+/** The package manager of a distro. */
+enum class Pm(val cmd: String) { Apt("apt"), Pacman("pacman"), Dnf("dnf"), Apk("apk") }
+
+/**
+ * A distro the app can install. [size] is the download in MB. Each image comes from the distro itself (docs/DISTROS.md).
+ * [listed]: false for a distro that the app no longer offers; an installed one still shows, so the user can use or remove it.
+ * Do not rename an entry: the name is the folder and the saved choice of an existing install.
+ */
+enum class Distro(val label: String, val line: String, val size: Int, val pm: Pm, val listed: Boolean = true) {
+    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35, Pm.Apt),
+    Debian("Debian 13", "Stable and slow to change.", 50, Pm.Apt),
+    Fedora("Fedora 45", "New packages, a new release each 6 months.", 68, Pm.Dnf),
+    Alpine("Alpine 3.24", "Very small and fast (musl, not glibc). Some programs do not run.", 4, Pm.Apk),
+    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201, Pm.Pacman, listed = false),
     ;
 
     /** The key of its mark in Brands.kt. */
@@ -317,17 +326,18 @@ class Userland(private val context: Context) {
                 val path = "os/ArchLinuxARM-aarch64-latest.tar.gz"
                 val mirror = ARCH_MIRRORS.maxBy { speed("http://$it.mirror.archlinuxarm.org/$path") }
                 prefs.edit().putString("archMirror", mirror).apply()
-                val repo = "https://registry-1.docker.io/v2/menci/archlinuxarm"
-                val token = JSONObject(URL("https://auth.docker.io/token?service=registry.docker.io&scope=repository:menci/archlinuxarm:pull").readText()).getString("token")
-                val auth = mapOf("Authorization" to "Bearer $token")
-                fun manifest(ref: String, type: String) = JSONObject(String(request("$repo/manifests/$ref", auth + ("Accept" to type))))
-                val index = manifest("latest", "application/vnd.oci.image.index.v1+json")
-                val entries = index.getJSONArray("manifests")
-                val digest = (0 until entries.length()).map { entries.getJSONObject(it) }
-                    .first { it.optJSONObject("platform")?.optString("architecture") == "arm64" }.getString("digest")
-                val layer = manifest(digest, "application/vnd.oci.image.manifest.v1+json").getJSONArray("layers").getJSONObject(0).getString("digest")
-                val f = fetch("$repo/blobs/$layer", tarball(d), i, auth)
-                if (sha256(f) != layer.removePrefix("sha256:")) { f.delete(); error("The Arch download is damaged. Try again.") }
+                dockerLayer("menci/archlinuxarm", "latest", d, i)
+            }
+            // The official Docker image of Fedora (made by the Fedora project): one layer.
+            Distro.Fedora -> dockerLayer("library/fedora", "45", d, i)
+            // The official minirootfs. The sha256 comes from the release list of the same branch.
+            Distro.Alpine -> {
+                val base = "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64"
+                val yaml = URL("$base/latest-releases.yaml").readText()
+                val entry = yaml.split("\n-").firstOrNull { "flavor: alpine-minirootfs" in it } ?: error("No Alpine minirootfs found")
+                fun field(k: String) = Regex("""\b$k: (\S+)""").find(entry)?.groupValues?.get(1) ?: error("No $k in the Alpine release list")
+                val f = fetch("$base/${field("file")}", tarball(d), i)
+                if (sha256(f) != field("sha256")) { f.delete(); error("The Alpine download is damaged. Try again.") }
             }
             Distro.Ubuntu -> {
                 val base = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release"
@@ -344,6 +354,25 @@ class Userland(private val context: Context) {
                 tarball(d), i,
             )
         }
+    }
+
+    /**
+     * Downloads the first layer of the arm64 image [repo]:[tag] from Docker Hub to the tarball of [d]. The sha256 of the
+     * layer comes from the registry manifest. A second layer, if any, is small (os-release, a keyring) and is not needed.
+     */
+    private fun dockerLayer(repo: String, tag: String, d: Distro, i: Int) {
+        val reg = "https://registry-1.docker.io/v2/$repo"
+        val token = JSONObject(URL("https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull").readText()).getString("token")
+        val auth = mapOf("Authorization" to "Bearer $token")
+        fun manifest(ref: String, type: String) = JSONObject(String(request("$reg/manifests/$ref", auth + ("Accept" to type))))
+        val index = manifest(tag, "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json")
+        val entries = index.getJSONArray("manifests")
+        val digest = (0 until entries.length()).map { entries.getJSONObject(it) }
+            .first { it.optJSONObject("platform")?.optString("architecture") == "arm64" }.getString("digest")
+        val layer = manifest(digest, "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json")
+            .getJSONArray("layers").getJSONObject(0).getString("digest")
+        val f = fetch("$reg/blobs/$layer", tarball(d), i, auth)
+        if (sha256(f) != layer.removePrefix("sha256:")) { f.delete(); error("The ${d.label} download is damaged. Try again.") }
     }
 
     private fun tarball(d: Distro) = File(files, "${d.name.lowercase()}.tar.gz")
@@ -471,7 +500,8 @@ class Userland(private val context: Context) {
                 }
             }
         }
-        if (!File(root, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
+        // Alpine has busybox, no bash: its setup installs bash.
+        if (!File(root, "usr/bin/bash").exists() && !File(root, "bin/busybox").exists()) error("The unpack failed. Free some space, then try again.")
         // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
         File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
         File(files, "shm").apply { mkdirs(); setWritable(true, false) }
@@ -494,7 +524,9 @@ class Userland(private val context: Context) {
 
     /** Runs [script] with bash inside [d]. The last output line is the step detail. */
     private fun shell(i: Int, d: Distro, script: String) {
-        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+        // Before the setup of Alpine there is no bash: its setup script is plain sh.
+        val sh = if (File(root(d), "bin/bash").exists() || File(root(d), "usr/bin/bash").exists()) "/bin/bash" else "/bin/sh"
+        val p = prootEnv(ProcessBuilder(proot(d, sh, "-c", "set -e\n$script"))).redirectErrorStream(true).start()
         val tail = ArrayDeque<String>()
         p.inputStream.bufferedReader().forEachLine { line ->
             val l = line.substringAfterLast('\r').trim()
@@ -526,7 +558,14 @@ class Userland(private val context: Context) {
             # The unpack left out the kernel and the firmware: remove only their package entries.
             pacman -Rdd --dbonly --noconfirm linux-aarch64 linux-firmware || true
         """.trimIndent()
-        else -> "apt-get update"
+        // The container image skips docs and man pages (tsflags=nodocs): man pages stay. No weak dependencies: a smaller install.
+        Distro.Fedora -> """
+            sed -i '/^tsflags=nodocs/d' /etc/dnf/dnf.conf
+            grep -q '^install_weak_deps' /etc/dnf/dnf.conf || echo 'install_weak_deps=False' >> /etc/dnf/dnf.conf
+            dnf -y makecache
+        """.trimIndent()
+        Distro.Alpine -> "apk update && apk add bash"
+        Distro.Ubuntu, Distro.Debian -> "apt-get update"
     }
 
     private fun packagesScript(d: Distro) = when (d) {
@@ -535,10 +574,20 @@ class Userland(private val context: Context) {
             sed -i '/^NoExtract.*usr\/share\/man/d' /etc/pacman.conf
             pacman -Syu --noconfirm --needed bash fish tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less tree sl fastfetch
         """.trimIndent()
+        Distro.Fedora -> """
+            dnf -y upgrade
+            dnf -y install bash fish tmux nodejs npm git curl ca-certificates procps-ng gh glab man-db man-pages less tree sl fastfetch
+            dnf clean all
+        """.trimIndent()
+        // musl: gcompat and libstdc++ load the glibc build of node-pty in agentd. Claude Code needs libgcc, libstdc++ and ripgrep.
+        Distro.Alpine -> """
+            apk upgrade
+            apk add bash fish tmux nodejs npm git curl ca-certificates procps github-cli glab mandoc man-pages less tree fastfetch gcompat libstdc++ libgcc ripgrep shadow tar findutils coreutils
+        """.trimIndent()
         // Debian and Ubuntu: skip docs, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
         // Man pages stay. The Ubuntu image skips them in its own excludes file: that one goes.
         // /bin/sh is dash in both: scripts start 3 times faster than with bash.
-        else -> """
+        Distro.Ubuntu, Distro.Debian -> """
             printf 'path-exclude /usr/share/doc/*\npath-exclude /usr/share/info/*\npath-exclude /usr/share/locale/*\npath-include /usr/share/locale/en*\npath-include /usr/share/locale/locale.alias\npath-exclude /usr/share/man/??/*\npath-exclude /usr/share/man/??_*/*\n' > /etc/dpkg/dpkg.cfg.d/01_nodoc
             minimized=0; [ -f /etc/dpkg/dpkg.cfg.d/excludes ] && minimized=1
             rm -f /etc/dpkg/dpkg.cfg.d/excludes
