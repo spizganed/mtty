@@ -45,6 +45,32 @@ Measured (2026-11-03, Dev Ubuntu, Plasma, Xvfb with DRI3), 2 or 3 runs each:
 - The GL path takes 3.6 ms in the app for a full frame. The limit is now in the guest: VLC decodes on the CPU, and Xvfb copies each GL frame into the screen file on the CPU. glmark2 runs at 368 fps in a window, so the GPU is not the limit.
 - The phone log buffer is 256 KB: the script records the log while a test runs. Keep the Dev app on the `pp display hidden` screen: when it leaves, the result says "app: no log".
 
+## A native X server (plan, 2026-11-03)
+
+Termux:X11 is fast for 2 reasons: its X server runs natively in the app (not under proot), and it draws into an AHardwareBuffer that Android shows with no copy. Its code is GPL-3: it cannot go into the dual-licensed app. The X.Org server is MIT, and so are Xvfb and our DRI3 (`spizganed/meowtty-xvfb`). So we build our own native server from them.
+
+Test (2026-11-03, Dev Ubuntu): `Xvfb-meowtty` ran natively through `adb shell run-as` with the glibc loader of the guest (`ld-linux-aarch64.so.1 --library-path`). A client under proot connected through the socket in the guest `/tmp/.X11-unix`. x11perf, the same client, the server under proot against native:
+
+| Test | proot | native |
+|---|---|---|
+| 10x10 rectangle | 6.7 M/s | 17.2 M/s |
+| PutImage 500x500 | 605/s | 1090/s |
+| GetImage 500x500 | 373/s | 475/s |
+| GetProperty (a round trip) | 2420/s | 3610/s |
+| Copy 500x500 window to window | 8700/s | 5550/s |
+
+The test needed 4 changes. The plan must make them in the source, not as binary patches:
+- The lock file and the socket path: `/tmp` of Android does not exist. Use the `/tmp` of the guest.
+- Android does not allow hard links in app data: the lock file needs a symlink or no lock.
+- Xvfb starts `xkbcomp` from a built-in path, and `xkbcomp -R` changes the folder: the output path must be absolute.
+- The app cannot start a program from its data folder (targetSdk 29 and up). A program in the native library folder of the APK can start.
+
+Steps:
+1. Build the server with the NDK for Android (bionic), with its libraries (pixman, xkbfile, xfont2, freetype and others) and `xkbcomp`. The NDK runs only on x86_64: build in the GitHub workflow of `meowtty-xvfb`. Ship the files as `lib*.so` in the APK.
+2. The app starts the server. Paths: the socket and the lock in the guest `/tmp`, the keyboard data and the fonts from the guest.
+3. The screen in an AHardwareBuffer: the app sends it to the server (`AHardwareBuffer_sendHandleToUnixSocket`), the server draws into it, the app shows it as a GL texture. No file, no upload.
+4. Later: the windows in shared buffers (`FdsFromPixmap`), for a GPU compositor in KWin.
+
 ## A desktop is a folder
 
 Each desktop is a folder of plain files in `~/.config/meowtty/desktops/<id>/` inside the Linux system. The app copies its built-in desktops there (`app/src/main/assets/desktops/`). To add a desktop, make a new folder. No rebuild of the app is needed.
