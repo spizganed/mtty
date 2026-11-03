@@ -284,3 +284,19 @@ fun Modifier.hairline(): Modifier {
         drawRect(color, androidx.compose.ui.geometry.Offset(0f, size.height - w), androidx.compose.ui.geometry.Size(size.width, w))
     }
 }
+
+/** The haptic of each role, in one place: the same kind of action feels the same everywhere. */
+internal object Haptic {
+    private val NEW = android.os.Build.VERSION.SDK_INT >= 34
+    /** A main action is done: a session starts, a message goes. */
+    fun confirm(v: android.view.View) = v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+    /** A switch changes. */
+    fun toggle(v: android.view.View, on: Boolean) = v.performHapticFeedback(
+        if (!NEW) android.view.HapticFeedbackConstants.CLOCK_TICK
+        else if (on) android.view.HapticFeedbackConstants.TOGGLE_ON else android.view.HapticFeedbackConstants.TOGGLE_OFF,
+    )
+    /** A gesture passes the point where it acts when the finger lifts (a swipe to close, a back gesture). */
+    fun threshold(v: android.view.View) = v.performHapticFeedback(
+        if (NEW) android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else android.view.HapticFeedbackConstants.CONTEXT_CLICK,
+    )
+}

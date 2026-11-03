@@ -203,6 +203,56 @@ internal object Motion {
 }
 
 
+/** The state of a back gesture: [progress] 0 to 1 while the finger moves, the edge it came from, and the screen it started on. */
+internal class BackPreview {
+    val progress = androidx.compose.animation.core.Animatable(0f)
+    var fromLeft by mutableStateOf(true)
+    var from by mutableStateOf<Any?>(null)
+}
+
+/**
+ * Predictive back (Material 3): while the back gesture runs, the screen [current] shrinks to 90 %, moves toward the far
+ * side and gets round corners. A lift that finishes the gesture runs [onBack], and the page transition takes over; a
+ * cancel brings the screen back. Put [backPreview] on the content of the screen.
+ */
+@Composable
+internal fun rememberBackPreview(enabled: Boolean, current: Any?, onBack: () -> Unit): BackPreview {
+    val b = remember { BackPreview() }
+    val scope = rememberCoroutineScope()
+    val back by androidx.compose.runtime.rememberUpdatedState(onBack)
+    val now by androidx.compose.runtime.rememberUpdatedState(current)
+    androidx.activity.compose.PredictiveBackHandler(enabled) { events ->
+        try {
+            b.from = now
+            events.collect { e ->
+                b.fromLeft = e.swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT
+                b.progress.snapTo(e.progress)
+            }
+            back()
+            scope.launch { b.progress.animateTo(0f, tween(Motion.PAGE)) }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            scope.launch { b.progress.animateTo(0f, tween(Motion.SMALL)) }
+            throw c
+        }
+    }
+    return b
+}
+
+/** The look of a back gesture on the screen [screen]: only the screen that the gesture started on moves. */
+internal fun Modifier.backPreview(b: BackPreview, screen: Any?): Modifier = if (screen != b.from) this else graphicsLayer {
+    val p = b.progress.value
+    scaleX = 1f - BACK_SHRINK * p
+    scaleY = scaleX
+    translationX = (if (b.fromLeft) 1f else -1f) * size.width * BACK_SHIFT * p
+    shape = Corners.extraLarge
+    clip = p > 0f
+}
+
+/** Predictive back: the screen shrinks by 10 % and moves 8 % of its width (Material 3 values). */
+private const val BACK_SHRINK = 0.1f
+private const val BACK_SHIFT = 0.08f
+
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
     private val agentd get() = app.agentd
@@ -538,7 +588,7 @@ private fun Main(
     }
 
     // After the drawer, so Back closes the screen first, not the drawer under it.
-    BackHandler(screen != Screen.Main) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else Screen.Main }
+    val screenBack = rememberBackPreview(screen != Screen.Main, screen) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else Screen.Main }
     if (desktopOpen) DesktopLaunch { desktopOpen = false }
     AccessReminder { settingsStart = "Guide"; screen = Screen.Settings }
     // Settings and New session cover Main and slide in from the right, as screens.
@@ -550,7 +600,7 @@ private fun Main(
         transitionSpec = { Motion.page(forward = targetState.depth > initialState.depth) },
     ) { s ->
         // A screen takes every touch: a tap on an empty part must not reach the terminal under it.
-        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().blockTouches()) {
+        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().backPreview(screenBack, s).blockTouches()) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Settings -> SettingsScreen(
@@ -1165,9 +1215,10 @@ private fun SessionDrawer(
                     }
                 }
                 if (open) items(list, key = { it.name }) { s ->
+                  val rowView = LocalView.current
                   // A swipe to the left closes the session. The row slides away and a red "Close" shows under it.
                   val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = {
-                      if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { onKill(s.name); true } else false
+                      if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); onKill(s.name); true } else false
                   })
                   // The row leaves when agentd removes the session. A session that is still here after 2 s did not close:
                   // the row springs back, so no red block stays in the list.

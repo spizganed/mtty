@@ -339,7 +339,7 @@ fun SettingsScreen(
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() { forward = false; page = from; from = null }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
-    BackHandler(page != null) { back() }
+    val pageBack = rememberBackPreview(page != null, page) { back() }
     val accounts by agentd.accounts.collectAsState()
     val claudeAccounts by agentd.claudeAccounts.collectAsState()
     val agents by agentd.agents.collectAsState()
@@ -351,6 +351,7 @@ fun SettingsScreen(
         transitionSpec = { Motion.page(forward = targetState != null && (initialState == null || forward)) },
         label = "settings-page",
     ) { shown ->
+    Box(Modifier.backPreview(pageBack, shown)) {
     ScreenFrame(if (shown == SettingsPage.Agent) agents.firstOrNull { it.id == agentId }?.name ?: "Agent" else shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else rememberScrollState()).padding(bottom = Space.xxl)) {
             when (shown) {
@@ -532,6 +533,7 @@ fun SettingsScreen(
                 SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
             }
         }
+    }
     }
     }
 }
@@ -889,6 +891,7 @@ fun NewSessionScreen(
     onStart: (Array<Pair<String, Any?>>) -> Unit,
     onBack: () -> Unit,
 ) {
+    val startView = androidx.compose.ui.platform.LocalView.current
     val harnesses by agentd.harness.collectAsState()
     val projects by agentd.projects.collectAsState()
     val models by agentd.models.collectAsState()
@@ -1147,6 +1150,7 @@ fun NewSessionScreen(
                 val real = if (source == "claude") account else source
                 // A level kept from another harness is not valid here: agentd would refuse it.
                 val level = effort?.takeIf { it in effortsFor(real, model, models) }
+                Haptic.confirm(startView)
                 onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields()))
             },
             Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp),
@@ -1537,7 +1541,9 @@ private fun SyncSettings() {
 
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */
 @Composable
-private fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean = false, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean = false, change: (Boolean) -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val onChange = { v: Boolean -> Haptic.toggle(view, v); change(v) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable(enabled = !busy) { onChange(!on) },
         verticalAlignment = Alignment.CenterVertically,

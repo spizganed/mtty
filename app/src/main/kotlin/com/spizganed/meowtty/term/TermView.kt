@@ -513,6 +513,29 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private var grabDy = 0f
     private val handleRadius get() = HANDLE_DP * resources.displayMetrics.density
 
+    /**
+     * The handles of the platform (the theme attributes textSelectHandleLeft and Right), tinted with the accent: the same
+     * teardrops as in every text field. The hot spot of the left one is at 3/4 of its width, of the right one at 1/4:
+     * the point touches the corner of the selection. Null when the theme has none: then a dot shows.
+     */
+    private val handleLeft by lazy { themeDrawable(android.R.attr.textSelectHandleLeft) }
+    private val handleRight by lazy { themeDrawable(android.R.attr.textSelectHandleRight) }
+    private fun themeDrawable(attr: Int): android.graphics.drawable.Drawable? {
+        val a = context.obtainStyledAttributes(intArrayOf(attr))
+        return try { a.getDrawable(0)?.mutate() } finally { a.recycle() }
+    }
+
+    /** The loupe over the text while a handle moves, as in a text field. */
+    private val magnifier by lazy {
+        if (android.os.Build.VERSION.SDK_INT >= 29) android.widget.Magnifier.Builder(this).build() else android.widget.Magnifier(this)
+    }
+
+    /** Long press, then drag: the finger moves the end of the selection until it lifts. [longAnchor] is the word it selected. */
+    private var longDrag = false
+    private var longAnchor: Pair<Pair<Long, Int>, Pair<Long, Int>>? = null
+    /** The last cell a handle marked: a haptic tick on each new one. */
+    private var lastMark: Pair<Long, Int>? = null
+
     val hasSelection get() = selStart != null
 
     private fun lineOf(t: Terminal, viewRow: Int) = t.scrolledRows + viewRow - scrollRows
@@ -548,6 +571,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     fun clearSelection() {
         selStart = null
         selEnd = null
+        if (longDrag || dragging != 0) { longDrag = false; dragging = 0; magnifier.dismiss(); lastMark = null }
         actionMode?.finish()
         actionMode = null
         invalidate()
@@ -570,20 +594,37 @@ class TermView(context: Context, private val client: Client) : View(context) {
             val to = if (line == b.first) b.second + 1 else columns
             canvas.drawRect(from * cellWidth, (y * cellHeight).toFloat(), to * cellWidth, ((y + 1) * cellHeight).toFloat(), fill)
         }
-        // The two handles: a dot under the start and under the end.
+        // The two handles under the start and the end. No handles during a long-press drag: the finger is the end.
+        if (longDrag) return
         fill.color = linkColor
-        viewRowOf(t, a.first)?.let { canvas.drawCircle(a.second * cellWidth, ((it + 1) * cellHeight) + handleRadius, handleRadius, fill) }
-        viewRowOf(t, b.first)?.let { canvas.drawCircle((b.second + 1) * cellWidth, ((it + 1) * cellHeight) + handleRadius, handleRadius, fill) }
+        viewRowOf(t, a.first)?.let { drawHandle(canvas, handleLeft, a.second * cellWidth, (it + 1) * cellHeight, 0.75f) }
+        viewRowOf(t, b.first)?.let { drawHandle(canvas, handleRight, (b.second + 1) * cellWidth, (it + 1) * cellHeight, 0.25f) }
+    }
+
+    /** Draws a handle with its hot spot ([hot] of its width, at its top) on ([x], [y]). */
+    private fun drawHandle(canvas: Canvas, d: android.graphics.drawable.Drawable?, x: Float, y: Int, hot: Float) {
+        if (d == null) { canvas.drawCircle(x, y + handleRadius, handleRadius, fill); return }
+        val w = d.intrinsicWidth
+        val left = (x - w * hot).roundToInt()
+        d.setBounds(left, y, left + w, y + d.intrinsicHeight)
+        d.setTint(linkColor)
+        d.draw(canvas)
     }
 
     private fun handleAt(t: Terminal, x: Float, y: Float): Int {
         val (a, b) = ordered() ?: return 0
-        val r = handleRadius * 2
+        // The touch area: the handle, at least 48 dp wide and high.
+        val minTouch = 48 * resources.displayMetrics.density
         fun near(p: Pair<Long, Int>, dx: Int): Boolean {
             val vr = viewRowOf(t, p.first) ?: return false
             val hx = (p.second + dx) * cellWidth
-            val hy = (vr + 1) * cellHeight + handleRadius
-            if (abs(x - hx) >= r || abs(y - hy) >= r) return false
+            val d = if (dx == 0) handleLeft else handleRight
+            val hw = maxOf(d?.intrinsicWidth?.toFloat() ?: handleRadius * 2, minTouch) / 2
+            val hh = maxOf(d?.intrinsicHeight?.toFloat() ?: handleRadius * 2, minTouch)
+            // The middle of the handle: left of the point for the start handle, right of it for the end handle.
+            val cx = hx + (if (d == null) 0f else d.intrinsicWidth * (if (dx == 0) -0.25f else 0.25f))
+            val top = ((vr + 1) * cellHeight).toFloat()
+            if (abs(x - cx) >= hw || y < top - cellHeight / 2f || y >= top + hh) return false
             grabDx = hx - x
             grabDy = (vr + 0.5f) * cellHeight - y
             return true
@@ -601,6 +642,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 menu.add(0, 1, 0, android.R.string.copy)
                 menu.add(0, 2, 1, android.R.string.paste)
+                menu.add(0, 3, 2, android.R.string.selectAll)
                 return true
             }
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
@@ -608,6 +650,14 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 when (item.itemId) {
                     1 -> client.copy(selectedText())
                     2 -> client.paste()
+                    3 -> {
+                        // The whole history and the screen. The menu stays: Copy is the next step.
+                        val t = terminal ?: return true
+                        selStart = (t.scrolledRows - t.history.size) to 0
+                        selEnd = (t.scrolledRows + t.rows - 1) to (columns - 1)
+                        invalidate()
+                        return true
+                    }
                 }
                 clearSelection()
                 return true
@@ -624,6 +674,20 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 outRect.set(0, top * cellHeight, width, (bottom + 1) * cellHeight)
             }
         }, ActionMode.TYPE_FLOATING)
+    }
+
+    /** A handle or the finger marks a cell at ([x], [y]): the loupe follows, and a new cell gives a tick. */
+    private fun mark(p: Pair<Long, Int>, x: Float, y: Float) {
+        if (p != lastMark) { if (lastMark != null) performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE); lastMark = p }
+        magnifier.show(x.coerceIn(0f, width.toFloat()), y)
+    }
+
+    /** The drag ended: no loupe, and the toolbar comes back next to the new selection. */
+    private fun endDrag() {
+        magnifier.dismiss()
+        lastMark = null
+        actionMode?.invalidateContentRect()
+        actionMode?.hide(0)
     }
 
     // ---- Touch ----
@@ -659,6 +723,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
             if (client.onLongPress(col, row - scrollRows)) return
             performHapticFeedback(HAPTIC_SELECT)
             selectWord(t, col, row)
+            longAnchor = ordered()
+            longDrag = true
+            actionMode?.hide(TOOLBAR_HIDE_MS)
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
@@ -782,12 +849,35 @@ class TermView(context: Context, private val client: Client) : View(context) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val t = terminal
+        if (t != null && longDrag) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    // The word stays selected; the finger moves the far end, before or after it.
+                    val (wa, wb) = longAnchor ?: return true
+                    val col = (e.x / cellWidth).toInt().coerceIn(0, columns - 1)
+                    val vr = (e.y / cellHeight).toInt().coerceIn(0, rows - 1)
+                    val p = lineOf(t, vr) to col
+                    val before = p.first < wa.first || (p.first == wa.first && p.second < wa.second)
+                    if (before) { selStart = p; selEnd = wb } else { selStart = wa; selEnd = maxOf(p, wb, compareBy({ it.first }, { it.second })) }
+                    mark(p, e.x, (vr + 0.5f) * cellHeight)
+                    actionMode?.hide(TOOLBAR_HIDE_MS)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    endDrag()
+                    longDrag = false
+                    invalidate()
+                    return true
+                }
+            }
+        }
         if (t != null && hasSelection) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = handleAt(t, e.x, e.y)
                     // A touch on a handle is only a drag: the gesture detector must not see it as a long press.
-                    if (dragging != 0) return true
+                    if (dragging != 0) { actionMode?.hide(TOOLBAR_HIDE_MS); return true }
                 }
                 MotionEvent.ACTION_MOVE -> if (dragging != 0) {
                     // The finger holds the dot under the row: move the point the handle marks by the same amount.
@@ -796,12 +886,14 @@ class TermView(context: Context, private val client: Client) : View(context) {
                     val line = lineOf(t, vr)
                     if (dragging == 1) selStart = line to col.coerceAtMost(columns - 1)
                     else selEnd = line to (col - 1).coerceAtLeast(0)
+                    mark(line to col, col * cellWidth, (vr + 0.5f) * cellHeight)
+                    actionMode?.hide(TOOLBAR_HIDE_MS)
                     invalidate()
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging != 0) {
                     dragging = 0
-                    actionMode?.invalidateContentRect()
+                    endDrag()
                     return true
                 }
             }
@@ -923,6 +1015,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         private const val QUIET_MS = 40L
         private const val BLINK_MS = 530L
         private const val HANDLE_DP = 9f
+        /** How long a drag hides the toolbar: the longest time Android allows. Each move starts it again. */
+        private const val TOOLBAR_HIDE_MS = 3000L
         private const val SELECTION_ALPHA = 0x66 shl 24
         private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
         private val LINK = Regex("""https?://[^\s<>"'`]+[^\s<>"'`.,;:)\]}]""")
