@@ -49,7 +49,7 @@ interface DesktopLink {
 /**
  * The fast picture path of the desktop (docs/DESKTOP.md). Xvfb keeps the screen in [file] (an XWD image, -fbdir). The app
  * maps the same file, so no pixel goes over a socket. The helper agentd/desktop/fb.py on [port] tells which areas changed
- * and the pointer shape, and takes the input. A change copies the mapped pixels into [bitmap] in one call; the bytes stay
+ * and the pointer shape, and takes the input. A change copies the mapped pixels into the next bitmap of [ring] in one call; the bytes stay
  * B G R X, and the draw swaps blue and red with [SWAP] on the GPU: no pixel loop on the CPU.
  */
 class FbClient(private val file: File, private val port: Int) : DesktopLink {
@@ -84,6 +84,12 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
     /** The picture: the bytes of the file as they are (B G R X), drawn with [SWAP]. No alpha: the X byte does not count. */
     @Volatile var bitmap: Bitmap? = null
         private set
+    /**
+     * Three bitmaps in turn. A copy goes into the one that is neither shown now nor shown last: the GPU thread can
+     * still upload that one. With one bitmap, a copy during the upload shows a frame half new, half old (tearing).
+     */
+    private var ring: Array<Bitmap> = emptyArray()
+    private var next = 0
     /** Changes after each copy into [bitmap]: the Compose draw reads it to redraw. */
     var tick by mutableIntStateOf(0)
         private set
@@ -165,17 +171,20 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
             pixels = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, offset.toLong() + stride.toLong() * height)
         }
         if (stride != width * 4) error("The screen file has padded rows; the app needs $width x 4 bytes a row")
-        bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+        ring = Array(3) { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) } }
         px = width / 2; py = height / 2
         copy()
     }
 
     /** Copies the mapped screen into [bitmap] and asks for a redraw. */
     private fun copy() {
-        val b = bitmap ?: return
+        if (ring.isEmpty()) return
         val src = pixels?.duplicate() ?: return
+        val b = ring[next]
+        next = (next + 1) % ring.size
         src.position(offset)
         b.copyPixelsFromBuffer(src)
+        bitmap = b
         tick++
         frames++
         val now = System.nanoTime()
