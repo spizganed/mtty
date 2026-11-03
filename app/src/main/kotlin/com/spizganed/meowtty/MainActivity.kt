@@ -1169,7 +1169,7 @@ private fun EmptyState(
                 Text("Choose your agents", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
                 Spacer(Modifier.height(Space.xs))
                 Text(
-                    "No agent is installed yet. Pick the ones you want: Claude Code, pi, OpenCode or Codex. You can add or remove them later in Settings.",
+                    "No agent is installed yet. Pick the ones you want: Claude Code, Oh My Pi, OpenCode or Codex. You can add or remove them later in Settings.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
                 )
                 Spacer(Modifier.height(Space.sm))
@@ -1240,7 +1240,7 @@ private fun SessionDrawer(
         if (sessions.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Text("Start a session with Claude Code, Codex, OpenCode, Pi or a shell.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
+                Text("Start a session with Claude Code, Codex, OpenCode, Oh My Pi or a shell.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
             }
         } else Column(Modifier.weight(1f)) {
         if (sessions.size >= 5) OutlinedTextField(
@@ -1255,7 +1255,7 @@ private fun SessionDrawer(
         if (shown.isEmpty()) Text("No session matches.", Modifier.padding(Space.xl), color = cs.onSurfaceVariant)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Space.sm)) {
             groups.forEach { (brand, list) ->
-                val label = if (brand == "pi") "Pi" else harnessLabel(list.first().window)
+                val label = if (brand == "pi") "Oh My Pi" else harnessLabel(list.first().window)
                 // A tap on the group name folds the group. A search shows every match.
                 val open = query.isNotBlank() || folded[brand] != true
                 item(key = "h-$brand") {

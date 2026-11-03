@@ -21,7 +21,7 @@ Research of 2026-11-03 in the Dev Ubuntu. omp is `can1357/oh-my-pi` (MIT, TypeSc
 - The pi web extension (`PI_WEB`): omp has web search built in. Drop it.
 - Warning on each start: "SQLite lock protection is unavailable with this Bun build". omp warns that tools that read `~/.omp` databases can corrupt them.
 
-## Swap plan (not started)
+## Swap (done 2026-11-03, the user decided)
 
 1. agentd: install and remove omp (binary script); the run command `OMP_SKIP_SETUP=1 omp -e pi-bridge.ts ...` with the keys from `opencode.env` and the OpenRouter key in the environment; the model list; drop `PI_WEB`.
 2. Logins: the Go and OpenRouter keys as environment variables. The Claude and ChatGPT sign-in through `/login` in the terminal tab.
@@ -29,4 +29,11 @@ Research of 2026-11-03 in the Dev Ubuntu. omp is `can1357/oh-my-pi` (MIT, TypeSc
 4. Settings, Agents and the first-run card: the name "Oh My Pi", the size (237 MB), the install command.
 5. Tests: `node --test agentd/*.test.js`, the whiskerADB-meowtty tests, a chat in the Dev app.
 
-Decision for the user before the swap: a 237 MB binary replaces the pi npm package, and the logins of pi do not carry over.
+Done in agentd:
+- The harness id stays `pi` inside the code; the app shows "Oh My Pi".
+- `~/.config/meowtty/omp.sh` starts omp: it loads `opencode.env` and `omp.env` (the keys of `pi-agent/auth.json`, written by agentd at start and at each key change), sets `OMP_SKIP_SETUP=1` and `PI_CODING_AGENT_DIR`. The run command adds `--allow-home` (else omp moves a session that starts in `~` to a temp folder).
+- `local-lfm.sh pi install` installs omp and removes the pi npm packages. agentd runs it once on a system that still has pi.
+- The model list comes from `omp models --json`. omp reads our `models.json`, so the local models work as before.
+- `meowtty-web.ts` is gone (omp has web search). The system update runs the omp install script again.
+- Tested in the Dev app: the move from pi, a chat on `opencode-go/glm-5.3` with a Bash tool call, the chat view (user, thinking, tool, result, text).
+- Not tested: a Local AI model, resume of an older pi chat, `/login` for a Claude or ChatGPT plan.

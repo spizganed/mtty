@@ -271,7 +271,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Storage("Storage", Icons.Rounded.Storage), Desktop("Desktop", Icons.Rounded.DesktopWindows),
     Packages("Packages and tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Guide("Setup guide", Icons.Rounded.Checklist),
-    Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
+    Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Oh My Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -369,7 +369,7 @@ fun SettingsScreen(
                     }
                     SettingsGroup("Agents and models") {
                         SettingsRow(Icons.Rounded.SmartToy, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
-                        SettingsRow(Icons.Rounded.Key, "Accounts and providers", "Claude, OpenCode, OpenRouter, pi" + if (accounts.any { it.installed }) ", GitHub" else "") { page = SettingsPage.AllAccounts }
+                        SettingsRow(Icons.Rounded.Key, "Accounts and providers", "Claude, OpenCode, OpenRouter, Oh My Pi" + if (accounts.any { it.installed }) ", GitHub" else "") { page = SettingsPage.AllAccounts }
                         SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
                         SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
                     }
@@ -399,7 +399,7 @@ fun SettingsScreen(
                     if ("opencode" in installedAgents) { SectionTitle("OpenCode"); OpenCodeAccounts(agentd) }
                     SectionTitle("OpenRouter")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
-                    if ("pi" in installedAgents) { SectionTitle("Pi providers"); PiProvidersSettings(pi, onPiInstall, onPiKey) }
+                    if ("pi" in installedAgents) { SectionTitle("Oh My Pi providers"); PiProvidersSettings(pi, onPiInstall, onPiKey) }
                     val git = accounts.filter { it.installed }
                     if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(agentd, git) }
                 }
@@ -523,7 +523,7 @@ fun SettingsScreen(
                     SectionTitle("OpenRouter")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
 
-                    SectionTitle("Pi providers")
+                    SectionTitle("Oh My Pi providers")
                     PiProvidersSettings(pi, onPiInstall, onPiKey)
                 }
                 SettingsPage.Backup -> BackupSettings()
@@ -636,7 +636,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 SectionTitle("Credits")
                 Text(
                     "The terminal is our own. The Linux system runs with proot. " +
-                        "Claude Code, Codex, OpenCode and pi are the agents of other makers.",
+                        "Claude Code, Codex, OpenCode and Oh My Pi are the agents of other makers.",
                     color = muted, fontSize = TextSize.small,
                 )
                 Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.caption)
@@ -668,7 +668,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var keyFor by remember { mutableStateOf<PiProvider?>(null) }
     Text(
-        "Add an API key to use the models of a provider in pi.",
+        "Add an API key to use the models of a provider in Oh My Pi.",
         color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.sm))
@@ -679,7 +679,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
             Spacer(Modifier.height(Space.sm))
             Text(pi.line, color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        !pi.installed -> OutlinedButton(onInstall) { Text("Install pi") }
+        !pi.installed -> OutlinedButton(onInstall) { Text("Install Oh My Pi") }
         else -> pi.list.forEach { p ->
             Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 brandOfProvider(p.id).let { b ->
@@ -728,7 +728,7 @@ private fun LocalAiSettings(
     // Live stats: ask agentd every 2 s while Settings is open.
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
     Text(
-        "Models that run on this phone, with pi.",
+        "Models that run on this phone, with Oh My Pi.",
         color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.sm),
     )
     HuggingFaceSearch(agentd)
@@ -1038,7 +1038,7 @@ fun NewSessionScreen(
 
             if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
                 // Pi starts without a model: it lists no model until a provider has a key or a Local AI model is installed.
-                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Pi also has /login.", Modifier.padding(top = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Oh My Pi also has /login.", Modifier.padding(top = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             if (harness != "shell") {
                 // Claude Code also runs the OpenRouter models, and pi also runs the models on this phone.

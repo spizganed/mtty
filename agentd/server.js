@@ -141,7 +141,7 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   return rank(a) - rank(b);
 });
 
-const isPi = harness => /pi-coding-agent/.test(HARNESS[harness] || '');
+const isPi = harness => /omp\.sh/.test(HARNESS[harness] || '');
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
 
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
@@ -277,14 +277,11 @@ function ensureNpmPrefix() {
   if (!/^prefix\s*=/m.test(text)) {
     try { writeFileSync(rc, (text && !text.endsWith('\n') ? text + '\n' : text) + `prefix=${join(HOME, '.local')}\n`); } catch {}
   }
-  const oldPi = join(LOCAL_DIR, 'pi', 'node_modules', PI_OLD_PKG);
   const oldCodex = join(LOCAL_DIR, 'codex');
   const moves = [];
-  if (existsSync(oldPi) && !existsSync(join(NPM_ROOT, PI_PKG)))
-    moves.push(`${NODE_SETUP}\nnpm install -g ${PI_PKG} && npm uninstall --prefix "$HOME/.local/share/meowtty/pi" ${PI_OLD_PKG}`);
-  // The old global package moves to the new one: the old one stays at 0.73.1.
-  if (existsSync(join(NPM_ROOT, PI_OLD_PKG)))
-    moves.push(`${NODE_SETUP}\nnpm uninstall -g ${PI_OLD_PKG}; [ -d "${NPM_ROOT_SH}/${PI_PKG}" ] || npm install -g ${PI_PKG}`);
+  // pi was replaced by Oh My Pi (omp): a system with pi gets omp, and the pi packages go away.
+  if ([join(NPM_ROOT, PI_PKG), join(NPM_ROOT, PI_OLD_PKG), join(LOCAL_DIR, 'pi', 'node_modules')].some(f => existsSync(f)))
+    moves.push(`${NODE_SETUP}\nsh ${join(CONF, 'local-lfm.sh')} pi install`);
   if (existsSync(join(oldCodex, 'bin', 'codex')) && !existsSync(join(NPM_ROOT, '@openai', 'codex')))
     moves.push(`${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/meowtty/codex"`);
   if (!moves.length) return;
@@ -1325,8 +1322,8 @@ const NPM = `PATH="${NODE_DIR}/node/bin:$PATH" npm`;
 // The old package name stays at 0.73.1 and is deprecated. The new one needs Node 22.19 or newer (NODE_SETUP gives it).
 const PI_OLD_PKG = '@mariozechner/pi-coding-agent';
 const PI_PKG = '@earendil-works/pi-coding-agent';
-// The web tools of pi (meowtty-web.ts) load these from the pi folder: they stay a local install there.
-const PI_WEB_DEPS = '@mozilla/readability linkedom turndown';
+// Oh My Pi (omp) replaced pi. One binary, from the install script of omp (it checks the SHA-256).
+const OMP_INSTALL = 'curl -fsSL https://omp.sh/install | sh -s -- --binary';
 const AGENTS = {
   claude: {
     name: 'Claude Code', about: "Anthropic's coding agent. Needs a Claude plan or an API key.",
@@ -1335,8 +1332,8 @@ const AGENTS = {
     remove: 'rm -rf "$HOME/.local/bin/claude" "$HOME/.local/share/claude"',
   },
   pi: {
-    name: 'Pi', about: 'A light agent. The best fit for models on this phone and for cheap cloud models.',
-    remove: `${NPM} uninstall -g ${PI_PKG}; rm -rf "$HOME/.local/share/meowtty/pi"`,
+    name: 'Oh My Pi', about: 'Pi with tools built in: LSP, subagents, web search. The best fit for models on this phone and for cheap cloud models.',
+    remove: 'rm -f "$HOME/.local/bin/omp"',
   },
   opencode: {
     name: 'OpenCode', about: 'An open source agent. Free models need no account.',
@@ -1420,7 +1417,7 @@ async function systemUpdate() {
     'fi',
     have.includes('claude') ? step('Updating Claude Code', 'claude update') : '',
     have.includes('opencode') ? step('Updating OpenCode', OPENCODE_INSTALL) : '',
-    have.includes('pi') ? step('Updating pi', `${NPM} install -g ${PI_PKG}@latest && ${NPM} install --prefix "$HOME/.local/share/meowtty/pi" ${PI_WEB_DEPS}`) : '',
+    have.includes('pi') ? step('Updating Oh My Pi', OMP_INSTALL) : '',
     have.includes('codex') ? step('Updating Codex', `${NPM} install -g @openai/codex@latest`) : '',
     '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
   ].filter(Boolean).join('\n');
@@ -1666,8 +1663,8 @@ const readCustomLocal = () => { try { return JSON.parse(readFileSync(CUSTOM_LOCA
 Object.assign(LOCAL_MODELS, readCustomLocal());
 let LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
 
-// The script builds llama.cpp, installs pi and loads the model on the first start, then starts the server if it does not run.
-// Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server. The model `pi` installs only pi.
+// The script builds llama.cpp, installs Oh My Pi and loads the model on the first start, then starts the server if it does not run.
+// Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server. The model `pi` installs only Oh My Pi.
 const localScript = () => `set -e
 D="$HOME/.local/share/meowtty/lfm3"
 mkdir -p "$D"
@@ -1690,21 +1687,20 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
-if [ ! -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ] || [ ! -d "$HOME/.local/share/meowtty/pi/node_modules/turndown" ]; then
-  echo "Installing pi."
-  # The npm of Debian and Ubuntu fails with a newer Node.js: use the official Node.js, which brings its own npm.
-  if [ ! -x "$D/node/bin/npm" ]; then
-    echo "Downloading Node.js."
-    NODE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -o 'node-v22[0-9.]*-linux-arm64.tar.gz' | head -1)
-    mkdir -p "$D/node"
-    curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE" | tar -xz -C "$D/node" --strip-components=1
-  fi
-  export PATH="$D/node/bin:$PATH"
-  mkdir -p "$HOME/.local/share/meowtty/pi"
-  { npm uninstall -g @mariozechner/pi-coding-agent; npm install -g @earendil-works/pi-coding-agent && npm install --prefix "$HOME/.local/share/meowtty/pi" @mozilla/readability linkedom turndown; } >"$D/npm.log" 2>&1 || {
-    echo "pi install failed: $(grep 'npm ERR!' "$D/npm.log" | grep -v 'ERR! *$' | head -3 | cut -c9- | tr '\\n' ' ')"
+if [ ! -x "$HOME/.local/bin/omp" ]; then
+  echo "Installing Oh My Pi."
+  # The musl build of omp needs these libraries (Alpine).
+  if command -v apk >/dev/null; then apk add libstdc++ libgcc >/dev/null; fi
+  curl -fsSL https://omp.sh/install | sh -s -- --binary >"$D/omp.log" 2>&1 || {
+    echo "Oh My Pi install failed: $(tail -2 "$D/omp.log" | tr '\\n' ' ')"
     exit 1
   }
+fi
+# Oh My Pi replaced pi: remove the pi packages.
+if [ -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ] || [ -d "$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent" ] || [ -d "$HOME/.local/share/meowtty/pi" ]; then
+  echo "Removing pi."
+  PATH="$D/node/bin:$PATH" npm uninstall -g @earendil-works/pi-coding-agent @mariozechner/pi-coding-agent >/dev/null 2>&1 || true
+  rm -rf "$HOME/.local/share/meowtty/pi"
 fi
 [ $ONLYPI = 1 ] && exit 0
 if [ ! -f "$GGUF" ]; then
@@ -1733,14 +1729,31 @@ if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
 fi
 `;
 
-// The web tools extension: it lives in the pi folder so that it finds the packages installed there.
-const PI_WEB = '$HOME/.local/share/meowtty/pi/meowtty-web.ts';
-const PI_CLI = '$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js';
+// omp.sh starts omp with the keys of MeowTTY as environment variables (omp keeps its own logins in agent.db, not
+// in auth.json), with no setup wizard and with our agent folder. omp has web search built in.
+const OMP_SH = join(CONF, 'omp.sh');
+const OMP_ENV = join(CONF, 'omp.env');
+const OMP_SCRIPT = `#!/bin/sh
+# Written by agentd: runs Oh My Pi with the keys of MeowTTY.
+C="${CONF}"
+[ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
+[ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
+export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="$C/pi-agent"
+exec "$HOME/.local/bin/omp" "$@"
+`;
+// The keys of auth.json as the environment variables that omp reads.
+const OMP_KEY_ENV = { 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY', openrouter: 'OPENROUTER_API_KEY', anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' };
+function writeOmpEnv() {
+  const keys = readJson(join(PI_DIR, 'auth.json'));
+  const lines = Object.entries(OMP_KEY_ENV).filter(([id]) => keys[id]?.key).map(([id, v]) => `${v}='${String(keys[id].key).replace(/'/g, "'\\''")}'`);
+  mkdirSync(CONF, { recursive: true });
+  writeFileSync(OMP_ENV, lines.join('\n') + (lines.length ? '\n' : ''), { mode: 0o600 });
+}
 
 // The window command of the local harness for one model.
 function localCommand(model = 'lfm3') {
   if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-  return `(PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} update >/dev/null 2>&1 &) ; sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
+  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" sh ${OMP_SH} --allow-home -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
@@ -1748,9 +1761,8 @@ function setupLocal() {
   mkdirSync(PI_DIR, { recursive: true });
   writeFileSync(join(CONF, 'local-lfm.sh'), localScript());
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
-  const piHome = join(HOME, '.local', 'share', 'meowtty', 'pi');
-  mkdirSync(piHome, { recursive: true });
-  copyFileSync(fileURLToPath(new URL('./meowtty-web.ts', import.meta.url)), join(piHome, 'meowtty-web.ts'));
+  writeFileSync(OMP_SH, OMP_SCRIPT);
+  writeOmpEnv();
   writeFileSync(join(PI_DIR, 'AGENTS.md'), ENV_NOTES); // pi reads AGENTS.md in its agent folder for every session
   mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });
   writeFileSync(join(HOME, '.config', 'opencode', 'AGENTS.md'), ENV_NOTES);
@@ -1776,7 +1788,7 @@ HARNESS.pi ??= piCommand();
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
 const LOCAL_DIR = join(HOME, '.local', 'share', 'meowtty');
-const localReady = model => ['lfm3/llama.cpp/build/bin/llama', '../../lib/node_modules/@earendil-works/pi-coding-agent', `lfm3/${LOCAL_MODELS[model].file}`]
+const localReady = model => ['lfm3/llama.cpp/build/bin/llama', '../../bin/omp', `lfm3/${LOCAL_MODELS[model].file}`]
   .every(f => existsSync(join(LOCAL_DIR, f)));
 // Accounts for the git hosts: GitHub through gh, GitLab through glab. Both CLIs come with the userland packages.
 const GIT_HOSTS = {
@@ -2039,7 +2051,7 @@ const PI_PROVIDERS = [
   { id: 'anthropic', name: 'Anthropic (API key)' }, { id: 'openai', name: 'OpenAI' }, { id: 'google', name: 'Google Gemini' },
 ];
 const piAuthPath = () => join(PI_DIR, 'auth.json');
-const piInstalled = () => existsSync(join(NPM_ROOT, PI_PKG));
+const piInstalled = () => existsSync(join(HOME, '.local', 'bin', 'omp'));
 let piInstall = null; // { line } of a running pi install
 
 function piStatus() {
@@ -2058,6 +2070,7 @@ function savePiKey(provider, key) {
   const keys = readJson(piAuthPath());
   if (key) keys[provider] = { type: 'api_key', key }; else delete keys[provider];
   writeFileSync(piAuthPath(), JSON.stringify(keys, null, 2) + '\n', { mode: 0o600 });
+  writeOmpEnv();
   if (provider === 'opencode-go' && key) syncGoKey();
 }
 
@@ -2067,15 +2080,16 @@ function installPi() {
   runInstall('pi', piInstall, tellPi, () => { piInstall = null; tellPi(); });
 }
 
-// The models of the providers that have a key, from `pi --list-models`. A model id is "provider/model".
+// The models of the providers that have a key, from `omp models --json`. A model id is "provider/model".
 function piModels() {
   return new Promise(resolve => {
-    execFile('sh', ['-c', `PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} --list-models`], { timeout: 30000 }, (_err, out, errOut) => {
-      // pi prints the table on stderr.
-      const list = String(out || errOut || '').split('\n').slice(1).map(l => l.trim().split(/\s+/))
-        .filter(c => c.length >= 2 && !c[0].startsWith('local-'))
-        .map(c => ({ id: `${c[0]}/${c[1]}`, name: c[1], group: PI_PROVIDERS.find(p => p.id === c[0])?.name || c[0], note: c[2] ? `${c[2]} context` : '' }));
-      resolve(list);
+    execFile('sh', [OMP_SH, 'models', '--json'], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
+      let models = [];
+      try { models = JSON.parse(String(out || '')).models || []; } catch {}
+      resolve(models.filter(m => m.kind === 'chat' && !m.provider.startsWith('local-')).map(m => ({
+        id: m.selector || `${m.provider}/${m.id}`, name: m.name || m.id, group: PI_PROVIDERS.find(p => p.id === m.provider)?.name || m.provider,
+        note: m.contextWindow ? `${Math.round(m.contextWindow / 1000)}K context` : '',
+      })));
     });
   });
 }
@@ -2087,7 +2101,7 @@ const PI_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 function piCommand(model, effort, resume) {
   if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
   if (effort && !PI_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
-  return `(PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} update >/dev/null 2>&1 &) ; MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" PI_CODING_AGENT_DIR=${PI_DIR} node ${PI_CLI} -e ${join(CONF, 'pi-bridge.ts')} -e ${PI_WEB}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"${resume ? ' -c' : ''}`;
+  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" sh ${OMP_SH} --allow-home -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"${resume ? ' -c' : ''}`;
 }
 
 // The OpenCode Go key is read from two places: pi's auth.json and opencode.env (OpenCode and Codex).
@@ -2497,7 +2511,7 @@ const PI_COMMANDS = [
   ['clone', 'Copy the current branch into a new session'], ['compact', 'Summarise the context to free space'],
   ['copy', 'Copy the last reply'], ['export', 'Export the session to HTML'], ['share', 'Upload as a private gist'],
   ['reload', 'Reload extensions, skills and prompts'], ['hotkeys', 'Show the keyboard shortcuts'],
-  ['login', 'Sign in'], ['logout', 'Sign out'], ['quit', 'Quit pi'],
+  ['login', 'Sign in'], ['logout', 'Sign out'], ['quit', 'Quit Oh My Pi'],
 ].map(([name, description]) => ({ name, description }));
 const OPENCODE_COMMANDS = [
   ['models', 'Change the model'], ['new', 'Start a new session'], ['sessions', 'Open an earlier session'],
