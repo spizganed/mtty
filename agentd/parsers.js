@@ -170,7 +170,8 @@ export function durationMs(s) {
 export function spinnerStatus(text) {
   const lines = text.split('\n');
   for (let i = lines.length - 1; i >= 0; i--) {
-    const m = lines[i].match(SPINNER_LINE);
+    // On a narrow screen the line wraps: "✻ Flibbertigibbeting… (" and then "23s · ↓ 1.0k tokens)".
+    const m = lines[i].match(SPINNER_LINE) ?? `${lines[i]} ${lines[i + 1] ?? ''}`.match(SPINNER_LINE);
     if (!m) continue;
     let elapsedMs = null, tokens = null;
     for (const part of m[2].split('·').map(s => s.trim())) {
@@ -205,9 +206,12 @@ export function liveReply(text) {
   // A tool block is the "⎿" line and the deeper lines under it. A diff line ("  12 + code") is a tool block too.
   // A prompt of the user starts with "❯" and wraps under it: it is not an answer.
   // A tip wraps like a tool block: its next lines, indented, belong to it.
-  let tool = false, user = false, tip = false;
+  // A spinner line wraps on a narrow screen: its next lines, up to a blank line, belong to it.
+  let tool = false, user = false, tip = false, spin = false;
   const kind = lines.map(l => {
-    if (!l.trim()) { tool = false; user = false; tip = false; return 'blank'; }
+    if (!l.trim()) { tool = false; user = false; tip = false; spin = false; return 'blank'; }
+    if (spin && !/^\s*❯/.test(l)) return 'noise';
+    if (SPINNER_TEXT.test(l)) { spin = true; return 'noise'; }
     if (TIP.test(l)) { tip = true; return 'noise'; }
     if (tip && /^\s{2,}\S/.test(l)) return 'noise';
     tip = false;

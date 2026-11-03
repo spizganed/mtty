@@ -294,3 +294,17 @@ test('ghostSuggestion: dim text after the prompt mark is a suggestion', () => {
   // The last prompt line counts.
   assert.equal(ghostSuggestion([[{ text: '❯ old' }], [{ text: '❯ ' }, { text: 'next step', ...dim }]]), 'next step');
 });
+
+test('a spinner line that wraps on a narrow screen does not leak into the chat', () => {
+  const pane = [
+    '● No replies on the issue yet. I fork and read the code.',
+    '',
+    '✻ Flibbertigibbeting… (',
+    '23s · ↓ 1.0k tokens)',
+    '',
+    '────────────────────────────────────────',
+    '❯ ',
+  ].join('\n');
+  assert.equal(liveReply(pane), 'No replies on the issue yet. I fork and read the code.');
+  assert.deepEqual(spinnerStatus(pane), { verb: 'Flibbertigibbeting', elapsedMs: 23000, tokens: 1000 });
+});
