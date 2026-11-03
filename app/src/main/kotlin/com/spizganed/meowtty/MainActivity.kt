@@ -968,8 +968,9 @@ internal fun Composer(
                     field = it
                     onDraft(it.text)
                 },
+                // The field stays enabled: a disabled field loses its focus and the keyboard closes, for example when
+                // the link to agentd drops for a moment. Only Send needs the link.
                 Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp).padding(vertical = 14.dp),
-                enabled = enabled,
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { inner ->

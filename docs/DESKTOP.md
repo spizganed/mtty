@@ -6,7 +6,10 @@ Settings, System, Desktop shows a Linux desktop full screen. No other app is inv
 
 ## The picture path
 
-- Fast path (2026-11-03): Xvfb keeps the screen in a file (`-fbdir /tmp/meowtty-fb`, an XWD image). The app maps the same file (`FbClient` in `DesktopFb.kt`). The helper `agentd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1:5903. A change copies the mapped screen into a Bitmap in one call (about 3 ms for 10 MB). The bytes stay B G R X; a colour matrix swaps blue and red at the draw, on the GPU. No pixel goes through a socket, and no pixel loop runs on the CPU.
+- Fast path (2026-11-03): Xvfb keeps the screen in a file (`-fbdir /tmp/meowtty-fb`, an XWD image). The app maps the same file (`FbClient` in `DesktopFb.kt`). The helper `agentd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1:5903. The changed areas add up until the next display frame. `FbRenderer` (`DesktopGl.kt`, a GLSurfaceView under the Compose layer) then uploads only that area from the mapped file into an RGBA texture (`GL_UNPACK_ROW_LENGTH`). The bytes stay B G R X; the shader swaps blue and red. The Compose layer draws only the pointer. No pixel goes through a socket, and the app makes no copy of the screen.
+  - Was (until 2026-11-03): each change copied the whole screen into a Bitmap (3 ms), and Android uploaded the whole Bitmap to the GPU at each frame. One Bitmap also tore: the copy wrote into it while the GPU thread read it.
+  - Measured: an upload of the full screen (2400x1080) takes 3.6 ms. An RGBA upload needs no conversion in the driver.
+  - The SurfaceView shows in the Compose dialog: its hole in the dialog window works.
 - Old path: Xvnc on 127.0.0.1:5902 and the own VNC client (`RfbClient`), Raw pixels. `screen.sh` uses it when Xvfb or python3-xlib is missing (an older install), or with `MEOWTTY_VNC=1`.
 - Measured (Dev app, Plasma, Firefox ESR on a Wikipedia page, 30 wheel steps a second, 2400x1080): VNC 43 updates/s (37 MB/s through the socket); fast path 80 to 90 updates/s. The app used about 36 % CPU in both.
 - GPU (2026-11-03): on an Adreno GPU (`/dev/kgsl-3d0`), `gpu.sh` installs the Mesa build of `lfdevs/mesa-for-android-container` (MIT, release `mesa-27.0.0-devel-20261025-r1`, a download at desktop install) and writes `/etc/meowtty-gpu`. Then `screen.sh` sets `MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw`: OpenGL runs in Zink on Turnip (Vulkan), and the Vulkan driver copies each frame to Xvfb with the CPU. Delete `/etc/meowtty-gpu` to go back to llvmpipe.
@@ -30,17 +33,17 @@ Settings, System, Desktop shows a Linux desktop full screen. No other app is inv
 
 Two runs differ by about 10 frames/s. Compare the medians of 2 or 3 runs.
 
-Measured (2026-11-03, Dev Ubuntu, Plasma, Xvfb with DRI3, three bitmaps in turn):
+Measured (2026-11-03, Dev Ubuntu, Plasma, Xvfb with DRI3), 2 or 3 runs each:
 
-| Test | Guest | App |
+| Test | Bitmap path: guest / app | GL path: guest / app |
 |---|---|---|
-| 720p60 | 40 to 55 frames/s | 40 to 50 frames/s |
-| 1080p60 | 34 to 53 frames/s | 16 to 17 frames/s |
-| Neverball | 30 to 38 fps | 26 to 31 frames/s |
+| 720p60 | 40 to 55 / 40 to 50 frames/s | 44 to 57 / 33 to 48 frames/s |
+| 1080p60 | 34 to 53 / 16 to 17 frames/s | 29 to 45 / 23 to 30 frames/s |
+| Neverball | 30 to 38 / 26 to 31 fps | 31 to 50 / 28 to 29 fps |
 
-- With the app not in front (no draw), VLC showed 55 (720p) and 53 (1080p). The draw in the app takes CPU from the guest.
-- At 1080p the guest makes about 40 frames/s, but the app draws only 16. The copy of the full 10 MB screen and the upload to the GPU at each frame are the limit.
-- glmark2 runs at 368 fps in a window, so Neverball is not limited by the GPU.
+- With the app not in front (no draw), VLC showed 55 (720p) and 53 (1080p).
+- The GL path takes 3.6 ms in the app for a full frame. The limit is now in the guest: VLC decodes on the CPU, and Xvfb copies each GL frame into the screen file on the CPU. glmark2 runs at 368 fps in a window, so the GPU is not the limit.
+- The phone log buffer is 256 KB: the script records the log while a test runs. Keep the Dev app on the `pp display hidden` screen: when it leaves, the result says "app: no log".
 
 ## A desktop is a folder
 

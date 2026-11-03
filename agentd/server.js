@@ -621,6 +621,7 @@ async function sessions() {
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
     const state = screenState(text, window);
+    state.busy = steadyBusy(name, state.busy);
     return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...state, suggestion: await suggestionOf(name, window, state, text), ready, login: await loginState(name, text), attached: attached !== '0' };
   }));
 }
@@ -837,8 +838,20 @@ async function drainQueue(session) {
 async function busyNow(session) {
   try {
     const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-    return screenState(await screen(session), win).busy;
+    return steadyBusy(session, screenState(await screen(session), win).busy);
   } catch { return false; }
+}
+
+// Claude Code sometimes clears its screen and draws it again. A capture in that moment shows no spinner, although
+// the turn runs on. So a window counts as busy until no capture has shown the spinner for BUSY_HOLD_MS.
+// Was: one capture with no spinner ended the turn, and the queue went into the running turn.
+// The session poll runs every 1.5 s: 2.5 s takes 2 polls with no spinner.
+const BUSY_HOLD_MS = 2500;
+const busyAt = new Map(); // session -> the time of the newest capture with the spinner
+function steadyBusy(session, raw) {
+  const now = Date.now();
+  if (raw) { busyAt.set(session, now); return true; }
+  return now - (busyAt.get(session) ?? 0) < BUSY_HOLD_MS;
 }
 
 // Bracketed paste (-p): many lines arrive as one paste, then Enter sends them.
@@ -924,6 +937,11 @@ function keepImage(images, id, block) {
 function chatItems(line, images) {
   let e;
   try { e = JSON.parse(line); } catch { return []; }
+  // A message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment, not as a user line.
+  const a = e.type === 'attachment' && !e.isSidechain ? e.attachment : null;
+  if (a?.type === 'queued_command' && a.origin?.kind === 'human' && typeof a.prompt === 'string' && a.prompt.trim()) {
+    return [{ id: e.uuid, kind: 'user', text: a.prompt, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
+  }
   if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;

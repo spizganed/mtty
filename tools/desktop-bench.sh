@@ -32,10 +32,12 @@ if [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then export ME
 elif [ -e /etc/meowtty-gpu ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw
 else export LIBGL_ALWAYS_SOFTWARE=1; fi'
 
-# The median of the "fb N frames/s" lines of the app since the mark, with the lowest and the highest.
-appfps() { adb logcat -d -s Desktop -T "$1" 2>/dev/null | sed -n 's/.*fb \([0-9.]*\) frames.*/\1/p' | sort -n |
+# The "fb N frames/s" lines of the app while a test runs. The log buffer of the phone is small: record it as it comes.
+LOG=$(mktemp)
+mark() { adb logcat -T 1 -s Desktop >"$LOG" 2>/dev/null & echo $!; }
+# The median of the lines, with the lowest and the highest.
+appfps() { kill "$1" 2>/dev/null; sed -n 's/.*fb \([0-9.]*\) frames.*/\1/p' "$LOG" | sort -n |
   awk '{a[NR]=$1} END{if (NR) printf "app %s frames/s (%s to %s)", a[int((NR+1)/2)], a[1], a[NR]; else printf "app: no log (not the Dev app?)"}'; }
-mark() { adb shell "date '+%m-%d %H:%M:%S.000'"; }
 
 video() {
   m=$(mark)

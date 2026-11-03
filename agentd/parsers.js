@@ -153,7 +153,8 @@ export function ocAuthState(text) {
 // The frame changes many times a second: the asterisk is one of them, so the busy check must know it too.
 export const SPINNER_FRAME = '·✢✳✶✻✽*';
 // A screen that works: a spinner frame with its word, a braille frame, or the Codex "Working (3s" line.
-export const SPINNER = new RegExp(`⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\\.\\.\\.|Working \\(\\d+[ms]|^[ \\t]*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*\\(`, 'mu');
+// The first frames of a turn have no timer yet ("✻ Considering…"): the word with no parenthesis counts too.
+export const SPINNER = new RegExp(`⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\\.\\.\\.|Working \\(\\d+[ms]|^[ \\t]*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*(?:\\(|$)`, 'mu');
 const SPINNER_LINE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+(\\S.*?)…?\\s*\\((.*)\\)\\s*$`);
 
 /** "1m 44s" or "12s" or "1h 2m" as milliseconds. Null for any other text. */
@@ -293,7 +294,8 @@ export function ghostSuggestion(rows) {
     }
     if (!rest.length || !rest.every(x => x.dim)) return null;
     const s = rest.map(x => x.t).join('').trim();
-    return s && !/^Try "/.test(s) ? s : null;
+    // "Press up to edit queued messages" is the hint of a box with queued messages: no suggestion either.
+    return s && !/^Try "|^Press up to edit queued/.test(s) ? s : null;
   }
   return null;
 }

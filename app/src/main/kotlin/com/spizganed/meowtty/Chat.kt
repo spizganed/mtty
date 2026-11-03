@@ -215,17 +215,19 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         if (shown.isNotEmpty() && added.size <= 3) pops += added
         shown = items
     }
-    // The chat follows the end while it is pinned. A drag of the user unpins it at once. When any scroll ends, the chat is
-    // pinned again only if it rests at the end. A growing reply does not change the flag: it is no scroll. A send pins it.
+    // The chat follows the end while it is pinned. A drag of the user unpins it at once. When a scroll of the user ends,
+    // the chat is pinned again only if it rests at the end. A scroll of the app (the follow, a jump) does not change the
+    // flag: new rows can come while it runs, and its end would unpin the chat. A send pins it.
     var pinned by scroll::pinned
     LaunchedEffect(list) {
+        var dragged = false
         launch {
             list.interactionSource.interactions.collect {
-                if (it is androidx.compose.foundation.interaction.DragInteraction.Start) pinned = false
+                if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false }
             }
         }
         snapshotFlow { list.isScrollInProgress }.collect { moving ->
-            if (!moving) pinned = !list.canScrollForward
+            if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward }
         }
     }
     var count by remember { mutableIntStateOf(0) }
@@ -237,9 +239,10 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         count = shown.size
     }
-    // A streaming reply grows the last row with no new item: follow it while pinned.
+    // A streaming reply grows the last row with no new item, and the keyboard makes the list shorter: follow the end
+    // while pinned. The flow also fires when a scroll ends, so growth during a scroll is not lost.
     LaunchedEffect(list) {
-        snapshotFlow { list.canScrollForward }.collect { if (it && pinned && !list.isScrollInProgress) list.scrollToItem(Int.MAX_VALUE) }
+        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollToItem(Int.MAX_VALUE) }
     }
     // The empty screen and the list cross-fade, so the first message does not snap.
     androidx.compose.animation.Crossfade(shown.isEmpty(), animationSpec = tween(Motion.SCREEN), label = "chat-empty") { empty ->

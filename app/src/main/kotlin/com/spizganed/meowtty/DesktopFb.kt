@@ -49,8 +49,9 @@ interface DesktopLink {
 /**
  * The fast picture path of the desktop (docs/DESKTOP.md). Xvfb keeps the screen in [file] (an XWD image, -fbdir). The app
  * maps the same file, so no pixel goes over a socket. The helper agentd/desktop/fb.py on [port] tells which areas changed
- * and the pointer shape, and takes the input. A change copies the mapped pixels into the next bitmap of [ring] in one call; the bytes stay
- * B G R X, and the draw swaps blue and red with [SWAP] on the GPU: no pixel loop on the CPU.
+ * and the pointer shape, and takes the input. The changed areas add up in [takeDamage]; [FbRenderer] uploads only that
+ * area from the mapped file into a GPU texture, once for each display frame. The bytes stay B G R X: the texture has
+ * that format, so no copy and no colour swap runs on the CPU.
  */
 class FbClient(private val file: File, private val port: Int) : DesktopLink {
     override var status by mutableStateOf("Connecting…")
@@ -81,18 +82,11 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
     private var pixels: MappedByteBuffer? = null
     private var offset = 0
     private var stride = 0
-    /** The picture: the bytes of the file as they are (B G R X), drawn with [SWAP]. No alpha: the X byte does not count. */
-    @Volatile var bitmap: Bitmap? = null
-        private set
-    /**
-     * Three bitmaps in turn. A copy goes into the one that is neither shown now nor shown last: the GPU thread can
-     * still upload that one. With one bitmap, a copy during the upload shows a frame half new, half old (tearing).
-     */
-    private var ring: Array<Bitmap> = emptyArray()
-    private var next = 0
-    /** Changes after each copy into [bitmap]: the Compose draw reads it to redraw. */
-    var tick by mutableIntStateOf(0)
-        private set
+    /** Called after a change of the screen: the view asks for a new frame. Set by the view, called on the fb thread. */
+    @Volatile var onFrame: (() -> Unit)? = null
+    /** The changed area that waits for the next frame: x0, y0, x1, y1. Empty when x1 <= x0. */
+    private val damage = IntArray(4)
+    private val damageLock = Any()
     private var frames = 0
     private var statsAt = System.nanoTime()
 
@@ -134,9 +128,8 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
         while (true) {
             when (input.readUnsignedByte().toChar()) {
                 'D' -> {
-                    // The area itself does not matter: one copy of the whole screen (10 MB) takes about 3 ms.
-                    repeat(4) { u16() }
-                    copy()
+                    val x = u16(); val y = u16(); val w = u16(); val h = u16()
+                    addDamage(x, y, x + w, y + h)
                 }
                 'C' -> {
                     val w = u16(); val h = u16(); val hx = u16(); val hy = u16()
@@ -171,28 +164,47 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
             pixels = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, offset.toLong() + stride.toLong() * height)
         }
         if (stride != width * 4) error("The screen file has padded rows; the app needs $width x 4 bytes a row")
-        ring = Array(3) { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) } }
         px = width / 2; py = height / 2
-        copy()
+        addDamage(0, 0, width, height)
     }
 
-    /** Copies the mapped screen into [bitmap] and asks for a redraw. */
-    private fun copy() {
-        if (ring.isEmpty()) return
-        val src = pixels?.duplicate() ?: return
-        val b = ring[next]
-        next = (next + 1) % ring.size
-        src.position(offset)
-        b.copyPixelsFromBuffer(src)
-        bitmap = b
-        tick++
+    private fun addDamage(x0: Int, y0: Int, x1: Int, y1: Int) {
+        synchronized(damageLock) {
+            if (damage[2] <= damage[0]) { damage[0] = x0; damage[1] = y0; damage[2] = x1; damage[3] = y1 }
+            else { damage[0] = minOf(damage[0], x0); damage[1] = minOf(damage[1], y0); damage[2] = maxOf(damage[2], x1); damage[3] = maxOf(damage[3], y1) }
+        }
+        onFrame?.invoke()
+    }
+
+    /** The changed area since the last call, clipped to the screen, or null. [all] asks for the whole screen. */
+    fun takeDamage(all: Boolean): android.graphics.Rect? = synchronized(damageLock) {
+        val r = if (all) android.graphics.Rect(0, 0, width, height)
+        else android.graphics.Rect(damage[0].coerceAtLeast(0), damage[1].coerceAtLeast(0), damage[2].coerceAtMost(width), damage[3].coerceAtMost(height))
+        damage[2] = 0; damage[0] = 0
+        if (r.width() > 0 && r.height() > 0) r else null
+    }
+
+    /** The mapped pixels from row [y], column [x]; null before the map. The renderer reads it on its own thread. */
+    fun pixelsAt(x: Int, y: Int): java.nio.ByteBuffer? {
+        val src = pixels?.duplicate() ?: return null
+        src.position(offset + y * stride + x * 4)
+        return src
+    }
+
+    /** Counts one uploaded frame; the debug log shows the rate (tools/desktop-bench.sh reads it). */
+    fun countFrame(uploadNs: Long, area: Int) {
         frames++
+        uploadSum += uploadNs
+        areaSum += area
         val now = System.nanoTime()
         if (now - statsAt >= 2_000_000_000L) {
-            if (BuildConfig.DEBUG) android.util.Log.d("Desktop", "fb %.1f frames/s".format(frames * 1e9 / (now - statsAt)))
-            frames = 0; statsAt = now
+            if (BuildConfig.DEBUG) android.util.Log.d("Desktop", "fb %.1f frames/s, upload %.1f ms, %.0f%% of the screen".format(
+                frames * 1e9 / (now - statsAt), uploadSum / 1e6 / frames, areaSum * 100.0 / frames / (width * height).coerceAtLeast(1)))
+            frames = 0; statsAt = now; uploadSum = 0; areaSum = 0
         }
     }
+    private var uploadSum = 0L
+    private var areaSum = 0L
 
     private fun send(b: ByteArray) {
         runCatching { writer.execute { runCatching { out?.write(b); out?.flush() } } }
@@ -239,16 +251,6 @@ class FbClient(private val file: File, private val port: Int) : DesktopLink {
     }
 
     companion object {
-        /** Draws the B G R X bytes of the bitmap as colours: red and blue change places, the alpha is full. */
-        val SWAP = android.graphics.Paint().apply {
-            colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
-                0f, 0f, 1f, 0f, 0f,
-                0f, 1f, 0f, 0f, 0f,
-                1f, 0f, 0f, 0f, 0f,
-                0f, 0f, 0f, 0f, 255f,
-            ))
-            isFilterBitmap = true
-        }
         private val TEXT_CURSORS = setOf("xterm", "text", "ibeam")
 
         /** A text cursor is a tall thin shape with its hot spot in the middle; an arrow has its hot spot at a corner. */

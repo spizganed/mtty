@@ -252,6 +252,9 @@ test('spinnerStatus: the word, the time and the tokens of a working window', () 
   // The frame of the spinner changes: the asterisk is one of them, and it must count as busy too.
   assert.equal(SPINNER.test('* Cascading… (1m 44s · ↓ 5.9k tokens)'), true);
   assert.equal(SPINNER.test('✢ Thinking… (4s · ↓ 253 tokens)'), true);
+  // The first frames of a turn have no timer. The line that a turn leaves at its end is not busy.
+  assert.equal(SPINNER.test('❯ hi\n\n✻ Considering…\n'), true);
+  assert.equal(SPINNER.test('✻ Crunched for 4s · done 1:07 PM'), false);
 });
 
 test('spinnerStatus: a short turn, an up count and the escape hint', () => {
@@ -305,6 +308,8 @@ test('ghostSuggestion: dim text after the prompt mark is a suggestion', () => {
   assert.equal(ghostSuggestion([[{ text: '❯ ' }, { text: 'hel' }, { text: 'lo', ...dim }]]), null);
   // The example prompt of an empty window is a hint.
   assert.equal(ghostSuggestion([[{ text: '❯ ' }, { text: 'Try "fix typecheck errors"', ...dim }]]), null);
+  // A box with queued messages shows a hint in the same place.
+  assert.equal(ghostSuggestion([[{ text: '❯ ' }, { text: 'Press up to edit queued messages', ...dim }]]), null);
   assert.equal(ghostSuggestion([[{ text: '❯ ' }]]), null);
   assert.equal(ghostSuggestion([[{ text: 'no prompt' }]]), null);
   // The last prompt line counts.

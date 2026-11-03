@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.window.Dialog
@@ -533,6 +534,21 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     val byWidth = box.width / client.width.coerceAtLeast(1).toFloat()
                     return if (keyboard) byWidth else minOf(byWidth, box.height / client.height.coerceAtLeast(1).toFloat())
                 }
+                // The fast path: the picture is a GL view under the Canvas. The Canvas then draws only the pointer.
+                val renderer = (client as? FbClient)?.let { fb -> remember(fb) { FbRenderer(fb) } }
+                renderer?.ground = MaterialTheme.colorScheme.background.toArgb()
+                if (renderer != null) androidx.compose.ui.viewinterop.AndroidView(
+                    { ctx ->
+                        android.opengl.GLSurfaceView(ctx).apply {
+                            setEGLContextClientVersion(3)
+                            setRenderer(renderer)
+                            renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                            (client as FbClient).onFrame = { requestRender() }
+                        }
+                    },
+                    Modifier.fillMaxSize(),
+                    onRelease = { (client as FbClient).onFrame = null },
+                )
                 Canvas(
                     Modifier.fillMaxSize()
                         .onSizeChanged { box = it }
@@ -586,7 +602,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                         },
                 ) {
                     // Subscribe to the redraw: a new picture, or a new pointer shape.
-                    if (client is RfbClient) client.tick else (client as FbClient).let { it.tick; it.cursorTick }
+                    if (client is RfbClient) client.tick else (client as FbClient).cursorTick
                     if (client.width == 0) return@Canvas
                     val s = scale()
                     drawIntoCanvas { c ->
@@ -595,7 +611,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                         else (size.height / 2 - client.py * s).coerceIn(size.height - pictureH, 0f)
                         val dst = android.graphics.RectF((size.width - client.width * s) / 2, top, (size.width + client.width * s) / 2, top + pictureH)
                         if (client is RfbClient) client.bitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, null) }
-                        else (client as FbClient).bitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, FbClient.SWAP) }
+                        else if (renderer != null && renderer.dst != dst) { renderer.dst = dst; (client as FbClient).onFrame?.invoke() }
                         client.cursor?.let { cur ->
                             val ox = dst.left + (client.px - client.hotX) * s
                             val oy = dst.top + (client.py - client.hotY) * s
