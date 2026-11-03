@@ -939,6 +939,9 @@ class Userland(private val context: Context) {
         runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 250) }; true }.getOrDefault(false)
     }
 
+    /** The FIFO of the pipe sink of PulseAudio in the desktop (screen.sh), or null when it does not exist. */
+    fun desktopAudioFile(): File? = installed.value?.let { File(root(it), "tmp/meowtty-audio") }?.takeIf { it.exists() }
+
     /** The screen file of Xvfb (the fast path) when the running desktop has one, else null (Xvnc). */
     fun desktopFbFile(): File? {
         val d = installed.value ?: return null

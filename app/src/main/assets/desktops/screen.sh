@@ -9,6 +9,15 @@ export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
 # Firefox: its sandbox does not run under proot.
 export MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
 # MEOWTTY_VNC=1 forces Xvnc (for a comparison of the two paths).
+# The sound: PulseAudio with a pipe sink. It writes raw PCM (16 bit, 48 kHz, stereo) into /tmp/meowtty-audio, and the
+# app plays that FIFO. Programs reach PulseAudio on its socket (PULSE_SERVER). -n: no default.pa, only these modules.
+if command -v pulseaudio >/dev/null; then
+  pkill -x pulseaudio 2>/dev/null; rm -f /tmp/meowtty-audio /tmp/meowtty-pulse
+  pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit -n --use-pid-file=no \
+    --load="module-native-protocol-unix socket=/tmp/meowtty-pulse auth-anonymous=1" \
+    --load="module-pipe-sink file=/tmp/meowtty-audio format=s16le rate=48000 channels=2 sink_name=meowtty" >/tmp/pulse.log 2>&1 &
+  export PULSE_SERVER=unix:/tmp/meowtty-pulse
+fi
 if [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
   rm -rf /tmp/meowtty-fb; mkdir -p /tmp/meowtty-fb
   Xvfb :2 -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &

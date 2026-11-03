@@ -8,7 +8,7 @@ case "$ID" in
   debian|ubuntu)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get -y install --no-install-recommends xvfb python3-xlib dbus-x11 xfonts-base adwaita-icon-theme gnome-themes-extra \
+    apt-get -y install --no-install-recommends xvfb python3-xlib pulseaudio pulseaudio-utils dbus-x11 xfonts-base adwaita-icon-theme gnome-themes-extra \
       plasma-desktop kwin-x11 plasma-workspace breeze konsole dolphin kwrite gwenview okular plasma-systemmonitor ;;
   *) echo "No recipe for $ID in this file. Add one."; exit 1 ;;
 esac

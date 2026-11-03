@@ -493,6 +493,13 @@ private const val SENTINEL = "\u200B"
 @Composable
 private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
     remember(client) { client.start(); true }
+    // The sound of the desktop: the pipe sink of PulseAudio, played while the desktop shows.
+    val audioContext = LocalContext.current
+    DisposableEffect(Unit) {
+        val audio = (audioContext.applicationContext as App).userland.desktopAudioFile()?.let { DesktopAudio(it) }
+        audio?.start()
+        onDispose { audio?.stop() }
+    }
     DisposableEffect(Unit) { onDispose { client.stop() } }
     var keyboard by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableIntStateOf(0) }

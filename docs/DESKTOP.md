@@ -33,6 +33,10 @@ The app also puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wa
 
 Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after about 10 s under proot.
 
+## Sound
+
+PulseAudio starts with the desktop (`screen.sh`) with only two modules: a socket for the programs (`PULSE_SERVER=unix:/tmp/meowtty-pulse`) and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/meowtty-audio`. The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`). Tested 2026-11-03: `pacat` noise from a shell reached the track (AudioFlinger: the track of the app active, 1.75 million frames played). Not heard yet: the test display has no speaker check. A video in the browser is not tested.
+
 ## Controls (trackpad style)
 
 - Drag: the pointer moves by the finger distance and stays where it is. Tap: click at the pointer. Tap twice: double click.
