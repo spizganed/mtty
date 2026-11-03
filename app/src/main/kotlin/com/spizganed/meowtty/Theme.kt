@@ -73,10 +73,16 @@ object Corners {
     val pill = RoundedCornerShape(50)
 }
 
-/** Fixed sizes of small parts. thumbnail: one image of a row of images in the chat. image: the longest side of one image. */
+/**
+ * Fixed sizes of small parts. thumbnail: one image of a row of images in the chat. image: the longest side of one image.
+ * tableColumn: the widest column of a chat table; a longer cell wraps. tableColumnMin: the narrowest a column gets to fit
+ * the bubble.
+ */
 object Sizes {
     val thumbnail = 96.dp
     val image = 220.dp
+    val tableColumn = 220.dp
+    val tableColumnMin = 96.dp
 }
 
 /** The look of the chat: rounded bubbles, or a terminal (monospace, square corners, "›" and "●" marks). */

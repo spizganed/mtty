@@ -888,12 +888,14 @@ internal fun Composer(
     suggestion: String? = null,
 ) {
     val context = LocalView.current.context
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@rememberLauncherForActivityResult
-        onUpload(name, bytes)
+    // The picker takes many files at once: each becomes its own attachment.
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        for (uri in uris) {
+            val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
+            onUpload(name, bytes)
+        }
     }
     // Little space on top: the model row sits right above the box.
     Column(Modifier.fillMaxWidth().padding(start = Space.sm, end = Space.sm, bottom = Space.sm, top = Space.xxs).alpha(if (enabled) 1f else 0.4f)) {

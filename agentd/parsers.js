@@ -200,6 +200,10 @@ const THOUGHT = /^\s*(?:[∴·✢✳✶✻✽*]\s*)?(?:Thought for \d|Thinking�
 const TIP = /^\s*(?:[⎿⏺💡]\s*)*Tip:/;
 const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
 const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
+/** The letters and digits of a reply: the screen copy and the Markdown of the transcript then compare equal. */
+export function replyCore(text) {
+  return String(text).replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+}
 export function liveReply(text) {
   const lines = text.split('\n').map(l => l.trimEnd());
   // The input box at the foot: the "❯" prompt, else the last rule line.
@@ -241,6 +245,8 @@ export function liveReply(text) {
   if (TOOL_SUMMARY.test(lines[i])) return null;
   const block = [];
   for (; i >= 0 && kind[i] === 'text'; i--) block.unshift(lines[i]);
+  // A Markdown table shows as a box drawing that wraps its cells: the chat waits for the transcript copy.
+  if (block.some(l => /[│┌├└┬┼┴]/.test(l))) return null;
   // The first line carries the marker and the timer: "● Write the parser · 12s".
   block[0] = block[0]
     .replace(/^\s*[●⏺]\s?/, '')

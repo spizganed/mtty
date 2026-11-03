@@ -265,7 +265,7 @@ class Agentd(private val url: String) {
     val harness = MutableStateFlow(listOf("claude", "opencode", "local", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
-    val events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
+    val events = MutableSharedFlow<Event>(extraBufferCapacity = 64) // Room for many uploads of one pick at once.
 
     /** The OpenCode sign-in step, and the accounts OpenCode lists (null until asked). */
     val ocAuth = MutableStateFlow<OcAuth?>(null)

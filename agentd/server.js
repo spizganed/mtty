@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { parseStyled, rowText } from './screen.js';
-import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -2354,6 +2354,7 @@ function reader(send, images) {
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
   const answers = new Map(); // session -> the answer that the transcript sent last: the screen copy of it is not new
+  const answerItems = new Map(); // session -> the chat item of that answer
   // Claude Code writes a text block to the transcript only when it ends. The screen has the text while it streams.
   async function liveClaude(session) {
     const st = live.get(session) ?? { at: 0, text: null, sig: 'null' };
@@ -2365,6 +2366,8 @@ function reader(send, images) {
     if (!screenState(shown, 'claude').busy) {
       // A finished turn: the transcript has the answer, and the working row goes away.
       if (st.sig !== 'null') { st.sig = 'null'; send({ t: 'working', working: null }); }
+      // A live copy that came after the transcript answer stays in the app: the answer again replaces it.
+      if (st.text !== null) { st.text = null; const last = answerItems.get(session); if (last) send({ t: 'chat', items: [last] }); }
       return;
     }
     // The word of the spinner, the time of the turn and the tokens that came down.
@@ -2373,8 +2376,10 @@ function reader(send, images) {
     if (sig !== st.sig) { st.sig = sig; send({ t: 'working', working: status }); }
     const text = liveReply(await screenHistory(session));
     // The transcript writes a text block when it ends: until then the screen shows the same text.
-    const known = answers.get(session);
-    if (!text || text === st.text || (known && (known.startsWith(text) || text.startsWith(known)))) return;
+    // The screen shows the Markdown as plain text (no "**", "#" or "`"): compare the letters and digits only.
+    const known = answers.has(session) ? replyCore(answers.get(session)) : '';
+    const core = replyCore(text || '');
+    if (!text || text === st.text || (known && core && (known.startsWith(core) || core.startsWith(known)))) return;
     st.text = text;
     send({ t: 'chat', items: [{ id: 'live', kind: 'text', text }] });
   }
@@ -2480,7 +2485,7 @@ function reader(send, images) {
     if (want === null && file) return;
     if (want !== file) {
       file = want; offset = 0; rest = '';
-      answers.delete(session);
+      answers.delete(session); answerItems.delete(session);
       const items = file ? readNew(parse) : [];
       remember(session, items);
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
@@ -2495,8 +2500,8 @@ function reader(send, images) {
 
   // The last reply of the transcript, so the screen copy of it is not sent as new text.
   function remember(session, items) {
-    const text = items.filter(i => i.kind === 'text' && i.id !== 'live').map(i => i.text).pop();
-    if (text) answers.set(session, text);
+    const item = items.filter(i => i.kind === 'text' && i.id !== 'live').pop();
+    if (item) { answers.set(session, item.text); answerItems.set(session, item); }
   }
 
   // Reads the bytes after offset. A part line waits for the next check.

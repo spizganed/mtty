@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -328,4 +328,25 @@ test('a spinner line that wraps on a narrow screen does not leak into the chat',
   ].join('\n');
   assert.equal(liveReply(pane), 'No replies on the issue yet. I fork and read the code.');
   assert.deepEqual(spinnerStatus(pane), { verb: 'Flibbertigibbeting', elapsedMs: 23000, tokens: 1000 });
+});
+
+test('liveReply: a box-drawn table is no live answer (the transcript has the Markdown)', () => {
+  const pane = [
+    '❯ Show the table',
+    '',
+    '● ┌──────┬─────┐',
+    '  │ Test │ VLC │',
+    '  ├──────┼─────┤',
+    '  │ A    │  52 │',
+    '  └──────┴─────┘',
+    '',
+    '✻ Baking… (2s)',
+    '────────────────────────────────────────',
+    '❯ ',
+  ].join('\n');
+  assert.equal(liveReply(pane), null);
+});
+
+test('replyCore: the screen copy of a Markdown reply compares equal', () => {
+  assert.equal(replyCore('**Speed** of the `glxgears` test:\n- 549 fps'), replyCore('Speed of the glxgears test: 549 fps'));
 });
