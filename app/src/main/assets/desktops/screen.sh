@@ -5,7 +5,7 @@ export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg
 # Adreno driver runs directly; with the distro Xvfb it goes through Zink. Else OpenGL runs on the CPU.
 # MEOWTTY_NATIVE_X=1: the app runs the native X server on :2 already (docs/DESKTOP.md, "A native X server"). It has DRI3.
 XVFB=Xvfb
-# The native server has no GLX yet: SDL and Qt take EGL, which needs only DRI3.
+# The native server has GLX with direct rendering (v5), but SDL and Qt keep EGL: it is the path that the benchmark measured.
 [ -n "${MEOWTTY_NATIVE_X:-}" ] && export SDL_VIDEO_X11_FORCE_EGL=1 QT_XCB_GL_INTEGRATION=xcb_egl
 if [ -e /etc/meowtty-gpu ] && [ -n "${MEOWTTY_NATIVE_X:-}" ]; then
   export MESA_LOADER_DRIVER_OVERRIDE=kgsl

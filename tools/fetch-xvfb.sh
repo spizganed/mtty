@@ -6,7 +6,7 @@
 # Needs curl and sha256sum.
 set -eu
 T=$(realpath "${1:-$(dirname "$0")/../app}")
-TAG=v4
+TAG=v5
 U=https://github.com/spizganed/meowtty-xvfb/releases/download/$TAG
 F=Xvfb-meowtty-android-arm64
 J=$T/src/main/jniLibs/arm64-v8a

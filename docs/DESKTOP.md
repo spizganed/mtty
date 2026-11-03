@@ -80,7 +80,13 @@ Steps:
    - glmark2-es2 at full screen with the app drawing: 153 to 154 fps (the GL path: 130 to 143; with no draw: 163 to 199).
    - Benchmark with the app drawing: VLC 720p60 52, 1080p60 38 frames/s; Neverball 36 fps. The app draws 65 frames/s in each test (the GL path: 14 to 30 at 1080p). The guest is the limit now: VLC decodes on the CPU.
    - Not seen: the CPU writes of the server reach the GPU with no cache flush on this phone (the picture updates). Another phone can need an unlock and lock after each change.
-4. Later: the windows in shared buffers (`FdsFromPixmap`), for a GPU compositor in KWin.
+4. GLX, MIT-SHM and the window pixmaps for a compositor (2026-11-03, `meowtty-xvfb` v5):
+   - GLX: done. `vfb-glx.c` is a GL provider with no GL: the server keeps the GLX records, and the clients render with their own Mesa through DRI3. Its fbconfigs copy the values of the gallium driver configs, so the client keeps them. Indirect contexts fail. `glxinfo -B`: direct rendering, freedreno, Adreno 810, OpenGL 4.6. glxgears: 549 fps in a window, 159 at full screen.
+   - MIT-SHM: on, with fds only (`memfd_create`). A SysV attach fails with BadAccess: Android kills an app for `shmat`. Most clients get no gain: under proot `shmget` fails (EACCES), x11perf has only SysV, and Qt tests SysV first and then turns SHM off ("Has MIT-SHM FD: true", then "disabling SHM").
+   - KWin: `KWIN_COMPOSE=O2 kwin_x11 --replace` starts OpenGL compositing over GLX on the GPU, but the window contents are black. The EGL interface fails at once ("Invalid QOpenGLContext::globalShareContext()").
+   - The server side works: the window pixmaps of the composite extension are dma-bufs from `/dev/dma_heap/system`, and `BuffersFromPixmap` gives the fd (a test client maps it and reads the right pixel). The block handler flushes their CPU cache after a drawing (`DMA_BUF_IOCTL_SYNC`).
+   - The block is in the client Mesa: its kgsl path reports no dma-buf import (`pscreen->caps.dmabuf` comes from the DRM node, and `/dev/kgsl-3d0` is no DRM node), so `glXBindTexImageEXT` and `eglCreateImage` (EGL error 0x300C) fail. The driver has the import code (`kgsl_bo_from_dmabuf`). Fix: set the dma-buf caps for kgsl in the freedreno screen, in a Mesa of our own or upstream in `lfdevs/mesa-for-android-container`.
+   - Test programs: `/root/tfp` in the Dev Ubuntu (`tfp.c` binds a window pixmap, `bp.c` reads its fd, `ei.c` tries the EGL import).
 
 ## A desktop is a folder
 
