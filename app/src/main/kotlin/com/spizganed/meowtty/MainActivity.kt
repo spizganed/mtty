@@ -171,6 +171,11 @@ import kotlinx.coroutines.launch
 internal const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 /** Shared motion. Press 100 ms, small change 180 ms, screen change 250 ms. Settle: about 0.5 s with a small overshoot. */
+/** A pressed button shrinks to this size. */
+internal const val PRESS_SCALE = 0.88f
+/** A stop that gets no answer: the Stop button works again after this time. */
+private const val STOP_RETRY_MS = 5000L
+
 internal object Motion {
     const val PRESS = 100
     const val SMALL = 180
@@ -983,16 +988,72 @@ internal fun Composer(
             }
             // A message sent while the agent works waits for the turn to end, as in Claude Code.
             // The square sits next to Send and stops the turn.
-            IconButton(onSend, enabled = enabled && (draft.isNotBlank() || attachments.isNotEmpty())) {
-                Icon(Icons.AutoMirrored.Rounded.Send, if (busy) "Queue the message" else "Send", tint = MaterialTheme.colorScheme.primary)
+            // Feedback: both buttons shrink while pressed. Send goes grey when it cannot send; a sent message makes
+            // the arrow fly out and come back. A tap on Stop shows a ring until the turn ends.
+            val view = LocalView.current
+            val scope = rememberCoroutineScope()
+            val reduced = Motion.reduced()
+            val canSend = enabled && (draft.isNotBlank() || attachments.isNotEmpty())
+            val sendTint by androidx.compose.animation.animateColorAsState(
+                if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, tween(Motion.SMALL), label = "send",
+            )
+            val fly = remember { androidx.compose.animation.core.Animatable(0f) }
+            val sendPress = remember { MutableInteractionSource() }
+            val sendDown by sendPress.collectIsPressedAsState()
+            val sendScale by animateFloatAsState(if (sendDown) PRESS_SCALE else 1f, tween(Motion.PRESS), label = "sendPress")
+            IconButton(
+                {
+                    Haptic.confirm(view)
+                    onSend()
+                    if (!reduced) scope.launch {
+                        fly.snapTo(0f)
+                        fly.animateTo(1f, tween(Motion.SMALL))
+                        fly.snapTo(-1f)
+                        fly.animateTo(0f, Motion.settle())
+                    }
+                },
+                Modifier.graphicsLayer { scaleX = sendScale; scaleY = sendScale },
+                enabled = canSend,
+                interactionSource = sendPress,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.Send, if (busy) "Queue the message" else "Send",
+                    Modifier.graphicsLayer {
+                        val f = fly.value
+                        translationX = f * size.width
+                        translationY = -f.coerceAtLeast(0f) * size.height / 2
+                        alpha = 1f - kotlin.math.abs(f)
+                    },
+                    tint = sendTint,
+                )
+            }
+            // The stop request stays until the turn ends. A turn that does not end lets the user tap again after a while.
+            var stopping by remember { mutableStateOf(false) }
+            LaunchedEffect(busy, stopping) {
+                if (!busy) stopping = false
+                else if (stopping) { delay(STOP_RETRY_MS); stopping = false }
             }
             AnimatedVisibility(
                 busy,
                 enter = fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f),
                 exit = fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f),
             ) {
-                IconButton(onStop, enabled = enabled) {
-                    Icon(Icons.Rounded.Stop, "Stop (Esc)", tint = MaterialTheme.colorScheme.error)
+                val stopPress = remember { MutableInteractionSource() }
+                val stopDown by stopPress.collectIsPressedAsState()
+                val stopScale by animateFloatAsState(if (stopDown) PRESS_SCALE else 1f, tween(Motion.PRESS), label = "stopPress")
+                IconButton(
+                    { Haptic.confirm(view); stopping = true; onStop() },
+                    Modifier.graphicsLayer { scaleX = stopScale; scaleY = stopScale },
+                    enabled = enabled && !stopping,
+                    interactionSource = stopPress,
+                ) {
+                    androidx.compose.animation.Crossfade(stopping, animationSpec = tween(Motion.SMALL), label = "stop") { s ->
+                        if (s) CircularProgressIndicator(
+                            Modifier.size(20.dp).semantics { contentDescription = "Stopping" },
+                            color = MaterialTheme.colorScheme.error, strokeWidth = 2.dp,
+                        )
+                        else Icon(Icons.Rounded.Stop, "Stop (Esc)", tint = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
