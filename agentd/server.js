@@ -109,8 +109,8 @@ Where you run
 - The projects are in ~/projects. Each session starts in one project folder: work there.
 - The phone is the device under test too. If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone and "adb shell" runs on it.
 - To test or drive an Android app, use pp (whiskerADB) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap "label" taps a node by its text, pp shot takes a screenshot, pp audit checks touch targets. Run pp with no arguments for the list. Read the text with pp texts before you take a screenshot. Run pp display hidden first, so your tests use a second screen with no window and the user keeps the phone; it also works while the phone is locked. Run pp display off when you finish: the display keeps the phone awake. Never rotate the phone.
-- File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths.
-- You have network access. Use the web_search and web_fetch tools (pi) or curl to reach the internet. Do not say that you are sandboxed or offline.
+- File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths. Prefix one-thread file work with meowtty-fast (meowtty-fast git status, meowtty-fast du -sh .): it runs on the fastest CPU core and is 2 to 5 times faster. Do not use it for builds or other parallel work.
+- You have network access. Use the web_search and web_fetch tools (Oh My Pi) or curl to reach the internet. Do not say that you are sandboxed or offline.
 
 How the user sees you
 - Your replies show as Markdown in the chat. Keep them short. Use fenced code blocks for code and commands. Avoid wide tables.
@@ -300,6 +300,28 @@ function ensureDesktopShell() {
     writeFileSync(file, text, { mode: 0o755 });
   } catch {}
 }
+
+// meowtty-fast <command>: runs one command on the fastest CPU core. Under proot each file call wakes the tracer, and
+// on one core that is 2 to 5 times faster (docs/PROOT-SPEED.md). Parallel work gets slower: only for one-thread jobs.
+const FAST = '/usr/local/bin/meowtty-fast';
+const FAST_SCRIPT = `#!/bin/sh
+# Written by agentd: runs a command on the fastest CPU core (docs/PROOT-SPEED.md of MeowTTY).
+best=0; core=
+for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do
+  v=$(cat "$f" 2>/dev/null) || continue
+  if [ "$v" -gt "$best" ]; then best=$v; core=\${f#/sys/devices/system/cpu/cpu}; core=\${core%%/*}; fi
+done
+if [ -n "$core" ] && command -v taskset >/dev/null; then exec taskset -c "$core" "$@"; fi
+exec "$@"
+`;
+function ensureFastCommand() {
+  try {
+    if (existsSync(FAST) && readFileSync(FAST, 'utf8') === FAST_SCRIPT) return;
+    writeFileSync(FAST, FAST_SCRIPT, { mode: 0o755 });
+  } catch {}
+}
+// [cmd, args] through meowtty-fast when it exists.
+const fast = (cmd, args) => (existsSync(FAST) ? [FAST, [cmd, ...args]] : [cmd, args]);
 
 function ensureTools() {
   const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null'
@@ -2685,7 +2707,7 @@ function saveDu() {
 function duBytes(p, fresh) {
   const hit = duCache.get(p);
   if (hit && !fresh) return Promise.resolve(hit.bytes);
-  return new Promise(res => execFile('du', ['-x', '-s', '-k', p], { maxBuffer: 1024 * 1024, timeout: 900000 }, (err, out) => {
+  return new Promise(res => execFile(...fast('du', ['-x', '-s', '-k', p]), { maxBuffer: 1024 * 1024, timeout: 900000 }, (err, out) => {
     // du exits with 1 when it cannot read a folder, but its total is still right for the rest.
     const kb = Number(String(out || '').split('\t')[0]);
     const bytes = Number.isFinite(kb) ? kb * 1024 : 0;
@@ -2824,7 +2846,7 @@ setInterval(() => reapAll(), 15_000).unref();
 async function gitState(path) {
   if (!existsSync(join(path, '.git'))) return null;
   try {
-    const lines = (await run('git', ['-C', path, 'status', '--porcelain=v1', '-b'])).split('\n').filter(Boolean);
+    const lines = (await run(...fast('git', ['-C', path, 'status', '--porcelain=v1', '-b']))).split('\n').filter(Boolean);
     const branch = lines[0].replace(/^## /, '').split('...')[0].replace(/^No commits yet on /, '');
     return { branch, changed: lines.length - 1 };
   } catch { return null; }
@@ -3263,6 +3285,7 @@ function serve(key, checkLimits) {
   ensureGitDefaults();
   ensureTools();
   ensureDesktopShell();
+  ensureFastCommand();
   wss.on('listening', () => console.log(`agentd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }
 

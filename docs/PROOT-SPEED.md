@@ -36,7 +36,7 @@ Most of the cost is the wake-up between the program and the tracer on two cores.
 | `git status` | 3.5 s | 2.3 s |
 | `xz -T8` of 150 MB | 22 s | 76 s |
 
-Open decision (user): pin by default (file work 4 to 5 times faster, builds up to 3.4 times slower), pin only some commands, or only document `taskset 80 <command>`. The fastest core can differ on other phones: take the core with the highest `cpuinfo_max_freq`.
+Decided (user, 2026-11-03): no pin by default. agentd writes `/usr/local/bin/meowtty-fast <command>`: it runs the command on the core with the highest `cpuinfo_max_freq` (`taskset -c`). agentd uses it for its own `git status` and `du`, and the agent notes tell agents to use it for one-thread file work. `meowtty-fast du -s .`: 5.1 s against 15 s.
 
 ## git
 
