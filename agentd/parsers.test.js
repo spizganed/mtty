@@ -188,6 +188,22 @@ test('liveReply: the prompt of the user is not an answer', () => {
   assert.equal(liveReply(pane), null);
 });
 
+test('liveReply: a user prompt with two paragraphs is not an answer', () => {
+  // Seen on the phone (Claude Code 2.x): the second paragraph sits at indent 2 under a blank line.
+  const pane = ['● ok', '', '❯ This is a long test message that', '  wraps on the screen.', '', '  This is the second paragraph.', '', '· Booping…', '', BOX].join('\n');
+  assert.equal(liveReply(pane), null);
+  const answer = ['❯ first', '', '  second', '', '● 89', '', '✻ Baked for 2s · done 7:22 AM', '', BOX].join('\n');
+  assert.equal(liveReply(answer), '89');
+});
+
+test('liveReply: the notice row on the input box is not an answer', () => {
+  for (const notice of ['           ✔ Update installed · /restart to apply', "  You've used 79% of… · ✔ Update installed · /re…"]) {
+    const pane = ['❯ hi', '', '· Booping…', '  ⎿  Tip: Use /theme to change the color theme', notice, BOX].join('\n');
+    assert.equal(liveReply(pane), null, notice);
+    assert.equal(liveReply(['● 5', '', '✻ Baked for 2s · done 7:21 AM', notice, BOX].join('\n')), '5', notice);
+  }
+});
+
 test('liveReply: no spinner frame lands in the bubble', () => {
   // The word of the spinner shows below the chat. A frame that is not in the list put it in the bubble too.
   for (const frame of ['✶', '*', '·', '✢', '✳', '✻', '✽']) {

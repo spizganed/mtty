@@ -190,6 +190,8 @@ export function spinnerStatus(text) {
 // The spinner frame changes many times a second ("✶ Coalescing… (12s · ↓ 253 tokens)"): every frame of SPINNER_FRAME
 // counts, else a frame that is not listed lands in the bubble and the word shows twice, there and below the chat.
 const SPINNER_TEXT = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*\\(`, 'u');
+// The first frames of a turn have no timer yet: "· Booping…".
+const SPINNER_BARE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*$`, 'u');
 // The line a turn leaves when it ends: "✻ Cooked for 1s · done 12:43 PM".
 const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u');
 // The summary line of a thinking step: "∴ Thought for 3s (ctrl+o to expand)", and "∴ Thinking…" while it runs.
@@ -207,16 +209,18 @@ export function liveReply(text) {
   // A prompt of the user starts with "❯" and wraps under it: it is not an answer.
   // A tip wraps like a tool block: its next lines, indented, belong to it.
   // A spinner line wraps on a narrow screen: its next lines, up to a blank line, belong to it.
+  // A prompt of the user can have blank lines: its next paragraph is at indent 2 with no marker, so it stays the user's.
   let tool = false, user = false, tip = false, spin = false;
   const kind = lines.map(l => {
-    if (!l.trim()) { tool = false; user = false; tip = false; spin = false; return 'blank'; }
+    if (!l.trim()) { tool = false; tip = false; spin = false; return 'blank'; }
+    if (user && /^ {2}\S/.test(l) && !/^\s*[⎿●⏺]/.test(l)) return 'user';
+    user = false;
     if (spin && !/^\s*❯/.test(l)) return 'noise';
-    if (SPINNER_TEXT.test(l)) { spin = true; return 'noise'; }
+    if (SPINNER_TEXT.test(l) || SPINNER_BARE.test(l)) { spin = true; return 'noise'; }
     if (TIP.test(l)) { tip = true; return 'noise'; }
     if (tip && /^\s{2,}\S/.test(l)) return 'noise';
     tip = false;
     if (/^\s*❯/.test(l)) { user = true; return 'user'; }
-    if (user) return 'user';
     const ind = l.length - l.trimStart().length;
     if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
     if (tool && ind >= 4) return 'noise';
@@ -224,6 +228,9 @@ export function liveReply(text) {
     if (LIVE_NOISE.test(l) || THOUGHT.test(l) || SPINNER_TEXT.test(l) || SPINNER_DONE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
     return 'text';
   });
+  // The notice row sits on the top rule of the input box: "✔ Update installed · /restart to apply", "You've used 78% of…".
+  const rule = lines.findLastIndex((l, k) => k < cut && /^\s*[─━]{20,}\s*$/.test(l));
+  if (rule > 0 && kind[rule - 1] !== 'blank') kind[rule - 1] = 'noise';
   let i = cut - 1;
   while (i >= 0 && kind[i] !== 'text' && kind[i] !== 'user') i--;
   if (i < 0 || kind[i] === 'user') return null;
