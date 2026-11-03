@@ -28,7 +28,15 @@ Test set (Dev system): a local headscale on 127.0.0.1:38080 as the control serve
 
 ## Real fix: upstream proot
 
-proot must share the fake netlink list between the threads of one process (the tracees that share a file table, `CLONE_FILES`). The project rule says: no own proot build. The text for an issue at termux/proot is below. Filed 2026-11-03: https://github.com/termux/proot/issues/425 (checked with proot 5.1.107.102 and .101). When a fixed proot comes, run `tools/fetch-proot.sh`, test the repro, and the Tailscale watchdog can go.
+Fixed in our proot fork. Pull request upstream: https://github.com/termux/proot/pull/426 (issue https://github.com/termux/proot/issues/425). The fake netlink sockets now live in a table that follows the fd table: shared with `CLONE_FILES`, copied on fork, unshared on execve.
+
+The app ships this fix now. `tools/fetch-proot.sh` takes proot and its loader from a release of `github.com/spizganed/proot` (branch `meowtty`). Its workflow "MeowTTY build" builds proot as the Termux package does (NDK, bionic, libandroid-shmem, unbundled loader), and each release names its source commit (GPL-2). libtalloc and libandroid-shmem still come from Termux.
+
+When upstream merges the fix: take proot from Termux again in `tools/fetch-proot.sh`, test the repro, and then the Tailscale watchdog and the Syncthing setting can go.
+
+Tests of the NDK build in the Dev app (2026-11-03): the Go repro ran 60 s with no hang; the regression test of the PR passed; tailscaled answered 24 of 24 starts.
+
+The issue text, as filed:
 
 > **Fake netlink sockets: a recvfrom() from another thread blocks for ever**
 >

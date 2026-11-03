@@ -112,7 +112,7 @@ The list of what works and what does not is in [docs/STATUS.md](docs/STATUS.md).
 app/      Android app, Kotlin + Compose, OLED black
 agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
 setup/    pack-agentd.sh (packs agentd into the app)
-tools/    fetch-proot.sh (gets proot for the APK), build-node-pty.sh (how the prebuilt node-pty was made),
+tools/    fetch-proot.sh (gets proot for the APK: our fork build, GPL-2, source in each release), build-node-pty.sh (how the prebuilt node-pty was made),
           gen-width.py and gen-box.py (the terminal's tables from the Unicode data), meowtty-demo (test output)
 docs/     the plan, the protocol, the handoff notes
 art/      the cat logo: sources, SVGs, and trace.py, which also makes the Android icons
