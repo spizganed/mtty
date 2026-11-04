@@ -47,3 +47,42 @@ Tried with no clear gain: `index.threads=1`, `core.checkStat=minimal`, `feature.
 ## Not measured
 
 npm install and a Gradle build: the Dev Ubuntu has no npm. Bench scripts: `pbench.sh` style loops with `date +%s.%N`, and `run-as` with `$EPOCHREALTIME` for the runs without proot.
+
+## Alternatives to proot (2026-11-04)
+
+| Option | Result |
+|---|---|
+| User namespaces, `unshare`, `bwrap` | Not available. `unshare -U` gives `Invalid argument` outside proot. Inside proot, `unshare` and `bwrap` are fake. |
+| AVF (Android Virtualization Framework) | Not available on the Nothing Phone 3a. The permission `MANAGE_VIRTUAL_MACHINE` is `signature\|development`, so `pm grant` can give it. But the phone has no hypervisor support: no `/dev/kvm`, empty `ro.boot.hypervisor.*`, no AVF feature. Only Nothing can enable it. |
+| QEMU in the app | No KVM for an app. Much slower than proot. Not tested. |
+| proroot v1.2.8 (`coderredlab/proroot`) | Fast. Fails on Ubuntu 26.04 and on static Go programs. See below. |
+
+## proroot test (2026-11-04)
+
+proroot runs programs with `LD_PRELOAD` and patches the syscall sites. It uses no ptrace. The source is closed. The licence allows unmodified binaries inside an app, with attribution. Nobody can modify them.
+
+Test: the Dev app, run with `run-as`, Debian 13 rootfs, `/usr` with 9 275 files. Same tree for all runs.
+
+| Job | proot (our build) | proroot | No proot |
+|---|---|---|---|
+| `find /usr -type f` | 1819 ms | 84 ms | 56 ms |
+| `du -s /usr` | 4634 ms | 96 ms | 58 ms |
+
+- proot with `taskset 80` (cpu7): `du` 921 ms. proroot is still 10 times faster.
+- proroot lists all 9 275 files: the result is correct.
+
+Works in proroot (Debian): `git init`, `add` and `status` (300 files), Python 3.13 (threading, sqlite3, ssl), Node 20 (timers, network interface list), `curl` over HTTPS, `ln` (hard links), `/proc/self/exe` and `/proc/self/cwd`, `apt-get update` and `install` of about 200 MB in 24 s.
+
+Fails in proroot:
+- **Ubuntu 26.04 (glibc 2.43):** `no offset table for glibc 2.43`, then a segfault (exit 139). proroot has one patch table per glibc version. Debian 13 (glibc 2.41) works.
+- **Static Go programs:** the Go binary is a static executable with no interpreter, so it makes raw syscalls. proroot does not translate its paths. Syncthing `serve` fails with `mkdir /tmp/sth: permission denied` (the Android `/tmp`). `go` says `cannot find GOROOT directory: /usr/lib/go-1.24`, although `ls` shows it. `--static-loader` changes nothing. This hits tailscaled too.
+- Not tested: the Go netlink loop (`go build` failed), Alpine (musl).
+
+## Plan: our own tool (fastroot)
+
+Decided (user, 2026-11-04): build our own, on the PC first. It must work on Ubuntu 26.04.
+
+- **Dynamic programs:** a fast path. An `LD_PRELOAD` shim translates the paths of the libc functions. At load time it scans libc for `svc #0` and reads `mov x8, #nr` before each one, and rewrites the site to jump to our translator. This needs no per-glibc table.
+- **Static programs** (no interpreter in the ELF header): at `exec`, route them to proot (ptrace). Later: patch their syscall sites.
+- **Done when** it passes: git, apt install, node, python, Syncthing, tailscaled, the Go netlink loop (`docs/PROOT-NETLINK.md`) and the bench above.
+- Licence: AGPL, in this repo.
