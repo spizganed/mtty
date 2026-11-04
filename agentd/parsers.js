@@ -199,7 +199,8 @@ const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u
 const THOUGHT = /^\s*(?:[∴·✢✳✶✻✽*]\s*)?(?:Thought for \d|Thinking…)/;
 const TIP = /^\s*(?:[⎿⏺💡]\s*)*Tip:/;
 const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
-const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
+// The noun can be two words: "Running 1 shell command…". Was: one word, and that line leaked into the chat.
+const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:\s+\w+)?(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
 /** The letters and digits of a reply: the screen copy and the Markdown of the transcript then compare equal. */
 export function replyCore(text) {
   return String(text).replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();

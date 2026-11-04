@@ -166,6 +166,9 @@ test('liveReply: folded tool calls of Claude Code are not an answer', () => {
   assert.equal(liveReply(running), null);
   const summary = ['● Let me look.', '', '  Searched for 2 patterns, read 1 file (ctrl+o to expand)', '', '✻ Infusing… (8s)', '', BOX].join('\n');
   assert.equal(liveReply(summary), null);
+  // With no "⎿" line under it (the frame between two tool calls, or after the call ends).
+  for (const l of ['● Running 1 shell command…', '  Ran 1 shell command (ctrl+o to expand)', '  Ran 2 shell commands, read 1 file'])
+    assert.equal(liveReply(['● Let me look.', '', l, '', '✻ Infusing… (8s)', '', BOX].join('\n')), null, l);
   const text = ['● Read 3 files to check it, then I fix the bug.', '', '✻ Infusing… (8s)', '', BOX].join('\n');
   assert.equal(liveReply(text), 'Read 3 files to check it, then I fix the bug.');
   // The line a finished turn leaves under the answer is not text.
