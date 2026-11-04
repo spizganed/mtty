@@ -874,9 +874,12 @@ async function sendWithFiles(session, text, files) {
   await send(session, [...mentions, text].filter(x => x.trim()).join(' '));
 }
 
+// An empty text (an image with no words) has no paste: tmux fails on an empty buffer ("no buffer pm"), and the Enter was lost.
 async function send(session, text) {
-  await tmuxInput(text, 'load-buffer', '-b', 'pm', '-');
-  await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
+  if (text) {
+    await tmuxInput(text, 'load-buffer', '-b', 'pm', '-');
+    await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
+  }
   await tmux('send-keys', '-t', session, 'Enter');
   lastSent.set(session, text);
 }
