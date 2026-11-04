@@ -510,7 +510,7 @@ class Userland(private val context: Context) {
     }
 
     /** The proot command line for [d]: the options of proot-distro. --kill-on-exit also stops gpg-agent. */
-    private fun proot(d: Distro, vararg cmd: String, binds: List<String> = emptyList()) = listOf(
+    private fun prootCmd(d: Distro, vararg cmd: String, binds: List<String> = emptyList()) = listOf(
         "$nld/libproot.so", "--kill-on-exit", "--link2symlink", "--sysvipc", "-L", "-0", "-r", root(d).path, "-w", "/root",
         "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", "/proc/self/fd:/dev/fd",
         "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
@@ -521,6 +521,42 @@ class Userland(private val context: Context) {
         "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ) + cmd
+
+    private val env = listOf(
+        "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
+        "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    )
+
+    /**
+     * fastroot (tools/fastroot, docs/FASTROOT.md): no ptrace, 5 to 50 times faster than proot on many files. It is on when the
+     * file `fastroot-on` is in the files folder, the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
+     */
+    private fun fastroot(d: Distro) = File(files, "fastroot-on").exists() && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
+        File(root(d), "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1").exists()
+
+    /** The start of a static program under proot, for the exec of a static ELF inside fastroot. Rewritten at each start. */
+    private fun prootWrapper(d: Distro): File = File(files, "fastroot-proot.sh").apply {
+        val opts = prootCmd(d).takeWhile { it != "/usr/bin/env" }.joinToString(" ") { sh(it) }
+        writeText("#!/system/bin/sh\nexport LD_LIBRARY_PATH=$nld PROOT_LOADER=$nld/libproot-loader.so PROOT_TMP_DIR=${context.cacheDir.path}\n" +
+            "case \$PWD in ${sh(root(d).path)}*) W=\${PWD#${sh(root(d).path)}} ;; *) W=/ ;; esac\nexec $opts -w \"\${W:-/}\" \"\$@\"\n")
+        setExecutable(true)
+    }
+
+    private fun fastrootCmd(d: Distro, cmd: Array<out String>): List<String> {
+        val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
+        val lib = "$r/usr/lib/aarch64-linux-gnu:$r/usr/lib"
+        val shim = "$nld/libfastroot.so"
+        val binds = listOf("/dev/shm=${files.path}/shm", "/sdcard=/storage/emulated/0", "/storage=/storage", "/dev/fd=/proc/self/fd",
+            "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2").joinToString(";")
+        return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
+            "FR_PROOT=${prootWrapper(d).path}", "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env",
+            "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
+            "$nld/libfastroot-launch.so", "$r/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
+    }
+
+    /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] (extra folders) need proot. */
+    private fun proot(d: Distro, vararg cmd: String, binds: List<String> = emptyList()): List<String> =
+        if (binds.isEmpty() && fastroot(d)) fastrootCmd(d, cmd) else prootCmd(d, *cmd, binds = binds)
 
     /** Runs [script] with bash inside [d]. The last output line is the step detail. */
     private fun shell(i: Int, d: Distro, script: String) {
@@ -664,6 +700,7 @@ class Userland(private val context: Context) {
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
                 agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/agentd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "agentd.log")).start()
+                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "agentd.log").appendText("agentd ended with code $c\n") } }.start() }
             }
         } catch (e: Exception) {
             File(files, "agentd.log").writeText("agentd did not start: $e\n")
@@ -694,7 +731,7 @@ class Userland(private val context: Context) {
      */
     fun stopAll() {
         agentd = null
-        for (pattern in listOf("node server.js", "libproot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        for (pattern in listOf("node server.js", "libproot.so", "libfastroot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
     }
 
