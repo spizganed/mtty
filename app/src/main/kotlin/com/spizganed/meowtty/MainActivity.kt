@@ -1222,14 +1222,6 @@ private fun SessionDrawer(
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
             }
-            val working = sessions.count { it.busy && it.prompt == null }
-            val waiting = sessions.count { it.prompt != null }
-            Text(
-                if (sessions.isEmpty()) "No sessions yet" else "${sessions.size} open" +
-                    (if (waiting > 0) " · $waiting waiting for you" else "") + (if (working > 0) " · $working working" else ""),
-                color = if (waiting > 0 || working > 0) cs.primary else cs.onSurfaceVariant, fontSize = TextSize.small,
-                modifier = Modifier.padding(start = 14.dp, top = 6.dp),
-            )
         }
         // The main action, right under the mark: the grid of shortcuts has the foot of the drawer.
         Button(
