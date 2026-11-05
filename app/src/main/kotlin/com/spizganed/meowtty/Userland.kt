@@ -538,7 +538,8 @@ class Userland(private val context: Context) {
     private fun prootWrapper(d: Distro): File = File(files, "fastroot-proot.sh").apply {
         val opts = prootCmd(d).takeWhile { it != "/usr/bin/env" }.joinToString(" ") { sh(it) }
         writeText("#!/system/bin/sh\nexport LD_LIBRARY_PATH=$nld PROOT_LOADER=$nld/libproot-loader.so PROOT_TMP_DIR=${context.cacheDir.path}\n" +
-            "case \$PWD in ${sh(root(d).path)}*) W=\${PWD#${sh(root(d).path)}} ;; *) W=/ ;; esac\nexec $opts -w \"\${W:-/}\" \"\$@\"\n")
+            // The kernel shows /data/data/..., the app /data/user/0/...: both forms of the root count.
+            "case \$PWD in ${sh(root(d).canonicalPath)}*) W=\${PWD#${sh(root(d).canonicalPath)}} ;; ${sh(root(d).path)}*) W=\${PWD#${sh(root(d).path)}} ;; *) W=/ ;; esac\nexec $opts -w \"\${W:-/}\" \"\$@\"\n")
         setExecutable(true)
     }
 
