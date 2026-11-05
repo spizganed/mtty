@@ -1,0 +1,3 @@
+[submodule "tools/fastroot"]
+	path = tools/fastroot
+	url = https://github.com/spizganed/fastroot.git
