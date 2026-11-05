@@ -874,8 +874,21 @@ async function sendWithFiles(session, text, files) {
   await send(session, [...mentions, text].filter(x => x.trim()).join(' '));
 }
 
+// A "Press Enter to continue" screen (login done) takes the Enter of a message and drops its text.
+// So agentd presses Enter first and waits until the screen closes. Was: the first message after /login was lost.
+async function passContinue(session) {
+  if (parsePrompt(await screen(session))?.options.join() !== 'Continue') return;
+  await tmux('send-keys', '-t', session, 'Enter');
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 250));
+    if (!/Press Enter to continue/i.test(await screen(session))) break;
+  }
+  await new Promise(r => setTimeout(r, 300)); // the input box draws again
+}
+
 // An empty text (an image with no words) has no paste: tmux fails on an empty buffer ("no buffer pm"), and the Enter was lost.
 async function send(session, text) {
+  await passContinue(session);
   if (text) {
     await tmuxInput(text, 'load-buffer', '-b', 'pm', '-');
     await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
