@@ -534,15 +534,6 @@ class Userland(private val context: Context) {
     private fun fastroot(d: Distro) = File(files, "fastroot-on").exists() && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
         File(root(d), "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1").exists()
 
-    /** The start of a static program under proot, for the exec of a static ELF inside fastroot. Rewritten at each start. */
-    private fun prootWrapper(d: Distro): File = File(files, "fastroot-proot.sh").apply {
-        val opts = prootCmd(d).takeWhile { it != "/usr/bin/env" }.joinToString(" ") { sh(it) }
-        writeText("#!/system/bin/sh\nexport LD_LIBRARY_PATH=$nld PROOT_LOADER=$nld/libproot-loader.so PROOT_TMP_DIR=${context.cacheDir.path}\n" +
-            // The kernel shows /data/data/..., the app /data/user/0/...: both forms of the root count.
-            "case \$PWD in ${sh(root(d).canonicalPath)}*) W=\${PWD#${sh(root(d).canonicalPath)}} ;; ${sh(root(d).path)}*) W=\${PWD#${sh(root(d).path)}} ;; *) W=/ ;; esac\nexec $opts -w \"\${W:-/}\" \"\$@\"\n")
-        setExecutable(true)
-    }
-
     private fun fastrootCmd(d: Distro, cmd: Array<out String>): List<String> {
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
@@ -554,7 +545,7 @@ class Userland(private val context: Context) {
         val binds = listOf("/dev/shm=${files.path}/shm", "/sdcard=/storage/emulated/0", "/storage=/storage", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2").joinToString(";")
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
-            "FR_PROOT=${prootWrapper(d).path}", "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env",
+            "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
             "$nld/libfastroot-launch.so", "$r/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
     }
