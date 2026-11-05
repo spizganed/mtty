@@ -544,7 +544,11 @@ class Userland(private val context: Context) {
 
     private fun fastrootCmd(d: Distro, cmd: Array<out String>): List<String> {
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
-        val lib = "$r/usr/lib/aarch64-linux-gnu:$r/usr/lib"
+        // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
+        // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
+        val sub = File(r, "usr/lib/aarch64-linux-gnu").listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
+            ?.map { it.path }?.sorted().orEmpty()
+        val lib = (listOf("$r/usr/lib/aarch64-linux-gnu", "$r/usr/lib") + sub).joinToString(":")
         val shim = "$nld/libfastroot.so"
         val binds = listOf("/dev/shm=${files.path}/shm", "/sdcard=/storage/emulated/0", "/storage=/storage", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2").joinToString(";")
