@@ -62,6 +62,12 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
         fun copy(text: String)
         fun paste()
+
+        /** The label of the menu action that copies the selection as one line ([oneLine]). */
+        fun copyOneLineLabel(): String
+
+        /** The selection ended (copy, cancel, a tap). The client can feed the output that waited. */
+        fun onSelectionEnd()
     }
 
     var terminal: Terminal? = null
@@ -569,8 +575,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
     }
 
     fun clearSelection() {
+        val had = selStart != null
         selStart = null
         selEnd = null
+        if (had) client.onSelectionEnd()
         if (longDrag || dragging != 0) { longDrag = false; dragging = 0; magnifier.dismiss(); lastMark = null }
         actionMode?.finish()
         actionMode = null
@@ -641,14 +649,16 @@ class TermView(context: Context, private val client: Client) : View(context) {
         actionMode = startActionMode(object : ActionMode.Callback2() {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 menu.add(0, 1, 0, android.R.string.copy)
-                menu.add(0, 2, 1, android.R.string.paste)
-                menu.add(0, 3, 2, android.R.string.selectAll)
+                menu.add(0, 4, 1, client.copyOneLineLabel())
+                menu.add(0, 2, 2, android.R.string.paste)
+                menu.add(0, 3, 3, android.R.string.selectAll)
                 return true
             }
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                 when (item.itemId) {
                     1 -> client.copy(selectedText())
+                    4 -> client.copy(oneLine(selectedText()))
                     2 -> client.paste()
                     3 -> {
                         // The whole history and the screen. The menu stays: Copy is the next step.
@@ -664,7 +674,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             }
             override fun onDestroyActionMode(mode: ActionMode) {
                 actionMode = null
-                if (selStart != null) { selStart = null; selEnd = null; invalidate() }
+                if (selStart != null) { selStart = null; selEnd = null; invalidate(); client.onSelectionEnd() }
             }
             override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
                 val t = terminal
