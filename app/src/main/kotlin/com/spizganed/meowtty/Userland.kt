@@ -214,7 +214,7 @@ class Userland(private val context: Context) {
             "Download ${d.label}" to { i -> downloadAndUnpack(d, i) },
             "Unpack" to { i -> unpack(d, i); tarball(d).delete() },
             "Set up the package manager" to { i -> shell(i, d, setupScript(d)) },
-            "Update the system, install bash, tmux, node, git, curl, gh and glab" to { i -> shell(i, d, packagesScript(d)) },
+            "Update the system, install bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and tools for agents" to { i -> shell(i, d, packagesScript(d)) },
         )
         for (m in extra) work += "Optional: ${m.label}" to { i: Int -> shell(i, d, moduleScript(m)) }
         steps.value = work.mapIndexed { i, (name, _) -> Step(name, if (mark(d, i).exists()) Step.State.Done else Step.State.Waiting) }
@@ -628,21 +628,38 @@ class Userland(private val context: Context) {
         Distro.Ubuntu, Distro.Debian -> "apt-get update"
     }
 
+    /**
+     * Tools that agents (Claude Code, Codex) call often: python, search, JSON, archives, network, processes, an editor.
+     * The names for each package manager. A name that a release lacks must not stop the setup: [agentTools] then tries one by one.
+     */
+    private fun agentToolNames(d: Distro) = when (d) {
+        Distro.Ubuntu, Distro.Debian -> "python3 python3-venv python3-pip ripgrep fd-find jq unzip zip xz-utils file wget openssh-client rsync sqlite3 psmisc lsof iproute2 iputils-ping bind9-dnsutils nano patch bc htop"
+        Distro.Arch -> "python python-pip ripgrep fd jq unzip zip xz file wget openssh rsync sqlite psmisc lsof iproute2 iputils bind nano patch bc htop"
+        Distro.Fedora -> "python3 python3-pip ripgrep fd-find jq unzip zip xz file wget openssh-clients rsync sqlite psmisc lsof iproute iputils bind-utils nano patch bc htop"
+        Distro.Alpine -> "python3 py3-pip ripgrep fd jq unzip zip xz file wget openssh-client rsync sqlite psmisc lsof iproute2 iputils bind-tools nano patch bc htop"
+    }
+
+    private fun agentTools(d: Distro, install: String) =
+        "T=\"${agentToolNames(d)}\"; $install ${'$'}T || for p in ${'$'}T; do $install ${'$'}p || true; done"
+
     private fun packagesScript(d: Distro) = when (d) {
         // Man pages stay: man is a basic tool (the user, 2026-11-01). A container image can skip them with NoExtract.
         Distro.Arch -> """
             sed -i '/^NoExtract.*usr\/share\/man/d' /etc/pacman.conf
             pacman -Syu --noconfirm --needed bash fish tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less tree sl fastfetch
+            ${agentTools(d, "pacman -S --noconfirm --needed")}
         """.trimIndent()
         Distro.Fedora -> """
             dnf -y upgrade
             dnf -y install bash fish tmux nodejs npm git curl ca-certificates procps-ng gh glab man-db man-pages less tree sl fastfetch
+            ${agentTools(d, "dnf -y install")}
             dnf clean all
         """.trimIndent()
         // musl: gcompat and libstdc++ load the glibc build of node-pty in agentd. Claude Code needs libgcc, libstdc++ and ripgrep.
         Distro.Alpine -> """
             apk upgrade
             apk add bash fish tmux nodejs npm git curl ca-certificates procps github-cli glab mandoc man-pages less tree fastfetch gcompat libstdc++ libgcc ripgrep shadow tar findutils coreutils
+            ${agentTools(d, "apk add")}
         """.trimIndent()
         // Debian and Ubuntu: skip docs, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
         // Man pages stay. The Ubuntu image skips them in its own excludes file: that one goes.
@@ -658,6 +675,7 @@ class Userland(private val context: Context) {
             apt-get -y install --no-install-recommends bash fish tmux nodejs git curl ca-certificates procps gh glab man-db less tree sl
             # fastfetch is in universe on Ubuntu: a failure here must not stop the install.
             apt-get -y install --no-install-recommends fastfetch || true
+            ${agentTools(d, "apt-get -y install --no-install-recommends")}
             # Ubuntu's base packages came without their man pages: install the ones of the common commands again.
             [ ${'$'}minimized = 1 ] && apt-get -y install --reinstall --no-install-recommends coreutils bash grep sed findutils tar gzip util-linux diffutils procps
             rm -rf /usr/share/doc/* /usr/share/info/*
