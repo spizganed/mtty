@@ -16,5 +16,8 @@ class OneLineTest {
     @Test fun emptyLinesAndTrailingSpacesGo() =
         assertEquals("a b", oneLine("a   \n\n   b  \n"))
 
+    @Test fun bangCommandsStayApart() =
+        assertEquals("! git status\n! git log -1 --oneline\n! ls", oneLine("! git status\n! git log -1\n  --oneline\n! ls"))
+
     @Test fun oneLineStays() = assertEquals("ls -la", oneLine("ls -la"))
 }
