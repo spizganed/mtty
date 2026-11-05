@@ -26,8 +26,8 @@ The source for each state is in the last column. Change a state only with a test
 | Busy and idle | works (`steadyBusy`) | code (`CODEX_WORKING`) | code (spinner) | ? | `screenState`, `busyNow` |
 | Stop | ? | ? | ? | ? | read `server.js` for the key |
 | Live reply while a turn runs | works | ? | ? | ? | `liveReply` in `parsers.js` |
-| Chat items from the transcript | works | code (`codexItems`, few tests) | works (fixture `opencode/export-hi-and-echo.json`) | code (`piItems`, none) | `parsers.js`, `parsers.test.js` |
-| Tool cards | works | code | works (fixture; `shell` maps to `Bash` since 2026-11-05) | code | the `*Items` functions |
+| Chat items from the transcript | works | works (fixture `codex/rollout-hi-and-echo.jsonl`, Codex 0.166) | works (fixture `opencode/export-hi-and-echo.json`) | code (`piItems`, none) | `parsers.js`, `parsers.test.js` |
+| Tool cards | works | works (fixture; the tool is `custom_tool_call` `exec`) | works (fixture; `shell` maps to `Bash` since 2026-11-05) | code | the `*Items` functions |
 | Thinking cards | works | code (reasoning) | missing (the export has `reasoning`; `opencodeItems` drops it) | ? | the `*Items` functions |
 | Approval card | works | parser only (`parsePrompt`) | ? | ? | `STATUS.md`: Codex runs with `-a on-request` |
 | Model picker | works | code (`codexSwitch`) | code (`ocSwitchModel`) | code (`piModels`) | `modelList`, `switchModel` |
@@ -47,5 +47,5 @@ The source for each state is in the last column. Change a state only with a test
 ## Next steps
 
 1. Fill each `?` with a code read.
-2. Fixtures: real transcripts and screen captures of each harness in `agentd/fixtures/<harness>/`, with tests in `agentd/fixtures.test.js`. Done: OpenCode export (2026-11-05). Open: Codex rollout (Codex is not installed in the Dev system; it needs a sign-in), Oh My Pi session (no session on the phone; it needs a model key), screen captures (busy, idle, approval) for all.
+2. Fixtures: real transcripts and screen captures of each harness in `agentd/fixtures/<harness>/`, with tests in `agentd/fixtures.test.js`. Done (2026-11-05): OpenCode export and Codex rollout. Open: Oh My Pi (its chat data is the JSON lines of `pi-bridge.ts` on a socket, not a file: agentd needs a debug switch that writes them to a file; models: `opencode-zen/deepseek-v4.1-flash-free` needs no key), screen captures (busy, idle, approval) for all.
 3. Smoke run: `node ~/projects/whiskerADB-meowtty/tests/run.mjs --harness codex|opencode|omp` sends the same steps with `pt` in the Dev app and checks the chat items. Use cheap models.

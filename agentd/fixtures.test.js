@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { opencodeItems } from './parsers.js';
+import { codexItems, opencodeItems } from './parsers.js';
 
 const fixture = (path) => readFileSync(fileURLToPath(new URL(`./fixtures/${path}`, import.meta.url)), 'utf8');
 
@@ -24,4 +24,15 @@ test('opencode: a chat with a greeting and one shell command', () => {
 test('opencode: reasoning is not an item', () => {
   const items = opencodeItems(JSON.parse(fixture('opencode/export-hi-and-echo.json')));
   assert.equal(items.some(i => i.kind === 'thinking'), false);
+});
+
+// Codex 0.166: a rollout with two turns. The tool is a custom_tool_call named exec (not function_call).
+test('codex: a rollout with a greeting and one shell command', () => {
+  const items = fixture('codex/rollout-hi-and-echo.jsonl').trim().split('\n').flatMap(l => codexItems(l));
+  assert.deepEqual(items.map(i => i.kind), ['user', 'text', 'user', 'text', 'tool', 'result', 'text']);
+  assert.equal(items[1].text, 'Hi, there, friend.');
+  assert.equal(items[4].name, 'Bash');
+  assert.deepEqual(items[4].input, { command: 'echo fixture-ok' });
+  assert.equal(items[5].text.trim(), 'fixture-ok');
+  assert.equal(items[5].error, false);
 });
