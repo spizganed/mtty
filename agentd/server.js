@@ -3070,13 +3070,16 @@ function serve(key, checkLimits) {
       answer: m => answer(m.session || session, m.index),
       back: m => tmux('send-keys', '-t', m.session || session, 'Escape'), // a screen that has a Back: the Codex sign-in
       mode: m => setMode(m.session || session, m.mode),
-      // A message for a working window waits in the queue: Claude Code has no way to take it mid-turn.
+      // A message for a working window of another harness waits in the agentd queue until the turn ends.
       send: async m => {
         const s = m.session || session;
         const text = String(m.text ?? '');
         const files = Array.isArray(m.files) ? m.files.map(String) : [];
         if (!text.trim() && !files.length) return;
-        if (await busyNow(s)) {
+        // Claude Code has a queue of its own: a message during a turn goes in at once. Claude Code shows it and reads it at its
+        // next step; the transcript then has a "queued_command" (see chatItems). Was: agentd held it until the turn ended.
+        const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
+        if (!isClaude(win) && await busyNow(s)) {
           const q = queues.get(s) || [];
           q.push({ id: `q${++queueSeq}`, text: [...files.map(f => `@${f}`), text].filter(x => x.trim()).join(' ') });
           queues.set(s, q);

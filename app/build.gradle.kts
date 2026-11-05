@@ -13,6 +13,8 @@ val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "H
     .standardOutput.asText.get().trim().ifEmpty { "unknown" }
 
 android {
+    // No lint in a release build: it took about a minute on the phone. Run `gradlew lint` on its own.
+    lint { checkReleaseBuilds = false }
     namespace = "com.spizganed.meowtty"
     compileSdk = 37
 
