@@ -9,7 +9,7 @@ import java.io.InputStream
 /**
  * Unpacks a tar stream (ustar, pax, GNU long names) into a folder with plain file calls. Under proot every file call
  * stops in the tracer: 2 GB of Arch took 300 s. Here the unpack needs no proot.
- * Left out: owners, times, device nodes, special mode bits. A hard link becomes a copy: Android forbids hard links.
+ * Left out: owners, times of folders, device nodes, special mode bits. A file keeps its time. A hard link becomes a copy: Android forbids hard links.
  * [skip] holds paths (no leading "./") that the unpack leaves out with everything below them.
  * [lenient]: an entry that fails (a symlink over a full folder, a file that cannot open) does not stop the unpack;
  * the result lists the failures. A restore over an existing system uses it. Otherwise the first failure throws.
@@ -59,6 +59,7 @@ object TarExtract {
             pax["linkpath"]?.let { link = it }
             longLink?.let { link = it }
             pax["size"]?.toLongOrNull()?.let { size = it }
+            val mtime = pax["mtime"]?.toDoubleOrNull()?.toLong() ?: number(header, 136, 12)
             pax = emptyMap(); longName = null; longLink = null
 
             val rel = name.removePrefix("./").trimStart('/').trimEnd('/')
@@ -98,6 +99,8 @@ object TarExtract {
                     skipFully(input, pad(size))
                     // A new file is 0600. Only the execute bit matters in the app's sandbox.
                     if (mode and 73 != 0) Os.chmod(f.path, (mode and 511) or 384)
+                    // The time of the file: a cache that compares it (the plugin cache of VLC) stays valid after a restore.
+                    if (mtime > 0) f.setLastModified(mtime * 1000)
                 }
                 else -> skipFully(input, data + pad(data))
             } } catch (e: Exception) {
