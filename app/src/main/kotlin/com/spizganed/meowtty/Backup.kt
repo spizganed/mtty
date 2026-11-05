@@ -59,6 +59,9 @@ object Backup {
                 skip += listOf("$r/tmp", "$r/var/cache", "$r/var/tmp", "$r/root/.cache", "$r/root/.npm", "$r/storage", "$r/sdcard") +
                     listOf(".config/meowtty/token", ".config/meowtty/agentd.port").map { "$r/root/$it" }
             }
+            // A SQLite WAL and its shm file belong to the db file of the same moment. A copy of a live db pairs them wrongly
+            // and the restored db is "malformed" (OpenCode). Without them the db opens at its last checkpoint.
+            skip += listOf("*.db-wal", "*.db-shm")
             if (!withModels) skip += "*.gguf"
             val err = File(context.cacheDir, "backup-tar.err")
             val tar = ProcessBuilder(listOf("/system/bin/tar", "-c", "-C", dir.path) + skip.map { "--exclude=$it" } + ".")
