@@ -1,0 +1,17 @@
+# meowtty-term
+
+The terminal core of MeowTTY: a VT parser, a screen with history and reflow, key encoding and an Android view.
+It is an Android library (Gradle module `:term`, package `com.spizganed.meowtty.term`).
+It has no import of app code. New features come from the specs only (xterm ctlseqs, vt100.net, Kitty docs, Unicode data).
+
+## Use
+
+MeowTTY includes it as a git submodule at `term/` and as `implementation(project(":term"))`.
+
+## Test
+
+Run `sh gradlew :term:testDebugUnitTest` in the MeowTTY repo (115 tests).
+
+## License
+
+Not decided. The repo is private until the public release of MeowTTY.
