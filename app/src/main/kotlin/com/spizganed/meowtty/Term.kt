@@ -20,9 +20,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** How long a new terminal size must hold before tmux gets it. */
 private const val RESIZE_WAIT_MS = 150L
 
+/** Output held during a selection, at most: more ends the selection, so memory stays small. */
+private const val HOLD_MAX_BYTES = 4 shl 20
+
 private val LINK = Regex("""https?://[^\s<>"\x60]+""")
 
-class Term(context: Context, private val agentd: Agentd) : TermView.Client {
+class Term(private val context: Context, private val agentd: Agentd) : TermView.Client {
     val view = TermView(context, this)
     val ctrl = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
@@ -31,6 +34,8 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
     val wheel = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     private var terminal: Terminal? = null
+    /** The output that arrived during a selection (see [onSelectionEnd]). */
+    private val held = java.io.ByteArrayOutputStream()
     private var name: String? = null
     private var attached: String? = null
     private var textSize = sp(context, 13f)
@@ -53,7 +58,12 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
         view.contentDescription = "Terminal"
         view.onWheel = { wheel.value++ }
         agentd.onBytes = { bytes ->
-            terminal?.let {
+            // While a selection shows, the text holds still: the output waits, and the selection end feeds it.
+            // Was: a program that redraws in place (Claude Code, tmux) moved the text under the selection.
+            if (view.hasSelection && terminal != null) {
+                held.write(bytes)
+                if (held.size() > HOLD_MAX_BYTES) view.clearSelection()
+            } else terminal?.let {
                 val t0 = if (TermPerf.enabled) System.nanoTime() else 0
                 it.feed(bytes)
                 view.onScreenUpdated()
@@ -65,6 +75,7 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
     /** Shows the named session. Call again after a reconnect. */
     fun show(name: String) {
         this.name = name
+        held.reset()
         attached = null
         val t = Terminal(maxOf(view.columns, 2), maxOf(view.rows, 1), 2000, host)
         terminal = t
@@ -183,6 +194,16 @@ class Term(context: Context, private val agentd: Agentd) : TermView.Client {
     }
 
     override fun copy(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
+
+    override fun copyOneLineLabel(): String = context.getString(R.string.copy_one_line)
+
+    override fun onSelectionEnd() {
+        if (held.size() == 0) return
+        val bytes = held.toByteArray()
+        held.reset()
+        terminal?.feed(bytes)
+        view.onScreenUpdated()
+    }
 
     override fun paste() {
         val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(view.context)?.toString() ?: return
