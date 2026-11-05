@@ -7,17 +7,22 @@ app which areas changed (XDamage) and what the pointer looks like (XFixes), and 
 One client at a time on 127.0.0.1:PORT. Little-endian binary messages, each starts with one type byte.
 To the app:   D x y w h (4 x u16): an area changed.
               C w h hx hy (4 x u16), n (u8), name (n bytes, may be empty), w*h ARGB (u32 each): the pointer shape.
+              P n (u32), n bytes UTF-8: a program in X copied this text (CLIPBOARD).
 From the app: M x y (2 x u16): the pointer moves to x, y.
               B button (u8) down (u8): a mouse button. 4 and 5 are the wheel.
               K keysym (u32) down (u8): a key.
+              P n (u32), n bytes UTF-8: the Android clipboard. The helper owns CLIPBOARD and gives this text to X programs.
 """
 import os, select, socket, struct, sys, time
-from Xlib import X, XK, display
+from Xlib import X, XK, Xatom, display
+from Xlib.protocol import event
 from Xlib.ext import damage, xfixes, xtest
 
 PORT = int(os.environ.get('MEOWTTY_FB_PORT', '5903'))
 # Areas wait this long, so that a burst of drawing gives one message, not hundreds.
 COALESCE = 0.008
+# The largest clipboard text in one X property. The helper does no INCR transfer.
+CLIP_MAX = 1 << 20
 
 
 def main():
@@ -33,6 +38,12 @@ def main():
     # Xvfb draws the pointer into the screen file. The app draws its own, with no delay: hide the one of X.
     root.xfixes_hide_cursor()
     lo, hi = d.display.info.min_keycode, d.display.info.max_keycode
+    # The clipboard: a hidden window owns CLIPBOARD for the Android text, and XFixes tells when another program copies.
+    win = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
+    CLIPBOARD, UTF8, TARGETS, TEXT, PROP, INCR = (d.intern_atom(n) for n in
+        ('CLIPBOARD', 'UTF8_STRING', 'TARGETS', 'TEXT', 'MEOWTTY_CLIP', 'INCR'))
+    d.xfixes_select_selection_input(root, CLIPBOARD, xfixes.XFixesSetSelectionOwnerNotifyMask)
+    clip = b''  # the Android text that the helper gives to X programs
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', PORT))
@@ -126,7 +137,13 @@ def main():
                             xtest.fake_input(d, X.KeyRelease, code)
                             if sh:
                                 xtest.fake_input(d, X.KeyRelease, shift)
-                    elif t in (b'M', b'B', b'K'):
+                    elif t == b'P' and len(buf) >= 5:
+                        n, = struct.unpack_from('<I', buf, 1)
+                        if len(buf) < 5 + n:
+                            break
+                        clip = buf[5:5 + n]; buf = buf[5 + n:]
+                        win.set_selection_owner(CLIPBOARD, X.CurrentTime)
+                    elif t in (b'M', b'B', b'K', b'P'):
                         break  # wait for the rest of the message
                     else:
                         buf = b''  # unknown: drop it
@@ -144,6 +161,26 @@ def main():
                     box, due = [x0, y0, x1, y1], time.monotonic() + COALESCE
             elif kind == 'DisplayCursorNotify':
                 send_cursor()
+            # python-xlib gives the windows of events as objects: compare their ids.
+            elif kind == 'SetSelectionOwnerNotify' and getattr(e.owner, 'id', e.owner) not in (0, win.id):
+                win.convert_selection(CLIPBOARD, UTF8, PROP, e.timestamp)
+            elif kind == 'SelectionNotify' and getattr(e.requestor, 'id', e.requestor) == win.id and e.property:
+                p = win.get_full_property(PROP, X.AnyPropertyType, CLIP_MAX)
+                win.delete_property(PROP)
+                if p and p.property_type != INCR and p.format == 8:
+                    v = p.value if isinstance(p.value, bytes) else p.value.encode()
+                    send(b'P' + struct.pack('<I', len(v)) + v)
+            elif kind == 'SelectionRequest':
+                prop = e.property or e.target  # an old client gives no property: use the target
+                if e.target == TARGETS:
+                    e.requestor.change_property(prop, Xatom.ATOM, 32, [TARGETS, UTF8, Xatom.STRING, TEXT])
+                elif e.target in (UTF8, Xatom.STRING, TEXT) and len(clip) <= CLIP_MAX:
+                    e.requestor.change_property(prop, e.target, 8, clip)
+                else:
+                    prop = 0  # refused
+                e.requestor.send_event(event.SelectionNotify(time=e.time, requestor=e.requestor, selection=e.selection,
+                                                             target=e.target, property=prop))
+                d.flush()
         if box and time.monotonic() >= due:
             x0, y0, x1, y1 = box
             send(b'D' + struct.pack('<4H', x0, y0, x1 - x0, y1 - y0))

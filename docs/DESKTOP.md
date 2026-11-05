@@ -121,6 +121,12 @@ Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after abou
 
 PulseAudio starts with the desktop (`screen.sh`) with only two modules: a socket for the programs (`PULSE_SERVER=unix:/tmp/meowtty-pulse`) and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/meowtty-audio`. The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`). Tested 2026-11-03: `pacat` noise from a shell reached the track (AudioFlinger: the track of the app active, 1.75 million frames played). Not heard yet: the test display has no speaker check. A video in the browser is not tested.
 
+## Scale and clipboard
+
+- Scale: `screen.sh` sets 200 % (`QT_SCREEN_SCALE_FACTORS`, `GDK_SCALE`, kdeglobals `ScaleFactor`). A number in `/root/.config/meowtty/desktop-scale` changes it. GTK takes only whole numbers.
+- Clipboard: `fb.py` owns CLIPBOARD with the Android text (message `P` from the app) and sends a copy in X to the app (XFixes owner change, message `P`). No INCR: at most 1 MB. The app reads the Android clipboard at open and at each change (`Desktop.kt`). Only the fast path (`FbClient`) has it.
+- Known: the Dev and the release desktop cannot run at the same time. Both use port 5903 and the abstract X socket of `:2`.
+
 ## Controls (trackpad style)
 
 - Drag: the pointer moves by the finger distance and stays where it is. Tap: click at the pointer. Tap twice: double click.

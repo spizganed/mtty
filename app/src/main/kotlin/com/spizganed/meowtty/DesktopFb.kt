@@ -98,6 +98,19 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     fun redraw() { tick++ }
     /** True when the picture is the shared buffer: the GL view is not needed. */
     val shared get() = buffer != null
+    /** Called with the text that a program in X copied. Set by the view, called on the fb thread. */
+    @Volatile var onClipboard: ((String) -> Unit)? = null
+    /** The last clipboard text that went either way: a text that comes back is not sent again. */
+    @Volatile private var clipText: String? = null
+
+    /** Gives [text] (the Android clipboard) to the programs in X. */
+    fun sendClipboard(text: String) {
+        if (text == clipText) return
+        clipText = text
+        val b = text.toByteArray()
+        send(byteArrayOf('P'.code.toByte(), b.size.toByte(), (b.size shr 8).toByte(), (b.size shr 16).toByte(), (b.size shr 24).toByte()) + b)
+    }
+
     /** Called after a change of the screen: the view asks for a new frame. Set by the view, called on the fb thread. */
     @Volatile var onFrame: (() -> Unit)? = null
     /** The changed area that waits for the next frame: x0, y0, x1, y1. Empty when x1 <= x0. */
@@ -146,6 +159,8 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
         socket = s
         out = s.getOutputStream()
         status = ""
+        // The Android clipboard that the view gave before the connection.
+        clipText?.let { clipText = null; sendClipboard(it) }
         val input = DataInputStream(s.getInputStream().buffered(1 shl 16))
         fun u16(): Int { val a = input.readUnsignedByte(); return a or (input.readUnsignedByte() shl 8) }
         while (true) {
@@ -165,6 +180,11 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
                     // A text field: the Android keyboard opens with a tap there. The name when the helper has it, else the shape.
                     textCursor = name in TEXT_CURSORS || (name.isEmpty() && isTextShape(argb, w, h, hx, hy))
                     cursorTick++
+                }
+                'P' -> {
+                    val n = input.readUnsignedByte() or (input.readUnsignedByte() shl 8) or (input.readUnsignedByte() shl 16) or (input.readUnsignedByte() shl 24)
+                    val text = String(ByteArray(n).also { input.readFully(it) })
+                    if (text != clipText) { clipText = text; onClipboard?.invoke(text) }
                 }
                 else -> error("Unknown message from the desktop helper")
             }

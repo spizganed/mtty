@@ -506,6 +506,21 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
         onDispose { audio?.stop() }
     }
     DisposableEffect(Unit) { onDispose { client.stop() } }
+    // The clipboard both ways: a copy in X goes to Android, and the Android clipboard goes to X (at the start and at each change).
+    val clipContext = LocalContext.current
+    DisposableEffect(client) {
+        val fb = client as? FbClient
+        val cm = clipContext.getSystemService(android.content.ClipboardManager::class.java)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        fun push() { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(clipContext)?.toString()?.let { fb?.sendClipboard(it) } }
+        val listener = android.content.ClipboardManager.OnPrimaryClipChangedListener { push() }
+        if (fb != null) {
+            fb.onClipboard = { text -> main.post { cm.setPrimaryClip(android.content.ClipData.newPlainText("Desktop", text)) } }
+            cm.addPrimaryClipChangedListener(listener)
+            push()
+        }
+        onDispose { fb?.onClipboard = null; cm.removePrimaryClipChangedListener(listener) }
+    }
     var keyboard by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableIntStateOf(0) }
     var keysShown by remember { mutableStateOf(false) }

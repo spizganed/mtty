@@ -18,6 +18,12 @@ else
   export LIBGL_ALWAYS_SOFTWARE=1
 fi
 mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+# The scale of the desktop: 2 (200 %) by default; the phone screen has small pixels. Put another number (1, 1.5) in
+# /root/.config/meowtty/desktop-scale to change it. Qt and Plasma read QT_SCREEN_SCALE_FACTORS; startplasma-x11 sets it
+# from kdeglobals. GTK (Firefox, XFCE) takes only whole numbers in GDK_SCALE.
+SCALE=$(cat /root/.config/meowtty/desktop-scale 2>/dev/null || echo 2)
+export QT_SCREEN_SCALE_FACTORS="$SCALE" GDK_SCALE="${SCALE%%.*}"
+command -v kwriteconfig6 >/dev/null && kwriteconfig6 --file kdeglobals --group KScreen --key ScaleFactor "$SCALE"
 W=${MEOWTTY_W:-2400}; H=${MEOWTTY_H:-1080}
 # The terminal of the desktop gives the same setup as a MeowTTY window: PATH, IS_SANDBOX and the shell (agentd writes meowtty-shell).
 export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
