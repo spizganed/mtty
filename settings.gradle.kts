@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MeowTTY"
-include(":app")
+include(":app", ":term")
