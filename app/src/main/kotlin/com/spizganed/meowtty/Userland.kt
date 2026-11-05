@@ -509,6 +509,28 @@ class Userland(private val context: Context) {
         File(root, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
     }
 
+    /**
+     * Android does not let an app read /proc/stat, loadavg, uptime and version. A program then breaks: node os.cpus() is empty,
+     * and npm runs 0 install scripts at a time ("Exit handler never called"). So a bind puts a fake file there, as proot-distro does.
+     * The files are written once for each start of the app. Map: the path in the guest to the file in the app folder.
+     */
+    private val fakeProc: Map<String, String> by lazy {
+        val dir = File(files, "fakeproc").apply { mkdirs() }
+        val cpus = Runtime.getRuntime().availableProcessors()
+        val up = android.os.SystemClock.elapsedRealtime() / 1000
+        val text = mapOf(
+            "stat" to buildString {
+                append("cpu  ${cpus * 100} 0 ${cpus * 100} ${cpus * 1000} 0 0 0 0 0 0\n")
+                for (i in 0 until cpus) append("cpu$i 100 0 100 1000 0 0 0 0 0 0\n")
+                append("intr 0\nctxt 0\nbtime ${System.currentTimeMillis() / 1000 - up}\nprocesses 1\nprocs_running 1\nprocs_blocked 0\nsoftirq 0\n")
+            },
+            "loadavg" to "0.10 0.10 0.10 1/100 1\n",
+            "uptime" to "$up.00 ${up * cpus}.00\n",
+            "version" to "Linux version ${System.getProperty("os.version")} (meowtty) #1 SMP PREEMPT\n",
+        )
+        text.entries.associate { (name, body) -> File(dir, name).writeText(body); "/proc/$name" to File(dir, name).path }
+    }
+
     /** The proot command line for [d]: the options of proot-distro. --kill-on-exit also stops gpg-agent. */
     private fun prootCmd(d: Distro, vararg cmd: String, binds: List<String> = emptyList()) = listOf(
         "$nld/libproot.so", "--kill-on-exit", "--link2symlink", "--sysvipc", "-L", "-0", "-r", root(d).path, "-w", "/root",
@@ -517,7 +539,7 @@ class Userland(private val context: Context) {
         "-b", "${files.path}/shm:/dev/shm",
         // The phone storage. Android checks "All files access" at each read, so the bind works the moment the user allows it.
         "-b", "/storage", "-b", "/storage/emulated/0:/sdcard",
-    ) + binds.flatMap { listOf("-b", it) } + listOf(
+    ) + fakeProc.flatMap { (guest, host) -> listOf("-b", "$host:$guest") } + binds.flatMap { listOf("-b", it) } + listOf(
         "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ) + cmd
@@ -548,7 +570,8 @@ class Userland(private val context: Context) {
         val lib = (listOf("$r/usr/lib/aarch64-linux-gnu", "$r/usr/lib") + sub).joinToString(":")
         val shim = "$nld/libfastroot.so"
         val binds = listOf("/dev/shm=${files.path}/shm", "/sdcard=/storage/emulated/0", "/storage=/storage", "/dev/fd=/proc/self/fd",
-            "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2").joinToString(";")
+            "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
+            .plus(fakeProc.map { (guest, host) -> "$guest=$host" }).joinToString(";")
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
             "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
