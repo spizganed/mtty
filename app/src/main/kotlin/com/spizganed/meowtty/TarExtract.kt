@@ -13,9 +13,10 @@ import java.io.InputStream
  * [skip] holds paths (no leading "./") that the unpack leaves out with everything below them.
  * [lenient]: an entry that fails (a symlink over a full folder, a file that cannot open) does not stop the unpack;
  * the result lists the failures. A restore over an existing system uses it. Otherwise the first failure throws.
+ * [linkTarget] maps the target of each symlink (a restore from the other app moves absolute links to its own folder).
  */
 object TarExtract {
-    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, onEntry: () -> Unit = {}): List<String> {
+    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, onEntry: () -> Unit = {}): List<String> {
         val failed = mutableListOf<String>()
         val rootPath = root.canonicalPath
         val safe = HashSet<String>()
@@ -68,7 +69,7 @@ object TarExtract {
             val f = File(root, rel)
             try { when (type) {
                 '5' -> { ensureDir(f); Os.chmod(f.path, (mode and 511) or 448) }
-                '2' -> { ensureDir(f.parentFile!!); f.delete(); Os.symlink(link, f.path) }
+                '2' -> { ensureDir(f.parentFile!!); f.delete(); Os.symlink(linkTarget(link), f.path) }
                 '1' -> {
                     ensureDir(f.parentFile!!)
                     val src = File(root, link.removePrefix("./").trimStart('/'))

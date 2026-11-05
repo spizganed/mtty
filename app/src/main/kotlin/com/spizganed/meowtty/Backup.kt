@@ -87,7 +87,7 @@ object Backup {
         beforeWrite()
         val dir = if (full) context.filesDir else home(context, distro!!)
         // Our own unpack, not toybox tar: toybox stops at a read-only folder of the old system and follows its absolute symlinks.
-        val failed = GZIPInputStream(dec, 1 shl 16).use { gz -> TarExtract.extract(gz, dir, emptyList(), lenient = true) }
+        val failed = GZIPInputStream(dec, 1 shl 16).use { gz -> TarExtract.extract(gz, dir, emptyList(), lenient = true, linkTarget = { moveLink(it, context.packageName) }) }
         val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
         val prefsFile = File(dir, if (full) ALL_PREFS else PREFS_FILE)
         if (prefsFile.exists()) {
@@ -101,6 +101,11 @@ object Backup {
         }
         return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
     }
+
+    private val OTHER_APP_FILES = Regex("^/data/(?:data|user/0)/com\\.spizganed\\.meowtty(?:\\.dev)?/files/")
+
+    /** A link of proot (link2symlink) holds the absolute path of the app that made it: a restore from the other app moves it here. */
+    internal fun moveLink(target: String, pkg: String) = OTHER_APP_FILES.replaceFirst(target, "/data/data/$pkg/files/")
 
     /** Each pref as [type, value], so an Int comes back as an Int. */
     private fun prefsToJson(p: android.content.SharedPreferences, all: Boolean) = JSONObject().also { o ->

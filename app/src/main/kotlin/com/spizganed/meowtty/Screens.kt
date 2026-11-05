@@ -1543,7 +1543,7 @@ private fun SyncSettings() {
 
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */
 @Composable
-private fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean = false, change: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean = false, change: (Boolean) -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     val onChange = { v: Boolean -> Haptic.toggle(view, v); change(v) }
     Row(

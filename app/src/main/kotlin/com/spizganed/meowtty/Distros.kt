@@ -84,6 +84,20 @@ internal fun ColumnScope.LinuxSystemsPanel() {
         Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.md))
+    var fast by remember { mutableStateOf(userland.fastrootChosen) }
+    SwitchRow("Fast files (fastroot)", "Many file calls run 4 to 11 times faster than with proot. The app restarts.", fast) { on ->
+        fast = on
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                app.services.stopAll()
+                app.agentd.close()
+                userland.stopAll()
+                userland.fastrootChosen = on
+            }
+            restartApp(context)
+        }
+    }
+    Spacer(Modifier.height(Space.md))
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Distro.ordered.filter { it.listed || it in installedSet }.forEachIndexed { n, d ->
             // Ubuntu first, then the others under their own heading.

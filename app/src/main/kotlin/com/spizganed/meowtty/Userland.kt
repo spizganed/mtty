@@ -531,6 +531,11 @@ class Userland(private val context: Context) {
      * fastroot (tools/fastroot, docs/FASTROOT.md): no ptrace, 5 to 50 times faster than proot on many files. It is on when the
      * file `fastroot-on` is in the files folder, the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
      */
+    /** The user choice (the file `fastroot-on`). The Linux systems page sets it; sessions start again after a change. */
+    var fastrootChosen: Boolean
+        get() = File(files, "fastroot-on").exists()
+        set(v) { val f = File(files, "fastroot-on"); if (v) f.createNewFile() else f.delete() }
+
     private fun fastroot(d: Distro) = File(files, "fastroot-on").exists() && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
         File(root(d), "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1").exists()
 
