@@ -1,0 +1,51 @@
+# Harness chat features
+
+One list of the chat features, and the state of each harness. Goal: Codex, OpenCode and Oh My Pi reach the level of Claude Code, and stay there.
+
+Harnesses: Claude Code (`claude`; the OpenRouter and Go proxy variants are Claude Code too), Codex, OpenCode, Oh My Pi (`omp`, in the code `pi`).
+The shell and the local model have no chat view.
+
+## States
+
+- **works**: the code does it and a test or a phone run showed it.
+- **code**: the code does it. No test, no phone run on record.
+- **missing**: the code does not do it.
+- **?**: not checked yet. The smoke run (step 3) or a code read must answer.
+
+The source for each state is in the last column. Change a state only with a test or a run that shows it.
+
+## Features
+
+| Feature | Claude Code | Codex | OpenCode | Oh My Pi | Where |
+|---|---|---|---|---|---|
+| Send a text (paste, then Enter) | works | works | works | works | `send` in `server.js` |
+| Image with text | works | code | code | missing (an `@path` mention) | `sendWithFiles`: `native` list |
+| Image with no text | works | ? | ? | missing | `send`: empty text sends only Enter |
+| Many files at once | works | ? | ? | code (mentions) | `sendWithFiles` |
+| Queued message in a running turn | works | ? | ? | ? | `queues`, `drainQueue`; the same code for all, the busy test differs |
+| Busy and idle | works (`steadyBusy`) | code (`CODEX_WORKING`) | code (spinner) | ? | `screenState`, `busyNow` |
+| Stop | ? | ? | ? | ? | read `server.js` for the key |
+| Live reply while a turn runs | works | ? | ? | ? | `liveReply` in `parsers.js` |
+| Chat items from the transcript | works | code (`codexItems`, few tests) | code (`opencodeItems`, none) | code (`piItems`, none) | `parsers.js`, `parsers.test.js` |
+| Tool cards | works | code | code | code | the `*Items` functions |
+| Thinking cards | works | code (reasoning) | ? | ? | the `*Items` functions |
+| Approval card | works | parser only (`parsePrompt`) | ? | ? | `STATUS.md`: Codex runs with `-a on-request` |
+| Model picker | works | code (`codexSwitch`) | code (`ocSwitchModel`) | code (`piModels`) | `modelList`, `switchModel` |
+| Effort picker | works | code (`codexSwitch`) | code (`ocSwitchEffort`) | code | `setEffort` branch near line 3244 |
+| Usage | works | code (`codexUsage`) | code (`ocUsage`) | code (`piUsage`) | the reader in `server.js` |
+| Resume from History | works | code (`cxResume`) | code (`ocResume`) | code (`piCommand` resume) | `harnessCommand`, `newSession` |
+| Sign-in card | works | code (`codexLogin`) | code (`opencode auth`) | ? | `server.js` |
+| Slash commands list | works | missing (empty list) | code (`OPENCODE_COMMANDS`) | code (`PI_COMMANDS`) | `commandList` near line 2575 |
+| Known bug | none open | a new window shows a dot picture that eats the first message until Esc | a new window can show an older chat; the chat read is slow after a fresh start | ? | `STATUS.md` |
+
+## Rules
+
+1. A chat fix for one harness adds or changes a row in this list.
+2. Then check the same row for the other harnesses and write the result in the list.
+3. A state `works` needs a fixture test in `agentd/*.test.js` or a smoke run. A state `code` does not.
+
+## Next steps
+
+1. Fill each `?` with a code read.
+2. Fixtures: real transcripts and screen captures of each harness in `agentd/fixtures/<harness>/`, with tests in `agentd/*.test.js` (as `parsers.test.js` does for Claude Code).
+3. Smoke run: `node ~/projects/whiskerADB-meowtty/tests/run.mjs --harness codex|opencode|omp` sends the same steps with `pt` in the Dev app and checks the chat items. Use cheap models.
