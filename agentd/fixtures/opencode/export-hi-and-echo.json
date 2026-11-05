@@ -1,0 +1,158 @@
+{
+  "info": {
+    "id": "ses_e53dbb612ffej30e1SthNth31R",
+    "projectID": "cd31f2124f23b5c0556ebda23ab6bff6bdc91712",
+    "agent": "build",
+    "model": {
+      "id": "big-pickle",
+      "providerID": "opencode",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 7954,
+      "output": 63,
+      "reasoning": 145,
+      "cache": {
+        "read": 10752,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1793889421831,
+      "updated": 1793889426223,
+      "busy": 1793889422022,
+      "idle": 1793889426232
+    },
+    "title": "Echo fixture-ok after greeting",
+    "location": {
+      "directory": "/root"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_1ac2449f3001zy3jIB49nX3mMb",
+      "time": {
+        "created": 1793889422055
+      },
+      "text": "Say hi in three words. Then run the shell command: echo fixture-ok",
+      "files": [],
+      "agents": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_1ac244b11001KUpmsTuS64nzX2",
+      "time": {
+        "created": 1793889422109,
+        "streamed": 1793889424545,
+        "completed": 1793889424765
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "big-pickle",
+        "providerID": "opencode",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "The user says: \"Say hi in three words. Then run the shell command: echo fixture-ok\"\n\nSimple. Say hi in three words, then run the command. I should just respond.",
+          "native": {
+            "reasoningField": "reasoning_content"
+          },
+          "time": {
+            "created": 1793889423677,
+            "completed": 1793889424505
+          }
+        },
+        {
+          "type": "text",
+          "text": "Hi there friend."
+        },
+        {
+          "type": "tool",
+          "id": "call_02f32b244ab34781845fcf63",
+          "name": "shell",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "echo fixture-ok"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "fixture-ok\n"
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 0
+            }
+          },
+          "time": {
+            "created": 1793889424354,
+            "ran": 1793889424531,
+            "completed": 1793889424748
+          }
+        }
+      ],
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0,
+      "tokens": {
+        "input": 7398,
+        "output": 44,
+        "reasoning": 40,
+        "cache": {
+          "read": 1664,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_1ac2455bd001TbR2RQ3xc1pH8r",
+      "time": {
+        "created": 1793889424852,
+        "streamed": 1793889426219,
+        "completed": 1793889426223
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "big-pickle",
+        "providerID": "opencode",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Output: `fixture-ok`"
+        }
+      ],
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 330,
+        "output": 10,
+        "reasoning": 0,
+        "cache": {
+          "read": 8832,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_1ac245b38001fQZ2bj1PrYbqWb",
+      "time": {
+        "created": 1793889426232
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}
