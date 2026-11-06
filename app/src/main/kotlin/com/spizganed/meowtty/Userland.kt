@@ -550,7 +550,7 @@ class Userland(private val context: Context) {
     )
 
     /**
-     * fastroot (tools/fastroot, docs/FASTROOT.md): no ptrace, 5 to 50 times faster than proot on many files. It is on when the
+     * fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md): no ptrace, 5 to 50 times faster than proot on many files. It is on when the
      * file `fastroot-on` is in the files folder, the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
      */
     /** The user choice (the file `fastroot-on`). The Linux systems page sets it; sessions start again after a change. */
