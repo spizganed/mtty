@@ -57,6 +57,7 @@ class BubbleActivity : ComponentActivity() {
         val agentd = app.bubbleLink(session)
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
+        val hiddenModels = HiddenModels(prefs)
         val term = Term(this, agentd)
         setContent {
             MeowTheme {
@@ -69,6 +70,10 @@ class BubbleActivity : ComponentActivity() {
                 val snackbar = remember { SnackbarHostState() }
                 var terminalWanted by remember { mutableStateOf(false) }
                 var usageOpen by remember { mutableStateOf(false) }
+                var modelOpen by remember { mutableStateOf(false) }
+                val models by agentd.models.collectAsState()
+                val hidden by hiddenModels.map.collectAsState()
+                val bypassAllowed by launch.bypass.collectAsState()
                 // A new session starts in its own bubble: wait for its name in the list, then open the bubble.
                 var known by remember { mutableStateOf<Set<String>?>(null) }
                 LaunchedEffect(sessions) {
@@ -112,10 +117,21 @@ class BubbleActivity : ComponentActivity() {
                             usage?.takeIf { it.fiveHour != null || it.context != null }?.let { u -> UsageRing(u) { usageOpen = true } }
                         }
                         SessionPane(
-                            agentd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = {},
+                            agentd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = { modelOpen = true },
                             empty = {},
                         )
                     }
+                    // The same sheet as the app: model, effort and permission mode. The list can be old: ask again on open.
+                    LaunchedEffect(modelOpen, current?.window) {
+                        if (modelOpen) current?.window?.let { agentd.send("models", "harness" to it) }
+                    }
+                    if (modelOpen) ModelSheet(
+                        current?.window, models[current?.window], hidden[current?.window].orEmpty(), usage, current?.mode, bypassAllowed,
+                        onModel = { agentd.send("model", "model" to it); modelOpen = false },
+                        onEffort = { agentd.send("effort", "level" to it) },
+                        onMode = { agentd.send("mode", "mode" to it); modelOpen = false },
+                        onDismiss = { modelOpen = false },
+                    )
                     usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
                 }
             }
