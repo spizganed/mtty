@@ -8,6 +8,7 @@ import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
 import { parseStyled, rowText } from './screen.js';
 import { permissionCard } from './permission.js';
@@ -989,14 +990,17 @@ const HISTORY_INDEX = join(HOME, '.cache', 'meowtty', 'history-index.json');
 let historyIndexMem = null;
 const historyIndex = () => historyIndexMem || (historyIndexMem = readJson(HISTORY_INDEX));
 
-// OpenCode keeps its chats in its own store: `opencode session list` names them.
-async function withOpenCodeChats(list, limit = 60) {
+// OpenCode keeps its chats in its own database. Read it directly: `opencode session list` starts a server and takes about 20 s
+// (it fails when another app holds the port 49374 of the OpenCode service).
+function withOpenCodeChats(list, limit = 60) {
+  let db;
   try {
-    const out = await run('opencode', ['session', 'list', '--format', 'json'], { env: ocEnv() });
-    const chats = JSON.parse(out).filter(x => /^ses_[A-Za-z0-9]+$/.test(x.id || '') && x.directory && x.title)
-      .map(x => ({ id: x.id, harness: 'opencode', cwd: x.directory, title: String(x.title).replace(/\s+/g, ' ').slice(0, 120), modified: x.updated || x.created || 0 }));
+    db = new DatabaseSync(join(HOME, '.local', 'share', 'opencode', 'opencode.db'), { readOnly: true });
+    const chats = db.prepare('SELECT id, directory, title, time_updated, time_created FROM session WHERE parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT ?').all(limit)
+      .filter(x => /^ses_[A-Za-z0-9]+$/.test(x.id || '') && x.directory && x.title)
+      .map(x => ({ id: x.id, harness: 'opencode', cwd: x.directory, title: String(x.title).replace(/\s+/g, ' ').slice(0, 120), modified: x.time_updated || x.time_created || 0 }));
     return [...list, ...chats].sort((a, b) => b.modified - a.modified).slice(0, limit);
-  } catch { return list; }
+  } catch { return list; } finally { try { db?.close(); } catch {} }
 }
 
 // Switches a Claude Code window between chat only (headless) and the terminal. Both modes run the same session id and write the same
@@ -3598,13 +3602,7 @@ function serve(key, checkLimits) {
       }),
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
-      // The chats of the files go out at once. `opencode session list` takes seconds: its chats follow in a second message.
-      history: async () => {
-        const list = chatHistory();
-        reply({ t: 'history', list });
-        const all = await withOpenCodeChats(list);
-        if (all !== list) reply({ t: 'history', list: all });
-      },
+      history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),
