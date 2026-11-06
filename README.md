@@ -72,6 +72,11 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - **Agents test Android apps with [whiskerADB](https://github.com/spizganed/whiskerADB) (`pp`):** MeowTTY installs it. An agent reads the screen as text, taps by label, takes screenshots and checks touch targets. With `pp display hidden` it works on a second screen with no window, so you keep the phone. Ask your agent to test an app with `pp`.
 - **Edit the keys row:** reorder keys, remove keys, add your own (for example Ctrl+D).
 
+**The phone from a shell and the home screen**
+- **Agents use the phone:** `meowtty-api` sets and reads the Android clipboard, shows a toast, vibrates, reports the battery and opens a link (`docs/PROTOCOL.md`).
+- **Servers and services:** background programs from `~/.config/meowtty/services.toml`, with a widget, `meowtty-svc`, and an option to start them after a restart of the phone.
+- **Scripts widget:** the files of `~/.shortcuts` as one-tap buttons on the home screen; a notification shows how each run ended.
+
 **Linux desktop**
 - Optional. One tap installs KDE Plasma (Debian, Ubuntu) or XFCE and shows it in the app, with touch as a trackpad. See [docs/DESKTOP.md](docs/DESKTOP.md).
 

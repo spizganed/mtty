@@ -17,8 +17,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
 | `answer` | `index` | Picks an option of the choice on the screen: arrow keys from the selected option, then Enter |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
-| `send` | `text` | Pastes the text (bracketed paste), then Enter. A window that works gets the text in its queue instead: agentd sends it when the turn ends |
-| `unqueue` | `id` | Takes a message out of the queue of the session. Replies `queue` |
+| `send` | `text` | Pastes the text (bracketed paste), then Enter. Claude Code: the text goes in at once and Claude Code queues it; agentd lists it with `claude: true` until the screen shows no queued message. Other harnesses: a window that works gets the text in the agentd queue, sent when the turn ends |
+| `unqueue` | `id` | Takes a message out of the queue of the session. Replies `queue`. For a Claude Code message: Up moves the queued messages into its input box, Ctrl+U clears it line by line (Esc would stop the turn), and the other queued messages go in again |
 | `stop` | | Sends Esc. The queue goes in when the turn ends. A prompt that comes back to the Claude Code input box replies `taken-back` |
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
 | `screen` | `session`, `history` (optional, rows of history, 10000 max) | Replies `screen`: the active pane as data |
@@ -75,7 +75,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `limits` | `fiveHour`, `sevenDay`: `{ used_percentage, resets_at }`. Every 30 s while an app is connected, and at once on connect |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
 | `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window ("Cascading… 1m 44s · ↓ 5.9k tokens"), read from the visible screen every 600 ms. `elapsedMs` is the time of the turn at the moment of the message; the app counts it on. Null when the window stops working |
-| `queue` | `session`; `list`: `{ id, text }`, the messages that wait for the turn to end. Sent when it changes, and on `attach` |
+| `queue` | `session`; `list`: `{ id, text, claude? }`, the messages that wait for the turn to end (`claude`: they wait in Claude Code's own queue). Sent when it changes, and on `attach` |
 | `taken-back` | `session`, `text`: the prompt that a Stop gave back to the input box of Claude Code. The app moves the text from its bubble to its chat box |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON. Codex: limits from the rollout `rate_limits` (a window of 300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other is in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. Each connection gets the usage again when it attaches |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |

@@ -31,9 +31,13 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
 - **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, a shell). Each one runs as a tmux window. agentd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the agentd link.
-- **CLI tools** for agents in the Linux system: `meowtty-svc`, `meowtty-run` and `meowtty-screen` (`agentd/*.mjs`).
-  Each one opens a WebSocket to agentd. agentd passes `meowtty-svc` and `meowtty-run` requests to the app, because the
-  app runs the services and the other Linux systems.
+- **CLI tools** for agents in the Linux system: `meowtty-svc`, `meowtty-run`, `meowtty-api` and `meowtty-screen`
+  (`agentd/*.mjs`). Each one opens a WebSocket to agentd. agentd passes `meowtty-svc`, `meowtty-run` and `meowtty-api`
+  requests to the app, because the app runs the services and the other Linux systems and owns the phone (`ApiCommand.kt`:
+  clipboard, toast, vibrate, battery, open a link).
+- **Home screen and boot** (`ServicesWidget.kt`, `ScriptsWidget.kt`, `BootReceiver.kt`): the services widget, the scripts widget
+  (the files of `~/.shortcuts`, run in the background, a notification shows the result), and the switch "Start at phone boot"
+  that starts the app service after a restart of the phone.
 
 ## Main flows
 
@@ -54,8 +58,10 @@ the command from `harnessCommand()`. For Claude Code it writes a settings file w
 `$MEOWTTY_STATUS` (`<session>.<harness>.json`): that is how agentd learns the transcript path, the model and the usage.
 
 **A message.** The app sends `send`. If the window is idle, agentd pastes the text (bracketed paste), then sends Enter.
-If Claude Code is busy, the text goes into Claude Code at once, and Claude Code queues it. Other harnesses use the
-agentd queue (`drainQueue`), which sends the text when the turn ends.
+If Claude Code is busy, the text goes into Claude Code at once, and Claude Code queues it: agentd lists it as a chip
+(`claude: true`) until the screen shows no queued message. A tap on the chip takes it back (`claudeUnqueue`: Up moves the queued
+messages into the input box, Ctrl+U clears it, the others go in again; Esc would stop the turn). Other harnesses use the agentd
+queue (`drainQueue`), which sends the text when the turn ends.
 
 **The chat.** `reader()` in `server.js` follows the transcript of the window in front:
 - Claude Code: the JSONL in `~/.claude*/projects/<slug>/` (`chatItems`).
@@ -73,6 +79,9 @@ in a row show as one card. A thinking card ends that run and shows open.
 
 **The terminal.** The app sends `attach` with the size. agentd spawns `tmux attach` in a node-pty and sends its output
 as binary frames. Keys go back as binary frames. `Term.kt` feeds the bytes to `Terminal` from the `term` module.
+
+**meowtty-api.** The CLI sends `{t:'api', cmd, text}` to agentd. agentd gives it to the app links with a request number; the
+main link runs `ApiCommand.run` and answers once; agentd sends `api-res` to the CLI (12 s time out). A bubble link stays silent.
 
 **Services.** The list is `~/.config/meowtty/services.toml`. `Services.kt` in the app reads it and starts each entry in
 the Linux system. Syncthing and Tailscale are features of the app with their own pages (`Sync.kt`, `Userland.kt`).
