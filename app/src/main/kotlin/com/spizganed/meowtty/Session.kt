@@ -207,7 +207,12 @@ internal fun ColumnScope.SessionPane(
             val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
             if (text.isNotBlank()) {
                 // A message for a working agent waits in the queue: it shows as a chip, not as a sent bubble.
-                if (!busy) agentd.echo(text)
+                // The bubble shows an image as the agent does, "[Image #n]" (the chat hides the tag), never its temp path.
+                // An image with no words gets no early bubble: it would be empty. The transcript line shows the image.
+                var n = 0
+                val shown = (attachments.map { if (IMAGE_NAME.containsMatchIn(it)) "[Image #${++n}]" else "@$it" } + draft)
+                    .filter { it.isNotBlank() }.joinToString(" ")
+                if (!busy && cleanPaste(shown).isNotBlank()) agentd.echo(shown)
                 // agentd pastes each image alone first, so the agent attaches it as an image (as a dropped file).
                 agentd.send("send", "text" to draft, "files" to org.json.JSONArray(attachments.toList()))
             }
@@ -229,3 +234,6 @@ internal fun ColumnScope.SessionPane(
         voiceLevel = voiceLevel,
     )
 }
+
+/** The image files that agentd pastes as images (IMAGE_FILE in agentd/server.js). */
+private val IMAGE_NAME = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
