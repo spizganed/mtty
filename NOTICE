@@ -1,8 +1,13 @@
-MeowTTY is under the GNU Affero General Public License v3.0 or later (see LICENSE), or a commercial
-license (see LICENSING.md).
+MeowTTY
+Copyright (C) 2026 spizganed. https://github.com/spizganed
 
-app/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt (tools/gen-width.py) and BoxTable.kt
-(tools/gen-box.py) are made from the Unicode Character Database, under the Unicode License v3 (https://www.unicode.org/license.txt).
+MeowTTY is under the GNU Affero General Public License v3.0 or later (see LICENSE), with the additional terms in
+LICENSING.md: keep this notice, mark a changed version, and give a fork its own name and logo.
+
+term/ (meowtty-term) and tools/fastroot/ (fastroot) are under the Apache License 2.0. Each has its own NOTICE file.
+
+term/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt (tools/gen-width.py) and BoxTable.kt (tools/gen-box.py)
+are made from the Unicode Character Database, under the Unicode License v3 (https://www.unicode.org/license.txt).
 
 app/src/main/assets/fonts/CascadiaMono.ttf is Cascadia Mono by Microsoft, under the SIL Open Font License 1.1
 (app/src/main/assets/fonts/CascadiaMono-OFL.txt).

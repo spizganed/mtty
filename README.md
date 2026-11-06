@@ -145,9 +145,11 @@ MeowTTY ships these programs. Each keeps its own license.
 
 ## License
 
-MeowTTY has two licenses (see `LICENSING.md`):
+MeowTTY is free software under the **AGPL-3.0-or-later** (`LICENSE`), with 3 additional terms (`LICENSING.md`):
 
-- **AGPL-3.0-or-later**, free for everyone who follows its terms. The text is in `LICENSE`.
-- **A commercial license** for companies that do not want the AGPL terms.
+- Keep the credit: a copy or a fork keeps the copyright notices and says that it is based on MeowTTY.
+- Mark a changed version as changed.
+- A fork has its own name and logo. "MeowTTY Pro" or "MeowTTY Extra" are not allowed.
 
-Contributions need the Contributor License Agreement in `CONTRIBUTING.md`.
+A fork must stay open source. The terminal core (`term/`) and fastroot (`tools/fastroot/`) are under the Apache License 2.0.
+There is no paid license and no Contributor License Agreement (`CONTRIBUTING.md`).

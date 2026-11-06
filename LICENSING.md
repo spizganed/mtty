@@ -2,34 +2,35 @@
 
 Copyright (C) 2026 spizganed.
 
-MeowTTY has two licenses. You pick the one that fits your use.
+MeowTTY is free software under the GNU Affero General Public License v3.0 or later (AGPL). The full text is in
+`LICENSE`. There is no other license and no paid license.
 
-## 1. GNU Affero General Public License v3.0 or later (free)
+## What the AGPL means for you
 
-The full text is in `LICENSE`. You can use, change and share MeowTTY for free under these terms.
-If you share a changed version, or let people use it over a network, you must publish your source code
-under the same license.
+- You can use, study, change and share MeowTTY for free.
+- If you share a changed version, or let people use it over a network, you must publish its full source code under
+  the AGPL too. A closed-source or paid-only fork is not allowed.
 
-This license fits personal use, open source projects and anyone who can publish their changes.
+## Additional terms (AGPL section 7)
 
-## 2. Commercial license (paid)
+These terms are part of the license of MeowTTY. They are allowed by section 7 (b), (c) and (e) of the AGPL.
 
-A company that cannot or does not want to follow the AGPL terms can buy a commercial license.
-Examples: you ship MeowTTY, or code from it, inside a closed-source product, or you do not want to
-publish your changes.
+1. **Credit.** A copy or a changed version keeps the copyright notices and the `NOTICE` file. A changed version that
+   has an About screen or a README says that it is based on MeowTTY by spizganed, with a link to the original project.
+2. **Changed versions are marked.** A changed version must say that it is changed. It must not claim to be the
+   original MeowTTY or to come from its author.
+3. **Name and logo.** The AGPL gives no right to the name "MeowTTY" or to the cat logo. A fork must have its own
+   name and its own logo. The name must not contain "MeowTTY" or look like it: for example, "MeowTTY Pro",
+   "MeowTTY Extra" or "MeowTTY Plus" are not allowed. A fork can say that it is "based on MeowTTY".
 
-The commercial license gives these rights without the AGPL duties. The price and the terms depend on
-the use. To ask for one, contact the author through https://github.com/spizganed.
+## Parts with their own license
 
-## Third-party parts
-
-- `WidthTable.kt` and `BoxTable.kt` in `app/src/main/kotlin/com/spizganed/meowtty/term/` are made from the
-  Unicode Character Database, under the Unicode License v3. See `NOTICE`.
-- The app downloads programs into its Linux system at run time (for example proot, the Linux
-  distributions and their packages). Each one keeps its own license. They are not part of the
-  MeowTTY code and neither license above covers them.
+- `term/` (meowtty-term) and `tools/fastroot/` (fastroot) are separate projects under the Apache License 2.0. Each has
+  its own `LICENSE` and `NOTICE` file.
+- See `NOTICE` for the font and the Unicode data.
+- The app downloads programs into its Linux system at run time: proot, the Linux distributions and their packages.
+  Each one keeps its own license. They are not part of the MeowTTY code.
 
 ## Contributions
 
-The author can offer both licenses only if they hold the rights to all of the code. Contributions are
-accepted only under the terms in `CONTRIBUTING.md`.
+A contribution comes under the same license: the AGPL with the terms above. See `CONTRIBUTING.md`.
