@@ -243,6 +243,26 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
     }
 }
 
+/** How a new Claude Code session starts: chat only, or the chat with the terminal. */
+@Composable
+private fun InterfaceSettings(launch: LaunchPrefs) {
+    val on by launch.chatOnly.collectAsState()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).toggleable(on, role = Role.Switch) { launch.setChatOnly(it) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Forum, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(end = Space.md)) {
+            Text("Claude Code and Codex: chat only", color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                if (on) "New sessions start with no terminal screen. A button at the top opens the terminal." else "New sessions start as the chat with the terminal of the agent.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
+            )
+        }
+        Switch(on, null)
+    }
+}
+
 /** The voice option: a microphone button in the message box, in the app and in the bubble. */
 @Composable
 private fun VoiceSettings(launch: LaunchPrefs) {
@@ -439,7 +459,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
-                SettingsPage.Chat -> { Spacer(Modifier.height(Space.sm)); SettingsCard { VoiceSettings(launch) } }
+                SettingsPage.Chat -> { Spacer(Modifier.height(Space.sm)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Guide -> SetupGuidePanel { page = SettingsPage.Linux }
                 SettingsPage.Models -> {
@@ -885,6 +905,7 @@ private fun compactCount(n: Long) = when {
  * New session: the project folder, the harness, the model and the effort. "Start" makes the session.
  * "+" makes a project folder or clones a GitHub repo. The trash icon moves a folder to agentd's trash.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun NewSessionScreen(
     agentd: Agentd,
@@ -902,9 +923,10 @@ fun NewSessionScreen(
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
     val agents by agentd.agents.collectAsState()
-    val chips = listOf("claude", "opencode", "pi", "codex", "shell").filter { c ->
-        // A chip shows only for an agent that is installed (the shell is always there). Before agentd answers, all show.
-        val installed = c == "shell" || agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
+    // A shell is not an agent: the drawer and the empty screen have their own Shell button.
+    val chips = listOf("claude", "opencode", "pi", "codex").filter { c ->
+        // A chip shows only for an agent that is installed. Before agentd answers, all show.
+        val installed = agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
         installed && c in harnesses
     }
     var harness by remember { mutableStateOf(launch.lastHarness ?: "claude") }
@@ -971,52 +993,60 @@ fun NewSessionScreen(
             if (projects.isEmpty()) {
                 Text("No projects in ~/projects yet. Tap + to make one, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                projects.forEach { p ->
-                    val on = p.path == project
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.large)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable { project = p.path }.padding(start = Space.lg),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                when {
-                                    p.branch == null -> "folder, no git"
-                                    p.changed == 0 -> p.branch
-                                    else -> "${p.branch} · ${p.changed} changed"
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = TextSize.caption,
-                            )
-                        }
-                        if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
-                        IconButton({ trash = p }) {
-                            Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The picked folder is one row. A tap opens the list of all folders.
+            var folderOpen by remember { mutableStateOf(false) }
+            val pickedProject = projects.firstOrNull { it.path == project }
+            val otherOn = project != null && project != "/" && pickedProject == null
+            FolderRow(
+                when { project == "/" -> Icons.Rounded.Dns; otherOn -> Icons.Rounded.FolderOpen; else -> Icons.Rounded.Folder },
+                when { project == "/" -> "Linux system"; pickedProject != null -> pickedProject.name; project != null -> project!!.substringAfterLast('/').ifEmpty { "/" }; else -> "Pick a folder" },
+                when {
+                    project == "/" -> "The whole system, from /"
+                    pickedProject != null -> when { pickedProject.branch == null -> "folder, no git"; pickedProject.changed == 0 -> pickedProject.branch; else -> "${pickedProject.branch} · ${pickedProject.changed} changed" }
+                    project != null -> project!!
+                    else -> "Tap to choose"
+                },
+                on = false, arrow = folderOpen,
+            ) { folderOpen = !folderOpen }
+            AnimatedVisibility(folderOpen, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
+                val folderScroll = rememberScrollState()
+                Column(Modifier.padding(top = Space.sm).heightIn(max = 320.dp).fadeEdges(folderScroll, false).verticalScroll(folderScroll), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    projects.forEach { p ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).background(MaterialTheme.colorScheme.surface)
+                                .clickable { project = p.path; folderOpen = false }.padding(start = Space.lg),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
+                                Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    when { p.branch == null -> "folder, no git"; p.changed == 0 -> p.branch; else -> "${p.branch} · ${p.changed} changed" },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
+                                )
+                            }
+                            if (p.path == project) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
+                            IconButton({ trash = p }) { Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
+                    // Not only projects: the whole Linux system, so an agent can set up or repair it, and any other folder.
+                    FolderRow(Icons.Rounded.Dns, "Linux system", "The whole system, from /", project == "/", compact = true) { project = "/"; folderOpen = false }
+                    FolderRow(Icons.Rounded.FolderOpen, "Other folder", "Any folder of the Linux system", otherOn, compact = true) {
+                        project = otherPath.ifBlank { "/root" }
+                        if (otherPath.isBlank()) otherPath = "/root"
+                        folderOpen = false
+                    }
                 }
-                // Not only projects: the whole Linux system, so an agent can set up or repair it, and any other folder.
-                FolderRow(Icons.Rounded.Dns, "Linux system", "The whole system, from /. Set up or repair it with an agent.", project == "/") { project = "/" }
-                val otherOn = project != null && project != "/" && projects.none { it.path == project }
-                FolderRow(Icons.Rounded.FolderOpen, "Other folder", if (otherOn) project!! else "Any folder of the Linux system", otherOn) {
-                    project = otherPath.ifBlank { "/root" }
-                    if (otherPath.isBlank()) otherPath = "/root"
-                }
-                AnimatedVisibility(otherOn) {
-                    OutlinedTextField(
-                        otherPath, { otherPath = it.trim(); if (it.isNotBlank()) project = it.trim() },
-                        Modifier.fillMaxWidth().padding(top = Space.xs), label = { Text("Folder path") }, singleLine = true, shape = Corners.large,
-                    )
-                }
+            }
+            AnimatedVisibility(otherOn) {
+                OutlinedTextField(
+                    otherPath, { otherPath = it.trim(); if (it.isNotBlank()) project = it.trim() },
+                    Modifier.fillMaxWidth().padding(top = Space.xs), label = { Text("Folder path") }, singleLine = true, shape = Corners.large,
+                )
             }
 
             SectionTitle("Harness")
             // The chips come first, so they stay put when the hint under them changes length.
-            val harnessScroll = rememberScrollState()
-            Row(Modifier.fadeEdges(harnessScroll, true).horizontalScroll(harnessScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 chips.forEach { h ->
                     Chip(harnessLabel(h), h == harness, brandOfHarness(h)) {
                         harness = h
@@ -1030,8 +1060,7 @@ fun NewSessionScreen(
 
             if (harness == "claude" && claudeAccounts.size > 1) {
                 SectionTitle("Account")
-                val accountScroll = rememberScrollState()
-                Row(Modifier.fadeEdges(accountScroll, true).horizontalScroll(accountScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     claudeAccounts.forEach { a -> Chip(if (a.signedIn) a.name else "${a.name} · sign in", a.harness == account) { account = a.harness } }
                 }
             }
@@ -1116,8 +1145,7 @@ fun NewSessionScreen(
                     val levels = effortsFor(owner, model, models)
                     if (levels.isNotEmpty()) {
                         SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")
-                        val effortScroll = rememberScrollState()
-                        Row(Modifier.fadeEdges(effortScroll, true).horizontalScroll(effortScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             Chip("Default", effort == null) { effort = null }
                             levels.forEach { e -> Chip(e, e == effort) { effort = e } }
                         }
@@ -1135,8 +1163,7 @@ fun NewSessionScreen(
             if (harness == "claude") {
                 // The mode of the new window. The app keeps the last pick for the next session.
                 SectionTitle("Permission mode")
-                val modeScroll = rememberScrollState()
-                Row(Modifier.fadeEdges(modeScroll, true).horizontalScroll(modeScroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     PERMISSION_MODES.forEach { (id, label) -> Chip(label, mode == id) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } }
                 }
                 Text(PERMISSION_HELP[mode].orEmpty(), Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
@@ -1153,7 +1180,7 @@ fun NewSessionScreen(
                 // A level kept from another harness is not valid here: agentd would refuse it.
                 val level = effort?.takeIf { it in effortsFor(real, model, models) }
                 Haptic.confirm(startView)
-                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields()))
+                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if ((harness == "claude" || real == "codex") && launch.chatOnly.value) arrayOf("headless" to true) else emptyArray())))
             },
             Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp),
             enabled = project != null,
@@ -1196,9 +1223,9 @@ private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> U
 
 /** A start folder that is not a project: the Linux system, or a folder by its path. */
 @Composable
-private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boolean, onClick: () -> Unit) {
+private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boolean, arrow: Boolean? = null, compact: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
+        Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp).clip(if (compact) Corners.medium else Corners.large).background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick).padding(horizontal = Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1209,6 +1236,10 @@ private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boo
             Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
+        if (arrow != null) {
+            val turn by animateFloatAsState(if (arrow) 180f else 0f, tween(Motion.SMALL), label = "folder-arrow")
+            Icon(Icons.Rounded.KeyboardArrowDown, if (arrow) "Hide the folders" else "Show the folders", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -1218,7 +1249,7 @@ private fun sourceLabel(harness: String, m: Model) = when (harness) {
     "openrouter" -> "OpenRouter (free models)"
     "pi" -> "Cloud providers"
     "local" -> "On this phone"
-    "codex" -> if (m.group == "Codex") "Codex" else "OpenCode Go models in Codex"
+    "codex" -> "Codex"
     else -> m.group.ifEmpty { harnessLabel(harness) }
 }
 

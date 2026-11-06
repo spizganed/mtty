@@ -8,7 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -309,6 +311,17 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(VOICE, on).apply()
     }
 
+    /** New Claude Code sessions start chat only (no terminal screen). Off: chat and terminal. */
+    val chatOnly = MutableStateFlow(prefs.getBoolean(CHAT_ONLY, true))
+
+    /** A resumed or new chat of this harness starts chat only: Claude Code and Codex, when the setting is on. */
+    fun headlessFor(harness: String) = chatOnly.value && (harness.startsWith("claude") || harness == "codex")
+
+    fun setChatOnly(on: Boolean) {
+        chatOnly.value = on
+        prefs.edit().putBoolean(CHAT_ONLY, on).apply()
+    }
+
     /** An alert opens as a floating bubble. Off by default. */
     val bubbles = MutableStateFlow(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT))
 
@@ -378,6 +391,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val BYPASS = "launch.bypass"
         const val SHELL = "launch.shell"
         const val VOICE = "voice"
+        const val CHAT_ONLY = "launch.chatOnly"
         const val LAST_PROJECT = "last.project"
         const val LAST_HARNESS = "last.harness"
         const val LAST_MODEL = "last.model"
@@ -411,40 +425,164 @@ fun ShellSettings(launch: LaunchPrefs, shells: List<String>) {
     }
 }
 
-/** A choice from the agent screen as native buttons: a permission, the folder trust, a question. */
+/**
+ * A choice from the agent as native controls. A permission has one Yes and one No button and small rows for the rest.
+ * The questions of Claude Code are a form. Any other choice (read from the screen) is a list of rows.
+ * [onAnswer] gets the index of the option. [onForm] gets the answers (question to text), or null for Cancel.
+ */
 @Composable
-fun PromptCard(prompt: Prompt, onAnswer: (Int) -> Unit) {
+fun PromptCard(
+    prompt: Prompt, onAnswer: (Int) -> Unit, onForm: (Map<String, String>?) -> Unit = {}, onTyped: (Int, String) -> Unit = { _, _ -> },
+    onTerminal: (() -> Unit)? = null,
+) {
     val view = LocalView.current
+    val tap = { view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); Unit }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.xs).clip(Corners.large)
             .background(MaterialTheme.colorScheme.surface).padding(Space.md),
     ) {
-        if (prompt.detail.isNotBlank()) {
-            Text(
-                prompt.detail, Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-            )
-            Spacer(Modifier.height(6.dp))
+        when {
+            prompt.kind == "form" && prompt.form.isNotEmpty() -> QuestionForm(prompt.form) { tap(); onForm(it) }
+            prompt.kind == "permission" && prompt.options.size >= 2 -> PermissionBody(prompt) { tap(); onAnswer(it) }
+            else -> {
+                ChoiceBody(prompt, { tap(); onAnswer(it) }, { i, t -> tap(); onTyped(i, t) })
+                // A choice read from the screen can be a picker the app does not know: the terminal shows it whole.
+                if (onTerminal != null) TextButton(onTerminal, Modifier.align(Alignment.End)) { Text("Open terminal", fontSize = TextSize.small) }
+            }
         }
-        if (prompt.question.isNotBlank()) {
-            Text(prompt.question, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(Space.sm))
+    }
+}
+
+/** The detail of a prompt, in a box that scrolls: a command or a path reads in monospace. */
+@Composable
+private fun PromptDetail(text: String, mono: Boolean) {
+    if (text.isBlank()) return
+    Text(
+        text,
+        Modifier.fillMaxWidth().heightIn(max = 160.dp).clip(Corners.small).background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState()).padding(Space.sm),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+        fontFamily = if (mono) androidx.compose.ui.text.font.FontFamily.Monospace else null,
+    )
+    Spacer(Modifier.height(Space.sm))
+}
+
+/** A tool asks to run. Yes and No are the two buttons; "always allow" choices are small text rows. */
+@Composable
+private fun PermissionBody(prompt: Prompt, onAnswer: (Int) -> Unit) {
+    Text(prompt.question, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(Space.sm))
+    PromptDetail(prompt.detail, mono = true)
+    val no = prompt.options.lastIndex
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.FilledTonalButton({ onAnswer(no) }, Modifier.weight(1f)) { Text(prompt.options[no]) }
+        Button({ onAnswer(0) }, Modifier.weight(1f)) { Text(prompt.options[0]) }
+    }
+    for (i in 1 until no) {
+        TextButton({ onAnswer(i) }, Modifier.fillMaxWidth()) {
+            Text(prompt.options[i], Modifier.fillMaxWidth(), fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            prompt.options.forEachIndexed { i, option ->
-                Text(
-                    option,
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                            onAnswer(i)
-                        }
-                        .padding(horizontal = 14.dp, vertical = Space.md),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = TextSize.body,
+    }
+}
+
+/** A choice read from the screen. A "Type something" option opens a text field: the text goes in with the answer. */
+@Composable
+private fun ChoiceBody(prompt: Prompt, onAnswer: (Int) -> Unit, onTyped: (Int, String) -> Unit) {
+    PromptDetail(prompt.detail, mono = false)
+    if (prompt.question.isNotBlank()) {
+        Text(prompt.question, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(Space.sm))
+    }
+    var typing by remember(prompt) { mutableStateOf<Int?>(null) }
+    var text by remember(prompt) { mutableStateOf("") }
+    Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        prompt.options.forEachIndexed { i, option ->
+            val free = option.startsWith("Type something", ignoreCase = true)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium)
+                    .background(if (typing == i) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { if (free) typing = i else onAnswer(i) }
+                    .padding(horizontal = Space.md, vertical = Space.sm),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(if (free) "Type something…" else option, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
+            }
+            if (typing == i) {
+                OutlinedTextField(
+                    text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = TextSize.small),
+                    placeholder = { Text("Your answer") },
+                    trailingIcon = { TextButton({ if (text.isNotBlank()) onTyped(i, text.trim()) }) { Text("Send") } },
                 )
             }
+        }
+    }
+}
+
+/** The questions of Claude Code: radio rows for one choice, check rows for many, and a field for an own answer. */
+@Composable
+private fun QuestionForm(form: List<FormQuestion>, onDone: (Map<String, String>?) -> Unit) {
+    val picked = remember(form) { androidx.compose.runtime.mutableStateMapOf<Int, Set<String>>() }
+    val own = remember(form) { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
+    fun answer(q: Int): String? {
+        val labels = form[q].options.map { it.label }.filter { it in picked[q].orEmpty() }
+        val text = own[q].orEmpty().trim()
+        return if (form[q].multi) (labels + listOfNotNull(text.ifEmpty { null })).joinToString(", ").ifEmpty { null }
+        else text.ifEmpty { labels.firstOrNull() }
+    }
+    val done = form.indices.all { answer(it) != null }
+    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        form.forEachIndexed { q, item ->
+            Column {
+                if (item.header.isNotBlank()) Text(item.header, color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold)
+                Text(item.question, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(Space.xs))
+                item.options.forEach { o ->
+                    val on = o.label in picked[q].orEmpty()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).clickable {
+                            val now = picked[q].orEmpty()
+                            picked[q] = if (item.multi) (if (on) now - o.label else now + o.label) else setOf(o.label)
+                            if (!item.multi) own.remove(q)
+                        }.padding(horizontal = Space.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item.multi) androidx.compose.material3.Checkbox(on, null) else androidx.compose.material3.RadioButton(on, null)
+                        Spacer(Modifier.width(Space.sm))
+                        Column(Modifier.padding(vertical = Space.xs)) {
+                            Text(o.label, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
+                            if (o.description.isNotBlank()) Text(o.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    own[q].orEmpty(), { own[q] = it; if (!item.multi && it.isNotBlank()) picked.remove(q) }, Modifier.fillMaxWidth().padding(top = Space.xs),
+                    singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = TextSize.small), placeholder = { Text("Or type your own answer") },
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(Space.sm))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ onDone(null) }) { Text("Cancel") }
+        Spacer(Modifier.weight(1f))
+        Button({ onDone(form.indices.associate { form[it].question to answer(it)!! }) }, enabled = done) { Text("Send answers") }
+    }
+}
+
+/** Claude Code waits for something the app has no card for. The terminal shows it; a report saves the screen and the hook log. */
+@Composable
+fun WaitingCard(waiting: Waiting, onTerminal: (() -> Unit)?, onReport: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.xs).clip(Corners.large)
+            .background(MaterialTheme.colorScheme.surface).padding(Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        Text("Claude Code waits for you", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        Text(waiting.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onReport) { Text("Save report", fontSize = TextSize.small) }
+            Spacer(Modifier.weight(1f))
+            if (onTerminal != null) Button(onTerminal, contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) { Text("Open terminal", fontSize = TextSize.small) }
         }
     }
 }
@@ -484,7 +622,7 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
         }
         login.url?.let { url ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open page") }
+                Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }, contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) { Text("Open page", fontSize = TextSize.small) }
                 TextButton({
                     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", url))
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)

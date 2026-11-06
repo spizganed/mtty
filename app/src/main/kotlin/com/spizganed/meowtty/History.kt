@@ -69,7 +69,7 @@ private fun dayGroup(at: Long): String {
  * A tap resumes a chat in a new window of its project.
  */
 @Composable
-fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
+fun HistoryScreen(agentd: Agentd, launch: LaunchPrefs, onBack: () -> Unit, onResumed: () -> Unit) {
     val list by agentd.history.collectAsState()
     LaunchedEffect(Unit) { agentd.send("history") }
     BackHandler(onBack = onBack)
@@ -100,7 +100,7 @@ fun HistoryScreen(agentd: Agentd, onBack: () -> Unit, onResumed: () -> Unit) {
                         }
                         items(rows, key = { "${it.harness}:${it.id}" }) { e ->
                             HistoryRow(e) {
-                                agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id)
+                                agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
                                 onResumed()
                             }
                         }

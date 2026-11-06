@@ -1,0 +1,91 @@
+// Headless Claude Code: `claude -p --input-format stream-json --output-format stream-json`. Pure functions, no I/O.
+// The process writes one JSON object for each line. A parser keeps the state of one session between lines.
+
+/** One user message for the stdin of the process. [images] are { mime, data } with base64 data. */
+export function userMessage(text, images = []) {
+  const content = [
+    ...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })),
+    ...(text ? [{ type: 'text', text }] : []),
+  ];
+  return { type: 'user', message: { role: 'user', content } };
+}
+
+/** A control request: the SDK protocol of the process (interrupt, set_model, set_permission_mode). */
+export const controlRequest = (id, request) => ({ type: 'control_request', request_id: id, request });
+
+/** The answer to a `can_use_tool` request of the process. [answer] is { behavior, updatedInput?, updatedPermissions?, message? }. */
+export function permissionAnswer(requestId, answer) {
+  const response = answer.behavior === 'allow'
+    ? { behavior: 'allow', updatedInput: answer.updatedInput ?? {}, ...(answer.updatedPermissions ? { updatedPermissions: answer.updatedPermissions } : {}) }
+    : { behavior: 'deny', message: answer.message || 'Denied in the app' };
+  return { type: 'control_response', response: { subtype: 'success', request_id: requestId, response } };
+}
+
+/**
+ * The state of one headless session. `feed(line)` takes a line of stdout and returns what it changes:
+ * { items } chat items (a block that grows has the id "live" or "live-think"), plus the state read from `state`.
+ * `chatItems` turns an assistant or user line into items (the transcript parser of agentd: both have the same shape).
+ */
+export function streamParser(chatItems) {
+  const state = {
+    busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
+    live: '', think: '', limits: null, effort: null, usage: null, lastUsage: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
+  };
+  const feed = line => {
+    let e;
+    try { e = JSON.parse(line); } catch { return { items: [] }; }
+    switch (e.type) {
+      case 'system':
+        if (e.subtype === 'init') {
+          state.sessionId = e.session_id; state.model = e.model; state.permissionMode = e.permissionMode; if (e.effort) state.effort = e.effort;
+          state.commands = e.slash_commands || [];
+        }
+        return { items: [] };
+      case 'stream_event': {
+        const ev = e.event || {};
+        if (ev.type === 'message_start') { state.busy = true; if (!state.since) state.since = Date.now(); state.live = ''; state.think = ''; }
+        if (ev.type === 'content_block_start') { state.live = ''; state.think = ''; }
+        const d = ev.delta;
+        if (ev.type === 'content_block_delta' && d?.type === 'text_delta') { state.live += d.text; return { items: [{ id: 'live', kind: 'text', text: state.live }] }; }
+        if (ev.type === 'content_block_delta' && d?.type === 'thinking_delta') { state.think += d.thinking; return { items: [{ id: 'live-think', kind: 'thinking', text: state.think }] }; }
+        if (ev.type === 'message_delta' && ev.usage?.output_tokens) state.tokens = ev.usage.output_tokens;
+        return { items: [] };
+      }
+      case 'assistant':
+      case 'user':
+        if (e.type === 'user') { state.busy = true; if (!state.since) state.since = Date.now(); }
+        if (e.type === 'assistant' && e.message?.usage) state.lastUsage = e.message.usage;
+        state.live = ''; state.think = '';
+        return { items: chatItems(line) };
+      case 'result':
+        state.busy = false; state.since = 0; state.tokens = 0; state.live = ''; state.think = '';
+        state.cost = e.total_cost_usd ?? state.cost;
+        state.usage = e.usage || state.usage;
+        state.modelUsage = e.modelUsage || state.modelUsage;
+        state.error = e.is_error ? String(e.result || 'The turn failed') : null;
+        return { items: state.error ? [{ id: `err-${e.uuid || Date.now()}`, kind: 'error', text: state.error }] : [], done: true };
+      case 'rate_limit_event': {
+        // The plan limits, as the status line gives them: used_percentage (0 to 100) and resets_at (s since 1970).
+        const w = e.rate_limit_info?.unifiedWindows || {};
+        const conv = x => (x ? { used_percentage: Math.round((x.utilization ?? 0) * 100), resets_at: x.resetsAt } : null);
+        // A window of other length (Codex: 30 days on the free plan) keeps its own key and a label.
+        const extra = Object.entries(w).filter(([k, x]) => k !== 'five_hour' && k !== 'seven_day' && x?.label).map(([, x]) => ({ label: x.label, ...conv(x) }));
+        state.limits = { fiveHour: conv(w.five_hour), sevenDay: conv(w.seven_day), extra };
+        return { items: [] };
+      }
+      case 'control_request':
+        if (e.request?.subtype === 'can_use_tool') {
+          state.pending.set(e.request_id, {
+            id: e.request_id, tool: e.request.tool_name, input: e.request.input || {}, suggestions: e.request.permission_suggestions || [], at: Date.now(),
+          });
+        }
+        return { items: [], control: e };
+      case 'control_cancel_request':
+        state.pending.delete(e.request_id);
+        return { items: [] };
+      default:
+        return { items: [] };
+    }
+  };
+  return { state, feed };
+}

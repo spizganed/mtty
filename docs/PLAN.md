@@ -73,7 +73,7 @@ A session runs one harness in a tmux window. New session picks it; a model of th
 | `openrouter` | Claude Code on OpenRouter models (own config folder `~/.claude-or`) | OpenRouter key |
 | `pi`, `local` | pi: cloud providers, or a llama.cpp model on the phone | provider key, or none |
 | `opencode` | OpenCode (terminal screen and chat view); free models need no account | none or Go key |
-| `codex` | Codex CLI; optionally on OpenCode Go models | ChatGPT login (the free plan works), or a Go key |
+| `codex` | Codex CLI (its own models only) | ChatGPT login (the free plan works) |
 | `shell` | the shell from Settings | none |
 
 - Agents are installed on request (Settings, Agents), not shipped.

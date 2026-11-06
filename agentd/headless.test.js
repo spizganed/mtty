@@ -1,0 +1,69 @@
+// Run: node --test agentd/headless.test.js
+// The stream of a headless Claude Code (`claude -p --output-format stream-json`), shaped as in Claude Code 2.1.319.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
+
+const line = o => JSON.stringify(o);
+const items = l => (JSON.parse(l).type === 'assistant' ? [{ id: 'a1', kind: 'text', text: JSON.parse(l).message.content[0].text }] : []);
+
+test('headless: a turn goes busy on the first delta and idle on the result', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'system', subtype: 'init', session_id: 's1', model: 'claude-haiku-5-5', permissionMode: 'default', slash_commands: ['compact'] }));
+  assert.equal(p.state.model, 'claude-haiku-5-5');
+  assert.equal(p.state.busy, false);
+  p.feed(line({ type: 'stream_event', event: { type: 'message_start' } }));
+  assert.equal(p.state.busy, true);
+  const r = p.feed(line({ type: 'result', total_cost_usd: 0.004, usage: { input_tokens: 5 } }));
+  assert.equal(p.state.busy, false);
+  assert.equal(r.done, true);
+  assert.equal(p.state.cost, 0.004);
+});
+
+test('headless: text deltas grow one live item, the assistant line replaces it', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }));
+  p.feed(line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hel' } } }));
+  const second = p.feed(line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'lo' } } }));
+  assert.deepEqual(second.items, [{ id: 'live', kind: 'text', text: 'Hello' }]);
+  const done = p.feed(line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Hello' }], usage: { input_tokens: 9 } } }));
+  assert.equal(done.items[0].id, 'a1');
+  assert.deepEqual(p.state.lastUsage, { input_tokens: 9 });
+});
+
+test('headless: a can_use_tool request waits in pending until it is cancelled', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'control_request', request_id: 'r1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, permission_suggestions: [] } }));
+  assert.equal(p.state.pending.get('r1').tool, 'Bash');
+  p.feed(line({ type: 'control_cancel_request', request_id: 'r1' }));
+  assert.equal(p.state.pending.size, 0);
+});
+
+test('headless: a failed result is an error item', () => {
+  const p = streamParser(items);
+  const r = p.feed(line({ type: 'result', is_error: true, result: 'Credit balance is too low', uuid: 'u9' }));
+  assert.deepEqual(r.items, [{ id: 'err-u9', kind: 'error', text: 'Credit balance is too low' }]);
+});
+
+test('headless: messages for the process', () => {
+  assert.deepEqual(userMessage('hi').message.content, [{ type: 'text', text: 'hi' }]);
+  assert.equal(userMessage('', [{ mime: 'image/png', data: 'AA' }]).message.content[0].source.media_type, 'image/png');
+  assert.equal(controlRequest('x', { subtype: 'interrupt' }).request.subtype, 'interrupt');
+  const allow = permissionAnswer('r1', { behavior: 'allow', updatedInput: { a: 1 } });
+  assert.deepEqual(allow.response.response, { behavior: 'allow', updatedInput: { a: 1 } });
+  assert.equal(allow.response.request_id, 'r1');
+  assert.equal(permissionAnswer('r1', { behavior: 'deny' }).response.response.message, 'Denied in the app');
+});
+
+test('headless: the title line of garbage does not throw', () => {
+  const p = streamParser(items);
+  assert.deepEqual(p.feed('not json'), { items: [] });
+});
+
+test('headless: a rate limit event gives the plan limits as the status line does', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.16, resetsAt: 100 }, seven_day: { utilization: 0.664, resetsAt: 200 } } } }));
+  assert.deepEqual(p.state.limits, { fiveHour: { used_percentage: 16, resets_at: 100 }, sevenDay: { used_percentage: 66, resets_at: 200 }, extra: [] });
+  p.feed(line({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { window_43200: { utilization: 0.04, resetsAt: 9, label: '30 days' } } } }));
+  assert.deepEqual(p.state.limits.extra, [{ label: '30 days', used_percentage: 4, resets_at: 9 }]);
+});

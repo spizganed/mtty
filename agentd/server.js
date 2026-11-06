@@ -1,8 +1,8 @@
 // agentd: runs agent harnesses in tmux and serves them to the app over a loopback WebSocket.
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { appendFileSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { writeSync, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -10,6 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import { parseStyled, rowText } from './screen.js';
+import { permissionCard } from './permission.js';
+import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js';
+import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
+import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const require = createRequire(import.meta.url);
@@ -145,6 +149,8 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
 
 const isPi = harness => /omp\.sh/.test(HARNESS[harness] || '');
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
+// Chat only (headless): Claude Code runs `claude -p`, Codex runs through codex-bridge.mjs. Both speak the same stream to agentd.
+const headlessCapable = harness => isClaude(harness) || harness === 'codex';
 
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
@@ -395,12 +401,12 @@ function userShell(shell, withPath = true, exec = false) {
 }
 
 // `shell` picks fish or bash for the shell harness (default fish).
-function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd } = {}) {
+function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd, headless, sessionId } = {}) {
   const cmd = HARNESS[harness];
   // A shell command from harness.json stays as the user wrote it.
   if (harness === 'shell') return cmd === 'shell' ? userShell(shell) : cmd;
   if (harness === 'opencode') return opencodeCommand(model, effort, resume);
-  if (harness === 'codex') return codexCommand(model, effort, mode, resume);
+  if (harness === 'codex') return headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume);
   if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
   if (harness === 'local' && model) return localCommand(model);
   if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
@@ -422,14 +428,29 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, c
   if (harness !== 'claude') shareClaudeConfig(harness);
   const own = readJson(join(HOME, '.claude', 'settings.json')).statusLine?.command;
   const statusLine = { type: 'command', command: own ? `tee "$MEOWTTY_STATUS" | ${own}` : 'cat > "$MEOWTTY_STATUS"' };
-  const file = join(CONF, 'claude-settings.json');
+  const file = join(CONF, headless ? 'claude-settings-headless.json' : 'claude-settings.json');
   mkdirSync(CONF, { recursive: true });
   // The Stop hook marks each finished turn, also one too short for the 1.5 s screen check to see.
-  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$MEOWTTY_STATUS.events"' }] }] };
-  writeFileSync(file, JSON.stringify({ statusLine, hooks }));
+  // A permission request waits in hook.mjs for the answer of the app. Any later event means the request is over: the user answered in the terminal.
+  const release = { type: 'command', command: 'rm -f "$MEOWTTY_STATUS.notify"; for f in "$MEOWTTY_STATUS".perm.*.json; do [ -e "$f" ] && echo {} > "${f%.json}.answer"; done; true' };
+  const bridge = { type: 'command', command: `node ${join(dirname(fileURLToPath(import.meta.url)), 'hook.mjs')}` };
+  const hooks = {
+    Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$MEOWTTY_STATUS.events"' }, release] }],
+    PermissionRequest: [{ hooks: [{ ...bridge, timeout: 3600 }] }], Notification: [{ hooks: [bridge] }],
+    PostToolUse: [{ hooks: [release] }], PostToolUseFailure: [{ hooks: [release] }], UserPromptSubmit: [{ hooks: [release] }],
+  };
+  // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
+  writeFileSync(file, JSON.stringify(headless ? { hooks: { Stop: hooks.Stop } } : { statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
   writeFileSync(prompt, PROMPT);
-  return `${sandbox}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
+  const line = `${sandbox}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
+  if (!headless) return line;
+  // Headless: JSON lines in through a pipe, JSON lines out to a file. agentd writes the pipe and follows the file (see `headlessFor`).
+  // A new chat names its session id, so the app can resume it later in the terminal.
+  const f = '"$MEOWTTY_STATUS"';
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && ${line}${resume || !sessionId ? '' : ` --session-id ${sessionId}`}`
+    + ` -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`
+    + ` < ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
@@ -469,6 +490,8 @@ function freshStatus(session, harness, restore) {
     copyFileSync(join(PI_HISTORY, restore), join(`${f}.pi`, restore));
   }
   piUsage.delete(`${f}.pisock`);
+  for (const x of ['headless', 'stream', 'in', 'err']) rmSync(`${f}.${x}`, { force: true });
+  headlessRuns.delete(f);
   return `MEOWTTY_STATUS=${f}`;
 }
 
@@ -610,6 +633,118 @@ async function suggestionOf(name, window, state, text) {
   try { return ghostSuggestion(parseStyled(await tmux('capture-pane', '-p', '-e', '-t', name))); } catch { return null; }
 }
 
+// Headless Claude Code windows (the chat-only mode). The process runs in a tmux window with no screen: agentd writes JSON lines into a
+// pipe (<status file>.in) and follows the JSON lines that it writes to <status file>.stream. A marker file (.headless) names such a window.
+// The state of the process (busy, the questions it asks) lives here, for every client.
+const headlessRuns = new Map(); // status file -> { sf, parser, offset, rest, fd }
+const HL_MODES = { default: 'manual', acceptEdits: 'acceptEdits', plan: 'plan', auto: 'auto', bypassPermissions: 'bypassPermissions' };
+function headlessFor(sf) {
+  let run = headlessRuns.get(sf);
+  if (run) return run;
+  if (!existsSync(`${sf}.headless`)) return null;
+  run = { sf, parser: streamParser(() => []), offset: 0, rest: '', fd: null };
+  // Before the first message the process has said nothing: the pill shows what the window was started with.
+  const marker = readJson(`${sf}.headless`);
+  if (marker.sessionId) run.parser.state.sessionId = marker.sessionId;
+  if (marker.mode) run.parser.state.permissionMode = marker.mode === 'manual' ? 'default' : marker.mode;
+  if (marker.model && /^claude-/.test(marker.model)) run.parser.state.model = marker.model;
+  if (marker.effort) run.parser.state.effort = marker.effort;
+  headlessRuns.set(sf, run);
+  return run;
+}
+// Reads what the process has written since the last call and updates its state.
+function headlessSync(run) {
+  let size;
+  try { size = statSync(`${run.sf}.stream`).size; } catch { return run; }
+  if (size < run.offset) { run.offset = 0; run.rest = ''; run.parser = streamParser(() => []); }
+  if (size === run.offset) return run;
+  const fd = openSync(`${run.sf}.stream`, 'r');
+  const buf = Buffer.alloc(size - run.offset);
+  try { readSync(fd, buf, 0, buf.length, run.offset); } finally { closeSync(fd); }
+  run.offset = size;
+  const lines = (run.rest + buf.toString('utf8')).split('\n');
+  run.rest = lines.pop();
+  for (const line of lines) run.parser.feed(line);
+  return run;
+}
+function headlessWrite(run, message) {
+  if (run.fd == null) run.fd = openSync(`${run.sf}.in`, 'r+'); // read and write: it does not wait for the reader
+  writeSync(run.fd, JSON.stringify(message) + '\n');
+}
+// The headless run of the window of a session, or null.
+async function headlessOf(session) {
+  try {
+    const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+    return headlessCapable(win) ? headlessFor(statusFile(session, win)) && headlessSync(headlessFor(statusFile(session, win))) : null;
+  } catch { return null; }
+}
+const prettyModel = id => id.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
+// The context of the last request as the status line gives it.
+function headlessContext(st) {
+  const u = st.lastUsage, size = st.modelUsage?.[st.model]?.contextWindow;
+  if (!u || !size) return null;
+  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+  return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
+}
+
+// A permission request that the hook bridge (hook.mjs) holds for the app. Claude Code gives the whole request, so the card needs no screen parsing.
+function pendingPermission(sf, text) {
+  const hl = headlessFor(sf);
+  if (hl) {
+    const r = [...headlessSync(hl).parser.state.pending.values()][0];
+    return r && { ...r, headless: hl, requestId: r.id, ...permissionCard({ tool: r.tool, input: r.input, suggestions: r.suggestions }) };
+  }
+  const dir = dirname(sf), prefix = `${basename(sf)}.perm.`;
+  let best = null;
+  for (const f of safeList(dir).filter(f => f.startsWith(prefix) && f.endsWith('.json'))) {
+    const base = join(dir, f.slice(0, -5));
+    if (existsSync(`${base}.answer`)) continue;
+    let req;
+    try { req = JSON.parse(readFileSync(`${base}.json`, 'utf8')); } catch { continue; }
+    let alive = true;
+    try { process.kill(req.pid, 0); } catch { alive = false; }
+    // The dialog is gone from the screen: the user answered in the terminal and no later event came yet. The first seconds give the dialog time to show.
+    const gone = Date.now() - req.at > 3000 && !PROMPT_FOOT.test(text);
+    if (!alive || gone) { try { writeFileSync(`${base}.answer`, '{}'); } catch {} continue; }
+    if (!best || req.at < best.at) best = { ...req, base };
+  }
+  return best && { ...best, ...permissionCard(best) };
+}
+
+// Claude Code waits for something that has no card in the app (a dialog of an MCP server, a picker, a screen of a new version).
+// The Notification hook says so, or a dialog footer ("Esc to cancel") sits at the bottom of the screen. The app then offers the terminal.
+const WAIT_FOOT = /\besc to (cancel|close|clear|exit|go back|dismiss)\b|\benter to (confirm|select)\b/i; // the footers of the dialogs of Claude Code (2.1.319)
+function waitingOther(sf, text) {
+  const foot = text.split('\n').map(l => l.trim()).filter(Boolean).slice(-3).some(l => WAIT_FOOT.test(l));
+  let n = null;
+  try { n = JSON.parse(readFileSync(`${sf}.notify`, 'utf8')); } catch {}
+  // The user answered in the terminal and no later event came yet. The first seconds give the dialog time to show.
+  if (n && !foot && Date.now() - n.at > 3000) { rmSync(`${sf}.notify`, { force: true }); n = null; }
+  const asked = n && /^(permission_prompt|elicitation_dialog)$/.test(n.type);
+  if (!foot && !asked) return null;
+  return { type: n?.type || 'dialog', message: n?.message || 'A dialog is open in the terminal.' };
+}
+
+// A report for a glitch: what the screen shows, what the hooks said and how agentd read it. It stays on the phone.
+async function glitchReport(session) {
+  const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+  const sf = statusFile(session, window);
+  const text = await screen(session);
+  const tail = f => { try { return readFileSync(f, 'utf8').split('\n').slice(-60).join('\n'); } catch { return '(none)'; } };
+  const status = readJson(sf);
+  const out = [
+    `MeowTTY report ${new Date().toISOString()}`, `session ${session}, window ${window}`,
+    `version ${status.version || '?'}, model ${status.model?.id || '?'}`,
+    '', '--- screen ---', text, '--- hook log (last 60) ---', tail(`${sf}.log`), '--- notify ---', tail(`${sf}.notify`),
+    '--- prompt as agentd read it ---', JSON.stringify(parsePrompt(text)),
+  ].join('\n');
+  const dir = join(HOME, '.local', 'share', 'meowtty', 'reports');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${Date.now()}.txt`);
+  writeFileSync(path, out);
+  return path;
+}
+
 async function sessions() {
   let out;
   try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
@@ -622,9 +757,15 @@ async function sessions() {
     if (window === 'pi' || window === 'local') ready = piConns.has(`${sf}.pisock`);
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
-    const state = screenState(text, window);
-    state.busy = steadyBusy(name, state.busy);
-    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...state, suggestion: await suggestionOf(name, window, state, text), ready, login: await loginState(name, text), attached: attached !== '0' };
+    const hl = headlessCapable(window) ? headlessFor(sf) : null;
+    const state = screenState(hl ? '' : text, window);
+    state.busy = hl ? headlessSync(hl).parser.state.busy : steadyBusy(name, state.busy);
+    if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
+    const perm = isClaude(window) ? pendingPermission(sf, text) : null;
+    if (perm) state.prompt = perm.prompt;
+    const login = await loginState(name, text);
+    const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
+    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0' };
   }));
 }
 
@@ -677,7 +818,7 @@ async function settleClaude(session) {
   }
 }
 
-async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort, resume }) {
+async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort, resume, headless }) {
   const cmd = HARNESS[harness];
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
@@ -688,7 +829,10 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
-  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir }), shell);
+  if (headless && !headlessCapable(harness)) throw new Error('Only Claude Code and Codex have a chat-only mode');
+  // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
+  const sessionId = headless ? resume || randomUUID() : undefined;
+  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
@@ -699,38 +843,73 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     if (have) {
       const names = (await tmux('list-windows', '-t', id, '-F', '#{window_name}')).split('\n');
       if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
-      await tmux('new-window', '-t', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness, restore), command);
-      if (isClaude(harness)) settleClaude(id);
+      await tmux('new-window', '-t', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
+      if (isClaude(harness) && !headless) settleClaude(id);
       return id;
     }
   }
-  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', freshStatus(id, harness, restore), command);
-  if (isClaude(harness)) settleClaude(id);
+  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
+  if (isClaude(harness) && !headless) settleClaude(id);
   return id;
 }
 
+// The environment of a new window. A headless window also gets its marker file: the sign for the readers that it has no screen.
+function fresh(session, harness, restore, sessionId, mode, model, effort) {
+  const env = freshStatus(session, harness, restore);
+  if (sessionId) writeFileSync(`${statusFile(session, harness)}.headless`, JSON.stringify({ sessionId, mode: mode || null, model: model || null, effort: effort || null, at: Date.now() }));
+  return env;
+}
+
 // The first lines of a chat file hold its folder and its first message. Returns null when it has neither.
-function chatHead(file, firstText, bytes = 65536) {
+function chatHead(file, firstText) {
   let cwd = null, title = null, local = false;
+  let fd;
   try {
-    const fd = openSync(file, 'r');
-    const buf = Buffer.alloc(bytes);
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    closeSync(fd);
-    for (const line of buf.toString('utf8', 0, n).split('\n')) {
-      let e;
-      try { e = JSON.parse(line); } catch { continue; }
-      if (!cwd && (e.cwd || e.payload?.cwd)) cwd = e.cwd || e.payload.cwd;
-      if (e.type === 'model_change' && /^local/.test(e.provider || '')) local = true;
-      if (!title) {
-        const text = firstText(e);
-        if (text?.trim()) title = text.trim().replace(/\s+/g, ' ').slice(0, 120);
+    fd = openSync(file, 'r');
+    const buf = Buffer.alloc(CHUNK);
+    let rest = '', pos = 0;
+    // One line can hold a long paste (almost 1 MB): read chunk by chunk and parse whole lines only.
+    while (!(cwd && title) && pos < HEAD_MAX) {
+      const n = readSync(fd, buf, 0, CHUNK, pos);
+      if (n <= 0) break;
+      pos += n;
+      const lines = (rest + buf.toString('utf8', 0, n)).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        let e;
+        try { e = JSON.parse(line); } catch { continue; }
+        if (!cwd && (e.cwd || e.payload?.cwd)) cwd = e.cwd || e.payload.cwd;
+        if (e.type === 'model_change' && /^local/.test(e.provider || '')) local = true;
+        if (!title) {
+          const text = firstText(e);
+          if (text?.trim()) title = text.trim().replace(/\s+/g, ' ').slice(0, 120);
+        }
+        if (cwd && title) break;
       }
-      if (cwd && title) break;
     }
-  } catch {}
+  } catch {} finally { try { if (fd !== undefined) closeSync(fd); } catch {} }
   return title && cwd && !local ? { cwd, title } : null;
 }
+const CHUNK = 256 * 1024, HEAD_MAX = 4 * 1024 * 1024; // the head of a chat file: read up to 4 MB to find the folder and the first message
+
+// The title of a Claude Code chat, as its own /resume list shows it: the last agent name, else /rename title, else the AI title in the file.
+function claudeTitle(file) {
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const size = fstatSync(fd).size;
+    const len = Math.min(size, TITLE_TAIL);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    const t = {};
+    for (const line of buf.toString('utf8').split('\n')) {
+      if (!/"(?:agentName|customTitle|aiTitle)"/.test(line)) continue;
+      try { const e = JSON.parse(line); for (const k of ['agentName', 'customTitle', 'aiTitle']) if (typeof e[k] === 'string' && e[k].trim()) t[k] = e[k].trim(); } catch {}
+    }
+    return t.agentName || t.customTitle || t.aiTitle || null;
+  } catch { return null; } finally { try { if (fd !== undefined) closeSync(fd); } catch {} }
+}
+const TITLE_TAIL = 512 * 1024;
 
 // A message can hold system reminders (the instructions and the memory of the project) around what the user typed. They are not the title.
 const withoutReminders = text => text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
@@ -760,7 +939,7 @@ function chatHistory(limit = 60) {
     for (const d of safeList(root)) {
       for (const f of safeList(join(root, d)).filter(f => f.endsWith('.jsonl'))) {
         const file = join(root, d, f);
-        try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText, bytes: 400_000 }); } catch {} // a chat that began with the reminders and a long paste has its first message late
+        try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
       }
     }
   }
@@ -783,7 +962,7 @@ function chatHistory(limit = 60) {
       if (st.isDirectory() && depth < 3) walk(path, depth + 1);
       else {
         const id = f.match(/^rollout-.*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1];
-        if (id) found.push({ file: path, harness: 'codex', id, modified: st.mtimeMs, text: codexText, bytes: 400_000 }); // the first message sits after about 85 KB of instructions
+        if (id) found.push({ file: path, harness: 'codex', id, modified: st.mtimeMs, text: codexText });
       }
     }
   };
@@ -792,8 +971,8 @@ function chatHistory(limit = 60) {
   const list = [];
   for (const h of found) {
     if (list.length >= limit) break;
-    const head = chatHead(h.file, h.text, h.bytes);
-    if (head) list.push({ id: h.id, harness: h.harness, ...head, modified: h.modified });
+    const head = chatHead(h.file, h.text);
+    if (head) list.push({ id: h.id, harness: h.harness, ...head, title: (h.text === claudeText && claudeTitle(h.file)) || head.title, modified: h.modified });
   }
   return list;
 }
@@ -806,6 +985,50 @@ async function withOpenCodeChats(list, limit = 60) {
       .map(x => ({ id: x.id, harness: 'opencode', cwd: x.directory, title: String(x.title).replace(/\s+/g, ' ').slice(0, 120), modified: x.updated || x.created || 0 }));
     return [...list, ...chats].sort((a, b) => b.modified - a.modified).slice(0, limit);
   } catch { return list; }
+}
+
+// Switches a Claude Code window between chat only (headless) and the terminal. Both modes run the same session id and write the same
+// transcript, so the chat stays. The process of the window is replaced (`respawn-window -k`): a turn that runs must end first.
+async function switchInterface(session, to) {
+  if (!['chat', 'terminal'].includes(to)) throw new Error(`unknown interface: ${to}`);
+  const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+  if (!headlessCapable(win)) throw new Error('Only Claude Code and Codex have a chat-only mode');
+  const sf = statusFile(session, win);
+  const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
+  const hl = headlessFor(sf);
+  if ((to === 'chat') === !!hl) return;
+  if (win === 'codex') {
+    // Codex: chat only to the terminal. The thread id is the id of the rollout: `codex resume <id>` goes on with the same chat.
+    if (!hl) throw new Error('Codex starts chat only from the New session screen: set Settings, Chat');
+    const st = headlessSync(hl).parser.state;
+    if (st.busy) throw new Error('Wait until Codex has finished its answer');
+    const model = st.model && codexOwnModels().some(m => m.id === st.model) ? st.model : undefined;
+    const command = withShell(win, harnessCommand(win, { mode: st.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : undefined, model, effort: st.effort || undefined, resume: st.sessionId, cwd }));
+    const env = fresh(session, win);
+    await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
+    return;
+  }
+  const transcript = id => id && existsSync(join(CONFIG_DIR(win), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)) ? id : undefined;
+  let id, mode, model, effort;
+  if (hl) {
+    const st = headlessSync(hl).parser.state;
+    if (st.busy) throw new Error('Wait until Claude Code has finished its answer');
+    id = transcript(st.sessionId || readJson(`${sf}.headless`).sessionId);
+    mode = HL_MODES[st.permissionMode]; model = st.model; effort = st.effort;
+  } else {
+    const shown = screenState(await screen(session), win);
+    if (shown.busy || shown.prompt) throw new Error('Wait until Claude Code has finished its answer');
+    const status = readJson(sf);
+    id = transcript(status.session_id);
+    mode = shown.mode; model = status.model?.id; effort = status.effort?.level;
+  }
+  if (model && !/^[\w./:-]{1,100}$/.test(model)) model = undefined;
+  if (effort && !EFFORTS.includes(effort)) effort = undefined;
+  const sessionId = to === 'chat' ? id || randomUUID() : undefined;
+  const command = withShell(win, harnessCommand(win, { mode, bypass: mode === 'bypassPermissions', model, effort, resume: id, cwd, headless: to === 'chat', sessionId }));
+  const env = fresh(session, win, undefined, sessionId, mode, model, effort); // the old window files go, the marker of the new mode comes
+  await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
+  if (to === 'terminal') settleClaude(session);
 }
 
 async function selectWindow(session, harness, opts) {
@@ -875,6 +1098,8 @@ async function claudeUnqueue(session, id) {
 // True while the window of the session shows its spinner: a message sent now would go into the running turn.
 async function busyNow(session) {
   try {
+    const hl = await headlessOf(session);
+    if (hl) return hl.parser.state.busy;
     const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
     return steadyBusy(session, screenState(await screen(session), win).busy);
   } catch { return false; }
@@ -892,6 +1117,45 @@ function steadyBusy(session, raw) {
   return now - (busyAt.get(session) ?? 0) < BUSY_HOLD_MS;
 }
 
+// The slash commands of a chat-only Codex window: the bridge runs them (codex-bridge.mjs, `slash` control request).
+async function tryCodexSlash(session, hl, text) {
+  const m = text.trim().match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
+  if (!m || !CODEX_SLASH.some(c => c.name === m[1].toLowerCase())) return false;
+  const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+  if (win !== 'codex') return false;
+  headlessWrite(hl, controlRequest(`slash-${Date.now()}`, { subtype: 'slash', command: m[1].toLowerCase(), args: (m[2] || '').trim() }));
+  return true;
+}
+
+// A slash command that `claude -p` does not run ("isn't available in this environment") gets its answer here: local-commands.js.
+// The answer is a reply in the chat and is not in the transcript, so a reload of the chat drops it.
+let claudeVersion;
+async function tryLocalCommand(session, hl, text) {
+  const name = text.trim().match(/^\/([\w:-]+)(?:\s|$)/)?.[1]?.toLowerCase();
+  if (!name || !LOCAL_COMMANDS.includes(name)) return false;
+  const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+  if (!isClaude(win)) return false;
+  const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
+  const configDir = CONFIG_DIR(win);
+  const st = hl.parser.state;
+  const id = st.sessionId || readJson(`${hl.sf}.headless`).sessionId;
+  const transcript = id ? join(configDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`) : null;
+  const have = transcript && existsSync(transcript);
+  if (claudeVersion === undefined) claudeVersion = (await run('claude', ['--version']).catch(() => '')).trim().split(/\s/)[0];
+  const images = new Map();
+  const reply = await slashAnswer(text, {
+    cwd, configDir, state: st, version: claudeVersion, commands: commands(cwd, win),
+    transcript: have ? transcript : null,
+    items: have ? readFileSync(transcript, 'utf8').split('\n').flatMap(l => (l ? chatItems(l, images) : [])) : [],
+    setMode: mode => setMode(session, mode),
+  });
+  if (reply == null) return false;
+  const stamp = Date.now();
+  toSession(session, { t: 'chat', items: [{ id: `local-${stamp}-u`, kind: 'user', text: text.trim() }, { id: `local-${stamp}`, kind: 'text', text: reply }] });
+  return true;
+}
+
+
 // Bracketed paste (-p): many lines arrive as one paste, then Enter sends them.
 // Attachments: an image path pasted alone is an image of its own in Claude Code, Codex and OpenCode, as when a file is
 // dropped on the terminal. Each image goes in as its own paste before the text; other files become @path mentions.
@@ -899,6 +1163,23 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 async function sendWithFiles(session, text, files) {
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}').catch(() => '')).trim();
+  const hl = await headlessOf(session);
+  if (hl) {
+    if (!files.length && (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text))) return;
+    // A headless window takes images as content blocks. Other files become @path mentions.
+    const images = [], names = [];
+    for (const f of files) {
+      const abs = resolve(cwd, String(f));
+      const mime = IMAGE_TYPES[abs.split('.').pop().toLowerCase()];
+      if (mime && existsSync(abs) && statSync(abs).size <= MAX_IMAGE) images.push({ mime, data: readFileSync(abs).toString('base64') });
+      else names.push(`@${f}`);
+    }
+    hl.parser.state.busy = true;
+    if (!hl.parser.state.since) hl.parser.state.since = Date.now();
+    headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), images));
+    lastSent.set(session, text);
+    return;
+  }
   const native = isClaude(win) || win === 'codex' || win === 'opencode';
   const mentions = [];
   for (const f of files) {
@@ -926,6 +1207,15 @@ async function passContinue(session) {
 
 // An empty text (an image with no words) has no paste: tmux fails on an empty buffer ("no buffer pm"), and the Enter was lost.
 async function send(session, text) {
+  const hl = await headlessOf(session);
+  if (hl) {
+    if (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text)) return;
+    hl.parser.state.busy = true;
+    if (!hl.parser.state.since) hl.parser.state.since = Date.now();
+    headlessWrite(hl, userMessage(text));
+    lastSent.set(session, text);
+    return;
+  }
   await passContinue(session);
   if (text) {
     await tmuxInput(text, 'load-buffer', '-b', 'pm', '-');
@@ -1305,6 +1595,7 @@ function claudeOnboard(harness, cwd) {
 }
 
 const MAX_HISTORY = 400; // items sent on a reset
+const TAIL_BYTES = 3 * 1024 * 1024;
 
 // Models of Claude Code: the list that Claude Code itself shows in /model. Claude Code keeps it for each account in
 // <config>/cache/model-catalog/<org>-<id>-cc.json: the main models, then older ones ("overflow"). A model the account
@@ -1546,8 +1837,6 @@ async function systemUpdate() {
 // Sign in from the chat screen (ChatGPT, device code or API key). The chat comes from the rollout file of the window.
 const CODEX_SCRIPT = `set -e
 export PATH="$HOME/.local/bin:$HOME/.local/share/meowtty/lfm3/node/bin:$PATH"
-C="$HOME/.config/meowtty"
-[ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 if ! command -v codex >/dev/null; then
   echo "Codex is not installed. Install it in Settings, Agents."
   exec "\${SHELL:-bash}"
@@ -1562,8 +1851,6 @@ if [ "$1" = resume ]; then shift; exec codex resume $FLAGS "$@"; fi
 exec codex $FLAGS "$@"
 `;
 
-// Codex on an OpenCode Go model: OpenCode Go answers the Responses API for every model (it translates), which is what Codex speaks.
-// The login of Codex (ChatGPT or an API key) stays untouched: the provider is set for this window only.
 // Codex's own models and their effort levels: Codex keeps them in ~/.codex/models_cache.json (it fills it after a sign-in).
 const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const CODEX_ALL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
@@ -1579,7 +1866,6 @@ function codexOwnModels() {
 const CODEX_APPROVAL = { bypassPermissions: 'never' };
 
 function codexCommand(model, effort, mode, resume) {
-  syncGoKey();
   if (effort && !CODEX_ALL_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (resume && !/^[0-9a-f-]{36}$/.test(resume)) throw new Error('bad session id');
@@ -1588,10 +1874,22 @@ function codexCommand(model, effort, mode, resume) {
   const id = resume ? ` ${resume}` : ''; // the session id goes last
   if (!model) return base + id;
   if (!/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
-  // One of Codex's own models: no provider change.
-  if (codexOwnModels().some(m => m.id === model)) return `${base} -m ${model}${id}`;
-  const provider = '{ name = "OpenCode Go", base_url = "https://opencode.ai/inference/go/openai/v1", env_key = "OPENCODE_API_KEY", wire_api = "responses" }';
-  return `${base} -c model_provider=opencode-go -c 'model_providers.opencode-go=${provider}' -m ${model}${id}`;
+  if (!codexOwnModels().some(m => m.id === model)) throw new Error('Codex runs its own models only');
+  return `${base} -m ${model}${id}`;
+}
+
+// Chat only for Codex: codex-bridge.mjs runs `codex app-server` and talks to agentd like `claude -p` does (pipe in, file out).
+// The chat is a Claude-format transcript that the bridge writes to CODEX_CHAT/<thread id>.jsonl.
+const CODEX_CHAT = join(HOME, '.local', 'share', 'meowtty', 'codex-chat');
+function codexHeadlessCommand(model, effort, mode, resume) {
+  if (effort && !CODEX_ALL_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  if (resume && !/^[0-9a-f-]{36}$/.test(resume)) throw new Error('bad session id');
+  if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
+  const env = [`MEOWTTY_CODEX_APPROVAL=${CODEX_APPROVAL[mode] || 'on-request'}`, `MEOWTTY_TRANSCRIPT_DIR=${CODEX_CHAT}`,
+    model && `MEOWTTY_CODEX_MODEL=${model}`, effort && `MEOWTTY_CODEX_EFFORT=${effort}`, resume && `MEOWTTY_CODEX_RESUME=${resume}`].filter(Boolean).join(' ');
+  const f = '"$MEOWTTY_STATUS"';
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} < ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
@@ -1836,7 +2134,7 @@ export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="$C/pi-agent"
 exec "$HOME/.local/bin/omp" "$@"
 `;
 // The keys of auth.json as the environment variables that omp reads.
-const OMP_KEY_ENV = { 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY', openrouter: 'OPENROUTER_API_KEY', anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' };
+const OMP_KEY_ENV = { deepseek: 'DEEPSEEK_API_KEY', openrouter: 'OPENROUTER_API_KEY', anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' };
 function writeOmpEnv() {
   const keys = readJson(join(PI_DIR, 'auth.json'));
   const lines = Object.entries(OMP_KEY_ENV).filter(([id]) => keys[id]?.key).map(([id, v]) => `${v}='${String(keys[id].key).replace(/'/g, "'\\''")}'`);
@@ -2141,7 +2439,7 @@ function installLocal(model) {
 
 // The pi harness for cloud providers: pi, its keys and its model list. The keys are in the auth.json of the pi agent dir.
 const PI_PROVIDERS = [
-  { id: 'opencode-go', name: 'OpenCode Go' }, { id: 'deepseek', name: 'DeepSeek' }, { id: 'openrouter', name: 'OpenRouter' },
+  { id: 'deepseek', name: 'DeepSeek' }, { id: 'openrouter', name: 'OpenRouter' },
   { id: 'anthropic', name: 'Anthropic (API key)' }, { id: 'openai', name: 'OpenAI' }, { id: 'google', name: 'Google Gemini' },
 ];
 const piAuthPath = () => join(PI_DIR, 'auth.json');
@@ -2165,7 +2463,6 @@ function savePiKey(provider, key) {
   if (key) keys[provider] = { type: 'api_key', key }; else delete keys[provider];
   writeFileSync(piAuthPath(), JSON.stringify(keys, null, 2) + '\n', { mode: 0o600 });
   writeOmpEnv();
-  if (provider === 'opencode-go' && key) syncGoKey();
 }
 
 function installPi() {
@@ -2202,13 +2499,7 @@ function piCommand(model, effort, resume) {
 // Either counts. Saving one fills the other, and agentd copies an existing key into the missing one at startup.
 function goKey() {
   const fromEnv = (() => { try { return readFileSync(OPENCODE_ENV, 'utf8').match(/^OPENCODE_API_KEY=(\S+)$/m)?.[1]; } catch { return null; } })();
-  return readJson(piAuthPath())['opencode-go']?.key || fromEnv || null;
-}
-function syncGoKey() {
-  const key = goKey();
-  if (!key) return;
-  const current = (() => { try { return readFileSync(OPENCODE_ENV, 'utf8'); } catch { return ''; } })();
-  if (!current.includes(`OPENCODE_API_KEY=${key}`)) { mkdirSync(CONF, { recursive: true }); writeFileSync(OPENCODE_ENV, `OPENCODE_API_KEY=${key}\n`, { mode: 0o600 }); }
+  return fromEnv || null;
 }
 const goReady = () => !!goKey();
 
@@ -2378,8 +2669,7 @@ async function modelList(harness) {
     return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
   }
   if (harness === 'codex') {
-    const go = goReady() ? (await goModels()).filter(m => m.group !== 'Free').map(m => ({ ...m, usable: true })) : [];
-    return { list: [...codexOwnModels(), ...go], efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in. OpenCode Go models run in Codex (OpenCode translates them) and need a Go key.' };
+    return { list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' };
   }
   if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
   if (harness === 'pi') {
@@ -2397,6 +2687,8 @@ async function modelList(harness) {
 async function switchModel(session, model) {
   if (!/^[\w./:-]{1,100}$/.test(model || '')) throw new Error('bad model name');
   const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+  const hl = await headlessOf(session);
+  if (hl) { headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model })); hl.parser.state.model = model; return; }
   if (window === 'opencode') return ocSwitchModel(session, model);
   if (window === 'codex') return codexSwitch(session, model, null);
   return send(session, `/model ${model}`);
@@ -2405,6 +2697,7 @@ async function switchModel(session, model) {
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(send, images) {
   let key = '', file, offset = 0, rest = '', statusMtime = 0, sentUsage;
+  let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
   const answers = new Map(); // session -> the answer that the transcript sent last: the screen copy of it is not new
@@ -2457,7 +2750,7 @@ function reader(send, images) {
       opencodeRead(send, session, cwd);
       return;
     }
-    if (cx) {
+    if (cx && !headlessFor(statusFile(session, harness))) {
       const k2 = `${session}.codex.${born}`;
       if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
       const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
@@ -2506,6 +2799,32 @@ function reader(send, images) {
       const piFile = newestPiSession(`${sf}.pi`);
       return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
     }
+    const hl = headlessFor(sf);
+    if (hl) {
+      // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
+      const st = headlessSync(hl).parser.state;
+      const usage = st.model ? {
+        fiveHour: st.limits?.fiveHour || null, sevenDay: st.limits?.sevenDay || null, context: headlessContext(st), model: prettyModel(st.model), modelId: st.model, effort: st.effort || null, cache: null,
+        windows: (st.limits?.extra || []).map(x => ({ label: x.label, used_percentage: x.used_percentage, resets_at: x.resets_at })),
+      } : null;
+      const sig = JSON.stringify(usage);
+      if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
+      const w = st.busy ? { verb: 'Working', elapsedMs: Date.now() - (st.since || Date.now()), tokens: st.tokens || null } : null;
+      const wsig = w ? `${Math.floor(w.elapsedMs / 1000)}|${w.tokens}` : 'null';
+      if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
+      // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
+      // The stream adds the text that grows now.
+      const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
+      const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+      const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
+      const liveSig = `${st.live.length}|${st.think.length}`;
+      if (liveSig !== hlLive) {
+        hlLive = liveSig;
+        if (st.think) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: st.think }] });
+        if (st.live) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: st.live }] });
+      }
+      return r;
+    }
     let hasStatus = false;
     try {
       const m = statSync(sf).mtimeMs;
@@ -2524,23 +2843,25 @@ function reader(send, images) {
         model: status.model?.display_name || null,
         modelId: status.model?.id || null,
         effort: status.model?.id?.startsWith('claude-') ? status.effort?.level || null : null, // other models ignore it
+        // The warm cache of Claude Code: it holds the context cheap until expires_at (s since 1970). The usage sheet shows the clock.
+        cache: status.prompt_cache?.expires_at ? { ttl: status.prompt_cache.ttl, expiresAt: status.prompt_cache.expires_at, hitRatio: status.prompt_cache.hit_ratio ?? null, coldTokens: status.prompt_cache.recache_tokens_if_cold ?? null } : null,
       } });
     }
 
     liveClaude(session);
     return follow(session, statusTranscript !== undefined
       ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
-      : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images));
+      : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
   };
 
   // Sends the new items of [want], or all of them after a change of file.
-  function follow(session, want, parse) {
+  function follow(session, want, parse, tail = false) {
     // The transcript of the window is gone for a moment, or its status write lost the path: keep the chat.
     if (want === null && file) return;
     if (want !== file) {
       file = want; offset = 0; rest = '';
       answers.delete(session); answerItems.delete(session);
-      const items = file ? readNew(parse) : [];
+      const items = file ? readNew(parse, tail) : [];
       remember(session, items);
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
       return;
@@ -2559,16 +2880,20 @@ function reader(send, images) {
   }
 
   // Reads the bytes after offset. A part line waits for the next check.
-  function readNew(parse) {
+  function readNew(parse, tail = false) {
     let size;
     try { size = statSync(file).size; } catch { return []; }
     if (size < offset) { offset = 0; rest = ''; }
     if (size === offset) return [];
+    // A new window of a big chat shows the end of it: read the last 3 MB only and drop the part line at the cut.
+    const cut = tail && offset === 0 && size > TAIL_BYTES;
+    if (cut) offset = size - TAIL_BYTES;
     const fd = openSync(file, 'r');
     const buf = Buffer.alloc(size - offset);
     try { readSync(fd, buf, 0, buf.length, offset); } finally { closeSync(fd); }
     offset = size;
     const lines = (rest + buf.toString('utf8')).split('\n');
+    if (cut) lines.shift();
     rest = lines.pop();
     return lines.flatMap(parse);
   }
@@ -2622,22 +2947,60 @@ const OPENCODE_COMMANDS = [
 ].map(([name, description]) => ({ name, description }));
 
 // The slash commands of the window in front. A shell has none.
-function commands(cwd, harness) {
+function commands(cwd, harness, headless = false) {
+  if (harness === 'codex' && headless) return CODEX_SLASH;
   if (isPi(harness)) return PI_COMMANDS;
   if (harness === 'opencode') return OPENCODE_COMMANDS;
   if (harness === 'shell' || harness === 'codex') return [];
-  const list = [...BUILTIN];
-  const dirs = [join(HOME, '.claude'), ...(cwd ? [join(cwd, '.claude')] : [])];
+  const configDir = CONFIG_DIR(harness);
+  const key = `${configDir}\n${cwd || ''}`;
+  probeClaudeCommands(key, configDir, cwd);
+  // The names come from Claude Code itself (a probe, cached). The descriptions come from our list and the skill files.
+  const known = new Map(BUILTIN.map(c => [c.name, c.description]));
+  const dirs = [configDir, join(HOME, '.claude'), ...(cwd ? [join(cwd, '.claude')] : [])];
   for (const d of dirs) {
     for (const name of safeList(join(d, 'skills'))) {
       const f = join(d, 'skills', name, 'SKILL.md');
-      if (existsSync(f)) list.push({ name, description: described(f) });
+      if (existsSync(f)) known.set(name, described(f));
     }
-    for (const f of safeList(join(d, 'commands')).filter(f => f.endsWith('.md'))) {
-      list.push({ name: f.slice(0, -3), description: described(join(d, 'commands', f)) });
-    }
+    for (const f of safeList(join(d, 'commands')).filter(f => f.endsWith('.md'))) known.set(f.slice(0, -3), described(join(d, 'commands', f)));
   }
-  return list;
+  const probed = claudeCommandCache.get(key)?.names;
+  const names = probed || [...known.keys()];
+  return names.map(name => ({ name, description: known.get(name) || '' }));
+}
+
+// Claude Code names its own slash commands (built-ins, skills, plugins) in the first message of `claude -p --output-format stream-json`.
+// The probe stops the process at that message. A cache file keeps the names between runs; a probe runs when they are older than 12 h.
+const COMMANDS_FILE = join(CONF, 'claude-commands.json');
+const claudeCommandCache = new Map(Object.entries(readJson(COMMANDS_FILE)));
+const probing = new Set();
+function probeClaudeCommands(key, configDir, cwd) {
+  const hit = claudeCommandCache.get(key);
+  if (probing.size || (hit && Date.now() - hit.at < 12 * 3600_000)) return;
+  probing.add(key);
+  const child = spawn('claude', ['-p', 'x', '--output-format', 'stream-json', '--verbose'], {
+    cwd: cwd && existsSync(cwd) ? cwd : HOME, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, IS_SANDBOX: '1' }, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let buf = '', done = false;
+  const finish = names => {
+    if (done) return;
+    done = true; probing.delete(key); clearTimeout(timer); child.kill();
+    if (!names?.length) return;
+    claudeCommandCache.set(key, { at: Date.now(), names });
+    try { writeFileSync(COMMANDS_FILE, JSON.stringify(Object.fromEntries(claudeCommandCache))); } catch {}
+  };
+  const timer = setTimeout(() => finish(null), 90_000);
+  child.on('error', () => finish(null));
+  child.on('close', () => finish(null));
+  child.stdout.on('data', d => {
+    buf += d;
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      try { const e = JSON.parse(line); if (e.subtype === 'init' && Array.isArray(e.slash_commands)) return finish(e.slash_commands); } catch {}
+    }
+  });
 }
 
 function safeList(dir) {
@@ -2664,20 +3027,54 @@ async function image(src, images, session) {
 }
 
 // Picks option `index` of the choice on the screen: arrow keys from the selected option, then Enter.
-async function answer(session, index) {
+async function answer(session, index, answers, typed) {
+  const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const text = await screen(session);
+  const perm = isClaude(window) ? pendingPermission(statusFile(session, window), text) : null;
+  if (perm?.headless) {
+    let out;
+    if (perm.tool === 'AskUserQuestion') {
+      out = answers && typeof answers === 'object' ? { behavior: 'allow', updatedInput: { ...perm.input, answers } } : { behavior: 'deny', message: 'The user closed the questions without an answer' };
+    } else {
+      const choice = perm.choices[index];
+      if (!choice) throw new Error('no such option');
+      out = choice.answer.behavior === 'allow' ? { ...choice.answer, updatedInput: perm.input } : choice.answer;
+    }
+    perm.headless.parser.state.pending.delete(perm.requestId);
+    return headlessWrite(perm.headless, permissionAnswer(perm.requestId, out));
+  }
+  if (perm?.tool === 'AskUserQuestion') {
+    const out = answers && typeof answers === 'object'
+      ? { behavior: 'allow', updatedInput: { ...perm.input, answers } }
+      : { behavior: 'deny', message: 'The user closed the questions without an answer' };
+    return writeFileSync(`${perm.base}.answer`, JSON.stringify(out));
+  }
+  if (perm) {
+    const choice = perm.choices[index];
+    if (!choice) throw new Error('no such option');
+    return writeFileSync(`${perm.base}.answer`, JSON.stringify(choice.answer));
+  }
   const prompt = parsePrompt(text) || opencodeNews(text);
   if (!prompt) throw new Error('no question on the screen');
   if (prompt.escape) return tmux('send-keys', '-t', session, 'Escape');
   if (!(index >= 0 && index < prompt.options.length)) throw new Error('no such option');
   const moves = index - prompt.selected;
   for (let i = 0; i < Math.abs(moves); i++) await tmux('send-keys', '-t', session, moves > 0 ? 'Down' : 'Up');
+  // A "Type something" option takes the text in its own row.
+  if (typeof typed === 'string' && typed) await tmux('send-keys', '-t', session, '-l', typed);
   await tmux('send-keys', '-t', session, 'Enter');
 }
 
 // Presses Shift+Tab until the screen shows the wanted permission mode. The cycle has at most 5 modes.
 async function setMode(session, mode) {
   if (!PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  const hl = await headlessOf(session);
+  if (hl) {
+    const sdk = mode === 'manual' ? 'default' : mode;
+    headlessWrite(hl, controlRequest(`mode-${Date.now()}`, { subtype: 'set_permission_mode', mode: sdk }));
+    hl.parser.state.permissionMode = sdk;
+    return;
+  }
   for (let i = 0; i < 6; i++) {
     if (screenState(await screen(session)).mode === mode) return;
     await tmux('send-keys', '-t', session, 'BTab');
@@ -3106,7 +3503,9 @@ function serve(key, checkLimits) {
       },
       resize: m => term?.resize(m.cols, m.rows),
       window: m => selectWindow(m.session || session, m.harness, m),
-      answer: m => answer(m.session || session, m.index),
+      answer: m => answer(m.session || session, m.index, m.answers, m.text),
+      interface: async m => { await switchInterface(m.session || session, m.to); reply({ t: 'interface', session: m.session || session, to: m.to }); },
+      report: async m => reply({ t: 'reported', path: await glitchReport(m.session || session) }),
       back: m => tmux('send-keys', '-t', m.session || session, 'Escape'), // a screen that has a Back: the Codex sign-in
       mode: m => setMode(m.session || session, m.mode),
       // A message for a working window of another harness waits in the agentd queue until the turn ends.
@@ -3138,6 +3537,8 @@ function serve(key, checkLimits) {
       },
       stop: async m => {
         const s = m.session || session;
+        const hl = await headlessOf(s);
+        if (hl) return headlessWrite(hl, controlRequest(`stop-${Date.now()}`, { subtype: 'interrupt' }));
         // Esc stops the turn; the queued messages go in after it.
         await tmux('send-keys', '-t', s, 'Escape');
         // A cancel that comes before the turn ran puts the prompt back in the input box of Claude Code.
@@ -3223,7 +3624,7 @@ function serve(key, checkLimits) {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });
       },
-      commands: async () => reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null, window) }),
+      commands: async () => reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null, window, !!(session && await headlessOf(session))) }),
       image: async m => {
         try { reply({ t: 'image', src: m.src, ...(await image(m.src, images, session)) }); }
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
@@ -3300,12 +3701,19 @@ function serve(key, checkLimits) {
       effort: async m => {
         const win = (await tmux('display-message', '-p', '-t', m.session || session, '#{window_name}')).trim();
         if (win === 'opencode') return ocSwitchEffort(m.session || session, m.level);
-        if (win === 'codex') return codexSwitch(m.session || session, null, m.level);
+        if (win === 'codex') {
+          const chat = await headlessOf(m.session || session);
+          if (!chat) return codexSwitch(m.session || session, null, m.level);
+          chat.parser.state.effort = m.level; // the bridge takes it for the next turn
+          return headlessWrite(chat, controlRequest(`effort-${Date.now()}`, { subtype: 'set_effort', effort: m.level }));
+        }
         if (isPi(window)) {
           if (!PI_EFFORTS.includes(m.level)) throw new Error(`unknown thinking level: ${m.level}`);
           return piSend(`${statusFile(m.session || session, window)}.pisock`, { t: 'thinking', level: m.level });
         }
         if (!EFFORTS.includes(m.level)) throw new Error(`unknown effort: ${m.level}`);
+        const hl = await headlessOf(m.session || session);
+        if (hl) hl.parser.state.effort = m.level; // `/effort` works as a message in a headless chat too
         return send(m.session || session, `/effort ${m.level}`);
       },
       'openrouter-key': async m => {
@@ -3394,7 +3802,6 @@ installModuleCli();
 await setup();
 // The services CLI finds agentd by this file: a shell may have no MEOWTTY_PORT.
 writeFileSync(join(CONF, 'agentd.port'), String(PORT));
-syncGoKey();
 watchProjects();
 watchSessions();
 serve(token(), watchLimits());

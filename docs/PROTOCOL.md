@@ -11,11 +11,13 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `t` | Fields | Does |
 | --- | --- | --- |
 | `list` | | Replies `sessions` |
-| `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell` (`fish` or `bash`), `model`, `effort` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the program of the shell harness; `model` and `effort` go to Claude Code as flags |
+| `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell` (`fish` or `bash`), `model`, `effort`, `headless` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the program of the shell harness; `model` and `effort` go to Claude Code as flags |
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
-| `answer` | `index` | Picks an option of the choice on the screen: arrow keys from the selected option, then Enter |
+| `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A permission request or a question that agentd holds (hook or headless `can_use_tool`): `index` picks a choice; for a question form `answers` carries the labels (many labels joined by a comma) or typed text, and no `answers` cancels it. A choice read from the screen: arrow keys from the selected option, then Enter; `text` is typed into a "Type something" row first |
+| `interface` | `session`, `to` (`chat` or `terminal`) | Switches a Claude Code window between chat only (headless) and the terminal. The chat stays (same session id). A turn that runs must end first. Replies `interface` |
+| `report` | `session` | Saves the screen, the hook log and the Claude Code version to `~/.local/share/meowtty/reports`. Replies `reported` with `path` |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
 | `send` | `text` | Pastes the text (bracketed paste), then Enter. Claude Code: the text goes in at once and Claude Code queues it; agentd lists it with `claude: true` until the screen shows no queued message. Other harnesses: a window that works gets the text in the agentd queue, sent when the turn ends |
 | `unqueue` | `id` | Takes a message out of the queue of the session. Replies `queue`. For a Claude Code message: Up moves the queued messages into its input box, Ctrl+U clears it line by line (Esc would stop the turn), and the other queued messages go in again |
@@ -59,6 +61,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | --- | --- |
 | `sessions` | `list`: sessions; `harness`: harness names |
 | `created` | `session` |
+| `interface` | `session`, `to` |
+| `reported` | `path` |
 | `status` | `session`: one session, sent when it changes (1 s check) |
 | `capture` | `text` |
 | `screen` | `cols`, `rows`, `history`, `cursor` {`x`, `y`, `visible`}, `alternate`, `copyMode`, `command`, `title`, `lines`: [{`text`, `runs`: [{`text`, style}]}]. A style has only the values that are not default: `bold`, `dim`, `italic`, `underline` (`single`, `double`, `curly`, `dotted`, `dashed`), `blink`, `inverse`, `hidden`, `strike`, `overline`, `fg`, `bg`, `underlineColor` (a palette index or `#rrggbb`), `link`. `error` if the session is not there |
@@ -85,8 +89,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`: to every app |
 | `error` | `error`, `id` |
 
-A session is `{ name, path, window, title, busy, mode, prompt, attached }`.
-`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected }` while Claude Code shows a choice (a permission, the folder trust, a question), else null.
+A session is `{ name, path, window, title, busy, mode, prompt, waiting, headless, attached }`. `headless` is true for a chat-only Claude Code window. `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal).
+`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when agentd holds the request: `form` is the list of questions with options) (a permission, the folder trust, a question), else null.
 A `done` alert comes from the Claude Code `Stop` hook: agentd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
 

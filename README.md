@@ -52,7 +52,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 **Agents and models**
 - Claude Code, OpenCode, pi, Codex and a plain shell. A new app installs none: you choose your agents and install or remove them in Settings.
 - One button updates the Linux system and every installed agent.
-- Models from Anthropic, OpenCode Go, OpenRouter (free models too), DeepSeek, OpenAI, Google and more through pi.
+- Models from Anthropic, OpenRouter (free models too), DeepSeek, OpenAI, Google and more through pi.
 - Optional small models that run **on the phone**, with no internet.
 - Pick model, effort and permission mode from one sheet. Change it while the agent runs.
 - Web search and web fetch tools for pi, with no API key.

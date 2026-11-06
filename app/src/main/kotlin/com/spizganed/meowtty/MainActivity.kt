@@ -432,7 +432,8 @@ private fun Main(
     val hidden by hiddenModels.map.collectAsState()
     val commands by agentd.commands.collectAsState()
     // A window with no transcript (the shell) has only the terminal.
-    val terminal = terminalWanted || !chatAvailable
+    // A chat-only (headless) window has no terminal screen: the chat is all of it.
+    val terminal = (terminalWanted && current?.headless != true) || !chatAvailable
     val drawer = rememberDrawerState(DrawerValue.Closed)
     // The drawer covers the message field: the keyboard goes, so it does not hide the buttons at the foot of the drawer.
     val focus = LocalFocusManager.current
@@ -474,6 +475,7 @@ private fun Main(
                 is Event.Failed -> snackbar.showSnackbar(e.error)
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
+                is Event.Reported -> snackbar.showSnackbar("Report saved: ${e.path}")
                 is Event.Opened -> { filesTarget = e; screen = Screen.Files }
                 is Event.Alert -> {} // App posts the notification
                 is Event.Uploaded -> {} // The session pane makes the chip
@@ -497,6 +499,10 @@ private fun Main(
                 // A screen slides in over the drawer: the drawer goes at once, so two animations do not run together.
                 screen = Screen.NewSession
                 scope.launch { drawer.snapTo(DrawerValue.Closed) }
+            }, onShell = {
+                // A shell is not an agent: one tap starts it in the home folder of the Linux system (no cwd). `cd` goes on from there.
+                agentd.send("new", "harness" to "shell", *launch.fields())
+                scope.launch { drawer.close() }
             }, onKill = { agentd.send("kill", "session" to it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
                 // The drawer stays open under the screen: Back comes back to it.
                 if (sc == Shortcut.Desktop && (appContext as App).userland.desktopReady()) { desktopOpen = true; return@SessionDrawer }
@@ -534,10 +540,12 @@ private fun Main(
                 busy = current?.busy == true,
                 connected = connected,
                 terminal = terminal,
-                canChat = chatAvailable && wanted != null,
+                canChat = chatAvailable && wanted != null && current?.headless != true,
                 usage = usage,
+                headless = current?.headless == true,
                 onMenu = { scope.launch { drawer.open() } },
                 onView = { terminalWanted = !terminalWanted },
+                onTerminal = { agentd.send("interface", "session" to current?.name, "to" to "terminal"); terminalWanted = false },
                 onUsage = { usageOpen = true },
             )
             SessionPane(
@@ -545,21 +553,27 @@ private fun Main(
                 covered = covered,
                 onModel = { modelOpen = true },
                 onAccounts = { settingsStart = "opencode"; screen = Screen.Settings },
+                onTerminal = { terminalWanted = true },
                 empty = {
                     EmptyState(
                         connected,
                         showAgents = connected && agentList.isNotEmpty() && agentList.none { it.installed },
                         onAgents = { settingsStart = "agents"; screen = Screen.Settings },
                         recent = recentChats.take(3),
-                        onResume = { e -> agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id) },
+                        onResume = { e -> agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray())) },
                         onHistory = { screen = Screen.History },
+                        onShell = { agentd.send("new", "harness" to "shell", *launch.fields()) },
                     ) { screen = Screen.NewSession }
                 },
             )
         }
     }
 
-    usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
+    usage?.let { u ->
+        if (usageOpen) UsageSheet(
+            u, agentd.localStats.collectAsState().value,
+        ) { usageOpen = false }
+    }
     run {
         // The list can be old: a harness that was installed or signed in since the start adds its models now.
         LaunchedEffect(modelOpen, current?.window) {
@@ -635,7 +649,7 @@ private fun Main(
             Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
             Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })
-            Screen.History -> HistoryScreen(agentd, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
+            Screen.History -> HistoryScreen(agentd, launch, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
             Screen.Files -> {
                 val t = filesTarget
                 // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
@@ -679,8 +693,10 @@ private fun TopBar(
     terminal: Boolean,
     canChat: Boolean,
     usage: Usage?,
+    headless: Boolean,
     onMenu: () -> Unit,
     onView: () -> Unit,
+    onTerminal: () -> Unit,
     onUsage: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -715,6 +731,8 @@ private fun TopBar(
                 }
             }
         }
+        // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
+        if (headless) IconButton(onTerminal) { Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = cs.primary) }
         if (canChat) {
             IconButton(onView) {
                 AnimatedContent(terminal, transitionSpec = { (fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f)) togetherWith (fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f)) }, label = "view") { t ->
@@ -1141,7 +1159,7 @@ private fun PreviewNote(text: String) {
 @Composable
 private fun EmptyState(
     connected: Boolean, showAgents: Boolean, onAgents: () -> Unit,
-    recent: List<HistoryEntry>, onResume: (HistoryEntry) -> Unit, onHistory: () -> Unit, onNew: () -> Unit,
+    recent: List<HistoryEntry>, onResume: (HistoryEntry) -> Unit, onHistory: () -> Unit, onShell: () -> Unit, onNew: () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
@@ -1154,6 +1172,7 @@ private fun EmptyState(
         if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             OutlinedButton(onHistory) { Text("History") }
+            OutlinedButton(onShell) { Text("Shell") }
             Button(onNew) { Text("New session") }
         }
         // Earlier chats: one tap continues one.
@@ -1190,6 +1209,7 @@ private fun SessionDrawer(
     selected: String?,
     onPick: (String) -> Unit,
     onNew: () -> Unit,
+    onShell: () -> Unit,
     onKill: (String) -> Unit,
     shortcuts: ShortcutPrefs,
     onShortcut: (Shortcut) -> Unit,
@@ -1224,13 +1244,20 @@ private fun SessionDrawer(
             }
         }
         // The main action, right under the mark: the grid of shortcuts has the foot of the drawer.
-        Button(
-            onNew, Modifier.fillMaxWidth().padding(horizontal = Space.lg).padding(bottom = Space.sm).heightIn(min = 52.dp),
-            shape = Corners.large, colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-        ) {
-            Icon(Icons.Rounded.Add, null)
-            Spacer(Modifier.width(Space.sm))
-            Text("New session", fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.lg).padding(bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Button(
+                onNew, Modifier.weight(1f).heightIn(min = 52.dp),
+                shape = Corners.large, colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+            ) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(Space.sm))
+                Text("New session", fontWeight = FontWeight.Bold)
+            }
+            androidx.compose.material3.FilledTonalButton(onShell, Modifier.heightIn(min = 52.dp), shape = Corners.large) {
+                Icon(Icons.Rounded.Terminal, null)
+                Spacer(Modifier.width(Space.sm))
+                Text("Shell", fontWeight = FontWeight.Bold)
+            }
         }
         if (sessions.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

@@ -32,7 +32,14 @@ data class Session(
     val shells: Int = 0,
     /** The suggestion of Claude Code for the next message (dim text in its empty input box), or null. */
     val suggestion: String? = null,
+    /** Claude Code waits for something the app has no card for: the app offers the terminal. */
+    val waiting: Waiting? = null,
+    /** Chat only: Claude Code runs headless, with no terminal screen (`claude -p` with stream-json). */
+    val headless: Boolean = false,
 )
+
+/** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
+data class Waiting(val type: String, val message: String)
 
 /**
  * One step of the OpenCode sign-in window. [kind]: "choice" (options), "text" (a box, [secret] for a key), "link" (a page and
@@ -49,7 +56,13 @@ data class Login(
 )
 
 /** A choice on the agent screen: a permission, the folder trust, a question. [selected] is the highlighted option. */
-data class Prompt(val question: String, val detail: String, val options: List<String>, val selected: Int)
+data class Prompt(
+    val question: String, val detail: String, val options: List<String>, val selected: Int,
+    /** "permission": a tool asks to run (agentd holds it in a hook). "form": the questions of Claude Code. Empty: a choice read from the screen. */
+    val kind: String = "", val form: List<FormQuestion> = emptyList(),
+)
+data class FormOption(val label: String, val description: String)
+data class FormQuestion(val question: String, val header: String, val multi: Boolean, val options: List<FormOption>)
 
 /** [branch] is null when the folder is not a git repo. */
 data class Project(val name: String, val path: String, val branch: String?, val changed: Int)
@@ -104,6 +117,9 @@ data class Window(val label: String, val limit: Limit)
 
 data class Context(val percent: Float, val used: Long, val size: Long)
 
+/** The prompt cache of Claude Code: warm until [expiresAt] (s since 1970). [ttl] is "5m" or "1h". [coldTokens] is what a cold cache caches again. */
+data class Cache(val ttl: String, val expiresAt: Long, val hitRatio: Double?, val coldTokens: Long?)
+
 /** From the Claude Code status line JSON. A field is null when Claude Code does not report it. */
 data class Usage(
     val fiveHour: Limit?,
@@ -115,6 +131,7 @@ data class Usage(
     val cost: Double? = null,
     val tokens: Long? = null,
     val windows: List<Window> = emptyList(),
+    val cache: Cache? = null,
 )
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
@@ -234,6 +251,7 @@ sealed interface Event {
     data class Failed(val error: String) : Event
     data class Trashed(val name: String, val to: String) : Event
     data class Cloned(val name: String) : Event
+    data class Reported(val path: String) : Event
 
     /** A path that an agent named, resolved by agentd. */
     data class Opened(val path: String, val dir: Boolean) : Event
@@ -451,6 +469,8 @@ class Agentd(private val url: String) {
                 send("list")
                 attach(m.getString("session"))
             }
+            "reported" -> events.tryEmit(Event.Reported(m.getString("path")))
+            "interface" -> send("list")
             "killed", "detached" -> send("list")
             "projects" -> {
                 val list = m.getJSONArray("list")
@@ -550,6 +570,10 @@ class Agentd(private val url: String) {
                     if (u.has("cost") && !u.isNull("cost")) u.getDouble("cost") else null,
                     if (u.has("tokens") && !u.isNull("tokens")) u.getLong("tokens") else null,
                     u.optJSONArray("windows")?.let { w -> (0 until w.length()).map { i -> w.getJSONObject(i).let { o -> Window(o.getString("label"), limit(o)) } } }.orEmpty(),
+                    u.optJSONObject("cache")?.let { c ->
+                        Cache(c.optString("ttl"), c.optLong("expiresAt"), c.takeIf { it.has("hitRatio") && !it.isNull("hitRatio") }?.getDouble("hitRatio"),
+                            c.takeIf { it.has("coldTokens") && !it.isNull("coldTokens") }?.getLong("coldTokens"))
+                    },
                 )
             }
             "local" -> {
@@ -705,13 +729,25 @@ class Agentd(private val url: String) {
         o.text("mode"),
         o.optJSONObject("prompt")?.let { p ->
             val list = p.getJSONArray("options")
-            Prompt(p.optString("question"), p.optString("detail"), (0 until list.length()).map { list.getString(it) }, p.optInt("selected"))
+            Prompt(
+                p.optString("question"), p.optString("detail"), (0 until list.length()).map { list.getString(it) }, p.optInt("selected"), p.optString("kind"),
+                p.optJSONArray("form")?.let { f ->
+                    (0 until f.length()).map { i ->
+                        val q = f.getJSONObject(i)
+                        val opts = q.getJSONArray("options")
+                        FormQuestion(q.optString("question"), q.optString("header"), q.optBoolean("multi"),
+                            (0 until opts.length()).map { j -> opts.getJSONObject(j).let { FormOption(it.optString("label"), it.optString("description")) } })
+                    }
+                }.orEmpty(),
+            )
         },
         o.optJSONObject("login")?.let {
             Login(it.optString("url").ifBlank { null }, it.optBoolean("code"), it.optString("title").ifBlank { null }, it.optString("hint").ifBlank { null }, it.optString("shown").ifBlank { null }, it.optBoolean("key"), it.optBoolean("back"))
         },
         o.optInt("shells"),
         o.text("suggestion"),
+        o.optJSONObject("waiting")?.let { Waiting(it.optString("type"), it.optString("message")) },
+        o.optBoolean("headless"),
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */

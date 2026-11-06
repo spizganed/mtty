@@ -108,3 +108,32 @@ A restore into the other app moves the link2symlink files to its own folder (`Ba
   node. The app starts it again within 10 s.
 - **Two apps side by side.** The Dev app (`com.spizganed.meowtty.dev`, port 18766) is for tests. The release app
   (`com.spizganed.meowtty`, port 8765) is for real work and runs Syncthing. Each has its own Linux system.
+
+**Use what the harness already has.** agentd does not copy Claude Code features. History: `chatHistory()` reads the chat files and
+shows the title Claude Code stores in them (`agentName`, `customTitle`, `aiTitle`), the same order as its `/resume`. A new window
+reads only the last 3 MB of a big chat file. Slash commands: `commands()` takes the names from the first message of
+`claude -p --output-format stream-json` (`probeClaudeCommands`, cached 12 h in `claude-commands.json`), per config folder and project.
+Was: a fixed list of built-ins and the first message as the title. Is: the names and titles of Claude Code itself.
+
+**Approvals by hook.** For Claude Code, agentd writes a `PermissionRequest` hook into `claude-settings.json`. `agentd/hook.mjs` writes the request
+(tool, input, suggestions) to `<status file>.perm.<id>.json` and waits for `.answer`. `pendingPermission()` turns it into the card of the app, and
+`answer()` writes the answer: Claude Code then closes its own dialog. The hooks `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit` and `Stop` release a
+request that the user answered in the terminal. A dead hook process or a dialog gone from the screen also ends a request. The questions of Claude Code (`AskUserQuestion`) come in the same request:
+the app shows a form and `answer` sends `answers`, which the hook returns as `updatedInput`. The plan card (`ExitPlanMode`) and the sign-in screens still
+come from `parsePrompt()`. The status line JSON also gives the prompt cache time (`prompt_cache.expires_at`) to the usage sheet.
+
+**A dialog with no card.** `sessions()` adds `waiting` for a Claude Code window that has no prompt card and no sign-in: the `Notification` hook (`hook.mjs`
+writes `<status file>.notify`) or a dialog footer in the last 3 lines of the screen (`WAIT_FOOT`) sets it. The app shows `WaitingCard`: "Open terminal" and
+"Save report". `report` makes a text file in `~/.local/share/meowtty/reports` (screen, hook log `<status file>.log`, version). `docs/CLAUDE-FEATURES.md`
+lists what is native and what is terminal only. The tests: `agentd/fixtures/claude` (recorded screens and hook payloads) and the canary in whiskerADB-meowtty.
+
+**Chat only (headless).** `new` with `headless: true` starts Claude Code as `claude -p --input-format stream-json --output-format stream-json
+--include-partial-messages --replay-user-messages --permission-prompt-tool stdio` in a tmux window with no screen. The window shell makes a pipe
+`<status file>.in` and redirects stdout to `<status file>.stream`; the marker `<status file>.headless` names such a window (written by `fresh()`).
+`headlessFor()` keeps the state of each run for all clients (`headless.js`: `streamParser`): busy, the model, the `can_use_tool` requests. agentd writes
+the pipe (`headlessWrite`): user messages (with images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`.
+`pendingPermission()` turns a `can_use_tool` request into the same card as the hook path, so the app has one card for both modes. The reader of a client follows
+the stream file with its own parser (`follow`): live text grows one item, the assistant line replaces it. The usage pill shows the model and the context of the
+last request; there are no rate limits yet. Sessions, kill, alerts and the queue work as before because the window is a tmux window.
+Was: the chat of Claude Code came from the screen and the transcript only. Is: those two, or the stream, for each session.
+Not built: a switch between chat only and the terminal in one session (resume the same session id in the other mode), the effort change, rate limits.

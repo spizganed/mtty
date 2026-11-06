@@ -18,6 +18,19 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.key
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -275,7 +288,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         runs
     }
-    // Compact tool steps: a run of two or more tool cards in a row shows as one card. A thinking card ends the run. The first item of the
+    // Compact tool steps: a run of two or more tool cards in a row shows as one card. A thinking reply ends the run. The first item of the
     // run holds the whole run; the other items of the run show nothing.
     val compact = AppTheme.toolSteps == ToolSteps.Compact
     val toolRuns = remember(shown, compact) {
@@ -306,7 +319,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                     else -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 }
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
-                is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
+                is ChatItem.Thinking -> Reply(item.text, item.ts, live = busy && item.id == "live-think") // some models write their narration here: it reads as a reply
             }
             }
             }
@@ -474,41 +487,6 @@ private fun Modifier.revealOnOpen(open: Boolean): Modifier {
         }
     }
     return bringIntoViewRequester(requester)
-}
-
-/**
- * The thinking of the model, open by default, muted and italic so it does not look like a reply. A tap folds it. The working row below the list shows the spinner while it
- * streams, so the card does not repeat it. The open card shows the new characters fading in like a reply does.
- */
-@Composable
-private fun ThinkingCard(text: String, live: Boolean) {
-    var open by rememberSaveable(live) { mutableStateOf(true) }
-    val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold-think")
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = Space.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Thinking", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
-            Spacer(Modifier.width(Space.sm))
-            Text(
-                if (live) "" else "${text.trim().split(Regex("\\s+")).size} words",
-                Modifier.weight(1f), color = muted, fontSize = TextSize.small, maxLines = 1,
-            )
-            Icon(Icons.Rounded.ExpandMore, if (open) "Fold" else "Open", Modifier.padding(start = Space.xs).size(20.dp).rotate(turn), tint = muted)
-        }
-        AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)),
-            exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-            SelectionContainer {
-                Text(
-                    if (live) fadeIn(AnnotatedString(text), muted) else AnnotatedString(text),
-                    Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md),
-                    color = muted, fontSize = TextSize.small, lineHeight = 19.sp, fontStyle = FontStyle.Italic,
-                )
-            }
-        }
-    }
 }
 
 /** A failed turn. The text is the error of the provider. The red edge and the label say it is an error. */
@@ -717,7 +695,7 @@ private fun ToolGroup(run: List<ChatItem>, busy: Boolean, cwd: String?) {
                 run.forEach { item ->
                     when (item) {
                         is ChatItem.Tool -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
-                        is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
+                        is ChatItem.Thinking -> Reply(item.text, item.ts, live = busy && item.id == "live-think")
                         else -> {}
                     }
                 }
@@ -1262,19 +1240,73 @@ private fun CodeBlock(code: String, lang: String) {
     }
 }
 
-/** The 5 h use as a ring. A tap opens the usage sheet. */
+/** One bar of the usage sheet. [warm] is set for the prompt cache only. */
+internal data class UsageBar(val key: String, val label: String, val percent: Float, val detail: String, val value: String? = null, val warm: Boolean? = null)
+
+internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): List<UsageBar> = buildList {
+    u.fiveHour?.let { add(UsageBar("5h", "5 hours", it.percent, "resets in ${left(it.resetsAt)}")) }
+    u.sevenDay?.let { add(UsageBar("7d", "7 days", it.percent, "resets in ${left(it.resetsAt)}")) }
+    u.windows.forEach { add(UsageBar("w:${it.label}", it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}")) }
+    u.context?.let { add(UsageBar("context", "Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)} tokens")) }
+    u.cache?.let { c ->
+        val remaining = (c.expiresAt - now).coerceAtLeast(0)
+        val warm = remaining > 0
+        val detail = when {
+            warm -> "A message in this time costs the cheap rate"
+            else -> c.coldTokens?.let { "The next message caches ${tokens(it)} tokens again" } ?: "The next message caches the context again"
+        }
+        add(UsageBar("cache", if (warm) "Cache warm" else "Cache cold", 100f * remaining / (if (c.ttl == "1h") 3600f else 300f), detail, "%d:%02d".format(remaining / 60, remaining % 60), warm))
+    }
+    memory?.let { (used, total) ->
+        val gb = { bytes: Long -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0) }
+        add(UsageBar("memory", "Memory", 100f * used / total.coerceAtLeast(1), "${gb(used)} of ${gb(total)} in use"))
+    }
+}
+
+/** The order of the bars: the user moves a bar by holding it. The top bar shows on the ring. */
+internal object UsageOrder {
+    private const val PREF = "usage.order"
+    val keys = MutableStateFlow<List<String>?>(null)
+
+    fun load(context: Context): List<String> = keys.value ?: (context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
+        .getString(PREF, "").orEmpty().split(',').filter { it.isNotEmpty() }).also { keys.value = it }
+
+    fun save(context: Context, order: List<String>) {
+        keys.value = order
+        context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).edit().putString(PREF, order.joinToString(",")).apply()
+    }
+
+    /** A bar that has no place yet keeps its usual place after the ones that have one. */
+    fun sort(bars: List<UsageBar>, order: List<String>) = bars.sortedBy { b -> order.indexOf(b.key).let { if (it < 0) Int.MAX_VALUE else it } }
+}
+
+@Composable
+private fun rememberNow(active: Boolean): State<Long> {
+    val now = remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(active) { while (active) { now.longValue = System.currentTimeMillis() / 1000; delay(1000) } }
+    return now
+}
+
+@Composable
+private fun rememberUsageOrder(): List<String> {
+    val context = LocalContext.current
+    remember { UsageOrder.load(context) }
+    return UsageOrder.keys.collectAsState().value.orEmpty()
+}
+
+/** The top bar of the usage sheet as a ring. A tap opens the usage sheet. */
 @Composable
 fun UsageRing(usage: Usage, onClick: () -> Unit) {
-    val percent = usage.fiveHour?.percent ?: usage.context?.percent ?: 0f
+    val now by rememberNow(usage.cache != null)
+    val order = rememberUsageOrder()
+    val memory by rememberMemory(order.firstOrNull() == "memory")
+    val top = UsageOrder.sort(usageBars(usage, now, memory), order).firstOrNull()
+    val percent = top?.percent ?: 0f
     val sweep by animateFloatAsState(percent / 100f, Motion.settle(), label = "ring")
     // The fill shows the level: the arc keeps the accent at every level.
     val color by animateColorAsState(MaterialTheme.colorScheme.primary, tween(Motion.SMALL), label = "ring-color")
     val track = MaterialTheme.colorScheme.outlineVariant
-    val label = when {
-        usage.fiveHour != null -> "Usage: 5 hours ${percent.toInt()} percent"
-        usage.context != null -> "Context ${percent.toInt()} percent"
-        else -> "Usage"
-    }
+    val label = top?.let { "Usage: ${it.label} ${it.value ?: "${percent.toInt()} percent"}" } ?: "Usage"
     IconButton(onClick, Modifier.semantics { contentDescription = label }) {
         Canvas(Modifier.size(24.dp)) {
             val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
@@ -1290,12 +1322,7 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xxl), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(usage.model ?: "Usage", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            usage.fiveHour?.let { UsageRow("5 hours", it.percent, "resets in ${left(it.resetsAt)}") }
-            usage.sevenDay?.let { UsageRow("7 days", it.percent, "resets in ${left(it.resetsAt)}") }
-            usage.windows.forEach { UsageRow(it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}") }
-            usage.context?.let { UsageRow("Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)} tokens") }
-            // The memory of the phone: the sessions of the app are what uses it most.
-            MemoryRow()
+            UsageBars(usage)
             // What the chat cost so far: OpenCode and pi report it. A plan or a free model shows $0.
             usage.cost?.let { cost ->
                 Column {
@@ -1322,33 +1349,87 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
     }
 }
 
-/** The memory of the phone in use, read again while the sheet shows. */
+/** The bars of the sheet. A hold and a move changes the order; the top bar shows on the ring. */
 @Composable
-private fun MemoryRow() {
+private fun UsageBars(usage: Usage) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val now by rememberNow(true)
+    val memory by rememberMemory(true)
+    val bars = UsageOrder.sort(usageBars(usage, now, memory), rememberUsageOrder())
+    val current by rememberUpdatedState(bars)
+    val gap = with(LocalDensity.current) { 20.dp.toPx() }
+    val heights = remember { mutableMapOf<String, Int>() }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var moving by remember { mutableStateOf<List<String>?>(null) }
+    val shown = moving?.let { m -> bars.sortedBy { m.indexOf(it.key) } } ?: bars
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        for (b in shown) key(b.key) {
+            val lifted = dragging == b.key
+            val color = when (b.warm) {
+                true -> MaterialTheme.colorScheme.primary
+                false -> MaterialTheme.colorScheme.outline
+                null -> if (b.key == "memory") MaterialTheme.colorScheme.primary else levelColor(b.percent)
+            }
+            Box(
+                Modifier
+                    .onGloballyPositioned { heights[b.key] = it.size.height }
+                    .zIndex(if (lifted) 1f else 0f)
+                    .graphicsLayer { if (lifted) { translationY = dragY; shadowElevation = 12.dp.toPx() } }
+                    .then(if (lifted) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
+                    .pointerInput(b.key) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                dragging = b.key; dragY = 0f; moving = current.map { it.key }
+                            },
+                            onDrag = { change, delta ->
+                                change.consume()
+                                dragY += delta.y
+                                val order = (moving ?: return@detectDragGesturesAfterLongPress).toMutableList()
+                                val i = order.indexOf(b.key)
+                                val j = if (dragY > 0) i + 1 else i - 1
+                                val step = order.getOrNull(j)?.let { (heights[it] ?: 0) + gap } ?: return@detectDragGesturesAfterLongPress
+                                if (kotlin.math.abs(dragY) > step / 2) {
+                                    order[i] = order[j].also { order[j] = order[i] }
+                                    dragY -= if (j > i) step else -step
+                                    moving = order
+                                }
+                            },
+                            onDragEnd = { moving?.let { UsageOrder.save(context, it) }; dragging = null; dragY = 0f; moving = null },
+                            onDragCancel = { dragging = null; dragY = 0f; moving = null },
+                        )
+                    },
+            ) { UsageRow(b.label, b.percent, b.detail, color, b.value ?: "${b.percent.toInt()} %") }
+        }
+        Text("Hold a bar and move it. The top bar shows on the ring.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+    }
+}
+
+/** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */
+@Composable
+private fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
     val context = LocalContext.current
     val am = remember { context.getSystemService(ActivityManager::class.java) }
-    var used by remember { mutableStateOf<Long?>(null) }
-    var total by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    val memory = remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    LaunchedEffect(active) {
+        while (active) {
             val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-            used = mem.totalMem - mem.availMem
-            total = mem.totalMem
+            memory.value = (mem.totalMem - mem.availMem) to mem.totalMem
             delay(2000)
         }
     }
-    val u = used ?: return
-    val gb = { bytes: Long -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0) }
-    UsageRow("Memory", 100f * u / total.coerceAtLeast(1), "${gb(u)} of ${gb(total)} in use", MaterialTheme.colorScheme.primary)
+    return memory
 }
 
 @Composable
-private fun UsageRow(label: String, percent: Float, detail: String, color: Color = levelColor(percent)) {
+private fun UsageRow(label: String, percent: Float, detail: String, color: Color = levelColor(percent), value: String = "${percent.toInt()} %") {
     val track = MaterialTheme.colorScheme.outline
     Column {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text("${percent.toInt()} %", color = color, fontWeight = FontWeight.SemiBold)
+            Text(value, color = color, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(Space.sm))
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {

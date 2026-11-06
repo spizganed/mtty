@@ -1,0 +1,1 @@
+{"tool":"Bash","input":{"command":"echo hooktest > /tmp/probe/out.txt","description":"Write hooktest line to probe out.txt"},"suggestions":[{"type":"addDirectories","directories":["/tmp/probe"],"destination":"session"}],"mode":"default"}

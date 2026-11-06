@@ -49,6 +49,7 @@ internal fun ColumnScope.SessionPane(
     agentd: Agentd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
     usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
     onAccounts: (() -> Unit)? = null,
+    onTerminal: (() -> Unit)? = null,
     covered: Boolean = false,
 ) {
     val commands by agentd.commands.collectAsState()
@@ -160,7 +161,18 @@ internal fun ColumnScope.SessionPane(
     }
     val prompt = current?.prompt
     AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-        prompt?.let { PromptCard(it) { i -> agentd.send("answer", "index" to i) } }
+        prompt?.let {
+            PromptCard(
+                it, { i -> agentd.send("answer", "index" to i) },
+                { answers -> agentd.send("answer", "index" to -1, "answers" to answers?.let { m -> org.json.JSONObject(m) }) },
+                { i, text -> agentd.send("answer", "index" to i, "text" to text) },
+                onTerminal,
+            )
+        }
+    }
+    val waiting = current?.waiting
+    AnimatedVisibility(waiting != null && prompt == null && login == null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+        waiting?.let { WaitingCard(it, onTerminal) { agentd.send("report", "session" to current?.name) } }
     }
     // The keys row belongs to a shown terminal: the empty screen has none (a window with no session counts as terminal).
     // Only a fade: a height animation would resize the terminal on each frame, and tmux would redraw each time.
