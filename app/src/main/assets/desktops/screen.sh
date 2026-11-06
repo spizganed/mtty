@@ -30,6 +30,12 @@ export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
 [ -x /usr/local/bin/meowtty-shell ] && export SHELL=/usr/local/bin/meowtty-shell
 # VLC: under proot it does not find its plugins by itself, and it stops when it runs as root (the desktop runs as root).
 for d in /usr/lib/*/vlc/plugins; do [ -d "$d" ] && export VLC_PLUGIN_PATH="$d"; done
+# VLC: its "gl" output drops 8 to 25 % of the frames of a 1080p60 video here; "xcb_x11" drops none (measured 2026-11-06).
+# Set it only when the user has not chosen an output (the line is missing or still a comment).
+mkdir -p /root/.config/vlc
+if grep -q '^vout=' /root/.config/vlc/vlcrc 2>/dev/null; then :
+elif grep -q '^#vout=' /root/.config/vlc/vlcrc 2>/dev/null; then sed -i 's|^#vout=.*|vout=xcb_x11|' /root/.config/vlc/vlcrc
+else printf '[core]\nvout=xcb_x11\n' >> /root/.config/vlc/vlcrc; fi
 grep -q geteuid /usr/bin/vlc 2>/dev/null && sed -i 's/geteuid/getppid/' /usr/bin/vlc
 # Firefox: its sandbox does not run under proot.
 export MOZ_SHM_NO_SEALS=1 MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
