@@ -275,7 +275,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         }
         runs
     }
-    // Compact tool steps: a run of two or more tool and thinking cards in a row shows as one card. The first item of the
+    // Compact tool steps: a run of two or more tool cards in a row shows as one card. A thinking card ends the run. The first item of the
     // run holds the whole run; the other items of the run show nothing.
     val compact = AppTheme.toolSteps == ToolSteps.Compact
     val toolRuns = remember(shown, compact) {
@@ -283,7 +283,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         if (compact) {
             var run = mutableListOf<ChatItem>()
             fun close() { if (run.count { it is ChatItem.Tool } >= 2) runs[run.first().key] = run; run = mutableListOf() }
-            for (item in shown) if (item is ChatItem.Tool || item is ChatItem.Thinking) run += item else close()
+            for (item in shown) if (item is ChatItem.Tool) run += item else close()
             close()
         }
         runs
@@ -306,7 +306,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                     else -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 }
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
-                is ChatItem.Thinking -> if (item.key in inRun) {} else if (toolRuns[item.key] != null) ToolGroup(toolRuns.getValue(item.key), busy, cwd) else ThinkingCard(item.text, live = busy && item.id == "live-think")
+                is ChatItem.Thinking -> ThinkingCard(item.text, live = busy && item.id == "live-think")
             }
             }
             }
@@ -477,12 +477,12 @@ private fun Modifier.revealOnOpen(open: Boolean): Modifier {
 }
 
 /**
- * The thinking of the model, folded like a tool card. The working row below the list shows the spinner while it
+ * The thinking of the model, open by default, muted and italic so it does not look like a reply. A tap folds it. The working row below the list shows the spinner while it
  * streams, so the card does not repeat it. The open card shows the new characters fading in like a reply does.
  */
 @Composable
 private fun ThinkingCard(text: String, live: Boolean) {
-    var open by rememberSaveable(live) { mutableStateOf(false) }
+    var open by rememberSaveable(live) { mutableStateOf(true) }
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold-think")
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
