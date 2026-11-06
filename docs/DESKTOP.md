@@ -45,57 +45,18 @@ Measured (2026-11-03, Dev Ubuntu, Plasma, Xvfb with DRI3), 2 or 3 runs each:
 - The GL path takes 3.6 ms in the app for a full frame. The limit is now in the guest: VLC decodes on the CPU, and Xvfb copies each GL frame into the screen file on the CPU. glmark2 runs at 368 fps in a window, so the GPU is not the limit.
 - The phone log buffer is 256 KB: the script records the log while a test runs. Keep the Dev app on the `pp display hidden` screen: when it leaves, the result says "app: no log".
 
-## A native X server (plan, 2026-11-03)
+## A native X server
 
-Termux:X11 is fast for 2 reasons: its X server runs natively in the app (not under proot), and it draws into an AHardwareBuffer that Android shows with no copy. Its code is GPL-3: it cannot go into the dual-licensed app. The X.Org server is MIT, and so are Xvfb and our DRI3 (`spizganed/meowtty-xvfb`). So we build our own native server from them.
+Termux:X11 is fast because its X server runs natively in the app (not under proot) and draws into an AHardwareBuffer that Android shows with no copy. We write our own (its code is GPL-3, and the app takes no outside code): `spizganed/meowtty-xvfb` (MIT, X.Org Xvfb plus our DRI3, GLX and Android patches), built for Android (bionic, API 28) as one static file of 2 MB. Natively it is faster than under proot (x11perf: rectangles 17 M/s against 6.7 M/s, PutImage 1.8x).
 
-Test (2026-11-03, Dev Ubuntu): `Xvfb-meowtty` ran natively through `adb shell run-as` with the glibc loader of the guest (`ld-linux-aarch64.so.1 --library-path`). A client under proot connected through the socket in the guest `/tmp/.X11-unix`. x11perf, the same client, the server under proot against native:
+How it runs (all done, `meowtty-xvfb` v5):
+- The APK carries it as `libmeowtty-xvfb.so` (`tools/fetch-xvfb.sh` before a debug build). Android lets an app start a program only from its native library folder. `Userland.startNativeX` starts it in the root folder of the Linux system before `start.sh`; `screen.sh` then starts no Xvfb (`MEOWTTY_NATIVE_X=1`). Log: `/tmp/meowtty-xserver.log`. The file `/etc/meowtty-proot-x` in the Linux system gives the old Xvfb under proot.
+- The source patches (`patch-android.py`): the lock file and the socket in the `/tmp` of the guest, no hard links, an absolute `xkbcomp` output path (`MEOWTTY_XKBCOMP` runs `xkbcomp` through proot), and no `setuid` or `setgid` (Android kills an app for them).
+- The screen is a `HardwareBuffer` (RGBX) that the app makes and sends over the abstract socket `meowtty-xbuf-<package>` (`XBuffer.kt`). The server draws into it; the app shows it with no copy. After each change report the app redraws at each display frame for 0.5 s, at most 60 times a second. After a restart of the app process the app has no handle: a start of the desktop starts the server again.
+- GPU: clients render with their own Mesa through DRI3 (Freedreno on the Adreno). GLX is a provider with no GL (`vfb-glx.c`): direct rendering works (`glxinfo -B`: freedreno, OpenGL 4.6), indirect contexts fail. MIT-SHM works with fds only (`memfd_create`): a SysV attach is killed by Android.
+- Speed (the app drawing, phone awake): glmark2-es2 153 fps, VLC 720p60 52 fps, 1080p60 38 fps, Neverball 36 fps. The guest is the limit: VLC decodes on the CPU.
 
-| Test | proot | native |
-|---|---|---|
-| 10x10 rectangle | 6.7 M/s | 17.2 M/s |
-| PutImage 500x500 | 605/s | 1090/s |
-| GetImage 500x500 | 373/s | 475/s |
-| GetProperty (a round trip) | 2420/s | 3610/s |
-| Copy 500x500 window to window | 8700/s | 5550/s |
-
-The test needed 4 changes. The plan must make them in the source, not as binary patches:
-- The lock file and the socket path: `/tmp` of Android does not exist. Use the `/tmp` of the guest.
-- Android does not allow hard links in app data: the lock file needs a symlink or no lock.
-- Xvfb starts `xkbcomp` from a built-in path, and `xkbcomp -R` changes the folder: the output path must be absolute.
-- The app cannot start a program from its data folder (targetSdk 29 and up). A program in the native library folder of the APK can start.
-
-Steps:
-1. Done (2026-11-03): `build-android.sh` in `meowtty-xvfb` builds the server for Android (bionic, API 28) with 13 libraries from their release tarballs, linked in statically: one file of 2 MB. `patch-android.py` makes the 4 changes above in the source. No `xkbcomp` for Android: the server runs the command in `MEOWTTY_XKBCOMP`, a script that runs the `xkbcomp` of the Linux system. No GLX yet (`-Dglx=false`): OpenGL clients use EGL. No MIT-SHM (Android has no SysV shared memory). Measured through `run-as`, a client under proot:
-   - x11perf: PutImage 500x500 1270/s, copy 500x500 window to window 12000/s, 10x10 rectangles 17.0 M/s, GetProperty 3620/s.
-   - glmark2-es2 through the DRI3, Freedreno: 331.
-2. The app starts the server from its native library folder (`libmeowtty-xvfb.so`), in the root folder of the Linux system: `-nolock`, `-xkbdir` and `-fp` of the Linux system, `MEOWTTY_XKBCOMP` runs `xkbcomp` through proot, `MEOWTTY_XKM_DIR` is the guest `/tmp`. GLX: GL clients that use GLX (glxgears, SDL games by default) need it; add it, or set `SDL_VIDEO_X11_FORCE_EGL=1` and `QT_XCB_GL_INTEGRATION=xcb_egl`.
-   - Done (2026-11-03): `Userland.startNativeX` starts it before `start.sh`, and `screen.sh` then starts no Xvfb (`MEOWTTY_NATIVE_X=1`). `tools/fetch-xvfb.sh` puts the release binary into `jniLibs`. Its log: `/tmp/meowtty-xserver.log`. The file `/etc/meowtty-proot-x` in the Linux system gives the old Xvfb under proot.
-   - Android kills an app for `setuid` and `setgid`, even to its own ids (seccomp, SIGSYS). `patch-android.py` skips them (`v3`).
-   - Seen: Plasma runs on it and shows in the app. Benchmark: VLC 720p60 39, 1080p60 36 frames/s; Neverball (EGL) 38 fps. No gain for GL and video: each GL frame still goes through a copy on the CPU (Present copies the DRI3 buffer into the screen), and the CPU reads GPU memory slowly. Step 3 removes that copy.
-   - No GLX: `screen.sh` sets `SDL_VIDEO_X11_FORCE_EGL=1` and `QT_XCB_GL_INTEGRATION=xcb_egl`. glxgears and other GLX-only programs do not run on it yet.
-3. Done (2026-11-03, `meowtty-xvfb` v4): the screen in an AHardwareBuffer. The app makes a `HardwareBuffer` (RGBX, CPU read and write often, GPU sampled) and listens on the abstract socket `meowtty-xbuf-<package>`. The server connects at its screen setup (`MEOWTTY_XBUF`), takes the buffer (`vfb-android.c`), locks it for the CPU once and draws the screen into it. `XBuffer.send` (JNI, `libmeowtty-xbuf.so`, `xbuf-jni.c`) sends it. The app draws it as a hardware `Bitmap` with the colour swap. No file, no copy, no upload. The `GLSurfaceView` path stays for the Xvfb under proot.
-   - The helper reports changes late when the CPU is busy. After each report, the app redraws at each display frame for 0.5 s, at most 60 times a second (`LIVE_NS`, `REDRAW_NS`). At 120 redraws a second, Neverball lost about 10 fps.
-   - After a restart of the app process, the app has no handle to the buffer: a start of the desktop then starts it again.
-   - glmark2-es2 at full screen with the app drawing: 153 to 154 fps (the GL path: 130 to 143; with no draw: 163 to 199).
-   - Benchmark with the app drawing: VLC 720p60 52, 1080p60 38 frames/s; Neverball 36 fps. The app draws 65 frames/s in each test (the GL path: 14 to 30 at 1080p). The guest is the limit now: VLC decodes on the CPU.
-   - Not seen: the CPU writes of the server reach the GPU with no cache flush on this phone (the picture updates). Another phone can need an unlock and lock after each change.
-4. GLX, MIT-SHM and the window pixmaps for a compositor (2026-11-03, `meowtty-xvfb` v5):
-   - GLX: done. `vfb-glx.c` is a GL provider with no GL: the server keeps the GLX records, and the clients render with their own Mesa through DRI3. Its fbconfigs copy the values of the gallium driver configs, so the client keeps them. Indirect contexts fail. `glxinfo -B`: direct rendering, freedreno, Adreno 810, OpenGL 4.6. glxgears: 549 fps in a window, 159 at full screen.
-   - MIT-SHM: on, with fds only (`memfd_create`). A SysV attach fails with BadAccess: Android kills an app for `shmat`. Most clients get no gain: under proot `shmget` fails (EACCES), x11perf has only SysV, and Qt tests SysV first and then turns SHM off ("Has MIT-SHM FD: true", then "disabling SHM").
-   - KWin: `KWIN_COMPOSE=O2 kwin_x11 --replace` starts OpenGL compositing over GLX on the GPU, but the window contents are black. The EGL interface fails at once ("Invalid QOpenGLContext::globalShareContext()").
-   - The server side works: the window pixmaps of the composite extension are dma-bufs from `/dev/dma_heap/system`, and `BuffersFromPixmap` gives the fd (a test client maps it and reads the right pixel). The block handler flushes their CPU cache after a drawing (`DMA_BUF_IOCTL_SYNC`).
-   - The block is in the client Mesa: its kgsl path reports no dma-buf import (`pscreen->caps.dmabuf` comes from the DRM node, and `/dev/kgsl-3d0` is no DRM node), so `glXBindTexImageEXT` and `eglCreateImage` (EGL error 0x300C) fail. The driver has the import code (`kgsl_bo_from_dmabuf`). Fix: set the dma-buf caps for kgsl in the freedreno screen, in a Mesa of our own or upstream in `lfdevs/mesa-for-android-container`.
-   - Test (2026-11-03): the patch works. Fork `spizganed/mesa-for-android-container`, branch `meowtty-dmabuf`: the release tag `mesa-27.0.0-devel-20261025-r1` plus 1 line in `fd_init_screen_caps` (`caps->dmabuf` = import and export when it is 0), and the workflow `meowtty.yml` that builds the Ubuntu 26.04 tarball (6 min). Put into the Dev Ubuntu over the lfdevs files. `ei.c`: `EGL_EXT_image_dma_buf_import` shows and both imports work; `tfp.c` reads the right colours. KWin (`KWIN_COMPOSE=O2`, GLX) shows the windows with shadows and round corners.
-   - Benchmark with compositing (before: no compositor):
-     - KWin with vsync: VLC 720p60 57 (52), 1080p60 35 (38), Neverball 47 fps (36). The app gets only 30 frames/s (65).
-     - `KWIN_X11_REFRESH_RATE=60000`: no change.
-     - `vblank_mode=0` for KWin: VLC 58 and 37, Neverball 37 fps. The app gets 30 frames/s in the videos and 70 in Neverball.
-     - Found: the 30 comes from the test display (`pp display hidden`) while the phone screen is off; it is no cap of KWin. With the phone awake, the app gets 65 to 74 frames/s with compositing.
-     - Fair test, both with the phone awake (YouTube played on the phone at the same time), `vblank_mode=0`: compositing VLC 38 and 33, Neverball 29 fps; no compositor VLC 51 and 33, Neverball 30 fps. Compositing gives no speed: it costs about 25 % in the 720p video. Its gains are the look (shadows, translucent windows) and windows with no tearing.
-     - Benchmark rule: keep the phone awake, or the test display runs at 30 Hz.
-   - Undo the test Mesa in the Dev Ubuntu: extract the lfdevs release tarball again (`gpu.sh`).
-   - Test programs: `/root/tfp` in the Dev Ubuntu (`tfp.c` binds a window pixmap, `bp.c` reads its fd, `ei.c` tries the EGL import).
+Compositing is off. KWin with OpenGL compositing needs dma-buf import in the client Mesa; kgsl is no DRM node, so it reports none. A fork with 1 line in `fd_init_screen_caps` (`spizganed/mesa-for-android-container`, branch `meowtty-dmabuf`) makes it work, but a fair test showed no speed gain: compositing costs about 25 % in a 720p video. Its gain is the look (shadows, translucent windows). Rule for benchmarks: keep the phone awake, or the test display runs at 30 Hz.
 
 ## A desktop is a folder
 

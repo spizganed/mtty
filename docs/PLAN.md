@@ -4,7 +4,7 @@
 
 - One app. It needs no other app.
 - The terminal is our own (`com.spizganed.meowtty.term`), written from the public specs. No Termux code is in the app.
-- Userland: a normal Linux distro under `proot`. The user picks it at first start: Debian (default), Ubuntu or Arch Linux ARM.
+- Userland: a normal Linux distro under `proot`. The user picks it at first start: Ubuntu (default), or Debian, Fedora or Alpine as other systems (`docs/DISTROS.md`); Arch Linux ARM is no longer offered for a new install.
   - The APK ships `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
   - proot starts the distro's own glibc loader, so glibc programs run with no glibc-runner.
   - Packages come from the distro's official repositories. Agents install with their official install scripts.
@@ -14,46 +14,22 @@
 - Android tools come from the app: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
 - `/sdcard` shows in the userland after the app gets the storage permission.
 
-## Proot test (2026-10-27, Nothing Phone 3a, Android 16, targetSdk 37)
+## Proot findings (2026-10-27, Nothing Phone 3a, Android 16)
 
-Test app (deleted on 2026-10-29; it is in the git history before that date). Results:
-- proot, its loader, libtalloc and libandroid-shmem start from the APK native lib folder. No root is needed.
-- The official Arch Linux ARM tarball: 790 MB over plain HTTP (the HTTPS certificate of the mirror fails), MD5 good. The redirect sent the phone to a North American mirror: 3.2 MB/s. Unpack with Android's toybox `tar` under `proot --link2symlink` (Android forbids hard links): 340 s, 2.1 GB. Some CA files in `etc/ca-certificates/extracted/cadir` fail; `update-ca-trust` repairs them.
-- `/etc/resolv.conf` is a link to systemd's resolver: remove it, then write the file.
-- pacman needs `DisableSandbox`, no `DownloadUser`, no `CheckSpace`.
-- `pacman-key` and signatures work with the proot options of proot-distro: `--kill-on-exit --link2symlink --sysvipc -L`, and binds for `/dev/random` (to `/dev/urandom`), `/dev/fd`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` and `/dev/shm`. Was: `pacman-key` hung. Cause: `pacman-key` starts `gpg-agent` as a daemon, and proot without `--kill-on-exit` waits for it. `--kill-on-exit` alone fixes the hang; `--sysvipc` alone does not.
-- A fresh run with `SigLevel = Required DatabaseOptional`: unpack 306 s; `pacman-key --init` and `--populate archlinuxarm` 6 s; `pacman -Syu` with nodejs, npm and git 330 s, return code 0. No `gpg-agent` stays after the run.
-- The tarball has read-only folders: `chmod -R u+w` before `rm -rf` of an old userland.
-- Harmless messages in the pacman hooks: systemd-tmpfiles and the initcpio hook skip their work, because the root is not booted.
-- Installed: node v26.12.1, npm 12.2.1, git 2.56.0, curl 8.23.0.
-- Claude Code 2.1.311 installs with `curl -fsSL https://claude.ai/install.sh | bash` in 34 s and runs with Arch's glibc, with no glibc-runner.
-- Speed, proot (Arch) against native Termux: 200 process starts 8165 against 7404 ms (1.1x); node start ×5 719 against 1202 ms (faster); 2 s compute equal; `git status` ×3 1838 against 170 ms (10.8x); `find` 572 against 81 ms (7.1x); `claude --version` ×2 241 against 343 ms (faster). Only file-heavy work is slow.
-- HTTPS inside Arch after the update: `cadir` has 354 CA files, `curl https://github.com` returns 200, `git ls-remote` to GitHub works.
-- Speed with the proot options (mean of 2 rounds, ms):
-
-  | Task | `-L`, seccomp | no `-L`, seccomp | `-L`, no seccomp | no `-L`, no seccomp | Termux |
-  | --- | --- | --- | --- | --- | --- |
-  | 200 process starts | 8775 | 8756 | 14101 | 14165 | 7404 |
-  | node start ×5 | 739 | 755 | 1502 | 1514 | 1202 |
-  | `git status` ×3 | 1754 | 1658 | 1987 | 1983 | 170 |
-  | `find` | 636 | 597 | 897 | 878 | 81 |
-  | `claude --version` ×2 | 231 | 232 | 556 | 535 | 343 |
-
-  Termux's proot uses seccomp by default (`PROOT_NO_SECCOMP=1` turns it off). Keep it on: process starts are 1.6 times faster with it.
-  `-L` costs about 6% on file work. Keep it for Debian and Ubuntu (proot-distro uses it for dpkg). Arch can run without it.
-  No option fixes the file-heavy slowdown: `git status` stays 10 times slower. Each path system call stops in proot. Next try: fewer `lstat` calls in git (`core.untrackedCache`, `core.fsmonitor`).
+The test app is in git history before 2026-10-29. What still holds:
+- proot, its loader, libtalloc and libandroid-shmem start from the APK native library folder. No root is needed.
+- Options: `--kill-on-exit --link2symlink --sysvipc -L`, and binds for `/dev/random` (to `/dev/urandom`), `/dev/fd`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr`. Keep seccomp on (Termux's default; `PROOT_NO_SECCOMP=1` turns it off): process starts are 1.6 times faster. `-L` costs about 6 % on file work; keep it for Debian and Ubuntu (dpkg).
+- Against native Termux, proot is about 1.1x slower on process starts and compute, but 7x to 11x slower on file work (`git status`, `find`): each path call stops in the tracer. No option fixes it. `core.untrackedCache` helps git a little. fastroot is the fix (`tools/fastroot`).
+- `/etc/resolv.conf` can be a link to systemd's resolver: remove it, then write the file. A tarball can hold read-only folders: `chmod -R u+w` before `rm -rf` of an old userland.
+- apt runs as root under proot `-0` with no extra settings. HTTPS to GitHub works.
+- Claude Code installs with `curl -fsSL https://claude.ai/install.sh | bash` and runs with the glibc of the distro, with no glibc-runner.
 
 Downloads and images (now `Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
-- Mirror choice: a 1 MB Range request to each Arch Linux ARM mirror; the fastest wins. From the phone, `de4` won (3.3 MB/s in the test) and then gave about 12 MB/s: 790 MB in about 60 s. The 1 MB test shows less than the real speed (TCP slow start), but the order is right. `os.archlinuxarm.org` sent the phone to Florida (0.5 to 0.9 MB/s in the test). Some mirrors in the old `mirrorlist` give 404 or no answer.
-- Resume: the download goes to `name.part`; a restart sends `Range: bytes=N-` and appends on 206. Test: app stopped at 339 MB, the download went on from there.
-- Signatures: `Pgp.kt` checks a detached OpenPGP v4 RSA signature (SHA-256 or SHA-512, binary or ASCII armor) with `java.security`, with no gpg and no library. The app ships the signing keys in assets: Arch Linux ARM Build System `68B3537F39A313B3E574D06777193F152BDBE6A6`, Ubuntu CD Image Automatic Signing Key (2012) `843938DF228D22F7B3742BC0D94AA3F0EFE21092`. Both keys come from keyserver.ubuntu.com, not from the images. Arch tarball: good in 1.8 s. A `SHA256SUMS` with 1 changed byte: BAD, and the run stops.
-- Android's toybox `sha256sum -c` does not check stdin: it returns 0 for a wrong hash. Compare the hash directly (in the app: in Kotlin).
-- Arch Linux ARM: no official image is smaller than the 790 MB tarball. The kernel and firmware are 1317 MB of the 2015 MB unpacked. `tar --exclude ./boot --exclude ./usr/lib/firmware --exclude ./usr/lib/modules` gives 765 MB on disk, but the unpack is not faster (374 s): gzip is the slow part. Our own image (no kernel, no firmware, zstd) can be about 200 MB, but it needs a build job, our own signing key and hosting. Do it before the public release. An old image is good: `pacman -Syu` updates it at the first start.
-- Ubuntu: the official Ubuntu Base tarball, 26.04.1 LTS, 35 MB, from cdimage.ubuntu.com over HTTPS. Check the signature of `SHA256SUMS`, then the SHA-256 of the tarball. Unpack 35 s, 120 MB. `apt-get update` and `install git` 86 s.
-- Debian: Debian's official Docker rootfs (debuerreotype, `dist-arm64v8` branch of github.com/debuerreotype/docker-debian-artifacts, `trixie/oci/blobs/rootfs.tar.gz`), 13 trixie, 50 MB over HTTPS. It has no signature of its own. Unpack 30 s, 149 MB. `apt-get update` and `install git` 101 s.
-- apt runs as root under proot `-0` with no extra settings. HTTPS to GitHub works in both.
-- Unpack (2026-10-27, in the app): `TarExtract.kt` reads the gzip tar with plain file calls, with no proot, and the unpack reads the tarball while the download still writes it. Was: toybox `tar` under proot used about 2 cores (122% system CPU, ptrace stops for each file call) and took 300 s for Arch. Is: Arch unpacks as fast as it downloads (63% unpacked at 503 of 790 MB). Debian: download, unpack and package manager setup in 25 s. A hard link becomes a copy with the mode of its source; an absolute symlink in the archive cannot lead out of the folder. Left out: owners, times, device nodes, special mode bits. The signature or checksum check runs at the end of the download; if it fails, the install stops.
-- Default distro: Debian (tested end to end). The Welcome list is Debian, Ubuntu, Arch.
+- Resume: the download goes to `name.part`; a restart sends `Range: bytes=N-` and appends on 206.
+- Signatures: `Pgp.kt` checks a detached OpenPGP v4 RSA signature with `java.security`, with no gpg and no library. The app ships the signing keys in assets.
+- Android's toybox `sha256sum -c` does not check stdin and returns 0 for a wrong hash: compare the hash in Kotlin.
+- Ubuntu: the official Ubuntu Base tarball (26.04.1, 35 MB, HTTPS), signature of `SHA256SUMS`, then the SHA-256 of the tarball. Debian 13: the official Docker rootfs (debuerreotype, 50 MB), no signature of its own. Fedora and Alpine: see `docs/DISTROS.md`. Arch Linux ARM has no image under 790 MB: it is no longer offered for a new install.
+- Unpack: `TarExtract.kt` reads the gzip tar with plain file calls, with no proot, while the download still writes it. Was: toybox `tar` under proot used about 2 cores and was about 10 times slower.
 
 ## First start
 
@@ -171,21 +147,9 @@ The black cat: `art/source` (the drawings), `art/*.svg` (traced), `art/trace.py`
 - The app runs the unmodified `claude` binary. It adds only `--settings` (status line, Stop hook) and `--append-system-prompt-file`, and types into the terminal.
 - Licenses: the app is AGPL-3.0 with Section 7 conditions in `NOTICE` (Was: plus a commercial license). proot (GPL-2) ships in the APK with a source link.
 
-## Desktop (idea, 2026-10-29)
+## Desktop
 
-Goal: a real graphical Linux desktop (X11 or Wayland) inside MeowTTY, shown as a native Android view, with the phone GPU. The Linux system stays under proot.
-
-What is known:
-- Termux:X11 is a full X server built with the NDK, with an Android app as its display. It is GPL-3.0 (github.com/termux/termux-x11). It works with proot when the client and the server share one `/tmp` (proot-distro `--shared-tmp`). MeowTTY is AGPL-3.0, which can include GPL-3.0 code.
-- Our own test (2026-10-28): a glibc userland under proot cannot load the phone's GPU libraries. OpenCL worked only in Termux itself. So GPU use needs a bridge: a process outside the userland uses the Android GPU, and the userland sends it the drawing commands over a socket.
-
-Plan, in order:
-1. Software desktop first. Run the X server from the Termux:X11 project (prebuilt, fetched by a script like `fetch-proot.sh`, not built by us), show it in a `SurfaceView`, start `xfce4` or a lighter desktop in the userland with `DISPLAY` set. Check the speed.
-2. Input: touch as mouse, a keyboard that works with the soft keyboard, the keys row.
-3. GPU: test a bridge (for example virglrenderer on the Android side with the Mesa virgl driver in the userland). NOT verified on this phone. Measure before we promise it.
-4. A "Desktop" entry in the drawer, off by default. Nothing big goes in the APK: the desktop packages are a download on request.
-
-Open questions: the size of the X server libraries in the APK; whether Android lets the app run the X server as a child process; the battery use.
+Done: see `docs/DESKTOP.md` (KDE Plasma or XFCE, a native X server, the screen without a copy, GPU through Zink or DRI3).
 
 ## Subagents across harnesses (idea, 2026-10-29)
 
@@ -199,30 +163,15 @@ Plan:
 3. The agent note then names `meowtty spawn` instead of the raw CLIs, so every subagent is visible. A guide in the app explains the feature to the person.
 4. Open: how a child returns its result to the parent (the parent polls `meowtty read`, or the child writes a file); limits on how many children run at once on a phone with little memory; cost warnings when a child uses a paid model.
 
-Codex is a harness now (terminal view only). A chat view for Codex needs a reader for its session files in `~/.codex/sessions`.
+Codex has a chat view too (`codexItems` reads `~/.codex/sessions`).
 
 ## Local models in other harnesses (2026-10-29)
 
 Pi is the recommended harness for models on the phone: its prompt is about 1,300 tokens. OpenCode sends about 7,900 and Claude Code more. At the measured read speed of LFM3 (about 100 to 150 tokens/s) that is about 10 s of reading for pi and over a minute for OpenCode before the first word. llama.cpp keeps the prompt in its cache, so the next turns are faster.
 Done: the app says so (harness hints, Local AI page). Idea, not built: offer local models in OpenCode as a "slow" option through its OpenAI-compatible provider settings pointing at the llama.cpp server. Claude Code with a local model needs a translation layer (its system prompt breaks some chat templates; see the 2026-10-28 notes).
 
-## Icons (2026-10-29)
+## Icons
 
-`Brands.kt` draws brand marks from Simple Icons (CC0) and Lobe Icons (MIT, github.com/lobehub/lobe-icons) for the harnesses, models and providers, each in the real colour of its brand, never the accent orange. A mark on an orange background sits on a dark disc. Before the public release: check the logo rules and the trademark of each brand (Anthropic, OpenAI, OpenRouter, OpenCode and the rest).
+`Brands.kt` draws brand marks from Simple Icons (CC0) and Lobe Icons (MIT, github.com/lobehub/lobe-icons) for the harnesses, models and providers, each in the real colour of its brand, never the accent.
+The desktop research notes of 2026-10-31 (Plasma on Arch, Debian and Ubuntu, the KWin crash, reading the Termux:X11 code) are in the git history of this file. The GPU of the phone is an Adreno 810, not a 710.
 
-- Arch install (2026-10-31, Dev app): the download is now the Docker image `menci/archlinuxarm` (one layer, 201 MB; the second layer, 1.2 MB, is skipped). The image is a daily pacstrap of the official ALARM packages. The sha256 of the layer comes from the registry manifest. Was: the official tarball, 790 MB, 5 to 20 min. Is: tap Install to a ready system in under 160 s. Trust: the image is built by a community GitHub Action, not by ALARM. The packages that `pacman -Syu` installs later are signed as before.
-
-- Arch as the test system (2026-10-31, Dev app, proot `--link2symlink`, Nothing Phone 3a): `pacman -S base-devel cmake python go rust npm` 3 min 42 s. Then gcc, go, rustc, python, node 26.13, npm 10.9 and cmake 4.4 all build and run a hello program. `npm install express typescript eslint` (142 packages): 11 s. `git clone --depth 1` of a small repo: 1.8 s. `git status` there: 0.15 s. No change to the proot options: the numbers do not support one. Not measured: a llama.cpp build.
-
-- R2, first check (2026-10-31): the GPU of the phone is an Adreno 810 (`/sys/class/kgsl/kgsl-3d0/gpu_model`: `Adreno810v1`, platform `volcano`), not an Adreno 710. Was: the handoff said 710. `/dev/kgsl-3d0` is world writable and the vendor Vulkan driver is `vulkan.adreno.so`. Upstream Mesa Turnip has open requests for Adreno 710 and no verified support seen for 810 (one web search; check the Mesa source before you rely on it). Plan: test virgl (the Android GLES driver does the work, no Turnip) and software rendering (llvmpipe) first, in the Dev app.
-
-- R2, desktop in the guest (2026-10-31, Dev app, Arch): `pacman -S xorg-server-xvfb xfce4 xorg-xwd imagemagick mesa` takes 3 min. Xvfb (1080x1920) with `LIBGL_ALWAYS_SOFTWARE=1` runs xfwm4 and a GTK program (xfce4-terminal); `import -window root` gives a correct picture. Two limits found. `xfce4-session` under `dbus-run-session` exits after about 10 s (the dbus session daemon cannot set its fd limit). Start the parts one by one after `dbus-launch --sh-syntax`: xfwm4 stays up; xfce4-panel and xfdesktop did not stay up in the first run. Not done: show the display in the app (the Termux:X11 client code, GPL-3, goes into the app), test the GPU path (virgl), measure the frame rate, try Plasma.
-
-- R2, KDE Plasma (2026-10-31, Dev app, Arch, software rendering): Plasma 6.8 installs (`pacman -Syu plasma-desktop konsole dolphin`, 233 packages; a plain `-S` fails on a stale database). Arch Linux ARM has no `kwin-x11` and no `plasma-x11-session`: Plasma 6.8 runs only on Wayland, so Xvnc cannot host it. Tried: (1) `startplasma-wayland` nested in Weston with its VNC backend (`neatvnc` is needed): it shuts down at once and logs no reason. (2) `kwin_wayland --socket ... ` nested in Weston: segfault. (3) `kwin_wayland --virtual`: it starts and listens (20 s test), but it segfaults when `plasmashell` connects (with or without PipeWire running). No VNC view of Plasma was reached. Not tried: a kwin debug build, `KWIN_COMPOSE=Q` variations, Plasma 5 (not in the repo), Debian or Ubuntu Plasma (Plasma 6 X11 session there), the proprietary GPU path. Result: XFCE is the default of the desktop module until a Plasma path works.
-
-- R2, KDE Plasma on Debian 13 (2026-10-31, Dev app): works. Debian has `kwin-x11` 6.3.6. `apt-get install --no-install-recommends tigervnc-standalone-server dbus-x11 xfonts-base adwaita-icon-theme plasma-desktop kwin-x11 plasma-workspace konsole dolphin breeze` takes 5 min 9 s. `dbus-launch --exit-with-session startplasma-x11` under Xvnc, with `QT_QUICK_BACKEND=software`, `KWIN_COMPOSE=N` and `LIBGL_ALWAYS_SOFTWARE=1`, shows the full Plasma desktop in the app: wallpaper, panel, the launcher menu. The app showed 60 updates/s at 0.1 MB/s on the idle desktop. Not measured: a window drag, an app launch. The log shows only PipeWire warnings. Not tested: Ubuntu 26.04 (check for `kwin-x11`).
-
-- Plasma on Ubuntu 26.04 (2026-10-31, Dev app): Plasma 6.6.6 and `kwin-x11` 6.6.4 install (about 8 min through the app). Ubuntu has no `startplasma-x11`: `kwin_x11`, `kded6` and `plasmashell` started by hand work. Seen: dark panel (BreezeDark) and the black wallpaper with the logo (`plasma-apply-colorscheme`, `plasma-apply-wallpaperimage`).
-
-- KDE Plasma on Arch Linux ARM (2026-10-31, Dev app): the cause of the `kwin_wayland` crash is found. KWin 6.8 `GpuManager` calls `UdevMonitor::fd()`. libudev cannot open its netlink uevent socket under Android, returns a null monitor, and KWin dereferences it (backtrace made with `docs/plasma-arch/segv.c`, a preload that prints a backtrace). `docs/plasma-arch/udevfake.c` (preload; it turns that one socket into an unconnected Unix socket) removes the crash. Then two more blocks: (1) `--virtual` has no render device (`Found no render device!`; no `/dev/dri` on Android), and 6.8 refuses `KWIN_COMPOSE=Q` there. (2) Nested in Weston's VNC backend KWin quits with `wl_seat isn't supported by the host compositor`, because Weston adds a seat only when a client connects, and its VNC server (neatvnc) offers no "None" login, so our client cannot connect (it needs VNC auth or VeNCrypt). Not tried: a wlroots compositor with `wayvnc`; VNC auth (DES) in our client plus a password; building `kwin-x11` from the Arch source (Arch x86 ships it; ALARM does not; a long build on the phone, then our own package host). Plasma over Wayland with software rendering will also be slow. Result: Arch has XFCE only for now.
-- Reading termux-x11 and the Termux proot fork (2026-10-31): Termux:X11 renders the X server output into an AHardwareBuffer that the app draws on the GPU (no copy through a socket). We cannot do that with Xvnc, so we speed up the copy instead (one bulk int read for each Raw rectangle). It starts Xvnc-like servers with `-dpi`, offers Ctrl, Alt and arrow keys on an extra key row, a middle click (three-finger tap) and horizontal scroll, and warns that Android gives less CPU to an app that is not on screen (our desktop lives in the app, so this does not apply). The Termux proot fork (one commit in its public repo) has no speed option beyond what we use: `--link2symlink`, `--sysvipc`, `-L` and the built-in `process_vm` and `seccomp_filter` accelerators. `--ashmem-memfd` emulates memfd (not speed). `PROOT_NO_SECCOMP=1` does not change the `kwin_wayland` crash, and costs speed. No proot change.
