@@ -14,4 +14,5 @@ Run `sh gradlew :term:testDebugUnitTest` in the MeowTTY repo (121 tests).
 
 ## License
 
-Not decided. The repo is private until the public release of MeowTTY.
+Apache-2.0 (`LICENSE`). A copy keeps the `NOTICE` file and the credit; a fork has its own name.
+The repo is private until the public release of MeowTTY.
