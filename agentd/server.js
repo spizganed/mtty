@@ -968,14 +968,26 @@ function chatHistory(limit = 60) {
   };
   walk(join(HOME, '.codex', 'sessions'), 0);
   found.sort((a, b) => b.modified - a.modified);
+  // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
+  const old = historyIndex(), index = {};
   const list = [];
   for (const h of found) {
     if (list.length >= limit) break;
-    const head = chatHead(h.file, h.text);
-    if (head) list.push({ id: h.id, harness: h.harness, ...head, title: (h.text === claudeText && claudeTitle(h.file)) || head.title, modified: h.modified });
+    const key = `${h.harness}:${h.file}`;
+    let entry = old[key]?.m === h.modified ? old[key] : null;
+    if (!entry) {
+      const head = chatHead(h.file, h.text);
+      entry = { m: h.modified, e: head && { ...head, title: (h.text === claudeText && claudeTitle(h.file)) || head.title } };
+    }
+    index[key] = entry;
+    if (entry.e) list.push({ id: h.id, harness: h.harness, ...entry.e, modified: h.modified });
   }
+  try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeFileSync(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
   return list;
 }
+const HISTORY_INDEX = join(HOME, '.cache', 'meowtty', 'history-index.json');
+let historyIndexMem = null;
+const historyIndex = () => historyIndexMem || (historyIndexMem = readJson(HISTORY_INDEX));
 
 // OpenCode keeps its chats in its own store: `opencode session list` names them.
 async function withOpenCodeChats(list, limit = 60) {
@@ -3586,7 +3598,13 @@ function serve(key, checkLimits) {
       }),
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
-      history: async () => reply({ t: 'history', list: await withOpenCodeChats(chatHistory()) }),
+      // The chats of the files go out at once. `opencode session list` takes seconds: its chats follow in a second message.
+      history: async () => {
+        const list = chatHistory();
+        reply({ t: 'history', list });
+        const all = await withOpenCodeChats(list);
+        if (all !== list) reply({ t: 'history', list: all });
+      },
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),
