@@ -63,6 +63,8 @@ const clients = new Set(); // reply functions of the open connections
 // The services CLI talks to the app through this connection: a request goes to the app, and its answer comes back.
 const svcWait = new Map(); // request id -> the connection that waits for the answer
 let svcSeq = 0;
+const apiWait = new Map(); // meowtty-api: request id -> the connection that waits for the answer
+let apiSeq = 0;
 const runWait = new Map(); // meowtty-run: request id -> the connection that reads the output
 let runSeq = 0;
 const localStatsCache = new Map(); // model id -> {promptTps, genTps, rssMb, running}
@@ -2984,7 +2986,7 @@ esac
 }
 
 function installSvcCli() {
-  for (const name of ['meowtty-svc', 'meowtty-screen', 'meowtty-run']) {
+  for (const name of ['meowtty-svc', 'meowtty-screen', 'meowtty-run', 'meowtty-api']) {
     try {
       const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
@@ -3337,6 +3339,22 @@ function serve(key, checkLimits) {
         }, 20000); // the app answers when the service really started or stopped: a stop can wait 5 s, a restart 10 s
         svcWait.set(req, { reply, timer });
         for (const c of clients) if (c !== reply) c({ t: 'svc', req, cmd: m.cmd, id: m.id, lines: m.lines });
+        return;
+      }
+      // meowtty-api: the same way as the services CLI. The app does the call and answers once.
+      if (m.t === 'api') {
+        if (m.req != null) {
+          const w = apiWait.get(m.req);
+          if (w) { apiWait.delete(m.req); clearTimeout(w.timer); w.reply({ ...m, t: 'api-res' }); }
+          return;
+        }
+        const req = ++apiSeq;
+        const timer = setTimeout(() => {
+          apiWait.delete(req);
+          reply({ t: 'api-res', req, ok: false, error: 'The app did not answer. Open MeowTTY and try again.' });
+        }, 12000);
+        apiWait.set(req, { reply, timer });
+        for (const c of clients) if (c !== reply) c({ t: 'api', req, cmd: m.cmd, text: m.text });
         return;
       }
       // meowtty-run: the same way. The app streams lines back ({line}, then {done}); the CLI closing the link cancels it.

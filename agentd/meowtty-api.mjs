@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// meowtty-api: the phone from a shell. The app does the work; agentd passes the request.
+//   meowtty-api clipboard-get              print the Android clipboard (Android allows it only while MeowTTY is in front)
+//   meowtty-api clipboard-set [text...]    set the Android clipboard; with no text it reads stdin
+//   meowtty-api toast <text...>            show a short message on the screen
+//   meowtty-api vibrate [ms]               vibrate (200 ms by default)
+//   meowtty-api battery                    print the battery as JSON: percent, charging, temperature
+//   meowtty-api open <url>                 open a link in the browser of the phone
+// Exit code 0 on success, 1 when the app says no, 2 for a wrong command, 3 when agentd or the app does not answer.
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { WebSocket } = require('ws');
+
+const [cmd, ...rest] = process.argv.slice(2);
+const COMMANDS = ['clipboard-get', 'clipboard-set', 'toast', 'vibrate', 'battery', 'open'];
+if (!COMMANDS.includes(cmd)) {
+  console.error(`usage: meowtty-api ${COMMANDS.join(' | ')}`);
+  process.exit(2);
+}
+let text = rest.join(' ');
+if (cmd === 'clipboard-set' && !rest.length) text = readFileSync(0, 'utf8').replace(/\n$/, '');
+if (['toast', 'open'].includes(cmd) && !text) { console.error(`meowtty-api: ${cmd} needs a text`); process.exit(2); }
+
+let token;
+try { token = readFileSync(join(homedir(), '.config', 'meowtty', 'token'), 'utf8').trim(); } catch {
+  console.error('meowtty-api: no token in ~/.config/meowtty/token. Open MeowTTY first.');
+  process.exit(3);
+}
+let port = process.env.MEOWTTY_PORT;
+if (!port) { try { port = readFileSync(join(homedir(), '.config', 'meowtty/agentd.port'), 'utf8').trim(); } catch {} }
+port = port || 8765;
+const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
+const stop = code => { try { ws.close(); } catch {} process.exit(code); };
+const timer = setTimeout(() => { console.error('meowtty-api: the app did not answer'); stop(3); }, 15000);
+
+ws.on('open', () => ws.send(JSON.stringify({ t: 'api', cmd, text })));
+ws.on('error', e => { console.error(`meowtty-api: cannot reach agentd on 127.0.0.1:${port}: ${e.message}`); stop(3); });
+ws.on('message', raw => {
+  let m;
+  try { m = JSON.parse(raw.toString()); } catch { return; }
+  if (m.t !== 'api-res') return;
+  clearTimeout(timer);
+  if (!m.ok) { console.error(`meowtty-api: ${m.error}`); stop(1); return; }
+  if (m.text != null) process.stdout.write(m.text.endsWith('\n') ? m.text : `${m.text}\n`);
+  else if (m.data) console.log(JSON.stringify(m.data, null, 2));
+  stop(0);
+});

@@ -340,6 +340,19 @@ class Agentd(private val url: String) {
         handler(m, { j -> if (j.optBoolean("done")) runs.remove(req); out(j) }, { runs[req] = it })
     }
 
+    /** The calls of `meowtty-api` (see [ApiCommand]): the command and its text in, the answer out. Set by the app. */
+    var onApi: ((String, String) -> JSONObject)? = null
+
+    /** Answers a call of the CLI (meowtty-api). Runs on its own thread: the clipboard waits for the main thread. */
+    private fun api(m: JSONObject) {
+        val req = m.optInt("req", -1)
+        // Only the main link answers. A bubble link stays silent, as in [run].
+        val handler = onApi ?: return
+        val answer = runCatching { handler(m.optString("cmd"), m.optString("text")) }.getOrNull()
+            ?: JSONObject().put("ok", false).put("error", "The call failed")
+        ws?.send(answer.put("t", "api").put("req", req).toString())
+    }
+
     /** Answers a services command of the CLI (meowtty-svc). Runs on its own thread: the command can wait for the service. */
     private fun svc(m: JSONObject) {
         val req = m.optInt("req", -1)
@@ -395,6 +408,8 @@ class Agentd(private val url: String) {
                     main.post { images[src] = pic }
                 } else if (m.optString("t") == "run") {
                     Thread { run(m) }.start()
+                } else if (m.optString("t") == "api") {
+                    Thread { api(m) }.start()
                 } else if (m.optString("t") == "svc") {
                     // A services command waits until the service really started or stopped: off the main thread.
                     Thread { svc(m) }.start()

@@ -125,3 +125,18 @@ A window starts clean, as a new login does: agentd removes `SSH_*`, `CLAUDE*` an
 agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's own rc file runs first. The hooks send OSC 133 marks (tmux keeps them: copy mode can jump from prompt to prompt) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end. A command that clears the screen (`clear`) moves the lines, so its output can be wrong.
 
 `meowtty-screen` (in `/usr/local/bin`) uses `screen` and `shell-commands` from a shell or an agent: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
+
+## meowtty-api (CLI to the app)
+
+The CLI `meowtty-api <command>` (`agentd/meowtty-api.mjs`, installed in `/usr/local/bin`) sends `{t:'api', cmd, text}` to agentd.
+agentd gives it to the app links with `req`; the main link answers `{t:'api', req, ok, text?, data?, error?}` and agentd sends
+`api-res` to the CLI. The app does the call (`ApiCommand.kt`). A bubble link stays silent. After 12 s with no answer the CLI gets an error.
+
+| `cmd` | `text` | Answer |
+| --- | --- | --- |
+| `clipboard-get` | | `text`: the Android clipboard. Android lets an app read it only in front: else `ok:false` |
+| `clipboard-set` | the text | `ok` |
+| `toast` | the text | `ok` |
+| `vibrate` | ms (200 default, 5000 max) | `ok` |
+| `battery` | | `data`: `percentage`, `charging`, `temperature` |
+| `open` | an http or https URL | `ok` |
