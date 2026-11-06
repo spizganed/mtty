@@ -529,13 +529,13 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
     // The keys row of the terminal, as the user set it in Settings, Terminal.
     val keysContext = LocalContext.current
     val keys = remember { KeysPrefs(keysContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)) }.keys.collectAsState().value
-    // The desktop is landscape only while it is open (the app is portrait only otherwise): fixed, no rotation.
+    // The desktop is landscape only while it is open (the app is portrait only otherwise): it flips between the two landscape sides, never to portrait.
     val context = LocalContext.current
     DisposableEffect(Unit) {
         var c = context
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         val activity = c as? android.app.Activity
-        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
     }
     val focus = remember { FocusRequester() }
