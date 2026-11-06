@@ -15,9 +15,9 @@ Research of 2026-11-03 in the Dev Ubuntu. omp is `can1357/oh-my-pi` (MIT, TypeSc
 - Prompts from the app: omp queues `deliverAs: "followUp"` even when the agent is idle. The bridge now sends no `deliverAs` when idle (fixed; pi works the same way with it).
 - First start: omp shows a setup wizard. `OMP_SKIP_SETUP=1` skips it.
 - Logins: omp does not read `auth.json`. It keeps credentials in `agent.db` (SQLite). API keys work through environment variables. Subscription logins (Claude, ChatGPT) go through `/login` in the omp TUI.
-- `--list-models` does not exist. Find the omp command for the model list (`docs/models.md` of omp) for `piModels` in `server.js`.
+- `--list-models` does not exist. Find the omp command for the model list (docs/models.md (in the oh-my-pi repo) of omp) for `piModels` in `server.js`.
 - `pi update`: omp updates itself with its install script; check `omp update`.
-- Local models (`local-lfm.sh`, `--provider local-<model>`): omp reads its providers from its own config (`models.yml`, `docs/models.md`). Port the local provider entry.
+- Local models (`local-lfm.sh`, `--provider local-<model>`): omp reads its providers from its own config (`models.yml`, docs/models.md (in the oh-my-pi repo)). Port the local provider entry.
 - The pi web extension (`PI_WEB`): omp has web search built in. Drop it.
 - Warning on each start: "SQLite lock protection is unavailable with this Bun build". omp warns that tools that read `~/.omp` databases can corrupt them.
 
