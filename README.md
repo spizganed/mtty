@@ -10,7 +10,7 @@ MeowTTY includes it as a git submodule at `term/` and as `implementation(project
 
 ## Test
 
-Run `sh gradlew :term:testDebugUnitTest` in the MeowTTY repo (115 tests).
+Run `sh gradlew :term:testDebugUnitTest` in the MeowTTY repo (121 tests).
 
 ## License
 
