@@ -666,6 +666,9 @@ async function settleClaude(session) {
     await new Promise(r => setTimeout(r, 700));
     const text = await screen(session);
     if (!text) return;
+    // The trust screen of newer versions ("Accessing workspace") selects "No, exit" first: pick the trust option by its text.
+    const trust = parsePrompt(text)?.options.findIndex(o => /^Yes, I trust this folder/.test(o)) ?? -1;
+    if (trust >= 0) { await answer(session, trust).catch(() => {}); continue; }
     const hit = CLAUDE_FIRST_RUN.find(([re]) => re.test(text));
     if (hit) { await tmux('send-keys', '-t', session, ...hit[1].split(' ')); continue; }
     if (/^\s*[❯>]\s*$/m.test(text)) return; // the empty prompt is there: the window is ready
@@ -827,11 +830,44 @@ function tellQueue(session) {
 // Sends the next queued message of a session that stopped working.
 async function drainQueue(session) {
   const q = queues.get(session);
-  if (!q?.length) return;
-  const next = q.shift();
+  const i = q?.findIndex(x => !x.claude) ?? -1;
+  if (i < 0) return; // Claude Code sends its own queue
+  const next = q.splice(i, 1)[0];
   if (!q.length) queues.delete(session);
   tellQueue(session);
   await send(session, next.text).catch(() => {});
+}
+
+// Claude Code shows a queued message under the prompt and "Press up to edit queued messages" in its input box.
+const CLAUDE_QUEUED = /Press up to edit queued messages|ctrl\+x ctrl\+s to send now/;
+
+// The queue chips of a Claude Code window go when its screen shows no queued message: Claude Code took them.
+async function claudeQueueCheck(session) {
+  const q = queues.get(session);
+  if (!q?.some(x => x.claude)) return;
+  if (CLAUDE_QUEUED.test(await screen(session).catch(() => ''))) return;
+  const rest = q.filter(x => !x.claude);
+  if (rest.length) queues.set(session, rest); else queues.delete(session);
+  tellQueue(session);
+}
+
+// Takes one message out of the queue of Claude Code while its turn runs. Up moves all queued messages into the input
+// box, Ctrl+U clears it line by line (Esc or Ctrl+C would stop the turn), and the other messages go in again.
+async function claudeUnqueue(session, id) {
+  const q = queueOf(session);
+  const keep = q.filter(x => x.claude && x.id !== id);
+  if (CLAUDE_QUEUED.test(await screen(session))) {
+    await tmux('send-keys', '-t', session, 'Up');
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 150));
+      if (!inputBox(await screen(session))) break;
+      await tmux('send-keys', '-t', session, 'C-u');
+    }
+    for (const x of keep) await send(session, x.text);
+  }
+  const rest = q.filter(x => x.id !== id);
+  if (rest.length) queues.set(session, rest); else queues.delete(session);
+  tellQueue(session);
 }
 
 // True while the window of the session shows its spinner: a message sent now would go into the running turn.
@@ -2678,6 +2714,7 @@ function watchSessions() {
       }
       // The turn is over: the messages that the user sent meanwhile go in now.
       if (was.busy && !s.busy && !s.prompt) drainQueue(s.name).catch(() => {});
+      claudeQueueCheck(s.name).catch(() => {});
       last.set(s.name, { events, prompt, busy: s.busy });
     }
   }, 1500);
@@ -3079,17 +3116,20 @@ function serve(key, checkLimits) {
         // Claude Code has a queue of its own: a message during a turn goes in at once. Claude Code shows it and reads it at its
         // next step; the transcript then has a "queued_command" (see chatItems). Was: agentd held it until the turn ended.
         const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
-        if (!isClaude(win) && await busyNow(s)) {
-          const q = queues.get(s) || [];
-          q.push({ id: `q${++queueSeq}`, text: [...files.map(f => `@${f}`), text].filter(x => x.trim()).join(' ') });
-          queues.set(s, q);
+        const busy = await busyNow(s);
+        const queued = { id: `q${++queueSeq}`, text: [...files.map(f => `@${f}`), text].filter(x => x.trim()).join(' ') };
+        if (!isClaude(win) && busy) {
+          queues.set(s, [...queueOf(s), queued]);
           tellQueue(s);
           return;
         }
         if (files.length) await sendWithFiles(s, text, files); else await send(s, text);
+        // Claude Code queues it: a chip shows it until Claude Code takes it, and the chip can take it back.
+        if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true }]); tellQueue(s); }
       },
-      unqueue: m => {
+      unqueue: async m => {
         const s = m.session || session;
+        if (queueOf(s).find(x => x.id === m.id)?.claude) return claudeUnqueue(s, m.id);
         const q = queueOf(s).filter(x => x.id !== m.id);
         if (q.length) queues.set(s, q); else queues.delete(s);
         tellQueue(s);
