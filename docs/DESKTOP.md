@@ -103,3 +103,5 @@ PulseAudio starts with the desktop (`screen.sh`) with only two modules: a TCP po
 - Full XFCE (panel, dock, wallpaper, terminal) fills the screen. A tap clicks at the pointer. Typing with the Android keyboard is exact: `echo hello world` ran.
 - Not done: open the keyboard by itself when a text field has focus (needs a focus signal from the guest, for example AT-SPI), start from the app, hardware keys, speed measurement.
 - Other distros: the client does not depend on the distro. Needed in the guest: Xvnc (Debian and Ubuntu: `tigervnc-standalone-server`; Arch: `tigervnc`), a desktop, and the bwrap stand-in where GTK needs it. Only Arch is tested.
+
+- Measured 2026-11-06 (Dev Ubuntu, GL Qt Quick, sound on TCP): the calendar popup opens in 0.2 to 0.4 s. VLC plays a 1080p60 H.264 file fullscreen with 285 late pictures in 20 s (24 %). With `--avcodec-hw=none` it is 364 (the same within noise). VLC uses the `gl` output and a VA-API surface with a software copy to I420. Sound works (`pulse`).
