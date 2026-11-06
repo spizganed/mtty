@@ -134,6 +134,13 @@ lists what is native and what is terminal only. The tests: `agentd/fixtures/clau
 the pipe (`headlessWrite`): user messages (with images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`.
 `pendingPermission()` turns a `can_use_tool` request into the same card as the hook path, so the app has one card for both modes. The reader of a client follows
 the stream file with its own parser (`follow`): live text grows one item, the assistant line replaces it. The usage pill shows the model and the context of the
-last request; there are no rate limits yet. Sessions, kill, alerts and the queue work as before because the window is a tmux window.
+last request and the plan limits (`rate_limit_event`). Sessions, kill, alerts and the queue work as before because the window is a tmux window.
+The chat is the transcript file of Claude Code, which agentd follows; the stream adds the text that grows now. `interface` (`switchInterface`) swaps the window between
+chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 Was: the chat of Claude Code came from the screen and the transcript only. Is: those two, or the stream, for each session.
-Not built: a switch between chat only and the terminal in one session (resume the same session id in the other mode), the effort change, rate limits.
+
+**Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into
+the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
+`~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
+control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
+Was: Codex had only its terminal screen and the rollout file. Is: the bridge too, when `headless: true`.
