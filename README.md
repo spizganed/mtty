@@ -25,6 +25,11 @@ MeowTTY adds them:
 - **proot.** A small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone. It does not need an unlocked bootloader. An option, fastroot, does the same job with no tracing and is many times faster on file work.
 - **agentd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
 
+**Speed.** proot stops each file call of the Linux system, which is slow on many files. The option "Fast files (fastroot)" in Settings, Linux systems
+does the same job with no tracing. First measurements on the phone (preliminary; the table with the method is in
+[tools/fastroot/README.md](tools/fastroot/README.md)): `find` over the whole system 95x faster, `du` 77x, `tree` 21x, `rg` 17x, git operations 3 to 8x,
+package installs 2 to 5x. Compilers gain little (1.0x to 1.4x), and starting many small programs is not faster yet.
+
 Because the system is real, **any agent that runs on Linux ARM64 runs here**. The agent can install what it needs, write a program, run it and check the result. It can drive the phone itself over ADB: build an Android app, install it on the phone and test it by tapping.
 
 ## What you can do
