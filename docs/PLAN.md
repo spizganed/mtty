@@ -169,7 +169,7 @@ The black cat: `art/source` (the drawings), `art/*.svg` (traced), `art/trace.py`
 - Do not use "Termux" or "Claude" in the app name or logo.
 - The app never stores credentials. Each user signs in with each CLI's own flow. agentd puts a key the user gives (OpenCode Go) into the tool's own config, and reads the Claude login on the device only for the usage endpoint.
 - The app runs the unmodified `claude` binary. It adds only `--settings` (status line, Stop hook) and `--append-system-prompt-file`, and types into the terminal.
-- Licenses: the app is AGPL-3.0-or-later plus a commercial license (`LICENSING.md`). proot (GPL-2) ships in the APK with a source link.
+- Licenses: the app is AGPL-3.0 with Section 7 conditions in `NOTICE` (Was: plus a commercial license). proot (GPL-2) ships in the APK with a source link.
 
 ## Desktop (idea, 2026-10-29)
 

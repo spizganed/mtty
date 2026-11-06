@@ -1,13 +1,43 @@
-MeowTTY
-Copyright (C) 2026 spizganed. https://github.com/spizganed
+MeowTTY NOTICE
 
-MeowTTY is under the GNU Affero General Public License v3.0 or later (see LICENSE), with the additional terms in
-LICENSING.md: keep this notice, mark a changed version, and give a fork its own name and logo.
+https://github.com/spizganed/MeowTTY
 
-term/ (meowtty-term) and tools/fastroot/ (fastroot) are under the Apache License 2.0. Each has its own NOTICE file.
+=============
 
-term/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt (tools/gen-width.py) and BoxTable.kt (tools/gen-box.py)
-are made from the Unicode Character Database, under the Unicode License v3 (https://www.unicode.org/license.txt).
+AGPLv3 Section 7b: Preservation of User Notices
 
-app/src/main/assets/fonts/CascadiaMono.ttf is Cascadia Mono by Microsoft, under the SIL Open Font License 1.1
-(app/src/main/assets/fonts/CascadiaMono-OFL.txt).
+All derivative works (source code and binaries) must include this
+NOTICE text and provide it to the software user.
+
+Portions of this software are provided "AS IS" by the MeowTTY software project.
+Any express or implied warranties, including the implied warranties of
+merchantability and fitness for a particular purpose, are disclaimed.
+
+
+AGPLv3 Section 7c: Prohibiting Misrepresentation of Origin
+
+You are prohibited from misrepresenting the origin of the Program,
+and modified versions of the Program must be identified and marked in
+reasonable ways as different from the original version so as not to cause
+confusion regarding their origin.
+
+
+AGPLv3 Section 7e: Declining Grant of Trademark Rights
+
+This License does not grant any rights or permission under trademark law
+to use the name "MeowTTY" or any of the Program's trade names, trademarks,
+service marks, or logos.
+
+=============
+
+Third-party parts
+
+term/ (meowtty-term) and tools/fastroot/ (fastroot) are under the Apache
+License 2.0. Each has its own LICENSE and NOTICE file.
+
+term/src/main/kotlin/com/spizganed/meowtty/term/WidthTable.kt and BoxTable.kt
+are made from the Unicode Character Database, under the Unicode License v3
+(https://www.unicode.org/license.txt).
+
+app/src/main/assets/fonts/CascadiaMono.ttf is Cascadia Mono by Microsoft, under
+the SIL Open Font License 1.1 (app/src/main/assets/fonts/CascadiaMono-OFL.txt).
