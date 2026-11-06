@@ -21,7 +21,7 @@ Settings, System, Desktop shows a Linux desktop full screen. No other app is inv
   - Next steps: Plasma with a GL compositor and Qt Quick on GL (today `KWIN_COMPOSE=N`, `QT_QUICK_BACKEND=software`); a small DRI3 in Xvfb to skip the Vulkan copy; WebGL in Firefox ESR.
 - The screen size is the phone screen in landscape (`MEOWTTY_W`, `MEOWTTY_H`); Xvfb keeps it while it runs.
 - Tried and dropped: a GL texture in a SurfaceView, then a TextureView. The SurfaceView sat under the dialog window. The TextureView drew right (a readback matched the file) but did not show in the Compose dialog. The Bitmap path is simpler and fast enough.
-- Firefox: 157 crashes its content processes under proot ("Shared memory PlatformHandle is not safe to map"). Firefox ESR 153 runs, with the sandbox off (`MOZ_*` variables in `screen.sh`).
+- Firefox: 157 and 159 crash their content processes under proot and fastroot ("Shared memory PlatformHandle is not safe to map"). Cause (found 2026-11-06 with `MOZ_LOG=SharedMemory:5`): Android's SELinux denies `open("/proc/self/fd/N")` on a memfd, so the parent cannot make a read-only copy and falls back to `shm_open`, but the child still waits for the seals of a memfd ("shm is shrinkable??"). `MOZ_SHM_NO_SEALS=1` ends the seal check. With it and the sandbox off, a headless screenshot of Firefox 159 works under fastroot. `screen.sh` sets the `MOZ_*` variables. Firefox ESR 153 ran before with the sandbox off.
 
 ## Benchmark
 
