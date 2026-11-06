@@ -106,6 +106,7 @@ class WidgetAction : Activity() {
                 app.services.start(id)
             }
             "stop" -> if (id != null) app.services.stop(id)
+            "script" -> if (id != null) ScriptsWidget.run(this, id)
             "open" -> svc?.port?.let { p ->
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }

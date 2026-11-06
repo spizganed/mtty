@@ -89,3 +89,13 @@ The Dev app and the release app have their own Linux systems, so the same port n
 
 - A service runs only while the MeowTTY app process lives. Quit stops every service.
 - The app reads the screen of a service only through its log file. A program that writes nothing has an empty log.
+
+## Scripts widget and start at boot
+
+- **Scripts widget** ("Scripts" in the widget list of the home screen): one row for each plain file in `~/.shortcuts` of the Linux
+  system in use (the folder of Termux:Widget). A tap runs `bash ~/.shortcuts/<name>` in the background. A notification says "NAME finished"
+  or "NAME failed (exit N)", with the last output line. The list refreshes at each app start and every 30 minutes.
+  Hidden files and names with a quote or a slash do not run. The widget needs Android 12 or later.
+- **Start at phone boot** (Servers and services, the switch at the top): `BootReceiver` starts the app service after a restart of the phone.
+  The services with "Start with the app" then come up. It is off by default.
+- Not tested on a real boot (Android refuses `BOOT_COMPLETED` from `adb`) and not tested on a home screen: the Dev app has the code, the switch works.

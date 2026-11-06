@@ -5,4 +5,5 @@
   <string name="copy_one_line">Copy as one line</string>
   <string name="text_selection_more">More…</string>
   <string name="widget_description">Start, stop and open your servers and services.</string>
+  <string name="widget_scripts_description">Run the scripts in ~/.shortcuts with one tap.</string>
 </resources>

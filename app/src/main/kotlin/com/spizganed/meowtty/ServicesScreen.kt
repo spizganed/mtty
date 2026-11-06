@@ -94,6 +94,12 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                 "With Tailscale on, your other devices reach a port at http://${BuildConfig.TS_HOSTNAME}:<port>.",
             Modifier.padding(horizontal = Space.lg, vertical = Space.sm), color = muted, fontSize = TextSize.small,
         )
+        val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
+        var boot by remember { mutableStateOf(BootReceiver.enabled(prefs)) }
+        SwitchRow(
+            "Start at phone boot", "After a restart of the phone, the app starts and runs the services that start with the app.",
+            boot,
+        ) { boot = it; BootReceiver.enable(prefs, it) }
         if (list.isEmpty()) {
             Text("No services yet. Tap Add.", Modifier.padding(Space.lg), color = muted, fontSize = TextSize.body)
         }
