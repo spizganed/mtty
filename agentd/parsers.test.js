@@ -353,3 +353,18 @@ test('liveReply: a box-drawn table is no live answer (the transcript has the Mar
 test('replyCore: the screen copy of a Markdown reply compares equal', () => {
   assert.equal(replyCore('**Speed** of the `glxgears` test:\n- 549 fps'), replyCore('Speed of the glxgears test: 549 fps'));
 });
+
+test('liveReply: the notice of a finished background task is not an answer', () => {
+  const pane = [
+    '● The build runs in the background.',
+    '',
+    '● Background command "sh setup/pack-agentd.sh && sh gradlew',
+    '  assembleDebug" completed (exit code 0)',
+    '',
+    '✻ Honking… (17s · ↓ 410 tokens · thinking)',
+    '',
+    '────────────────────────────────────────',
+    '❯ ',
+  ].join('\n');
+  assert.equal(liveReply(pane), 'The build runs in the background.');
+});

@@ -198,6 +198,8 @@ const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u
 // The summary line of a thinking step: "∴ Thought for 3s (ctrl+o to expand)", and "∴ Thinking…" while it runs.
 const THOUGHT = /^\s*(?:[∴·✢✳✶✻✽*]\s*)?(?:Thought for \d|Thinking…)/;
 const TIP = /^\s*(?:[⎿⏺💡]\s*)*Tip:/;
+// The notice of a background task that ends: "● Background command \"npm test\" completed (exit code 0)". It is not an answer.
+const TASK_NOTE = /^\s*(?:[●⏺]\s*)?(?:Background command|Agent|Monitor) "/;
 const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
 // The noun can be two words: "Running 1 shell command…". Was: one word, and that line leaked into the chat.
 const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:\s+\w+)?(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
@@ -216,12 +218,16 @@ export function liveReply(text) {
   // A tip wraps like a tool block: its next lines, indented, belong to it.
   // A spinner line wraps on a narrow screen: its next lines, up to a blank line, belong to it.
   // A prompt of the user can have blank lines: its next paragraph is at indent 2 with no marker, so it stays the user's.
-  let tool = false, user = false, tip = false, spin = false;
+  let tool = false, user = false, tip = false, spin = false, note = false;
   const kind = lines.map(l => {
-    if (!l.trim()) { tool = false; tip = false; spin = false; return 'blank'; }
+    if (!l.trim()) { tool = false; tip = false; spin = false; note = false; return 'blank'; }
     if (user && /^ {2}\S/.test(l) && !/^\s*[⎿●⏺]/.test(l)) return 'user';
     user = false;
     if (spin && !/^\s*❯/.test(l)) return 'noise';
+    // The notice wraps on a narrow screen: its next lines, up to a blank line, belong to it.
+    if (note && !/^\s*[❯●⏺]/.test(l)) return 'noise';
+    note = false;
+    if (TASK_NOTE.test(l)) { note = true; return 'noise'; }
     if (SPINNER_TEXT.test(l) || SPINNER_BARE.test(l)) { spin = true; return 'noise'; }
     if (TIP.test(l)) { tip = true; return 'noise'; }
     if (tip && /^\s{2,}\S/.test(l)) return 'noise';
