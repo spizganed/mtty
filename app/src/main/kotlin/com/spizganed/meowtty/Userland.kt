@@ -558,16 +558,22 @@ class Userland(private val context: Context) {
         get() = File(files, "fastroot-on").exists()
         set(v) { val f = File(files, "fastroot-on"); if (v) f.createNewFile() else f.delete() }
 
+    /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. Null: no glibc (Alpine). */
+    private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
+        .firstOrNull { File(root(d), it).exists() }
+
     private fun fastroot(d: Distro) = File(files, "fastroot-on").exists() && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
-        File(root(d), "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1").exists()
+        loader(d) != null
 
     private fun fastrootCmd(d: Distro, cmd: Array<out String>): List<String> {
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
-        val sub = File(r, "usr/lib/aarch64-linux-gnu").listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
+        // The main library folder: usr/lib/aarch64-linux-gnu (Debian, Ubuntu) or usr/lib64 (Fedora).
+        val mains = listOf("usr/lib/aarch64-linux-gnu", "usr/lib64", "usr/lib").filter { File(r, it).isDirectory }.map { "$r/$it" }
+        val sub = File(mains.first()).listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
             ?.map { it.path }?.sorted().orEmpty()
-        val lib = (listOf("$r/usr/lib/aarch64-linux-gnu", "$r/usr/lib") + sub).joinToString(":")
+        val lib = (mains + sub).joinToString(":")
         val shim = "$nld/libfastroot.so"
         val binds = listOf("/dev/shm=${files.path}/shm", "/sdcard=/storage/emulated/0", "/storage=/storage", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
@@ -575,7 +581,7 @@ class Userland(private val context: Context) {
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
             "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
-            "$nld/libfastroot-launch.so", "$r/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
+            "$nld/libfastroot-launch.so", "$r/${loader(d)}", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
     }
 
     /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] (extra folders) need proot. */
