@@ -27,7 +27,7 @@ printf "fullscreen 1\nwidth 2400\nheight 1080\nvsync 0\nfps 1\naudio 0\n" > ~/.n
 
 # The environment of the desktop. screen.sh starts Xvfb again: do not source it, copy its GPU choice.
 # VLC does not find its plugins under proot without VLC_PLUGIN_PATH.
-ENV='export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg PULSE_SERVER=unix:/tmp/meowtty-pulse VLC_PLUGIN_PATH=$(ls -d /usr/lib/*/vlc/plugins) SDL_VIDEO_X11_FORCE_EGL=1
+ENV='export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg PULSE_SERVER=tcp:127.0.0.1:4713 VLC_PLUGIN_PATH=$(ls -d /usr/lib/*/vlc/plugins) SDL_VIDEO_X11_FORCE_EGL=1
 if [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then export MESA_LOADER_DRIVER_OVERRIDE=kgsl
 elif [ -e /etc/meowtty-gpu ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw
 else export LIBGL_ALWAYS_SOFTWARE=1; fi'

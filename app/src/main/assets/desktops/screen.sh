@@ -37,11 +37,11 @@ export MOZ_SHM_NO_SEALS=1 MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MO
 # The sound: PulseAudio with a pipe sink. It writes raw PCM (16 bit, 48 kHz, stereo) into /tmp/meowtty-audio, and the
 # app plays that FIFO. Programs reach PulseAudio on its socket (PULSE_SERVER). -n: no default.pa, only these modules.
 if command -v pulseaudio >/dev/null; then
-  pkill -x pulseaudio 2>/dev/null; rm -f /tmp/meowtty-audio /tmp/meowtty-pulse
+  pkill -x pulseaudio 2>/dev/null; rm -f /tmp/meowtty-audio
   pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit -n --use-pid-file=no \
-    --load="module-native-protocol-unix socket=/tmp/meowtty-pulse auth-anonymous=1" \
+    --load="module-native-protocol-tcp listen=127.0.0.1 port=4713 auth-anonymous=1" \
     --load="module-pipe-sink file=/tmp/meowtty-audio format=s16le rate=48000 channels=2 sink_name=meowtty" >/tmp/pulse.log 2>&1 &
-  export PULSE_SERVER=unix:/tmp/meowtty-pulse
+  export PULSE_SERVER=tcp:127.0.0.1:4713
 fi
 if [ -n "${MEOWTTY_NATIVE_X:-}" ] && python3 -c 'import Xlib' 2>/dev/null; then
   python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
