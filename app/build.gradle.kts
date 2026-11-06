@@ -43,10 +43,12 @@ android {
             resValue("string", "app_name", "MeowTTY Dev")
             buildConfigField("int", "AGENTD_PORT", "18766")
             buildConfigField("int", "SYNC_PORT", "28384")
+            buildConfigField("int", "DESKTOP_SLOT", "10")
             buildConfigField("int", "TS_SOCKS_PORT", "11055")
             buildConfigField("String", "TS_HOSTNAME", "\"meowtty-dev\"")
         }
         release {
+            buildConfigField("int", "DESKTOP_SLOT", "0")
             resValue("string", "app_name", "MeowTTY")
             buildConfigField("int", "AGENTD_PORT", "8765")
             buildConfigField("int", "SYNC_PORT", "18384")

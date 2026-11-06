@@ -1065,7 +1065,7 @@ class Userland(private val context: Context) {
         val d = installed.value ?: return@withContext false
         if (desktopRunning()) {
             // A desktop on the shared buffer of an earlier app process: this process has no handle to that buffer.
-            val lost = desktopBuffer == null && desktopFbFile() == null && File(root(d), "tmp/.X11-unix/X2").exists() &&
+            val lost = desktopBuffer == null && desktopFbFile() == null && File(root(d), "tmp/.X11-unix/X$DESKTOP_DISPLAY").exists() &&
                 !runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_PORT), 250) }; true }.getOrDefault(false)
             if (!lost) return@withContext true
             killService("desktop")
@@ -1084,7 +1084,7 @@ class Userland(private val context: Context) {
         val h = minOf(m.widthPixels, m.heightPixels)
         // The native X server when the APK has it; else screen.sh starts Xvfb under proot.
         val native = startNativeX(d, w and 1.inv(), h and 1.inv())
-        val cmd = "${if (native) "MEOWTTY_NATIVE_X=1 " else ""}MEOWTTY_W=${w and 1.inv()} MEOWTTY_H=${h and 1.inv()} sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
+        val cmd = "${if (native) "MEOWTTY_NATIVE_X=1 " else ""}MEOWTTY_DISPLAY=$DESKTOP_DISPLAY MEOWTTY_FB_PORT=$DESKTOP_FB_PORT MEOWTTY_VNC_PORT=$DESKTOP_PORT MEOWTTY_W=${w and 1.inv()} MEOWTTY_H=${h and 1.inv()} sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
         val p = serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
         Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
         for (i in 0 until 90) { if (desktopRunning()) return@withContext true; Thread.sleep(500) }
@@ -1092,7 +1092,7 @@ class Userland(private val context: Context) {
     }
 
     /**
-     * Starts the native X server of the APK (`libmeowtty-xvfb.so`, built by spizganed/meowtty-xvfb) on display :2, outside
+     * Starts the native X server of the APK (`libmeowtty-xvfb.so`, built by spizganed/meowtty-xvfb) on display :$DESKTOP_DISPLAY (:2 in the release app), outside
      * proot (docs/DESKTOP.md, "A native X server"). It runs in the root folder of [d]: its socket and its screen file are
      * in the /tmp of the Linux system, where the clients under proot find them. It has MEOWTTY_SVC=desktop, so a stop of
      * the desktop service ends it too. False when the APK has no server or it does not start in 10 s.
@@ -1103,7 +1103,7 @@ class Userland(private val context: Context) {
         // /etc/meowtty-proot-x in the Linux system: the old way, Xvfb under proot (screen.sh).
         if (!bin.exists() || File(root, "etc/meowtty-proot-x").exists()) return false
         File(root, "tmp/.X11-unix").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
-        File(root, "tmp/.X11-unix/X2").delete()
+        File(root, "tmp/.X11-unix/X$DESKTOP_DISPLAY").delete()
         val fb = File(root, "tmp/meowtty-fb").apply { deleteRecursively(); mkdirs() }
         // The screen in a buffer of the app (step 3): the server draws into it, the app shows it with no copy. The
         // JNI library sends it when the server connects to the socket. Without the library: the screen file.
@@ -1138,7 +1138,7 @@ class Userland(private val context: Context) {
                 "exec ${proot(d, "/usr/bin/xkbcomp").joinToString(" ") { sh(it) }} \"\$@\"\n",
         )
         val pb = prootEnv(ProcessBuilder(
-            bin.path, ":2", "-nolock", "-screen", "0", "${w}x${h}x24", *(if (buffer != null) emptyArray() else arrayOf("-fbdir", fb.path)),
+            bin.path, ":$DESKTOP_DISPLAY", "-nolock", "-screen", "0", "${w}x${h}x24", *(if (buffer != null) emptyArray() else arrayOf("-fbdir", fb.path)),
             "-dpi", "144", "-nolisten", "tcp",
             "+extension", "DAMAGE", "+extension", "XFIXES", "+extension", "XTEST",
             "-xkbdir", "${root.path}/usr/share/X11/xkb", "-fp", "${root.path}/usr/share/fonts/X11/misc,built-ins",
@@ -1151,7 +1151,7 @@ class Userland(private val context: Context) {
         // Ready: the socket exists, and the buffer went to the server (else the screen file exists).
         for (i in 0 until 40) {
             if (!p.isAlive) { android.util.Log.w("Desktop", "The native X server stopped: /tmp/meowtty-xserver.log"); return false }
-            if (File(root, "tmp/.X11-unix/X2").exists() && (if (buffer != null) sent.get() else File(fb, "Xvfb_screen0").exists())) {
+            if (File(root, "tmp/.X11-unix/X$DESKTOP_DISPLAY").exists() && (if (buffer != null) sent.get() else File(fb, "Xvfb_screen0").exists())) {
                 desktopBuffer = buffer
                 return true
             }

@@ -87,7 +87,7 @@ PulseAudio starts with the desktop (`screen.sh`) with only two modules: a TCP po
 
 - Scale: `screen.sh` sets 200 % (`QT_SCREEN_SCALE_FACTORS`, `GDK_SCALE`, kdeglobals `ScaleFactor`). A number in `/root/.config/meowtty/desktop-scale` changes it. GTK takes only whole numbers.
 - Clipboard: `fb.py` owns CLIPBOARD and PRIMARY with the Android text (PRIMARY: Shift+Insert and a middle click paste it) (message `P` from the app) and sends a copy in X to the app (XFixes owner change, message `P`). No INCR: at most 1 MB. The app reads the Android clipboard at open and at each change (`Desktop.kt`). Only the fast path (`FbClient`) has it. A highlight in X (PRIMARY) does not go to Android: only a copy (CLIPBOARD) does. Tested 2026-11-06 with Xvfb, `fb.py` and `xclip` in the Dev app: both ways for CLIPBOARD.
-- Known: the Dev and the release desktop cannot run at the same time. Both use port 5903 and the abstract X socket of `:2`.
+- Ports and display (2026-11-06): the apps share the network of the phone, so each has its own. Release: X display `:2`, helper port 5903, Xvnc 5902. Dev: `:12`, 5913, 5912 (`DESKTOP_SLOT` in `app/build.gradle.kts`; the app passes `MEOWTTY_DISPLAY`, `MEOWTTY_FB_PORT` and `MEOWTTY_VNC_PORT` to `screen.sh`). Was: both used 5903 and `:2`, so a Dev desktop blocked the release desktop (it showed, but took no input).
 
 ## Controls (trackpad style)
 

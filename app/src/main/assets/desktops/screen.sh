@@ -1,6 +1,8 @@
 # The shared start of each desktop: the X screen and the environment. A start.sh sources it.
 # MEOWTTY_W and MEOWTTY_H: the size of the phone screen in landscape (the app sets them).
-export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg
+# The app sets MEOWTTY_DISPLAY and the ports: the release and the Dev app share the network, so each has its own.
+DN=${MEOWTTY_DISPLAY:-2}; export MEOWTTY_FB_PORT=${MEOWTTY_FB_PORT:-5903}
+export DISPLAY=:$DN XDG_RUNTIME_DIR=/tmp/xdg
 # OpenGL on the Adreno GPU when gpu.sh installed its Mesa. With our Xvfb (DRI3, spizganed/meowtty-xvfb) the
 # Adreno driver runs directly; with the distro Xvfb it goes through Zink. Else OpenGL runs on the CPU.
 # MEOWTTY_NATIVE_X=1: the app runs the native X server on :2 already (docs/DESKTOP.md, "A native X server"). It has DRI3.
@@ -55,10 +57,10 @@ if [ -n "${MEOWTTY_NATIVE_X:-}" ] && python3 -c 'import Xlib' 2>/dev/null; then
   python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
 elif [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
   rm -rf /tmp/meowtty-fb; mkdir -p /tmp/meowtty-fb
-  "$XVFB" :2 -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
-  for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X2 ] && break; sleep 0.5; done
+  "$XVFB" ":$DN" -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X$DN ] && break; sleep 0.5; done
   python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
 else
-  Xvnc :2 -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport 5902 -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
+  Xvnc ":$DN" -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport "${MEOWTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
   sleep 3
 fi

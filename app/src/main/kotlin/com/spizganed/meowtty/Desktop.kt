@@ -478,10 +478,12 @@ fun DesktopLaunch(onClose: () -> Unit) {
     }
 }
 
-/** Port of Xvnc in the Linux system. */
-const val DESKTOP_PORT = 5902
+/** The apps share the network of the phone, so each app takes its own ports and X display (release 0, Dev 10). */
+val DESKTOP_PORT = 5902 + BuildConfig.DESKTOP_SLOT
 /** Port of the desktop helper of the fast path (agentd/desktop/fb.py). */
-const val DESKTOP_FB_PORT = 5903
+val DESKTOP_FB_PORT = 5903 + BuildConfig.DESKTOP_SLOT
+/** The number of the X display of the desktop. */
+val DESKTOP_DISPLAY = 2 + BuildConfig.DESKTOP_SLOT
 
 private const val HOLD_MS = 350L
 /** After a change of the shared screen buffer, the desktop redraws at every display frame for this long. */
