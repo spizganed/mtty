@@ -124,7 +124,7 @@ PulseAudio starts with the desktop (`screen.sh`) with only two modules: a socket
 ## Scale and clipboard
 
 - Scale: `screen.sh` sets 200 % (`QT_SCREEN_SCALE_FACTORS`, `GDK_SCALE`, kdeglobals `ScaleFactor`). A number in `/root/.config/meowtty/desktop-scale` changes it. GTK takes only whole numbers.
-- Clipboard: `fb.py` owns CLIPBOARD with the Android text (message `P` from the app) and sends a copy in X to the app (XFixes owner change, message `P`). No INCR: at most 1 MB. The app reads the Android clipboard at open and at each change (`Desktop.kt`). Only the fast path (`FbClient`) has it.
+- Clipboard: `fb.py` owns CLIPBOARD and PRIMARY with the Android text (PRIMARY: Shift+Insert and a middle click paste it) (message `P` from the app) and sends a copy in X to the app (XFixes owner change, message `P`). No INCR: at most 1 MB. The app reads the Android clipboard at open and at each change (`Desktop.kt`). Only the fast path (`FbClient`) has it. A highlight in X (PRIMARY) does not go to Android: only a copy (CLIPBOARD) does. Tested 2026-11-06 with Xvfb, `fb.py` and `xclip` in the Dev app: both ways for CLIPBOARD.
 - Known: the Dev and the release desktop cannot run at the same time. Both use port 5903 and the abstract X socket of `:2`.
 
 ## Controls (trackpad style)
@@ -139,5 +139,5 @@ PulseAudio starts with the desktop (`screen.sh`) with only two modules: a socket
 ## Seen (2026-10-31, Dev app, Arch)
 
 - Full XFCE (panel, dock, wallpaper, terminal) fills the screen. A tap clicks at the pointer. Typing with the Android keyboard is exact: `echo hello world` ran.
-- Not done: open the keyboard by itself when a text field has focus (needs a focus signal from the guest, for example AT-SPI), start from the app, hardware keys, clipboard, speed measurement.
+- Not done: open the keyboard by itself when a text field has focus (needs a focus signal from the guest, for example AT-SPI), start from the app, hardware keys, speed measurement.
 - Other distros: the client does not depend on the distro. Needed in the guest: Xvnc (Debian and Ubuntu: `tigervnc-standalone-server`; Arch: `tigervnc`), a desktop, and the bwrap stand-in where GTK needs it. Only Arch is tested.

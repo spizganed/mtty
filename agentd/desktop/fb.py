@@ -7,11 +7,11 @@ app which areas changed (XDamage) and what the pointer looks like (XFixes), and 
 One client at a time on 127.0.0.1:PORT. Little-endian binary messages, each starts with one type byte.
 To the app:   D x y w h (4 x u16): an area changed.
               C w h hx hy (4 x u16), n (u8), name (n bytes, may be empty), w*h ARGB (u32 each): the pointer shape.
-              P n (u32), n bytes UTF-8: a program in X copied this text (CLIPBOARD).
+              P n (u32), n bytes UTF-8: a program in X copied this text (CLIPBOARD; a highlight in X, PRIMARY, does not go to Android).
 From the app: M x y (2 x u16): the pointer moves to x, y.
               B button (u8) down (u8): a mouse button. 4 and 5 are the wheel.
               K keysym (u32) down (u8): a key.
-              P n (u32), n bytes UTF-8: the Android clipboard. The helper owns CLIPBOARD and gives this text to X programs.
+              P n (u32), n bytes UTF-8: the Android clipboard. The helper owns CLIPBOARD and PRIMARY and gives this text to X programs.
 """
 import os, select, socket, struct, sys, time
 from Xlib import X, XK, Xatom, display
@@ -42,6 +42,7 @@ def main():
     win = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
     CLIPBOARD, UTF8, TARGETS, TEXT, PROP, INCR = (d.intern_atom(n) for n in
         ('CLIPBOARD', 'UTF8_STRING', 'TARGETS', 'TEXT', 'MEOWTTY_CLIP', 'INCR'))
+    PRIMARY = Xatom.PRIMARY
     d.xfixes_select_selection_input(root, CLIPBOARD, xfixes.XFixesSetSelectionOwnerNotifyMask)
     clip = b''  # the Android text that the helper gives to X programs
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -142,7 +143,9 @@ def main():
                         if len(buf) < 5 + n:
                             break
                         clip = buf[5:5 + n]; buf = buf[5 + n:]
+                        # PRIMARY too: Shift+Insert and a middle click paste the Android text in terminals.
                         win.set_selection_owner(CLIPBOARD, X.CurrentTime)
+                        win.set_selection_owner(PRIMARY, X.CurrentTime)
                     elif t in (b'M', b'B', b'K', b'P'):
                         break  # wait for the rest of the message
                     else:
