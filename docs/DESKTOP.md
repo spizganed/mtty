@@ -80,7 +80,7 @@ Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after abou
 
 ## Sound
 
-PulseAudio starts with the desktop (`screen.sh`) with only two modules: a TCP port on 127.0.0.1 for the programs (`PULSE_SERVER=tcp:127.0.0.1:4713`) and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/meowtty-audio`. The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`). Tested 2026-11-03: `pacat` noise from a shell reached the track (AudioFlinger: the track of the app active, 1.75 million frames played). Not heard yet: the test display has no speaker check. A video in the browser is not tested.
+PulseAudio starts with the desktop (`screen.sh`) with only two modules: a TCP port on 127.0.0.1 for the programs (`PULSE_SERVER=tcp:127.0.0.1:<port>`; `screen.sh` takes a free port and writes it to `/tmp/meowtty-pulse-port`, because all apps share the phone network) and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/meowtty-audio`. The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`). Tested 2026-11-03: `pacat` noise from a shell reached the track (AudioFlinger: the track of the app active, 1.75 million frames played). Not heard yet: the test display has no speaker check. A video in the browser is not tested.
 - Was (until 2026-11-06): a Unix socket. Under fastroot a client dies right after the login (the socket credentials fail), so VLC logged "alsa audio output error" and dropped video frames. Is: TCP, which VLC uses with `--aout pulse` with no error.
 
 ## Scale and clipboard

@@ -38,10 +38,12 @@ export MOZ_SHM_NO_SEALS=1 MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MO
 # app plays that FIFO. Programs reach PulseAudio on its socket (PULSE_SERVER). -n: no default.pa, only these modules.
 if command -v pulseaudio >/dev/null; then
   pkill -x pulseaudio 2>/dev/null; rm -f /tmp/meowtty-audio
+  # Every app shares the network of the phone: take a free port, not a fixed one.
+  PAPORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])' 2>/dev/null || echo 4713)
   pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit -n --use-pid-file=no \
-    --load="module-native-protocol-tcp listen=127.0.0.1 port=4713 auth-anonymous=1" \
+    --load="module-native-protocol-tcp listen=127.0.0.1 port=$PAPORT auth-anonymous=1" \
     --load="module-pipe-sink file=/tmp/meowtty-audio format=s16le rate=48000 channels=2 sink_name=meowtty" >/tmp/pulse.log 2>&1 &
-  export PULSE_SERVER=tcp:127.0.0.1:4713
+  echo $PAPORT > /tmp/meowtty-pulse-port; export PULSE_SERVER=tcp:127.0.0.1:$PAPORT
 fi
 if [ -n "${MEOWTTY_NATIVE_X:-}" ] && python3 -c 'import Xlib' 2>/dev/null; then
   python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
