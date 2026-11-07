@@ -96,7 +96,7 @@ PulseAudio starts with the desktop (`screen.sh`) with only two modules: a TCP po
 - Two fingers drag: scroll. Two fingers tap: right click.
 - Three round buttons at the right edge: Close, the Android keyboard, and the keys row. The keys row is the one of the terminal (Settings, Terminal), and it floats over the bottom of the desktop. Ctrl and Alt latch; the arrows and the terminal sequences become X keys.
 - The Android keyboard: a hidden text field sends what you type.
-- The desktop opens in landscape only. It flips between the two landscape sides with the phone (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`) and never goes to portrait (user choice, 2026-11-06; was: fixed landscape). Not seen on the phone yet: check that the X screen follows the flip. It takes the size of the screen when it opens (RFB ExtendedDesktopSize). The app goes back to portrait when you close it.
+- The desktop opens in landscape only. It flips between the two landscape sides with the phone (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`) and never goes to portrait (user choice, 2026-11-06; was: fixed landscape). The flip works on the phone (user, 2026-11-07). It takes the size of the screen when it opens (RFB ExtendedDesktopSize). The app goes back to portrait when you close it.
 
 ## Seen (2026-10-31, Dev app, Arch)
 
