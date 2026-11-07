@@ -889,6 +889,14 @@ function chatHead(file, firstText) {
         if (cwd && title) break;
       }
     }
+    // The end of a short file: the last line has no line end, and it is complete.
+    if (!(cwd && title) && rest.trim()) {
+      try {
+        const e = JSON.parse(rest);
+        if (!cwd && (e.cwd || e.payload?.cwd)) cwd = e.cwd || e.payload.cwd;
+        if (!title) { const text = firstText(e); if (text?.trim()) title = text.trim().replace(/\s+/g, ' ').slice(0, 120); }
+      } catch {}
+    }
   } catch {} finally { try { if (fd !== undefined) closeSync(fd); } catch {} }
   return title && cwd && !local ? { cwd, title } : null;
 }
