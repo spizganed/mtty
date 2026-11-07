@@ -261,16 +261,21 @@ void J(nFeed)(JNIEnv* e, jclass k, jlong hp, jbyteArray data, jint off, jint len
   (*e)->ReleasePrimitiveArrayCritical(e, data, p, JNI_ABORT);
   if (!copy) return;
   h->env = e;
-  int from = 0;
+  // The scroll count needs an anchor row that stays in the history. One write that scrolls more rows than the
+  // history keeps loses it, so a write has at most about 48 rows of scroll: 32 line feeds and 16 rows of bytes.
+  uint16_t cols = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+  int from = 0, lf = 0;
+  size_t row_bytes = (size_t)(cols ? cols : 80) * 16;
   for (int i = 0; i < len; i++) {
+    if (copy[i] == '\n') lf++;
     int k = title_stack_step(h, copy[i]);
-    if (!k) continue;
+    if (!k && lf < 32 && (size_t)(i + 1 - from) < row_bytes) continue;
     ghostty_terminal_vt_write(h->term, copy + from, (size_t)(i + 1 - from));
-    from = i + 1;
-    title_stack(h, k);
+    anchor_update(h);
+    from = i + 1; lf = 0;
+    if (k) title_stack(h, k);
   }
-  if (from < len) ghostty_terminal_vt_write(h->term, copy + from, (size_t)(len - from));
-  anchor_update(h);
+  if (from < len) { ghostty_terminal_vt_write(h->term, copy + from, (size_t)(len - from)); anchor_update(h); }
   h->env = NULL;
   free(copy);
 }
