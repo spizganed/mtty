@@ -612,9 +612,13 @@ class Userland(private val context: Context) {
                 }
             } catch (e: Exception) { update(1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }; return@withContext null }
             tarball(d).delete()
+            n += guessModes(File(root(d), "usr"))
             for (f in listOf("etc/hosts", "etc/resolv.conf")) File(root(d), f).takeIf { it.isFile }?.let { android.system.Os.chmod(it.path, 420) }
             // A tarball much newer than the install: the modes by path are a poor guess. The rights checks stay off then.
-            if (miss > all / 10) {
+            // Ubuntu has a pinned release, so a mismatch is rare. The Debian tarball is a moving branch: a point release
+            // changes many files, but the mode of a path hardly ever changes, so Debian gets a wider limit.
+            val limit = if (d == Distro.Debian) all / 2 else all / 10
+            if (miss > limit) {
                 update(1) { it.copy(state = Step.State.Failed, detail = "The download is newer than this system: $miss files do not match. The modes are set, but not marked.") }
                 return@withContext null
             }
@@ -624,6 +628,37 @@ class Userland(private val context: Context) {
         } finally {
             running.value = false
         }
+    }
+
+    /**
+     * Gives a file of /usr that is still at 0600 a mode from its content: 0755 for a program or a script (an ELF file that is not
+     * a library, or a "#!" start), 0644 for the rest. This covers files that the tarball does not have (a newer package version
+     * has other library names). usr/local is left alone: its files belong to the user. Returns the number of files.
+     */
+    private fun guessModes(usr: File): Int {
+        var n = 0
+        val head = ByteArray(4)
+        java.nio.file.Files.walkFileTree(usr.toPath(), object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+            override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes) =
+                if (dir.endsWith("local") && dir.parent == usr.toPath()) java.nio.file.FileVisitResult.SKIP_SUBTREE else java.nio.file.FileVisitResult.CONTINUE
+
+            override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                try {
+                    if (attrs.isRegularFile && android.system.Os.lstat(file.toString()).st_mode and 511 == 384) {
+                        val got = file.toFile().inputStream().use { it.read(head) }
+                        val elf = got == 4 && head[0] == 0x7F.toByte() && head[1] == 'E'.code.toByte() && head[2] == 'L'.code.toByte() && head[3] == 'F'.code.toByte()
+                        val script = got >= 2 && head[0] == '#'.code.toByte() && head[1] == '!'.code.toByte()
+                        val lib = ".so" in file.fileName.toString()
+                        android.system.Os.chmod(file.toString(), if ((elf && !lib) || script) 493 else 420)
+                        n++
+                    }
+                } catch (_: Exception) { }
+                return java.nio.file.FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException) = java.nio.file.FileVisitResult.CONTINUE
+        })
+        return n
     }
 
     /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] (extra folders) need proot. */
