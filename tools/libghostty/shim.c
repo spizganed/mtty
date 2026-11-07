@@ -1,0 +1,453 @@
+// JNI shim between libghostty-vt and the Kotlin class GhosttyNative.
+// One handle per terminal. Rows go to Kotlin as flat bytes: see README.md for the layout.
+#include <ghostty/vt.h>
+#include <jni.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct { GhosttyTrackedGridRef ref; int bits; int exit; } Mark;
+#define MAX_MARKS 512
+
+typedef struct {
+  GhosttyTerminal term;
+  GhosttyRenderState st;
+  JavaVM* vm;
+  jobject cb;          // global ref: the Kotlin callbacks
+  jmethodID m_write;   // write(byte[])
+  jmethodID m_bell;    // bell()
+  jmethodID m_title;   // titleChanged()
+  JNIEnv* env;         // valid only while a call from Kotlin runs
+  jmethodID m_clip;    // clipboard(byte[])
+  GhosttyTrackedGridRef anchor;  // follows the first active row: counts the rows that scroll into the history
+  int64_t scrolled;
+  int rows;
+  uint32_t cell_w, cell_h;       // pixels, for size reports
+  Mark marks[MAX_MARKS];         // OSC 133 events, each on a tracked row
+  int nmarks;
+  char** links; int nlinks;      // OSC 8 URIs: the link id of a cell is the index plus 1
+  int fs, fp, fn;                // finds CSI 22 t and CSI 23 t in the input (title stack)
+  char* titles[10]; int ntitles;
+} H;
+
+#define CELL_BYTES 24
+#define ROW_FLAG_WRAPPED 1
+#define ROW_MARKS_SHIFT 4       // bits 4 to 7: the MARK_* bits of Row.kt
+#define ROW_EXIT_SHIFT 16       // bits 16 to 31: exit code + 1, 0 for none
+#define MAX_LINKS 4096
+
+// ---- callbacks (run inside feed) ----
+
+static void on_write(GhosttyTerminal t, void* ud, const uint8_t* data, size_t len) {
+  (void)t; H* h = ud; JNIEnv* e = h->env; if (!e || !len) return;
+  jbyteArray a = (*e)->NewByteArray(e, (jsize)len);
+  (*e)->SetByteArrayRegion(e, a, 0, (jsize)len, (const jbyte*)data);
+  (*e)->CallVoidMethod(e, h->cb, h->m_write, a);
+  (*e)->DeleteLocalRef(e, a);
+}
+static void on_bell(GhosttyTerminal t, void* ud) {
+  (void)t; H* h = ud; if (h->env) (*h->env)->CallVoidMethod(h->env, h->cb, h->m_bell);
+}
+static void on_title(GhosttyTerminal t, void* ud) {
+  (void)t; H* h = ud; if (h->env) (*h->env)->CallVoidMethod(h->env, h->cb, h->m_title);
+}
+
+static bool on_size(GhosttyTerminal t, void* ud, GhosttySizeReportSize* o) {
+  H* h = ud; uint16_t c = 0, r = 0;
+  ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &c); ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ROWS, &r);
+  o->columns = c; o->rows = r; o->cell_width = h->cell_w; o->cell_height = h->cell_h;
+  return true;
+}
+// The answers of the old core: VT220 with ANSI color, "1;10;0" for the secondary.
+static bool on_da(GhosttyTerminal t, void* ud, GhosttyDeviceAttributes* o) {
+  (void)t; (void)ud;
+  memset(o, 0, sizeof *o);
+  o->primary.conformance_level = 62; o->primary.features[0] = GHOSTTY_DA_FEATURE_ANSI_COLOR; o->primary.num_features = 1;
+  o->secondary.device_type = 1; o->secondary.firmware_version = 10;
+  return true;
+}
+static void on_clip(GhosttyTerminal t, void* ud, const GhosttyClipboardWrite* w) {
+  (void)t; H* h = ud; JNIEnv* e = h->env;
+  if (!e || !w->contents_len) return;
+  const GhosttyClipboardContent* c = &w->contents[0];  // OSC 52 sends one text entry
+  jbyteArray a = (*e)->NewByteArray(e, (jsize)c->data.len);
+  (*e)->SetByteArrayRegion(e, a, 0, (jsize)c->data.len, (const jbyte*)c->data.ptr);
+  (*e)->CallVoidMethod(e, h->cb, h->m_clip, a);
+  (*e)->DeleteLocalRef(e, a);
+  GhosttyClipboardWriteReply rp; memset(&rp, 0, sizeof rp);
+  rp.size = sizeof rp; rp.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
+  w->reply(w, &rp);
+}
+
+// ---- OSC 133 marks: one tracked row for each row that has an event ----
+
+static int screen_y(GhosttyTrackedGridRef r) {
+  GhosttyPointCoordinate pc;
+  return ghostty_tracked_grid_ref_point(r, GHOSTTY_POINT_TAG_SCREEN, &pc) == GHOSTTY_SUCCESS ? (int)pc.y : -1;
+}
+
+static void on_prompt(GhosttyTerminal t, void* ud, const GhosttyTerminalSemanticPrompt* ev) {
+  H* h = ud;
+  int bit = ev->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START ? 1 : ev->kind == GHOSTTY_SEMANTIC_PROMPT_INPUT_START ? 2
+          : ev->kind == GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START ? 4 : ev->kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END ? 8 : 0;
+  if (!bit) return;
+  uint16_t cy = 0; size_t hist = 0;
+  ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy); ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &hist);
+  int y = (int)hist + cy;
+  Mark* m = NULL;
+  for (int i = h->nmarks - 1; i >= 0 && i >= h->nmarks - 4; i--) if (screen_y(h->marks[i].ref) == y) { m = &h->marks[i]; break; }
+  if (!m) {
+    if (h->nmarks == MAX_MARKS) { ghostty_tracked_grid_ref_free(h->marks[0].ref); memmove(h->marks, h->marks + 1, sizeof(Mark) * (MAX_MARKS - 1)); h->nmarks--; }
+    m = &h->marks[h->nmarks++]; m->bits = 0; m->exit = -1; m->ref = NULL;
+    GhosttyPoint p; memset(&p, 0, sizeof p); p.tag = GHOSTTY_POINT_TAG_ACTIVE; p.value.coordinate.y = cy;
+    ghostty_terminal_grid_ref_track(t, p, &m->ref);
+  }
+  m->bits |= bit;
+  if (bit == 8 && ev->has_exit_code) m->exit = ev->exit_code;
+}
+
+// ---- helpers ----
+
+static int link_id(H* h, const GhosttyGridRef* ref) {
+  size_t n = 0;
+  if (ghostty_grid_ref_hyperlink_uri(ref, NULL, 0, &n) != GHOSTTY_OUT_OF_SPACE || !n) return 0;
+  char* u = malloc(n + 1); if (!u) return 0;
+  size_t w = 0; ghostty_grid_ref_hyperlink_uri(ref, (uint8_t*)u, n, &w); u[w] = 0;
+  for (int i = 0; i < h->nlinks; i++) if (!strcmp(h->links[i], u)) { free(u); return i + 1; }
+  if (h->nlinks >= MAX_LINKS) { free(u); return 0; }
+  h->links = realloc(h->links, sizeof(char*) * (size_t)(h->nlinks + 1));
+  h->links[h->nlinks++] = u;
+  return h->nlinks;
+}
+
+static int mode_on(H* h, GhosttyMode m) {
+  GhosttyTerminalModeConfig c; memset(&c, 0, sizeof c); c.mode = m;
+  if (ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_MODE, &c) != GHOSTTY_SUCCESS) return 0;
+  return c.value ? 1 : 0;
+}
+
+// The color and style layout of Style.kt: fg 25 bits, bg 25 bits from bit 25, flags from bit 50.
+static int32_t color_code(GhosttyStyleColor c) {
+  if (c.tag == GHOSTTY_STYLE_COLOR_PALETTE) return c.value.palette + 1;
+  if (c.tag == GHOSTTY_STYLE_COLOR_RGB) return (1 << 24) | (c.value.rgb.r << 16) | (c.value.rgb.g << 8) | c.value.rgb.b;
+  return 0;
+}
+
+static int64_t pack_style(const GhosttyStyle* s, int32_t fg_override, int32_t bg_override) {
+  int64_t fg = fg_override >= 0 ? fg_override : color_code(s->fg_color);
+  int64_t bg = bg_override >= 0 ? bg_override : color_code(s->bg_color);
+  int64_t v = (fg & 0x1FFFFFF) | ((bg & 0x1FFFFFF) << 25);
+  GhosttyStyleFlags f = s->flags;
+  if (f & GHOSTTY_STYLE_FLAG_BOLD) v |= 1LL << 50;
+  if (f & GHOSTTY_STYLE_FLAG_FAINT) v |= 1LL << 51;
+  if (f & GHOSTTY_STYLE_FLAG_ITALIC) v |= 1LL << 52;
+  if (f & GHOSTTY_STYLE_FLAG_BLINK) v |= 1LL << 53;
+  if (f & GHOSTTY_STYLE_FLAG_INVERSE) v |= 1LL << 54;
+  if (f & GHOSTTY_STYLE_FLAG_INVISIBLE) v |= 1LL << 55;
+  if (f & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) v |= 1LL << 56;
+  if (f & GHOSTTY_STYLE_FLAG_OVERLINE) v |= 1LL << 57;
+  v |= (int64_t)((f >> GHOSTTY_STYLE_UNDERLINE_SHIFT) & 7) << 59;
+  return v;
+}
+
+static void put32(uint8_t* p, int32_t v) { memcpy(p, &v, 4); }
+static void put64(uint8_t* p, int64_t v) { memcpy(p, &v, 8); }
+
+// The view names a line by a number that only grows: rows scrolled so far plus the row. libghostty has no such
+// counter, so an anchor on the first active row tells how far that row moved into the history after a write.
+static void anchor_reset(H* h) {
+  GhosttyPoint p; memset(&p, 0, sizeof p); p.tag = GHOSTTY_POINT_TAG_ACTIVE;
+  if (h->anchor) ghostty_tracked_grid_ref_set(h->anchor, h->term, p);
+  else ghostty_terminal_grid_ref_track(h->term, p, &h->anchor);
+}
+
+static void anchor_update(H* h) {
+  int scr = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &scr);
+  if (scr == GHOSTTY_TERMINAL_SCREEN_ALTERNATE) return;  // the alternate screen has no history
+  size_t hist = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &hist);
+  GhosttyPointCoordinate pc;
+  if (ghostty_tracked_grid_ref_point(h->anchor, GHOSTTY_POINT_TAG_SCREEN, &pc) == GHOSTTY_SUCCESS) {
+    if (hist >= pc.y) h->scrolled += (int64_t)(hist - pc.y);
+  } else {
+    h->scrolled += h->rows;  // the anchor row left the history in one write: at least one screen scrolled
+  }
+  anchor_reset(h);
+}
+
+// CSI 22 t pushes the title and CSI 23 t pops it. The library has no title stack, so the shim finds the two
+// sequences in the input, feeds the bytes up to the final "t", and then acts. Returns 22 or 23 at that byte.
+static int title_stack_step(H* h, uint8_t b) {
+  switch (h->fs) {
+    case 0: if (b == 0x1b) h->fs = 1; return 0;
+    case 1: h->fs = b == '[' ? 2 : b == 0x1b ? 1 : 0; h->fp = 0; h->fn = 0; return 0;
+    default:
+      if (b >= '0' && b <= '9') { if (!h->fn && h->fp < 1000) h->fp = h->fp * 10 + (b - '0'); return 0; }
+      if (b == ';') { h->fn = 1; return 0; }
+      h->fs = b == 0x1b ? 1 : 0;
+      return b == 't' && (h->fp == 22 || h->fp == 23) ? h->fp : 0;
+  }
+}
+
+static void title_stack(H* h, int k) {
+  if (k == 22) {
+    GhosttyString s; memset(&s, 0, sizeof s);
+    ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_TITLE, &s);
+    char* c = malloc(s.len + 1); if (!c) return;
+    memcpy(c, s.ptr, s.len); c[s.len] = 0;
+    if (h->ntitles == 10) { free(h->titles[0]); memmove(h->titles, h->titles + 1, sizeof(char*) * 9); h->ntitles--; }
+    h->titles[h->ntitles++] = c;
+  } else if (h->ntitles) {
+    char* c = h->titles[--h->ntitles];
+    GhosttyString s = { (const uint8_t*)c, strlen(c) };
+    ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_TITLE, &s);
+    free(c);
+    on_title(h->term, h);
+  }
+}
+
+// ---- JNI ----
+
+#define J(name) JNIEXPORT JNICALL Java_com_spizganed_meowtty_term_GhosttyNative_##name
+
+jlong J(nCreate)(JNIEnv* e, jclass k, jint cols, jint rows, jlong scrollback_lines, jobject cb) {
+  (void)k;
+  H* h = calloc(1, sizeof *h);
+  if (!h) return 0;
+  if (ghostty_terminal_new(NULL, &h->term, (uint16_t)cols, (uint16_t)rows) != GHOSTTY_SUCCESS) { free(h); return 0; }
+  ghostty_render_state_new(NULL, &h->st);
+  h->rows = rows;
+  (*e)->GetJavaVM(e, &h->vm);
+  h->cb = (*e)->NewGlobalRef(e, cb);
+  jclass c = (*e)->GetObjectClass(e, cb);
+  h->m_write = (*e)->GetMethodID(e, c, "write", "([B)V");
+  h->m_bell = (*e)->GetMethodID(e, c, "bell", "()V");
+  h->m_title = (*e)->GetMethodID(e, c, "titleChanged", "()V");
+  h->m_clip = (*e)->GetMethodID(e, c, "clipboard", "([B)V");
+  size_t sb = SIZE_MAX, lines = (size_t)scrollback_lines;
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &sb);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_USERDATA, h);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void*)on_write);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_BELL, (const void*)on_bell);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, (const void*)on_title);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_SIZE, (const void*)on_size);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_DEVICE_ATTRIBUTES, (const void*)on_da);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, (const void*)on_clip);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, (const void*)on_prompt);
+  anchor_reset(h);
+  return (jlong)(intptr_t)h;
+}
+
+void J(nFree)(JNIEnv* e, jclass k, jlong hp) {
+  (void)k; H* h = (H*)(intptr_t)hp; if (!h) return;
+  ghostty_tracked_grid_ref_free(h->anchor);
+  for (int i = 0; i < h->nmarks; i++) ghostty_tracked_grid_ref_free(h->marks[i].ref);
+  for (int i = 0; i < h->nlinks; i++) free(h->links[i]);
+  for (int i = 0; i < h->ntitles; i++) free(h->titles[i]);
+  free(h->links);
+  ghostty_render_state_free(h->st);
+  ghostty_terminal_free(h->term);
+  (*e)->DeleteGlobalRef(e, h->cb);
+  free(h);
+}
+
+void J(nFeed)(JNIEnv* e, jclass k, jlong hp, jbyteArray data, jint off, jint len) {
+  (void)k; H* h = (H*)(intptr_t)hp;
+  jbyte* p = (*e)->GetPrimitiveArrayCritical(e, data, NULL);
+  if (!p) return;
+  // Callbacks call back into Java: copy first, then release the array.
+  uint8_t* copy = malloc((size_t)len);
+  if (copy) memcpy(copy, p + off, (size_t)len);
+  (*e)->ReleasePrimitiveArrayCritical(e, data, p, JNI_ABORT);
+  if (!copy) return;
+  h->env = e;
+  int from = 0;
+  for (int i = 0; i < len; i++) {
+    int k = title_stack_step(h, copy[i]);
+    if (!k) continue;
+    ghostty_terminal_vt_write(h->term, copy + from, (size_t)(i + 1 - from));
+    from = i + 1;
+    title_stack(h, k);
+  }
+  if (from < len) ghostty_terminal_vt_write(h->term, copy + from, (size_t)(len - from));
+  anchor_update(h);
+  h->env = NULL;
+  free(copy);
+}
+
+void J(nResize)(JNIEnv* e, jclass k, jlong hp, jint cols, jint rows) {
+  (void)k; H* h = (H*)(intptr_t)hp; h->env = e;
+  ghostty_terminal_resize(h->term, (uint16_t)cols, (uint16_t)rows, 0, 0);
+  h->rows = rows;
+  anchor_reset(h);  // a reflow moves rows between the history and the screen: not counted
+  h->env = NULL;
+}
+
+// Reads `count` rows from `first` of the coordinate system `tag` (0 active, 3 history) into a direct buffer.
+// Layout per row: i32 flags (bit 0 wrapped, bits 4 to 7 marks, bits 16 to 31 exit code + 1), then cols cells of
+// 24 bytes (i32 code point, i32 extra index, i64 style, i32 link id, i32 underline color).
+// After all rows: i32 extra count, then for each extra: i32 code point count, u32 code points.
+// A code point of -1 marks the tail of a wide character, 0 an empty cell. Returns the bytes written, or -1.
+jint J(nReadRows)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint count, jobject buf) {
+  (void)k; H* h = (H*)(intptr_t)hp;
+  uint8_t* out = (*e)->GetDirectBufferAddress(e, buf);
+  size_t cap = (size_t)(*e)->GetDirectBufferCapacity(e, buf);
+  uint16_t cols = 0;
+  ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+  size_t row_bytes = 4 + (size_t)cols * CELL_BYTES;
+  size_t pos = 0, extras_at = row_bytes * (size_t)count;
+  if (!out || cap < extras_at + 4) return -1;
+  size_t hist = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &hist);
+  // The screen row of each mark. A mark whose row left the history is dropped.
+  int my[MAX_MARKS];
+  for (int i = 0; i < h->nmarks; ) {
+    my[i] = screen_y(h->marks[i].ref);
+    if (my[i] < 0) {
+      ghostty_tracked_grid_ref_free(h->marks[i].ref);
+      memmove(h->marks + i, h->marks + i + 1, sizeof(Mark) * (size_t)(h->nmarks - i - 1)); h->nmarks--;
+      memmove(my + i, my + i + 1, sizeof(int) * (size_t)(h->nmarks - i));
+    } else i++;
+  }
+  size_t xpos = extras_at + 4; int32_t xcount = 0;
+  for (int r = 0; r < count; r++) {
+    uint8_t* row = out + pos; pos += row_bytes;
+    GhosttyPoint pt; memset(&pt, 0, sizeof pt);
+    pt.tag = (GhosttyPointTag)tag; pt.value.coordinate.x = 0; pt.value.coordinate.y = (uint32_t)(first + r);
+    GhosttyGridRef ref;
+    if (ghostty_terminal_grid_ref(h->term, pt, &ref) != GHOSTTY_SUCCESS) { memset(row, 0, row_bytes); continue; }
+    GhosttyRow raw_row = 0; bool wrap = false;
+    ghostty_grid_ref_row(&ref, &raw_row);
+    ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP, &wrap);
+    int32_t flags = wrap ? ROW_FLAG_WRAPPED : 0;
+    int sy = (tag == GHOSTTY_POINT_TAG_ACTIVE ? (int)hist : 0) + first + r;
+    for (int i = 0; i < h->nmarks; i++) if (my[i] == sy) {
+      flags |= h->marks[i].bits << ROW_MARKS_SHIFT;
+      if (h->marks[i].exit >= 0 && h->marks[i].exit < 65535) flags |= (h->marks[i].exit + 1) << ROW_EXIT_SHIFT;
+    }
+    put32(row, flags);
+    for (uint16_t x = 0; x < cols; x++) {
+      uint8_t* c = row + 4 + (size_t)x * CELL_BYTES;
+      GhosttyGridRef cr = ref; cr.x = x;
+      GhosttyCell cell = 0; ghostty_grid_ref_cell(&cr, &cell);
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+      GhosttyStyle sty; ghostty_style_default(&sty);
+      ghostty_grid_ref_style(&cr, &sty);
+      int ctag = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &ctag);
+      int32_t bg_override = -1;
+      if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) { uint8_t pi = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_PALETTE, &pi); bg_override = pi + 1; }
+      else if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB) { GhosttyColorRgb rgb; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_RGB, &rgb); bg_override = (1 << 24) | (rgb.r << 16) | (rgb.g << 8) | rgb.b; }
+      int32_t cp = 0, extra = 0;
+      if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) cp = -1;
+      else if (wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) cp = 0;
+      else {
+        uint32_t g[16]; size_t n = 0;
+        if (ghostty_grid_ref_graphemes(&cr, g, 16, &n) == GHOSTTY_SUCCESS && n > 0) {
+          cp = (int32_t)g[0];
+          if (n > 1 && xpos + 4 + (n - 1) * 4 <= cap) {
+            put32(out + xpos, (int32_t)(n - 1)); memcpy(out + xpos + 4, g + 1, (n - 1) * 4);
+            xpos += 4 + (n - 1) * 4; extra = ++xcount;
+          }
+        }
+      }
+      bool has_link = false; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &has_link);
+      put32(c, cp); put32(c + 4, extra); put64(c + 8, pack_style(&sty, -1, bg_override));
+      put32(c + 16, has_link ? link_id(h, &cr) : 0);
+      put32(c + 20, (sty.flags >> GHOSTTY_STYLE_UNDERLINE_SHIFT) & 7 ? color_code(sty.underline_color) : 0);
+    }
+  }
+  put32(out + extras_at, xcount);
+  return (jint)xpos;
+}
+
+// Fills out[]: 0 cursor x, 1 cursor y, 2 cursor visible, 3 cursor shape (0 block, 1 underline, 2 bar),
+// 4 cursor blink, 5 alt screen, 6 scrollback rows, 7 mouse mode (0, 1000, 1002, 1003),
+// 8 kitty keyboard flags, 9 mode bits: 1 cursor keys, 2 keypad, 4 bracketed paste, 8 reverse video,
+// 16 focus events, 32 synchronized output, 64 mouse SGR, 128 autowrap, 256 origin, 512 insert, 1024 newline.
+void J(nInfo)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
+  (void)k; H* h = (H*)(intptr_t)hp;
+  jint o[12]; memset(o, 0, sizeof o);
+  uint16_t v16 = 0; size_t sz = 0; bool b = false;
+  ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &v16); o[0] = v16;
+  ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &v16); o[1] = v16;
+  ghostty_render_state_update(h->st, h->term);
+  b = true; ghostty_render_state_get(h->st, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISIBLE, &b); o[2] = b;
+  int style = 0; ghostty_render_state_get(h->st, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISUAL_STYLE, &style);
+  o[3] = style == GHOSTTY_CURSOR_STYLE_UNDERLINE ? 1 : style == GHOSTTY_CURSOR_STYLE_BAR ? 2 : 0;
+  b = true; ghostty_render_state_get(h->st, GHOSTTY_RENDER_STATE_DATA_CURSOR_BLINKING, &b); o[4] = b;
+  int scr = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &scr); o[5] = scr == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+  ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &sz); o[6] = (jint)sz;
+  o[7] = mode_on(h, GHOSTTY_MODE_MOUSE_EVENT_ANY) ? 1003 : mode_on(h, GHOSTTY_MODE_MOUSE_EVENT_BUTTON) ? 1002 : mode_on(h, GHOSTTY_MODE_MOUSE_EVENT_NORMAL) ? 1000 : 0;
+  uint8_t kf = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &kf); o[8] = kf;
+  int m = 0;
+  if (mode_on(h, GHOSTTY_MODE_CURSOR_KEYS)) m |= 1;
+  if (mode_on(h, GHOSTTY_MODE_KEYPAD_KEYS)) m |= 2;
+  if (mode_on(h, GHOSTTY_MODE_BRACKETED_PASTE)) m |= 4;
+  if (mode_on(h, GHOSTTY_MODE_REVERSE_COLORS)) m |= 8;
+  if (mode_on(h, GHOSTTY_MODE_FOCUS_EVENT)) m |= 16;
+  if (mode_on(h, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT)) m |= 32;
+  if (mode_on(h, GHOSTTY_MODE_MOUSE_FORMAT_SGR)) m |= 64;
+  if (mode_on(h, GHOSTTY_MODE_WRAPAROUND)) m |= 128;
+  if (mode_on(h, GHOSTTY_MODE_ORIGIN)) m |= 256;
+  if (mode_on(h, GHOSTTY_MODE_INSERT)) m |= 512;
+  if (mode_on(h, GHOSTTY_MODE_LINEFEED)) m |= 1024;
+  o[9] = m;
+  (*e)->SetIntArrayRegion(e, arr, 0, 12, o);
+}
+
+static jstring string_of(JNIEnv* e, H* h, GhosttyTerminalData d) {
+  GhosttyString s; memset(&s, 0, sizeof s);
+  if (ghostty_terminal_get(h->term, d, &s) != GHOSTTY_SUCCESS || !s.len) return NULL;
+  jbyteArray a = (*e)->NewByteArray(e, (jsize)s.len);
+  (*e)->SetByteArrayRegion(e, a, 0, (jsize)s.len, (const jbyte*)s.ptr);
+  jclass sc = (*e)->FindClass(e, "java/lang/String");
+  jmethodID ctor = (*e)->GetMethodID(e, sc, "<init>", "([BLjava/lang/String;)V");
+  jstring cs = (*e)->NewStringUTF(e, "UTF-8");
+  return (jstring)(*e)->NewObject(e, sc, ctor, a, cs);
+}
+
+jstring J(nTitle)(JNIEnv* e, jclass k, jlong hp) { (void)k; return string_of(e, (H*)(intptr_t)hp, GHOSTTY_TERMINAL_DATA_TITLE); }
+jstring J(nPwd)(JNIEnv* e, jclass k, jlong hp) { (void)k; return string_of(e, (H*)(intptr_t)hp, GHOSTTY_TERMINAL_DATA_PWD); }
+
+jlong J(nScrolled)(JNIEnv* e, jclass k, jlong hp) { (void)e; (void)k; return ((H*)(intptr_t)hp)->scrolled; }
+
+// Fills out[259] with the colors that a program changed (OSC 4, 10, 11, 12): 0xFFRRGGBB, or -1 for a color that
+// is still the default. Indexes: 0 to 255 the palette, 256 foreground, 257 background, 258 cursor.
+void J(nPalette)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
+  (void)k; H* h = (H*)(intptr_t)hp;
+  GhosttyColorRgb cur[256], def[256]; jint o[259];
+  ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, cur);
+  ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, def);
+  for (int i = 0; i < 256; i++)
+    o[i] = memcmp(&cur[i], &def[i], sizeof cur[i]) ? (jint)(0xFF000000u | (cur[i].r << 16) | (cur[i].g << 8) | cur[i].b) : -1;
+  GhosttyTerminalData ids[3] = { GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR };
+  for (int i = 0; i < 3; i++) {
+    GhosttyColorRgb c;
+    GhosttyColorRgb d;
+    GhosttyTerminalData dids[3] = { GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR_DEFAULT };
+    bool same = ghostty_terminal_get(h->term, dids[i], &d) == GHOSTTY_SUCCESS && ghostty_terminal_get(h->term, ids[i], &c) == GHOSTTY_SUCCESS && !memcmp(&c, &d, sizeof c);
+    o[256 + i] = !same && ghostty_terminal_get(h->term, ids[i], &c) == GHOSTTY_SUCCESS ? (jint)(0xFF000000u | (c.r << 16) | (c.g << 8) | c.b) : -1;
+  }
+  (*e)->SetIntArrayRegion(e, arr, 0, 259, o);
+}
+
+// Sets the default colors (the same layout as nPalette, 0xFFRRGGBB) and the size of a cell.
+void J(nSetDefaults)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
+  (void)k; H* h = (H*)(intptr_t)hp; jint o[259];
+  (*e)->GetIntArrayRegion(e, arr, 0, 259, o);
+  GhosttyColorRgb p[256];
+  for (int i = 0; i < 256; i++) { p[i].r = (o[i] >> 16) & 255; p[i].g = (o[i] >> 8) & 255; p[i].b = o[i] & 255; }
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, p);
+  GhosttyColorRgb c[3];
+  for (int i = 0; i < 3; i++) { c[i].r = (o[256 + i] >> 16) & 255; c[i].g = (o[256 + i] >> 8) & 255; c[i].b = o[256 + i] & 255; }
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &c[0]);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &c[1]);
+  ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &c[2]);
+}
+
+void J(nSetCell)(JNIEnv* e, jclass k, jlong hp, jint w, jint hh) { (void)e; (void)k; H* h = (H*)(intptr_t)hp; h->cell_w = (uint32_t)w; h->cell_h = (uint32_t)hh; }
+
+// The URI of a link id from a row read, or NULL.
+jstring J(nLink)(JNIEnv* e, jclass k, jlong hp, jint id) {
+  (void)k; H* h = (H*)(intptr_t)hp;
+  return id >= 1 && id <= h->nlinks ? (*e)->NewStringUTF(e, h->links[id - 1]) : NULL;
+}

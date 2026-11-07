@@ -9,6 +9,7 @@ import android.view.inputmethod.InputMethodManager
 import com.spizganed.meowtty.term.Keys
 import com.spizganed.meowtty.term.TermPerf
 import com.spizganed.meowtty.term.TermView
+import com.spizganed.meowtty.term.TermCore
 import com.spizganed.meowtty.term.Terminal
 import com.spizganed.meowtty.term.TerminalHost
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
     /** Counts wheel events sent to the program: the slider of the terminal reads the scroll position after each. */
     val wheel = kotlinx.coroutines.flow.MutableStateFlow(0)
 
-    private var terminal: Terminal? = null
+    private var terminal: TermCore? = null
     /** The output that arrived during a selection (see [onSelectionEnd]). */
     private val held = java.io.ByteArrayOutputStream()
     private var name: String? = null
@@ -167,7 +168,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         // tmux redraws long lines without the wrap flag: a row that is full to the last column also continues.
         fun continues(r: Int) = t.row(r).wrapped || t.row(r).usedColumns() >= columns
         var first = row
-        while (first > -t.history.size && continues(first - 1)) first--
+        while (first > -t.historySize && continues(first - 1)) first--
         var last = row
         while (last < t.rows - 1 && continues(last)) last++
         // Join the rows cell by cell (no newlines), so the cell offset matches the text offset for narrow text.

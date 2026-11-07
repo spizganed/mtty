@@ -116,7 +116,7 @@ object Combo {
     private const val SHIFTED = "~!@#$%^&*()_+{}|:\"<>?"
 
     /** The bytes of the combo for the program in the terminal, or null when the combo is not valid. */
-    fun encode(t: com.spizganed.meowtty.term.Terminal, combo: String): String? {
+    fun encode(t: com.spizganed.meowtty.term.TermCore, combo: String): String? {
         val parts = combo.split('+')
         val base = parts.last()
         var mods = 0
