@@ -104,6 +104,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -790,13 +791,22 @@ private fun ToolInput(tool: ChatItem.Tool) {
 
 /** The removed lines, then the added lines. Each line has a sign as well as a colour. */
 @Composable
-private fun Diff(old: String, new: String) {
+private fun Diff(old: String, new: String) = NoStretch {
     Column(Modifier.fillMaxWidth().clip(Corners.small).heightIn(max = 360.dp).verticalScroll(rememberScrollState())
         .horizontalScroll(rememberScrollState())) {
         if (old.isNotEmpty()) old.lines().forEach { DiffLine("- $it", LocalAppColors.current.diffRemove) }
         new.lines().forEach { DiffLine("+ $it", LocalAppColors.current.diffAdd) }
     }
 }
+
+/**
+ * A scroll box inside the chat: no stretch effect. The stretch eats the rest of a drag at the end of the box, so the chat
+ * did not take it over and the finger seemed locked. Without it, the rest goes to the chat.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NoStretch(content: @Composable () -> Unit) =
+    CompositionLocalProvider(androidx.compose.foundation.LocalOverscrollFactory provides null, content = content)
 
 @Composable
 private fun DiffLine(text: String, bg: Color) {
@@ -811,7 +821,7 @@ private fun DiffLine(text: String, bg: Color) {
 }
 
 @Composable
-private fun Mono(text: String, color: Color) {
+private fun Mono(text: String, color: Color) = NoStretch {
     SelectionContainer {
         Text(
             text,
@@ -1319,8 +1329,9 @@ fun UsageRing(usage: Usage, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xxl), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    // Open all the way at once: the half-open sheet hid the cache bar. BubbleActivity uses this sheet too.
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(bottom = Space.xxl), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(usage.model ?: "Usage", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             UsageBars(usage)
             // What the chat cost so far: OpenCode and pi report it. A plan or a free model shows $0.
