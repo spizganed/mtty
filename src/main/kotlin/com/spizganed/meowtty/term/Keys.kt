@@ -37,7 +37,7 @@ object Keys {
     private const val SS3 = "\u001bO"
 
     /** The bytes for a key, or null if the key sends nothing (for example a release in legacy mode). */
-    fun key(t: Terminal, key: Key, mods: Int = 0, action: KeyAction = KeyAction.PRESS): String? {
+    fun key(t: TermCore, key: Key, mods: Int = 0, action: KeyAction = KeyAction.PRESS): String? {
         val flags = t.keyboardFlags
         if (flags != 0) return kittyKey(t, key, mods, action, flags)
         if (action == KeyAction.RELEASE) return null
@@ -75,7 +75,7 @@ object Keys {
     }
 
     /** The cursor keys: SS3 in cursor key mode (DECCKM), else CSI. With modifiers: CSI 1;m x. */
-    private fun cursor(t: Terminal, c: Char, mods: Int) = when {
+    private fun cursor(t: TermCore, c: Char, mods: Int) = when {
         mods != 0 -> "${CSI}1;${mods + 1}$c"
         t.cursorKeysApp -> "$SS3$c"
         else -> "$CSI$c"
@@ -86,7 +86,7 @@ object Keys {
     /** Alt sends ESC before the key. */
     private fun alt(mods: Int, s: String) = if (mods and ALT != 0) ESC + s else s
 
-    private fun keypad(t: Terminal, key: Key, mods: Int): String {
+    private fun keypad(t: TermCore, key: Key, mods: Int): String {
         val i = key.ordinal - Key.KP_0.ordinal
         val app = "pqrstuvwxynojmkMX"[i]
         val text = "0123456789./*-+\r="[i].toString()
@@ -97,7 +97,7 @@ object Keys {
      * Typed text: one code point, as the keyboard made it (Shift is already in it). Ctrl turns it into a control
      * char, Alt puts ESC before it.
      */
-    fun text(t: Terminal, cp: Int, mods: Int = 0, action: KeyAction = KeyAction.PRESS): String? {
+    fun text(t: TermCore, cp: Int, mods: Int = 0, action: KeyAction = KeyAction.PRESS): String? {
         val flags = t.keyboardFlags
         if (flags != 0) return kittyText(cp, mods, action, flags)
         if (action == KeyAction.RELEASE) return null
@@ -131,7 +131,7 @@ object Keys {
         }
     }
 
-    private fun kittyKey(t: Terminal, key: Key, mods: Int, action: KeyAction, flags: Int): String? {
+    private fun kittyKey(t: TermCore, key: Key, mods: Int, action: KeyAction, flags: Int): String? {
         val all = flags and KITTY_ALL_AS_ESCAPES != 0
         if (action == KeyAction.RELEASE && flags and KITTY_EVENT_TYPES == 0) return null
         if (action == KeyAction.REPEAT && flags and KITTY_EVENT_TYPES == 0) return kittyKey(t, key, mods, KeyAction.PRESS, flags)
@@ -202,7 +202,7 @@ object Keys {
      * The report for a mouse event at the cell (column, row, 0-based), or null if the mode does not report it.
      * [button] is null for a motion with no button down. mods uses SHIFT, ALT and CTRL.
      */
-    fun mouse(t: Terminal, button: Button?, action: MouseAction, column: Int, row: Int, mods: Int = 0): String? {
+    fun mouse(t: TermCore, button: Button?, action: MouseAction, column: Int, row: Int, mods: Int = 0): String? {
         val mode = t.mouseMode
         if (mode == 0) return null
         if (action == MouseAction.MOTION) {
@@ -225,5 +225,5 @@ object Keys {
     }
 
     /** Focus in and out (DECSET 1004). */
-    fun focus(t: Terminal, focused: Boolean): String? = if (!t.focusEvents) null else if (focused) "${CSI}I" else "${CSI}O"
+    fun focus(t: TermCore, focused: Boolean): String? = if (!t.focusEvents) null else if (focused) "${CSI}I" else "${CSI}O"
 }

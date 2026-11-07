@@ -26,12 +26,12 @@ class Terminal(
     rows: Int,
     historyRows: Int = 2000,
     private val host: TerminalHost = object : TerminalHost {},
-) : ParserHandler {
+) : ParserHandler, TermCore {
     private val parser = Parser(this)
 
-    var columns = columns
+    override var columns = columns
         private set
-    var rows = rows
+    override var rows = rows
         private set
 
     private var main = Array(rows) { Row(columns) }
@@ -41,15 +41,16 @@ class Terminal(
     var screen = main
         private set
     val history = History(historyRows)
+    override val historySize: Int get() = history.size
 
     /** True while the alternate screen shows. It has no history. */
-    var isAlt = false
+    override var isAlt = false
         private set
 
     /** The cursor column and row (0-based). */
-    var cursorX = 0
+    override var cursorX = 0
         private set
-    var cursorY = 0
+    override var cursorY = 0
         private set
 
     /** True after a char went into the last column: the next char wraps to the next row first. */
@@ -84,40 +85,40 @@ class Terminal(
     var originMode = false; private set
     var insertMode = false; private set
     /** LNM: Enter sends CR LF, and LF also does CR. */
-    var newlineMode = false; private set
-    var cursorKeysApp = false; private set
-    var keypadApp = false; private set
-    var bracketedPaste = false; private set
-    var cursorVisible = true; private set
-    var reverseVideo = false; private set
-    var focusEvents = false; private set
-    var syncOutput = false; private set
+    override var newlineMode = false; private set
+    override var cursorKeysApp = false; private set
+    override var keypadApp = false; private set
+    override var bracketedPaste = false; private set
+    override var cursorVisible = true; private set
+    override var reverseVideo = false; private set
+    override var focusEvents = false; private set
+    override var syncOutput = false; private set
     private var leftRightMode = false
 
     /** 0 off, 1000 press and release, 1002 also motion with a button down, 1003 all motion. */
-    var mouseMode = 0; private set
-    var mouseSgr = false; private set
+    override var mouseMode = 0; private set
+    override var mouseSgr = false; private set
 
     /** DECSCUSR: 0 block, 1 underline, 2 bar. */
-    var cursorShape = 0; private set
-    var cursorBlink = true; private set
+    override var cursorShape = 0; private set
+    override var cursorBlink = true; private set
 
-    var title: String? = null
+    override var title: String? = null
         private set
     private val titleStack = ArrayList<String?>()
 
     /** OSC 7: the working directory URL the shell reported. */
-    var workingDirectory: String? = null
+    override var workingDirectory: String? = null
         private set
 
-    val palette = Palette()
+    override val palette = Palette()
 
     /** The cell size in pixels, for the size reports. */
-    var cellWidth = 0
-    var cellHeight = 0
+    override var cellWidth = 0
+    override var cellHeight = 0
 
     /** Counts the rows that went into the history, so that a selection can move with the text. */
-    var scrolledRows = 0L
+    override var scrolledRows = 0L
         private set
 
     private var lastPrinted = -1
@@ -131,15 +132,15 @@ class Terminal(
     private val linkIds = HashMap<String, Int>()
 
     /** The URL of a hyperlink id from [Row.linkAt], or null. */
-    fun hyperlink(id: Int): String? = links.getOrNull(id - 1)
+    override fun hyperlink(id: Int): String? = links.getOrNull(id - 1)
     private var protectedPen = false
 
     init { resetTabs() }
 
-    fun feed(data: ByteArray, offset: Int = 0, length: Int = data.size - offset) = parser.feed(data, offset, length)
+    override fun feed(data: ByteArray, offset: Int, length: Int) = parser.feed(data, offset, length)
 
     /** A row by its number: 0 until rows is the screen, -1 down to -history.size the history. */
-    fun row(i: Int): Row = if (i >= 0) screen[i] else history[history.size + i]
+    override fun row(i: Int): Row = if (i >= 0) screen[i] else history[history.size + i]
 
     // ---- Print ----
 
@@ -875,7 +876,7 @@ class Terminal(
     private val keyboardStack get() = if (isAlt) keyboardAlt else keyboardMain
 
     /** The progressive enhancement flags in use. Only the flags in [Keys.KITTY_SUPPORTED] can be set. */
-    val keyboardFlags: Int get() = keyboardStack.lastOrNull() ?: 0
+    override val keyboardFlags: Int get() = keyboardStack.lastOrNull() ?: 0
 
     private fun pushKeyboard(flags: Int) {
         val stack = keyboardStack
@@ -1104,7 +1105,7 @@ class Terminal(
     // ---- Resize ----
 
     /** Changes the size. The main screen reflows: wrapped lines join and wrap again at the new width. */
-    fun resize(newColumns: Int, newRows: Int) {
+    override fun resize(newColumns: Int, newRows: Int) {
         require(newColumns >= 2 && newRows >= 1) { "size $newColumns x $newRows" }
         if (newColumns == columns && newRows == rows) return
 
@@ -1205,32 +1206,13 @@ class Terminal(
      * The text from (startRow, startCol) to (endRow, endCol), both included. Rows count as in [row].
      * A wrapped row joins the next one with no newline. Trailing spaces of each line are cut.
      */
-    fun text(startRow: Int, startCol: Int, endRow: Int, endCol: Int): String {
-        val sb = StringBuilder()
-        for (y in startRow..endRow) {
-            val r = row(y)
-            val from = if (y == startRow) startCol else 0
-            val until = if (y == endRow) minOf(endCol + 1, r.columns) else r.columns
-            val lineStart = sb.length
-            r.text(from, until, sb)
-            if (!r.wrapped || y == endRow) {
-                var e = sb.length
-                while (e > lineStart && sb[e - 1] == ' ') e--
-                sb.setLength(e)
-                if (y != endRow) sb.append('\n')
-            }
-        }
-        return sb.toString()
-    }
+    override fun text(startRow: Int, startCol: Int, endRow: Int, endCol: Int) = textBetween(startRow, startCol, endRow, endCol)
 
     /** The visible screen as text, one line per row, trailing spaces cut. For tests and debugging. */
-    fun screenText(): String = (0 until rows).joinToString("\n") { screen[it].toString().trimEnd() }
+    override fun screenText(): String = (0 until rows).joinToString("\n") { screen[it].toString().trimEnd() }
 
     /** Sends pasted text to the program. Removes ESC and C1 controls; LF and CR LF become CR. */
-    fun paste(text: String) {
-        val clean = text.replace(Regex("[\u001b\u0080-\u009f]"), "").replace(Regex("\r?\n"), "\r")
-        host.write(if (bracketedPaste) "\u001b[200~$clean\u001b[201~" else clean)
-    }
+    override fun paste(text: String) = host.write(pasteText(text, bracketedPaste))
 
     companion object {
         private val Q = Parser.pack('?')

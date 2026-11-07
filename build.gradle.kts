@@ -15,6 +15,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // The JVM tests of GhosttyTerminal load the host build of the shim: `tools/libghostty/build.sh host`.
+    testOptions {
+        unitTests.all { it.systemProperty("meowtty.vt.host", file("build/native/libmeowtty-vt-host.so").absolutePath) }
+    }
 }
 
 kotlin {

@@ -70,7 +70,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         fun onSelectionEnd()
     }
 
-    var terminal: Terminal? = null
+    var terminal: TermCore? = null
         set(t) {
             field = t
             scrollRows = 0
@@ -222,7 +222,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         val t = terminal ?: return
         val added = t.scrolledRows - lastScrolled
         lastScrolled = t.scrolledRows
-        if (scrollRows > 0 && added > 0) scrollRows = minOf(scrollRows + added.toInt(), t.history.size)
+        if (scrollRows > 0 && added > 0) scrollRows = minOf(scrollRows + added.toInt(), t.historySize)
         if (t.isAlt) scrollRows = 0
         // DECSET 2026: the program draws a whole frame first. Draw at the end, or after at most SYNC_MS.
         removeCallbacks(syncTimeout)
@@ -297,10 +297,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (TermPerf.enabled) TermPerf.render(System.nanoTime() - start)
     }
 
-    private fun inverted(t: Terminal, style: Long) = (style and Style.INVERSE != 0L) != t.reverseVideo
+    private fun inverted(t: TermCore, style: Long) = (style and Style.INVERSE != 0L) != t.reverseVideo
 
     /** The text color of a style. */
-    private fun fgOf(t: Terminal, style: Long): Int {
+    private fun fgOf(t: TermCore, style: Long): Int {
         val inv = inverted(t, style)
         val bg = t.palette.argb(if (inv) Style.fg(style) else Style.bg(style), inv)
         if (style and Style.INVISIBLE != 0L) return bg
@@ -309,7 +309,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     }
 
     /** The background color of a style, or 0 for the default: the app ground shows through. */
-    private fun bgOf(t: Terminal, style: Long): Int {
+    private fun bgOf(t: TermCore, style: Long): Int {
         val inv = inverted(t, style)
         if (!inv && Color.isDefault(Style.bg(style))) return 0
         return t.palette.argb(if (inv) Style.fg(style) else Style.bg(style), inv)
@@ -327,7 +327,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private val chars = CharArray(4096)
     private val linkCells = BooleanArray(4096)
 
-    private fun drawRow(c: Canvas, t: Terminal, row: Row, py: Float) {
+    private fun drawRow(c: Canvas, t: TermCore, row: Row, py: Float) {
         val n = minOf(row.columns, columns)
         findLinks(row, n)
         // Backgrounds: one rect for each run of the same color.
@@ -391,7 +391,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
     }
 
-    private fun setStyle(t: Terminal, style: Long, link: Boolean) {
+    private fun setStyle(t: TermCore, style: Long, link: Boolean) {
         val bold = style and Style.BOLD != 0L
         val italic = style and Style.ITALIC != 0L
         paint.typeface = faces[(if (bold) 1 else 0) + (if (italic) 2 else 0)]
@@ -399,7 +399,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     }
 
     /** Underline (all styles), strikethrough and overline for the cells x until end. */
-    private fun decorate(c: Canvas, t: Terminal, style: Long, x: Int, end: Int, py: Float, link: Boolean, ul: Int) {
+    private fun decorate(c: Canvas, t: TermCore, style: Long, x: Int, end: Int, py: Float, link: Boolean, ul: Int) {
         val kind = if (link) maxOf(Style.underline(style), Style.UNDERLINE_SINGLE) else Style.underline(style)
         val strike = style and Style.STRIKE != 0L
         val over = style and Style.OVERLINE != 0L
@@ -462,10 +462,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
         }
     }
 
-    private fun drawCursor(canvas: Canvas, t: Terminal) {
+    private fun drawCursor(canvas: Canvas, t: TermCore) {
         val y = t.cursorY + scrollRows
         if (!t.cursorVisible || y >= rows) return
-        val row = t.screen[t.cursorY]
+        val row = t.row(t.cursorY)
         val x = t.cursorX
         val wide = x + 1 < row.columns && row.cp[x + 1] == Row.WIDE_TAIL
         val l = x * cellWidth
@@ -544,10 +544,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     val hasSelection get() = selStart != null
 
-    private fun lineOf(t: Terminal, viewRow: Int) = t.scrolledRows + viewRow - scrollRows
+    private fun lineOf(t: TermCore, viewRow: Int) = t.scrolledRows + viewRow - scrollRows
 
     /** The view row of a line, or null if it is not on the view. */
-    private fun viewRowOf(t: Terminal, line: Long): Int? {
+    private fun viewRowOf(t: TermCore, line: Long): Int? {
         val r = (line - t.scrolledRows + scrollRows).toInt()
         return if (r in 0 until rows) r else null
     }
@@ -558,7 +558,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         return if (a.first < b.first || (a.first == b.first && a.second <= b.second)) a to b else b to a
     }
 
-    private fun selectWord(t: Terminal, col: Int, viewRow: Int) {
+    private fun selectWord(t: TermCore, col: Int, viewRow: Int) {
         val row = t.row(viewRow - scrollRows)
         fun blank(x: Int) = row.cp[x] <= 0 || row.cp[x] == ' '.code
         var a = col.coerceIn(0, row.columns - 1)
@@ -588,11 +588,11 @@ class TermView(context: Context, private val client: Client) : View(context) {
     fun selectedText(): String {
         val t = terminal ?: return ""
         val (a, b) = ordered() ?: return ""
-        fun rowIndex(line: Long) = (line - t.scrolledRows).toInt().coerceIn(-t.history.size, t.rows - 1)
+        fun rowIndex(line: Long) = (line - t.scrolledRows).toInt().coerceIn(-t.historySize, t.rows - 1)
         return t.text(rowIndex(a.first), a.second, rowIndex(b.first), b.second)
     }
 
-    private fun drawSelection(canvas: Canvas, t: Terminal) {
+    private fun drawSelection(canvas: Canvas, t: TermCore) {
         val (a, b) = ordered() ?: return
         fill.color = selectionColor
         for (y in 0 until rows) {
@@ -619,7 +619,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         d.draw(canvas)
     }
 
-    private fun handleAt(t: Terminal, x: Float, y: Float): Int {
+    private fun handleAt(t: TermCore, x: Float, y: Float): Int {
         val (a, b) = ordered() ?: return 0
         // The touch area: the handle, at least 48 dp wide and high.
         val minTouch = 48 * resources.displayMetrics.density
@@ -663,7 +663,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
                     3 -> {
                         // The whole history and the screen. The menu stays: Copy is the next step.
                         val t = terminal ?: return true
-                        selStart = (t.scrolledRows - t.history.size) to 0
+                        selStart = (t.scrolledRows - t.historySize) to 0
                         selEnd = (t.scrolledRows + t.rows - 1) to (columns - 1)
                         invalidate()
                         return true
@@ -746,7 +746,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
             val t = terminal ?: return true
             if (t.mouseMode != 0 || t.isAlt) return true
-            scroller.fling(0, scrollRows * cellHeight, 0, vy.toInt(), 0, 0, 0, t.history.size * cellHeight)
+            scroller.fling(0, scrollRows * cellHeight, 0, vy.toInt(), 0, 0, 0, t.historySize * cellHeight)
             postInvalidateOnAnimation()
             return true
         }
@@ -849,7 +849,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     private fun setScroll(r: Int) {
         val t = terminal ?: return
-        val v = r.coerceIn(0, t.history.size)
+        val v = r.coerceIn(0, t.historySize)
         if (v != scrollRows) { scrollRows = v; invalidate() }
     }
 
