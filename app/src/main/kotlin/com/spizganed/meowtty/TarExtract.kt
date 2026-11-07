@@ -9,14 +9,20 @@ import java.io.InputStream
 /**
  * Unpacks a tar stream (ustar, pax, GNU long names) into a folder with plain file calls. Under proot every file call
  * stops in the tracer: 2 GB of Arch took 300 s. Here the unpack needs no proot.
- * Left out: owners, times of folders, device nodes, special mode bits. A file keeps its time. A hard link becomes a copy: Android forbids hard links.
+ * Left out: owners, times of folders, device nodes, special mode bits. A file keeps its time and its mode (with u+rw).
+ * Was: a file with no x bit was 0600; fastroot checks the rights of fake users with the modes (Owners). A hard link becomes a copy: Android forbids hard links.
  * [skip] holds paths (no leading "./") that the unpack leaves out with everything below them.
  * [lenient]: an entry that fails (a symlink over a full folder, a file that cannot open) does not stop the unpack;
  * the result lists the failures. A restore over an existing system uses it. Otherwise the first failure throws.
  * [linkTarget] maps the target of each symlink (a restore from the other app moves absolute links to its own folder).
+ * [owners]: a file or folder whose owner in the archive is not root gets it as a stored owner of fastroot (the tarball of a
+ * new system: /etc/shadow belongs to the group shadow). Not for a backup: its archive holds the uid of the app.
+ * [fixModes]: writes no file. A file of the archive that is still as the old unpack left it (mode 0600, the same size and
+ * time) gets the mode of the archive, and its owner when [owners]. A folder gets its owner. [onFixed] gets true for each
+ * file it fixed, and false for a file that is 0600 but not the same as in the archive (a newer tarball: its mode is not known).
  */
 object TarExtract {
-    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, onEntry: () -> Unit = {}): List<String> {
+    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
         val failed = mutableListOf<String>()
         val rootPath = root.canonicalPath
         val safe = HashSet<String>()
@@ -47,6 +53,8 @@ object TarExtract {
             var size = number(header, 124, 12)
             var link = str(header, 157, 100)
             val mode = number(header, 100, 8).toInt()
+            val uid = number(header, 108, 8).toInt()
+            val gid = number(header, 116, 8).toInt()
 
             when (type) {
                 'x' -> { pax = parsePax(readBytes(input, size)); skipPad(input, size); continue }
@@ -68,8 +76,23 @@ object TarExtract {
             if (leave) { skipFully(input, data + pad(data)); continue }
 
             val f = File(root, rel)
+            if (fixModes) {
+                skipFully(input, data + pad(data))
+                try {
+                    val st = Os.lstat(f.path)
+                    val t = st.st_mode and 0xF000
+                    if (t == 0x4000 && type == '5') { if (owners) Owners.set(f, uid, gid) }
+                    else if (t == 0x8000 && data == size && st.st_mode and 511 == 384) {
+                        if (st.st_size == size && st.st_mtime == mtime) {
+                            if ((mode and 511) or 384 != 384) { Os.chmod(f.path, (mode and 511) or 384); onFixed(true) }
+                            if (owners) Owners.set(f, uid, gid)
+                        } else if ((mode and 511) != 384) onFixed(false)
+                    }
+                } catch (_: Exception) { }
+                continue
+            }
             try { when (type) {
-                '5' -> { ensureDir(f); Os.chmod(f.path, (mode and 511) or 448) }
+                '5' -> { ensureDir(f); Os.chmod(f.path, (mode and 511) or 448); if (owners) Owners.set(f, uid, gid) }
                 '2' -> { ensureDir(f.parentFile!!); f.delete(); Os.symlink(linkTarget(link), f.path) }
                 '1' -> {
                     ensureDir(f.parentFile!!)
@@ -97,8 +120,9 @@ object TarExtract {
                         }
                     }
                     skipFully(input, pad(size))
-                    // A new file is 0600. Only the execute bit matters in the app's sandbox.
-                    if (mode and 73 != 0) Os.chmod(f.path, (mode and 511) or 384)
+                    // A new file is 0600: the mode of the archive, plus u+rw so that the app can change and delete it.
+                    if ((mode and 511) or 384 != 384) Os.chmod(f.path, (mode and 511) or 384)
+                    if (owners) Owners.set(f, uid, gid)
                     // The time of the file: a cache that compares it (the plugin cache of VLC) stays valid after a restore.
                     if (mtime > 0) f.setLastModified(mtime * 1000)
                 }

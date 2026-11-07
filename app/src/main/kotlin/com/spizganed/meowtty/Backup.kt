@@ -51,6 +51,8 @@ object Backup {
         val prefsFile = File(dir, ALL_PREFS)
         prefsFile.writeText(prefsToJson(context.getSharedPreferences("meowtty", Context.MODE_PRIVATE), all = true).toString())
         try {
+            // toybox tar keeps no xattrs: the stored owners of fastroot go into a list in each system.
+            for (d in Distro.entries) File(dir, d.name.lowercase()).takeIf { it.isDirectory }?.let { Owners.save(it) }
             val skip = mutableListOf("./shm", "./*.tar.gz", "./*.part", "./*.sums")
             for (d in Distro.entries) {
                 if (!File(dir, d.name.lowercase()).isDirectory) continue
@@ -101,6 +103,7 @@ object Backup {
             // The backup leaves /tmp out. It must exist with the sticky bit (see Userland.unpack).
             val root = File(dir, d.name.lowercase())
             if (root.isDirectory) File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
+            if (root.isDirectory) Owners.restore(root)
         }
         return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
     }

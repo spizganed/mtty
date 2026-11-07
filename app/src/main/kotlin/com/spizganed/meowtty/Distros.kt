@@ -67,6 +67,8 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val scope = rememberCoroutineScope()
     var ask by remember { mutableStateOf<DistroAsk?>(null) }
     var installing by remember { mutableStateOf<Distro?>(null) }
+    var fixing by remember { mutableStateOf<Distro?>(null) }
+    var fixDone by remember { mutableStateOf<Pair<Distro, String>?>(null) }
     var copyLine by remember { mutableStateOf<String?>(null) }
     var copyBusy by remember { mutableStateOf(false) }
     var copyFiles by remember { mutableIntStateOf(0) }
@@ -135,6 +137,27 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         installing == d && running -> {}
                         else -> OutlinedButton({ ask = DistroAsk.Install(d) }, enabled = !running) { Text("Install") }
                     }
+                }
+                // An old unpack made each file without an x bit 0600: one tap gives back the modes of the tarball (Userland.fixModes).
+                if (installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }) {
+                    Text(
+                        "An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.",
+                        Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
+                    )
+                    OutlinedButton({
+                        fixing = d; fixDone = null
+                        scope.launch {
+                            val n = userland.fixModes(d)
+                            if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }
+                            changes++
+                        }
+                    }, Modifier.padding(top = Space.sm), enabled = !running && !copyBusy) { Text("Fix file modes") }
+                }
+                if (fixing == d && steps.isNotEmpty()) {
+                    Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) } }
+                }
+                fixDone?.takeIf { it.first == d }?.let { (_, msg) ->
+                    Text(msg, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small)
                 }
                 if (installing == d && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
                     Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) } }

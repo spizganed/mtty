@@ -494,7 +494,7 @@ class Userland(private val context: Context) {
         var shown = 0L
         TailStream(d).use { tail ->
             java.util.zip.GZIPInputStream(tail, 1 shl 16).use { gz ->
-                TarExtract.extract(gz, root, skip) {
+                TarExtract.extract(gz, root, skip, owners = true) {
                     val now = System.nanoTime()
                     if (now - shown > 200_000_000L) { shown = now; progress(i, tail.pos, totalBytes, if (totalBytes > 0) "${tail.pos * 100 / totalBytes}%" else "") }
                 }
@@ -507,6 +507,8 @@ class Userland(private val context: Context) {
         File(files, "shm").apply { mkdirs(); setWritable(true, false) }
         File(root, "etc/resolv.conf").apply { delete(); writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n") }
         File(root, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
+        for (f in listOf("etc/resolv.conf", "etc/hosts")) android.system.Os.chmod(File(root, f).path, 420) // 0644: every user reads them
+        Owners.markModesKept(root)
     }
 
     /**
@@ -579,9 +581,49 @@ class Userland(private val context: Context) {
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
             .plus(fakeProc.map { (guest, host) -> "$guest=$host" }).joinToString(";")
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
-            "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env",
+            "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
             "$nld/libfastroot-launch.so", "$r/${loader(d)}", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
+    }
+
+    /** True when [d] came from an old unpack, which made each file without an x bit 0600. */
+    fun needsModeFix(d: Distro) = isInstalled(d) && !Owners.modesFile(root(d)).exists()
+
+    /**
+     * Downloads the tarball of [d] again and gives each file that the old unpack left at 0600 (and that did not change since)
+     * the mode and the owner of the tarball. Files of later packages have their modes already: dpkg sets them. Then the
+     * system is marked (Owners.modesFile), and fastroot checks the rights of fake users there. Returns the number of files.
+     */
+    suspend fun fixModes(d: Distro): Int? = withContext(Dispatchers.IO) {
+        steps.value = listOf(Step("Download ${d.label}"), Step("Fix the file modes"))
+        running.value = true
+        downloadDone = true
+        try {
+            update(0) { it.copy(state = Step.State.Running) }
+            try { download(d, 0) } catch (e: Exception) { update(0) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }; return@withContext null }
+            update(0) { it.copy(state = Step.State.Done, progress = 1f, detail = "") }
+            update(1) { it.copy(state = Step.State.Running) }
+            var n = 0
+            var miss = 0
+            var all = 0
+            try {
+                java.util.zip.GZIPInputStream(tarball(d).inputStream(), 1 shl 16).use { gz ->
+                    TarExtract.extract(gz, root(d), emptyList(), owners = true, fixModes = true, onFixed = { if (it) n++ else miss++ }, onEntry = { all++ })
+                }
+            } catch (e: Exception) { update(1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }; return@withContext null }
+            tarball(d).delete()
+            for (f in listOf("etc/hosts", "etc/resolv.conf")) File(root(d), f).takeIf { it.isFile }?.let { android.system.Os.chmod(it.path, 420) }
+            // A newer tarball than the one of the install: its modes do not fit. The rights checks stay off then.
+            if (miss > all / 100) {
+                update(1) { it.copy(state = Step.State.Failed, detail = "The download is newer than this system: $miss files do not match. The modes stay as they are.") }
+                return@withContext null
+            }
+            Owners.markModesKept(root(d))
+            update(1) { it.copy(state = Step.State.Done, progress = 1f, detail = "$n files") }
+            n
+        } finally {
+            running.value = false
+        }
     }
 
     /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] (extra folders) need proot. */
