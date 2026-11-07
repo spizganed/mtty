@@ -34,6 +34,8 @@ interface DesktopLink {
     fun stop()
     fun requestSize(w: Int, h: Int)
     fun move(dx: Float, dy: Float)
+    /** The pointer moves by (dx, dy) in desktop pixels, as a mouse does: for a game camera. */
+    fun moveRel(dx: Int, dy: Int)
     fun press()
     fun release()
     fun click(button: Int = 1)
@@ -262,6 +264,10 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
         px = (px + dx.toInt()).coerceIn(0, (width - 1).coerceAtLeast(0))
         py = (py + dy.toInt()).coerceIn(0, (height - 1).coerceAtLeast(0))
         send(byteArrayOf('M'.code.toByte()) + u16(px) + u16(py))
+    }
+
+    override fun moveRel(dx: Int, dy: Int) {
+        send(byteArrayOf('R'.code.toByte()) + u16(dx.coerceIn(-32768, 32767)) + u16(dy.coerceIn(-32768, 32767)))
     }
 
     private fun button(b: Int, down: Boolean) = send(byteArrayOf('B'.code.toByte(), b.toByte(), if (down) 1 else 0))

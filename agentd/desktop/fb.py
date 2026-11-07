@@ -120,6 +120,10 @@ def main():
                     if t == b'M' and len(buf) >= 5:
                         x, y = struct.unpack_from('<2H', buf, 1); buf = buf[5:]
                         xtest.fake_input(d, X.MotionNotify, x=x, y=y)
+                    elif t == b'R' and len(buf) >= 5:
+                        # Relative motion (a game camera): the pointer moves by (dx, dy), not to a place.
+                        dx, dy = struct.unpack_from('<2h', buf, 1); buf = buf[5:]
+                        xtest.fake_input(d, X.MotionNotify, 1, x=dx, y=dy)
                     elif t == b'B' and len(buf) >= 3:
                         b, down = buf[1], buf[2]; buf = buf[3:]
                         xtest.fake_input(d, X.ButtonPress if down else X.ButtonRelease, b)
@@ -146,7 +150,7 @@ def main():
                         # PRIMARY too: Shift+Insert and a middle click paste the Android text in terminals.
                         win.set_selection_owner(CLIPBOARD, X.CurrentTime)
                         win.set_selection_owner(PRIMARY, X.CurrentTime)
-                    elif t in (b'M', b'B', b'K', b'P'):
+                    elif t in (b'M', b'R', b'B', b'K', b'P'):
                         break  # wait for the rest of the message
                     else:
                         buf = b''  # unknown: drop it

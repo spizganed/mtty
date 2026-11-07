@@ -6,6 +6,13 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Dialpad
+import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.rounded.SportsEsports
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,6 +32,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
@@ -290,6 +298,7 @@ class RfbClient(private val port: Int) : DesktopLink {
         sendPointer()
     }
 
+    override fun moveRel(dx: Int, dy: Int) = move(dx.toFloat(), dy.toFloat())
     override fun press() { mask = 1; sendPointer() }
     override fun release() { mask = 0; sendPointer() }
     override fun click(button: Int) { sendPointer(button); sendPointer(0) }
@@ -526,6 +535,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
     var keyboard by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableIntStateOf(0) }
     var keysShown by remember { mutableStateOf(false) }
+    var padShown by remember { mutableStateOf(false) }
     // The keys row of the terminal, as the user set it in Settings, Terminal.
     val keysContext = LocalContext.current
     val keys = remember { KeysPrefs(keysContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)) }.keys.collectAsState().value
@@ -542,6 +552,17 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
     val ime = LocalSoftwareKeyboardController.current
     LaunchedEffect(keyboard, showKeyboard) { if (keyboard) { focus.requestFocus(); ime?.show() } else ime?.hide() }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        // Full screen: hide the status bar and the navigation bar. A swipe from the edge shows them for a moment.
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        SideEffect {
+            (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+                androidx.core.view.WindowCompat.getInsetsController(w, dialogView).apply {
+                    systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -676,7 +697,17 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                 // The keys row of the terminal floats over the bottom of the desktop. It shows and hides with the button at the side.
                 if (keysShown) Box(Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR)) {
                     val ctrl = client.ctrl; val alt = client.alt
-                    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) }) { k -> desktopKey(client, k) }
+                    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) }, hold = { k -> holdKeysym(k)?.let { sym -> { down: Boolean -> client.key(sym, down) } } }) { k -> desktopKey(client, k) }
+                }
+                if (padShown) {
+                    // The camera: a drag anywhere (under the buttons) moves the pointer by the finger's change, as a mouse does.
+                    Box(Modifier.fillMaxSize().padding(end = SIDE_BAR).pointerInput(client) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            client.moveRel((drag.x * LOOK_GAIN).roundToInt(), (drag.y * LOOK_GAIN).roundToInt())
+                        }
+                    })
+                    GamePad(client, Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR, bottom = Space.lg))
                 }
                 Column(
                     Modifier.align(Alignment.CenterEnd).padding(Space.xs),
@@ -685,10 +716,66 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     SideButton(Icons.Rounded.Close, "Close the desktop", false, onClose)
                     SideButton(Icons.Rounded.Keyboard, "Android keyboard", keyboard) { keyboard = !keyboard; if (keyboard) showKeyboard++ }
                     SideButton(Icons.Rounded.Dialpad, if (keysShown) "Hide the keys row" else "Show the keys row", keysShown) { keysShown = !keysShown }
+                    SideButton(Icons.Rounded.SportsEsports, if (padShown) "Hide the gamepad" else "Show the gamepad", padShown) { padShown = !padShown }
                 }
             }
         }
     }
+}
+
+/** X keysyms of the gamepad buttons. */
+private const val KEY_CONTROL_L = 0xffe3
+private const val KEY_SPACE = 0x20
+
+/** How many desktop pixels a finger pixel turns: the camera speed of the gamepad. */
+private const val LOOK_GAIN = 1.5f
+
+/**
+ * A gamepad over the desktop: W, A, S, D on the left; fire (the left mouse button), jump, crouch, run, use and reload on the right.
+ * Each button holds its key while the finger is down. The fingers work at the same time.
+ */
+@Composable
+private fun GamePad(client: DesktopLink, modifier: Modifier) {
+    fun key(sym: Int): (Boolean) -> Unit = { down -> client.key(sym, down) }
+    Row(modifier.fillMaxWidth().padding(horizontal = Space.lg), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            PadButton("W", key('w'.code))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                PadButton("A", key('a'.code)); PadButton("S", key('s'.code)); PadButton("D", key('d'.code))
+            }
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                PadButton("E", key('e'.code)); PadButton("R", key('r'.code)); PadButton("Run", key(KEY_SHIFT))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                PadButton("Duck", key(KEY_CONTROL_L)); PadButton("Jump", key(KEY_SPACE))
+                PadButton("Fire") { down -> if (down) client.press() else client.release() }
+            }
+        }
+    }
+}
+
+/** A round gamepad button: [hold] gets true when a finger goes down and false when it lifts. */
+@Composable
+private fun PadButton(label: String, hold: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val view = androidx.compose.ui.platform.LocalView.current
+    var down by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (down) cs.primary else cs.surface.copy(alpha = 0.7f))
+            .pointerInput(hold) {
+                detectTapGestures(onPress = {
+                    down = true
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    hold(true)
+                    try { tryAwaitRelease() } finally { hold(false); down = false }
+                })
+            }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = if (down) cs.onPrimary else cs.onSurface, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 /** The width of the column of buttons at the right edge of the desktop. */
@@ -749,6 +836,22 @@ private fun desktopKey(link: DesktopLink, k: KeyDef) {
 }
 
 private const val KEY_SHIFT = 0xffe1
+
+/** The X key of a key of the row that stays down while the finger does (arrows, named keys, one letter); else null. */
+private fun holdKeysym(k: KeyDef): Int? {
+    if (k.latch != null || k.combo != null) return null
+    SEQUENCES[k.send]?.let { return it }
+    val cp = k.send.codePoints().toArray()
+    return when {
+        cp.size != 1 -> null
+        cp[0] == 27 -> RfbClient.KEY_ESCAPE
+        cp[0] == 9 -> RfbClient.KEY_TAB
+        cp[0] == 13 || cp[0] == 10 -> RfbClient.KEY_ENTER
+        cp[0] == 127 -> RfbClient.KEY_BACKSPACE
+        cp[0] in 33..126 -> cp[0]
+        else -> null
+    }
+}
 
 /** The Developer tools page of Settings: the optional modules of [MODULES], each with its install button. */
 @Composable

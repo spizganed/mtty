@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.union
@@ -827,7 +828,7 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
 
 /** The keys in a tray on the surface colour, rounded at the top: it reads as one panel under the terminal. */
 @Composable
-internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, onKey: (KeyDef) -> Unit) {
+internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 6.dp, vertical = Space.sm),
@@ -835,7 +836,7 @@ internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false
     ) {
         keys.chunked(KeysLayout.perRow).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { k -> Key(k.label, latched(k)) { onKey(k) } }
+                row.forEach { k -> Key(k.label, latched(k), hold(k)) { onKey(k) } }
                 // A short last line keeps the width of its keys.
                 repeat(KeysLayout.perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -852,7 +853,7 @@ internal val KEY_ICONS = mapOf(
 
 /** One key: a cap that sinks under the finger and flashes the accent. A latched key (Ctrl, Alt) is filled with the accent. */
 @Composable
-private fun RowScope.Key(label: String, latched: Boolean = false, onClick: () -> Unit) {
+private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolean) -> Unit)? = null, onClick: () -> Unit) {
     val view = LocalView.current
     val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
@@ -865,10 +866,21 @@ private fun RowScope.Key(label: String, latched: Boolean = false, onClick: () ->
     val ink = if (latched) cs.onPrimary else cs.onSurface
     Box(
         Modifier.weight(1f).height(KeysLayout.height.dp).scale(s).clip(Corners.medium).background(fill)
-            .clickable(source, null) {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                onClick()
-            }
+            .then(
+                // A hold key (the desktop): the key goes down with the finger and up with it, so a game sees a held key.
+                if (hold != null) Modifier.pointerInput(hold) {
+                    detectTapGestures(onPress = { at ->
+                        val press = androidx.compose.foundation.interaction.PressInteraction.Press(at)
+                        source.emit(press)
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        hold(true)
+                        try { tryAwaitRelease() } finally { hold(false); source.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
+                    })
+                } else Modifier.clickable(source, null) {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                },
+            )
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

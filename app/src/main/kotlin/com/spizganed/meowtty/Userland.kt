@@ -1080,8 +1080,11 @@ class Userland(private val context: Context) {
         val m = android.util.DisplayMetrics().also {
             @Suppress("DEPRECATION") context.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(it)
         }
-        val w = maxOf(m.widthPixels, m.heightPixels)
-        val h = minOf(m.widthPixels, m.heightPixels)
+        // desktop-width: a smaller X screen with the same shape. The app scales the picture up; fewer pixels cost less CPU (video).
+        val cap = File(root(d), "root/.config/meowtty/desktop-width").takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull()?.takeIf { it >= 640 }
+        val full = maxOf(m.widthPixels, m.heightPixels)
+        val w = if (cap != null && cap < full) cap else full
+        val h = (minOf(m.widthPixels, m.heightPixels).toLong() * w / full).toInt()
         // The native X server when the APK has it; else screen.sh starts Xvfb under proot.
         val native = startNativeX(d, w and 1.inv(), h and 1.inv())
         val cmd = "${if (native) "MEOWTTY_NATIVE_X=1 " else ""}MEOWTTY_DISPLAY=$DESKTOP_DISPLAY MEOWTTY_FB_PORT=$DESKTOP_FB_PORT MEOWTTY_VNC_PORT=$DESKTOP_PORT MEOWTTY_W=${w and 1.inv()} MEOWTTY_H=${h and 1.inv()} sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
