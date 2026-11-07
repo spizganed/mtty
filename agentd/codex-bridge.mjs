@@ -85,6 +85,14 @@ export function approvalAnswer(method, answer, params = {}) {
   return { decision: allow ? (session ? 'acceptForSession' : 'accept') : 'decline' };
 }
 
+/** Pure: "/name args" for a skill of Codex becomes a skill item and the text "$name args". Null for any other text. */
+export function skillCall(first, skills) {
+  const m = first?.type === 'text' && first.text.trim().match(/^\/([\w:.-]+)(?:\s+([\s\S]*))?$/);
+  const skill = m && skills.get(m[1]);
+  if (!skill) return null;
+  return { item: { type: 'skill', name: skill.name, path: skill.path }, text: { type: 'text', text: `$${skill.name}${m[2] ? ` ${m[2].trim()}` : ''}`, text_elements: [] } };
+}
+
 /** The slash commands of a chat-only Codex window: the bridge answers them. */
 export const SLASH = [
   ['model', 'Show or change the model'], ['effort', 'Show or change the reasoning effort'], ['compact', 'Summarise the conversation to free context'],
@@ -102,7 +110,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'codex-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], waiting: new Map(), contextWindow: null };
+  const state = { skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], waiting: new Map(), contextWindow: null };
   const log = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
 
   const say = (user, text) => {
@@ -127,7 +135,10 @@ function main() {
     state.effort = state.effort || r.reasoningEffort || null;
     state.transcript = join(dir, `${state.thread}.jsonl`);
     if (!resume) writeFileSync(state.transcript, '');
-    out({ type: 'system', subtype: 'init', session_id: state.thread, model: state.model, effort: state.effort, permissionMode: state.approval === 'never' ? 'bypassPermissions' : 'default', slash_commands: [] });
+    // The skills of Codex are the hints of the app: "/name" in the box. Codex runs one with a skill item and "$name" in the text.
+    state.skills.clear();
+    try { for (const e of (await call('skills/list', { cwds: [cwd] })).data || []) for (const k of e.skills || []) if (k.enabled !== false && k.name) state.skills.set(k.name, k); } catch { /* an older Codex has no skills/list */ }
+    out({ type: 'system', subtype: 'init', session_id: state.thread, model: state.model, effort: state.effort, permissionMode: state.approval === 'never' ? 'bypassPermissions' : 'default', slash_commands: [...state.skills.values()].map(k => ({ name: k.name, description: k.interface?.shortDescription || k.description || '' })) });
     call('account/rateLimits/read', {}).then(r => r?.rateLimits && out(rateLimitEvent(r.rateLimits))).catch(() => {});
   };
 
@@ -148,6 +159,8 @@ function main() {
   const send = async message => {
     const input = inputOf(message);
     if (!input.length) return;
+    const skill = skillCall(input[0], state.skills);
+    if (skill) { input[0] = skill.text; input.unshift(skill.item); }
     if (state.turn) { await call('turn/steer', { threadId: state.thread, expectedTurnId: state.turn, input }).catch(e => { if (/cannot steer/i.test(String(e.message))) state.queue.push(message); else out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); }); return; }
     out({ type: 'stream_event', event: { type: 'message_start' } });
     try {

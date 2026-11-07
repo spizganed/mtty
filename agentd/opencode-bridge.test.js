@@ -1,7 +1,7 @@
 // Run: node --test agentd/opencode-bridge.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eventLines, formAnswer, formQuestions, messageLines, permissionDecision, permissionRequest, toolUse, usageMessage, SLASH } from './opencode-bridge.mjs';
+import { agentCall, eventLines, formAnswer, formQuestions, messageLines, permissionDecision, permissionRequest, toolUse, usageMessage, SLASH } from './opencode-bridge.mjs';
 
 test('opencode bridge: tool names and inputs follow the Claude format', () => {
   assert.deepEqual(toolUse('shell', { command: 'ls' }), { name: 'Bash', input: { command: 'ls' } });
@@ -65,4 +65,12 @@ test('opencode bridge: a form becomes questions, the answer goes back by key and
 test('opencode bridge: usage and commands', () => {
   assert.deepEqual(usageMessage({ input: 5, output: 2, cache: { read: 7, write: 1 } }).message.usage, { input_tokens: 5, cache_read_input_tokens: 7, cache_creation_input_tokens: 1, output_tokens: 2 });
   assert.ok(SLASH.some(c => c.name === 'new'));
+});
+
+test('opencode bridge: a slash name of a command or a skill of OpenCode is found, any other text is not', () => {
+  const known = new Map([['review', { kind: 'command', id: 'review' }], ['pdf', { kind: 'skill', id: 'sk_pdf' }]]);
+  assert.deepEqual(agentCall('/review main', known), { kind: 'command', name: 'review', id: 'review', args: 'main' });
+  assert.deepEqual(agentCall('/pdf', known), { kind: 'skill', name: 'pdf', id: 'sk_pdf', args: '' });
+  assert.equal(agentCall('/unknown x', known), null);
+  assert.equal(agentCall('review', known), null);
 });

@@ -1,7 +1,7 @@
 // Run: node --test agentd/codex-bridge.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalAnswer, approvalRequest, itemLines, rateLimitEvent, SLASH } from './codex-bridge.mjs';
+import { approvalAnswer, approvalRequest, itemLines, rateLimitEvent, skillCall, SLASH } from './codex-bridge.mjs';
 
 test('codex bridge: a command becomes a tool_use at the start and a tool_result at the end', () => {
   const item = { type: 'commandExecution', id: 'e1', command: "/bin/bash -lc 'ls'", commandActions: [{ type: 'unknown', command: 'ls' }], status: 'completed', exitCode: 1, aggregatedOutput: 'boom' };
@@ -42,4 +42,14 @@ test('codex bridge: permissions grant what Codex asked for, a refusal grants not
 test('codex bridge: the slash commands have names and texts', () => {
   assert.ok(SLASH.length >= 10 && SLASH.every(c => c.name && c.description));
   assert.ok(['model', 'compact', 'review', 'new', 'diff'].every(n => SLASH.some(c => c.name === n)));
+});
+
+test('codex bridge: "/name args" for a skill becomes a skill item and "$name args"', () => {
+  const skills = new Map([['imagegen', { name: 'imagegen', path: '/s/imagegen/SKILL.md' }]]);
+  const r = skillCall({ type: 'text', text: '/imagegen a red cat' }, skills);
+  assert.deepEqual(r.item, { type: 'skill', name: 'imagegen', path: '/s/imagegen/SKILL.md' });
+  assert.equal(r.text.text, '$imagegen a red cat');
+  assert.equal(skillCall({ type: 'text', text: '/imagegen' }, skills).text.text, '$imagegen');
+  assert.equal(skillCall({ type: 'text', text: '/nothing x' }, skills), null);
+  assert.equal(skillCall({ type: 'text', text: 'hello' }, skills), null);
 });

@@ -102,6 +102,13 @@ export function usageMessage(tokens) {
   return { type: 'assistant', message: { role: 'assistant', content: [], usage: { input_tokens: tokens?.input || 0, cache_read_input_tokens: tokens?.cache?.read || 0, cache_creation_input_tokens: tokens?.cache?.write || 0, output_tokens: tokens?.output || 0 } } };
 }
 
+/** Pure: "/name args" for a command or a skill of OpenCode: { kind, entry, args }, or null for any other text. `known` maps a name to { kind, id }. */
+export function agentCall(text, known) {
+  const m = text.trim().match(/^\/([\w:.-]+)(?:\s+([\s\S]*))?$/);
+  const entry = m && known.get(m[1]);
+  return entry ? { kind: entry.kind, name: m[1], id: entry.id, args: (m[2] || '').trim() } : null;
+}
+
 /** The slash commands of a chat-only OpenCode window: the bridge answers them. */
 export const SLASH = [
   ['model', 'Show or change the model'], ['compact', 'Summarise the conversation to free context'], ['new', 'Start a new conversation'],
@@ -115,7 +122,7 @@ async function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'opencode-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { session: null, model: process.env.MEOWTTY_OPENCODE_MODEL || null, effort: process.env.MEOWTTY_OPENCODE_EFFORT || null, shown: null, transcript: null, liveBlock: false, busy: false, tools: new Map(), waiting: new Map(), contextWindow: null, lastTokens: null };
+  const state = { known: new Map(), session: null, model: process.env.MEOWTTY_OPENCODE_MODEL || null, effort: process.env.MEOWTTY_OPENCODE_EFFORT || null, shown: null, transcript: null, liveBlock: false, busy: false, tools: new Map(), waiting: new Map(), contextWindow: null, lastTokens: null };
   const log = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
   const say = (user, text) => { const t = new Date().toISOString(); log([{ timestamp: t, isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: user } }, { timestamp: t, isSidechain: false, type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'text', text }] } }]); };
 
@@ -152,7 +159,13 @@ async function main() {
     writeFileSync(state.transcript, '');
     if (resume) log(messageLines(await api('GET', `/api/session/${state.session}/message`).catch(() => [])));
     await learnModel();
-    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.shown, effort: state.effort, permissionMode: 'default', slash_commands: [] });
+    // The commands and skills that OpenCode lists are the hints of the app. The bridge answers its own commands (SLASH) first.
+    state.known.clear();
+    const own = new Set(SLASH.map(c => c.name));
+    for (const [kind, path] of [['command', '/api/command'], ['skill', '/api/skill']]) {
+      try { for (const x of (await api('GET', path)) || []) { const name = x.name || x.id; if (name && !own.has(name) && !state.known.has(name)) state.known.set(name, { kind, id: x.id || name, description: x.description || '' }); } } catch { /* this OpenCode has no such list */ }
+    }
+    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.shown, effort: state.effort, permissionMode: 'default', slash_commands: [...state.known].map(([name, x]) => ({ name, description: x.description })) });
   };
 
   const result = (error, text = '') => out({ type: 'result', subtype: error ? 'error' : 'success', is_error: !!error, result: text, total_cost_usd: 0, usage: {}, modelUsage: state.contextWindow ? { [state.shown]: { contextWindow: state.contextWindow } } : undefined, session_id: state.session });
@@ -164,7 +177,10 @@ async function main() {
     try {
       const ref = modelRef();
       if (ref) await api('POST', `/api/session/${state.session}/model`, { model: ref });
-      await api('POST', `/api/session/${state.session}/prompt`, { text });
+      const call = agentCall(text, state.known);
+      if (call?.kind === 'command') await api('POST', `/api/session/${state.session}/command`, { name: call.name, text: call.args });
+      else if (call) await api('POST', `/api/session/${state.session}/prompt`, { text: call.args || `Use the ${call.name} skill.`, skills: [{ id: call.id }] });
+      else await api('POST', `/api/session/${state.session}/prompt`, { text });
     } catch (e) { result(true, String(e.message || e)); }
   };
 

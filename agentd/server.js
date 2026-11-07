@@ -1906,6 +1906,7 @@ function codexCommand(model, effort, mode, resume) {
 }
 
 // Chat only for Codex: codex-bridge.mjs runs `codex app-server` and talks to agentd like `claude -p` does (pipe in, file out).
+// The pipe opens with <> (read and write): a read-only open waits for the first message, and the bridge could not tell its skills before that.
 // The chat is a Claude-format transcript that the bridge writes to CODEX_CHAT/<thread id>.jsonl.
 const CODEX_CHAT = join(HOME, '.local', 'share', 'meowtty', 'codex-chat');
 function codexHeadlessCommand(model, effort, mode, resume) {
@@ -1916,7 +1917,7 @@ function codexHeadlessCommand(model, effort, mode, resume) {
   const env = [`MEOWTTY_CODEX_APPROVAL=${CODEX_APPROVAL[mode] || 'on-request'}`, `MEOWTTY_TRANSCRIPT_DIR=${CODEX_CHAT}`,
     model && `MEOWTTY_CODEX_MODEL=${model}`, effort && `MEOWTTY_CODEX_EFFORT=${effort}`, resume && `MEOWTTY_CODEX_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} < ${f}.in > ${f}.stream 2> ${f}.err`;
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to agentd like `claude -p` does (pipe in, file out).
@@ -1930,7 +1931,7 @@ function opencodeHeadlessCommand(model, effort, resume) {
     resume && `MEOWTTY_OPENCODE_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   // The keys of the OpenCode accounts (opencode.env) are the same as in the terminal window.
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/opencode.env" ] && . "$HOME/.config/meowtty/opencode.env"; set +a; } && PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'opencode-bridge.mjs')} < ${f}.in > ${f}.stream 2> ${f}.err`;
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/opencode.env" ] && . "$HOME/.config/meowtty/opencode.env"; set +a; } && PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'opencode-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
@@ -2988,9 +2989,21 @@ const OPENCODE_COMMANDS = [
 ].map(([name, description]) => ({ name, description }));
 
 // The slash commands of the window in front. A shell has none.
-function commands(cwd, harness, headless = false) {
-  if (harness === 'codex' && headless) return CODEX_SLASH;
-  if (harness === 'opencode' && headless) return OPENCODE_SLASH;
+// A chat-only Codex or OpenCode window: the commands of its bridge, then the skills and commands that the bridge read from the agent
+// (the init message of the stream names them: strings, or { name, description }).
+function bridgeCommands(own, fromAgent) {
+  const out = [...own], seen = new Set(own.map(c => c.name));
+  for (const c of fromAgent || []) {
+    const name = typeof c === 'string' ? c : c?.name;
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ name, description: typeof c === 'string' ? '' : String(c.description || '').replace(/\s+/g, ' ').slice(0, 160) });
+  }
+  return out;
+}
+function commands(cwd, harness, headless = false, fromAgent = null) {
+  if (harness === 'codex' && headless) return bridgeCommands(CODEX_SLASH, fromAgent);
+  if (harness === 'opencode' && headless) return bridgeCommands(OPENCODE_SLASH, fromAgent);
   if (isPi(harness)) return PI_COMMANDS;
   if (harness === 'opencode') return OPENCODE_COMMANDS;
   if (harness === 'shell' || harness === 'codex') return [];
@@ -3666,7 +3679,7 @@ function serve(key, checkLimits) {
         const to = trashProject(m.name);
         reply({ t: 'trashed', name: m.name, to });
       },
-      commands: async () => reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null, window, !!(session && await headlessOf(session))) }),
+      commands: async () => { const hl = session ? await headlessOf(session) : null; reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null, window, !!hl, hl?.parser.state.commands) }); },
       image: async m => {
         try { reply({ t: 'image', src: m.src, ...(await image(m.src, images, session)) }); }
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
