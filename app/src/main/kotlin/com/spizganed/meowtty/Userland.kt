@@ -590,7 +590,7 @@ class Userland(private val context: Context) {
     fun needsModeFix(d: Distro) = isInstalled(d) && !Owners.modesFile(root(d)).exists()
 
     /**
-     * Downloads the tarball of [d] again and gives each file that the old unpack left at 0600 (and that did not change since)
+     * Downloads the tarball of [d] again and gives each file that the old unpack left at 0600
      * the mode and the owner of the tarball. Files of later packages have their modes already: dpkg sets them. Then the
      * system is marked (Owners.modesFile), and fastroot checks the rights of fake users there. Returns the number of files.
      */
@@ -613,9 +613,9 @@ class Userland(private val context: Context) {
             } catch (e: Exception) { update(1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }; return@withContext null }
             tarball(d).delete()
             for (f in listOf("etc/hosts", "etc/resolv.conf")) File(root(d), f).takeIf { it.isFile }?.let { android.system.Os.chmod(it.path, 420) }
-            // A newer tarball than the one of the install: its modes do not fit. The rights checks stay off then.
-            if (miss > all / 100) {
-                update(1) { it.copy(state = Step.State.Failed, detail = "The download is newer than this system: $miss files do not match. The modes stay as they are.") }
+            // A tarball much newer than the install: the modes by path are a poor guess. The rights checks stay off then.
+            if (miss > all / 10) {
+                update(1) { it.copy(state = Step.State.Failed, detail = "The download is newer than this system: $miss files do not match. The modes are set, but not marked.") }
                 return@withContext null
             }
             Owners.markModesKept(root(d))

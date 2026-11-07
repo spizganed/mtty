@@ -17,9 +17,9 @@ import java.io.InputStream
  * [linkTarget] maps the target of each symlink (a restore from the other app moves absolute links to its own folder).
  * [owners]: a file or folder whose owner in the archive is not root gets it as a stored owner of fastroot (the tarball of a
  * new system: /etc/shadow belongs to the group shadow). Not for a backup: its archive holds the uid of the app.
- * [fixModes]: writes no file. A file of the archive that is still as the old unpack left it (mode 0600, the same size and
- * time) gets the mode of the archive, and its owner when [owners]. A folder gets its owner. [onFixed] gets true for each
- * file it fixed, and false for a file that is 0600 but not the same as in the archive (a newer tarball: its mode is not known).
+ * [fixModes]: writes no file. A file at mode 0600 gets the mode of the archive, and its owner when [owners]. A folder gets its
+ * owner. [onFixed] gets true for each file it fixed, and false for a fixed file that differs from the archive in size or time
+ * (a newer tarball: the mode is a guess by path).
  */
 object TarExtract {
     fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
@@ -83,10 +83,10 @@ object TarExtract {
                     val t = st.st_mode and 0xF000
                     if (t == 0x4000 && type == '5') { if (owners) Owners.set(f, uid, gid) }
                     else if (t == 0x8000 && data == size && st.st_mode and 511 == 384) {
-                        if (st.st_size == size && st.st_mtime == mtime) {
-                            if ((mode and 511) or 384 != 384) { Os.chmod(f.path, (mode and 511) or 384); onFixed(true) }
-                            if (owners) Owners.set(f, uid, gid)
-                        } else if ((mode and 511) != 384) onFixed(false)
+                        // A file of a newer tarball (other size or time) gets the mode of its path too: the path keeps its kind.
+                        val same = st.st_size == size && st.st_mtime == mtime
+                        if ((mode and 511) or 384 != 384) { Os.chmod(f.path, (mode and 511) or 384); onFixed(true); if (!same) onFixed(false) }
+                        if (owners) Owners.set(f, uid, gid)
                     }
                 } catch (_: Exception) { }
                 continue
