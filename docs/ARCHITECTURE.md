@@ -24,6 +24,8 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   `LinkService.kt` is the foreground service that keeps the process alive, with a wakelock.
 - **Userland** (`Userland.kt`). It downloads a distro image (Ubuntu 26.04 by default, also Debian 13, Fedora 45,
   Alpine 3.24), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
+  The unpack keeps the file modes and stores the non-root owners of the tarball for fastroot (`Owners.kt`), and marks the
+  system (the file var/lib/fastroot/modes-kept): fastroot then checks the rights of fake users (`FR_DAC=1`). Was: each file without x was 0600.
   Every program in it runs under proot (`libproot.so`) or fastroot (`libfastroot-launch.so`), see "Why" below.
 - **agentd** (`agentd/server.js`, Node). It runs inside the Linux system and listens on `127.0.0.1`: port 18766 in
   the Dev app, 8765 in the release app (`BuildConfig.AGENTD_PORT`). The token is in `~/.config/meowtty/token`.
@@ -88,6 +90,7 @@ the Linux system. Syncthing and Tailscale are features of the app with their own
 
 **Backup.** `Backup.kt` writes one `.meowbak` file (AES-256-GCM) with each Linux system, the fonts and the settings.
 A restore into the other app moves the link2symlink files to its own folder (`Backup.moveLink`).
+toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to a list in each system, the restore puts them back (`Owners.kt`).
 
 ## Why it is built this way
 
