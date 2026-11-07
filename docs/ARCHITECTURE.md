@@ -147,3 +147,11 @@ the stream of `claude -p` (stream events, `can_use_tool` for approvals and quest
 `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
 Was: Codex had only its terminal screen and the rollout file. Is: the bridge too, when `headless: true`.
+
+**Chat only for OpenCode.** The same shape with `opencode-bridge.mjs`. It starts `opencode serve` on a free port (basic auth, a random password), follows `GET /api/event`
+(server-sent events) and sends `POST /api/session/<id>/prompt`. Text, reasoning and tool events become the stream of `claude -p` and a transcript in
+`~/.local/share/meowtty/opencode-chat/<session id>.jsonl`. A form of OpenCode (`form.created`) becomes the `AskUserQuestion` card and the answer goes to `.../form/<id>/reply`.
+A permission request (`permission.asked`) becomes a `can_use_tool` card (`once`, `always` or `reject`). Stop is `POST .../interrupt`. The model is set with `POST .../model`
+(`provider/model`, a variant for the effort). `/new`, `/model`, `/compact`, `/status` and `/help` run in the bridge. There is no way back to the terminal yet.
+The keys of the OpenCode accounts (`~/.config/meowtty/opencode.env`) are read before the bridge starts. Checked in the Dev app with `pt` (a shell tool, a question, usage, `/status`, Stop).
+Not checked: a permission request (the default config asks for none), images, resume of an old chat.

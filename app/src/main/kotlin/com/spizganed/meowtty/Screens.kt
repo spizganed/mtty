@@ -253,7 +253,7 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
     ) {
         Icon(Icons.Rounded.Forum, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(end = Space.md)) {
-            Text("Claude Code and Codex: chat only", color = MaterialTheme.colorScheme.onSurface)
+            Text("Claude Code, Codex and OpenCode: chat only", color = MaterialTheme.colorScheme.onSurface)
             Text(
                 if (on) "New sessions start with no terminal screen. A button at the top opens the terminal." else "New sessions start as the chat with the terminal of the agent.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
@@ -1180,7 +1180,7 @@ fun NewSessionScreen(
                 // A level kept from another harness is not valid here: agentd would refuse it.
                 val level = effort?.takeIf { it in effortsFor(real, model, models) }
                 Haptic.confirm(startView)
-                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if ((harness == "claude" || real == "codex") && launch.chatOnly.value) arrayOf("headless" to true) else emptyArray())))
+                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if ((harness == "claude" || real == "codex" || real == "opencode") && launch.chatOnly.value) arrayOf("headless" to true) else emptyArray())))
             },
             Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp),
             enabled = project != null,

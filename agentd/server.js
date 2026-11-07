@@ -14,6 +14,7 @@ import { parseStyled, rowText } from './screen.js';
 import { permissionCard } from './permission.js';
 import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js';
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
+import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
@@ -150,8 +151,8 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
 
 const isPi = harness => /omp\.sh/.test(HARNESS[harness] || '');
 const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
-// Chat only (headless): Claude Code runs `claude -p`, Codex runs through codex-bridge.mjs. Both speak the same stream to agentd.
-const headlessCapable = harness => isClaude(harness) || harness === 'codex';
+// Chat only (headless): Claude Code runs `claude -p`, Codex and OpenCode run through codex-bridge.mjs and opencode-bridge.mjs. All speak the same stream to agentd.
+const headlessCapable = harness => isClaude(harness) || harness === 'codex' || harness === 'opencode';
 
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
@@ -406,7 +407,7 @@ function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, c
   const cmd = HARNESS[harness];
   // A shell command from harness.json stays as the user wrote it.
   if (harness === 'shell') return cmd === 'shell' ? userShell(shell) : cmd;
-  if (harness === 'opencode') return opencodeCommand(model, effort, resume);
+  if (harness === 'opencode') return headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume);
   if (harness === 'codex') return headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume);
   if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
   if (harness === 'local' && model) return localCommand(model);
@@ -830,7 +831,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
-  if (headless && !headlessCapable(harness)) throw new Error('Only Claude Code and Codex have a chat-only mode');
+  if (headless && !headlessCapable(harness)) throw new Error('Only Claude Code, Codex and OpenCode have a chat-only mode');
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
   const sessionId = headless ? resume || randomUUID() : undefined;
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
@@ -1008,11 +1009,12 @@ function withOpenCodeChats(list, limit = 60) {
 async function switchInterface(session, to) {
   if (!['chat', 'terminal'].includes(to)) throw new Error(`unknown interface: ${to}`);
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  if (!headlessCapable(win)) throw new Error('Only Claude Code and Codex have a chat-only mode');
+  if (!headlessCapable(win)) throw new Error('Only Claude Code, Codex and OpenCode have a chat-only mode');
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const hl = headlessFor(sf);
   if ((to === 'chat') === !!hl) return;
+  if (win === 'opencode') throw new Error('OpenCode starts chat only from the New session screen: set Settings, Chat');
   if (win === 'codex') {
     // Codex: chat only to the terminal. The thread id is the id of the rollout: `codex resume <id>` goes on with the same chat.
     if (!hl) throw new Error('Codex starts chat only from the New session screen: set Settings, Chat');
@@ -1136,9 +1138,10 @@ function steadyBusy(session, raw) {
 // The slash commands of a chat-only Codex window: the bridge runs them (codex-bridge.mjs, `slash` control request).
 async function tryCodexSlash(session, hl, text) {
   const m = text.trim().match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
-  if (!m || !CODEX_SLASH.some(c => c.name === m[1].toLowerCase())) return false;
+  if (!m) return false;
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  if (win !== 'codex') return false;
+  const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : null;
+  if (!own || !own.some(c => c.name === m[1].toLowerCase())) return false;
   headlessWrite(hl, controlRequest(`slash-${Date.now()}`, { subtype: 'slash', command: m[1].toLowerCase(), args: (m[2] || '').trim() }));
   return true;
 }
@@ -1906,6 +1909,20 @@ function codexHeadlessCommand(model, effort, mode, resume) {
     model && `MEOWTTY_CODEX_MODEL=${model}`, effort && `MEOWTTY_CODEX_EFFORT=${effort}`, resume && `MEOWTTY_CODEX_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} < ${f}.in > ${f}.stream 2> ${f}.err`;
+}
+
+// Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to agentd like `claude -p` does (pipe in, file out).
+// The chat is a Claude-format transcript that the bridge writes to OPENCODE_CHAT/<session id>.jsonl.
+const OPENCODE_CHAT = join(HOME, '.local', 'share', 'meowtty', 'opencode-chat');
+function opencodeHeadlessCommand(model, effort, resume) {
+  if (model && !/^[\w./-]{1,80}$/.test(model)) throw new Error('bad model name');
+  if (effort && effort !== 'default' && !OC_VARIANTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  if (resume && !/^ses_[A-Za-z0-9]+$/.test(resume)) throw new Error('bad session id');
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${OPENCODE_CHAT}`, model && `MEOWTTY_OPENCODE_MODEL=${model}`, effort && effort !== 'default' && `MEOWTTY_OPENCODE_EFFORT=${effort}`,
+    resume && `MEOWTTY_OPENCODE_RESUME=${resume}`].filter(Boolean).join(' ');
+  const f = '"$MEOWTTY_STATUS"';
+  // The keys of the OpenCode accounts (opencode.env) are the same as in the terminal window.
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/opencode.env" ] && . "$HOME/.config/meowtty/opencode.env"; set +a; } && PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'opencode-bridge.mjs')} < ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
@@ -2756,7 +2773,7 @@ function reader(send, images) {
     }
     // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
     const born = createdAt.get(session) || 0;
-    if (oc) {
+    if (oc && !headlessFor(statusFile(session, harness))) {
       // A new OpenCode window shows no usage or model of the window before it.
       if (key !== `${session}.${harness}.${born}`) {
         key = `${session}.${harness}.${born}`;
@@ -2831,7 +2848,7 @@ function reader(send, images) {
       // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
       // The stream adds the text that grows now.
       const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
-      const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+      const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
       const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
       const liveSig = `${st.live.length}|${st.think.length}`;
       if (liveSig !== hlLive) {
@@ -2965,6 +2982,7 @@ const OPENCODE_COMMANDS = [
 // The slash commands of the window in front. A shell has none.
 function commands(cwd, harness, headless = false) {
   if (harness === 'codex' && headless) return CODEX_SLASH;
+  if (harness === 'opencode' && headless) return OPENCODE_SLASH;
   if (isPi(harness)) return PI_COMMANDS;
   if (harness === 'opencode') return OPENCODE_COMMANDS;
   if (harness === 'shell' || harness === 'codex') return [];
