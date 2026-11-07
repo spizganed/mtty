@@ -9,6 +9,7 @@ import android.view.inputmethod.InputMethodManager
 import com.spizganed.meowtty.term.Keys
 import com.spizganed.meowtty.term.TermPerf
 import com.spizganed.meowtty.term.TermView
+import com.spizganed.meowtty.term.GhosttyTerminal
 import com.spizganed.meowtty.term.TermCore
 import com.spizganed.meowtty.term.Terminal
 import com.spizganed.meowtty.term.TerminalHost
@@ -35,6 +36,11 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
     val wheel = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     private var terminal: TermCore? = null
+
+    companion object {
+        /** The preference that picks the libghostty core for new sessions. */
+        const val GHOSTTY_KEY = "term_ghostty"
+    }
     /** The output that arrived during a selection (see [onSelectionEnd]). */
     private val held = java.io.ByteArrayOutputStream()
     private var name: String? = null
@@ -78,7 +84,11 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         this.name = name
         held.reset()
         attached = null
-        val t = Terminal(maxOf(view.columns, 2), maxOf(view.rows, 1), 2000, host)
+        (terminal as? GhosttyTerminal)?.close()
+        val cols = maxOf(view.columns, 2)
+        val rows = maxOf(view.rows, 1)
+        val useGhostty = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(GHOSTTY_KEY, false)
+        val t: TermCore = if (useGhostty && GhosttyTerminal.available) GhosttyTerminal(cols, rows, 2000, host) else Terminal(cols, rows, 2000, host)
         terminal = t
         view.terminal = t
         if (view.columns > 0) onResize(view.columns, view.rows)

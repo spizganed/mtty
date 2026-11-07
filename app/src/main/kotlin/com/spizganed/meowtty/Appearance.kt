@@ -89,6 +89,16 @@ fun AppearancePanel() {
     }
     Spacer(Modifier.height(Space.md))
     SettingsCard {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
+        var on by remember { mutableStateOf(prefs.getBoolean(Term.GHOSTTY_KEY, false)) }
+        SwitchRow(
+            "Terminal core: libghostty (test)", "Runs the terminal on libghostty-vt. A session you open after the change uses it. Off is the built-in core.",
+            on,
+        ) { on = it; prefs.edit().putBoolean(Term.GHOSTTY_KEY, it).apply() }
+    }
+    Spacer(Modifier.height(Space.md))
+    SettingsCard {
         CardTitle("Chat style")
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             ChatStyle.entries.sortedBy { it != Defaults.chatStyle }.forEach { st -> Chip(choiceLabel(st.label, st == Defaults.chatStyle), AppTheme.chatStyle == st) { AppTheme.pickChatStyle(st) } }
