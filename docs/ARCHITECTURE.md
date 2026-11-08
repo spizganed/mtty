@@ -153,8 +153,9 @@ Was: Codex had only its terminal screen and the rollout file. Is: the bridge too
 `~/.local/share/meowtty/opencode-chat/<session id>.jsonl`. A form of OpenCode (`form.created`) becomes the `AskUserQuestion` card and the answer goes to `.../form/<id>/reply`.
 A permission request (`permission.asked`) becomes a `can_use_tool` card (`once`, `always` or `reject`). Stop is `POST .../interrupt`. The model is set with `POST .../model`
 (`provider/model`, a variant for the effort). `/new`, `/model`, `/compact`, `/status` and `/help` run in the bridge. There is no way back to the terminal yet.
-The keys of the OpenCode accounts (`~/.config/meowtty/opencode.env`) are read before the bridge starts. Checked in the Dev app with `pt` (a shell tool, a question, usage, `/status`, Stop).
-Not checked: a permission request (the default config asks for none), images, resume of an old chat.
+The keys of the OpenCode accounts (`~/.config/meowtty/opencode.env`) are read before the bridge starts. Not checked: a permission request, images, resume of an old chat.
+
+**Terminal core.** `term` has two cores behind `TermCore`: our `Terminal` and `GhosttyTerminal` (libghostty-vt through `tools/libghostty/shim.c`). `Term.kt` picks one for each new session by the preference `term_ghostty` (Settings, Appearance; off by default). The details are in `term/docs/ARCHITECTURE.md`.
 
 **Slash hints of the chat-only agents.** Claude Code names its commands in the init message. The Codex and OpenCode bridges do the same: the init message
 carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`agentd/skills.mjs`:
