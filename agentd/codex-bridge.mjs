@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { expandSlash, personalHints, personalSkills } from './skills.mjs';
 
 /** Pure: the translation of one app-server item into transcript lines (Claude format). Exported for the tests. */
 export function itemLines(item, phase, now = new Date().toISOString()) {
@@ -110,7 +111,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'codex-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], waiting: new Map(), contextWindow: null };
+  const state = { expanded: new Map(), personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], waiting: new Map(), contextWindow: null };
   const log = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
 
   const say = (user, text) => {
@@ -137,8 +138,9 @@ function main() {
     if (!resume) writeFileSync(state.transcript, '');
     // The skills of Codex are the hints of the app: "/name" in the box. Codex runs one with a skill item and "$name" in the text.
     state.skills.clear();
+    state.personal = personalSkills(cwd);
     try { for (const e of (await call('skills/list', { cwds: [cwd] })).data || []) for (const k of e.skills || []) if (k.enabled !== false && k.name) state.skills.set(k.name, k); } catch { /* an older Codex has no skills/list */ }
-    out({ type: 'system', subtype: 'init', session_id: state.thread, model: state.model, effort: state.effort, permissionMode: state.approval === 'never' ? 'bypassPermissions' : 'default', slash_commands: [...state.skills.values()].map(k => ({ name: k.name, description: k.interface?.shortDescription || k.description || '' })) });
+    out({ type: 'system', subtype: 'init', session_id: state.thread, model: state.model, effort: state.effort, permissionMode: state.approval === 'never' ? 'bypassPermissions' : 'default', slash_commands: [...state.skills.values()].map(k => ({ name: k.name, description: k.interface?.shortDescription || k.description || '' })).concat(personalHints(state.personal, new Set([...state.skills.keys(), ...SLASH.map(s => s.name)]))) });
     call('account/rateLimits/read', {}).then(r => r?.rateLimits && out(rateLimitEvent(r.rateLimits))).catch(() => {});
   };
 
@@ -161,6 +163,11 @@ function main() {
     if (!input.length) return;
     const skill = skillCall(input[0], state.skills);
     if (skill) { input[0] = skill.text; input.unshift(skill.item); }
+    else if (input[0]?.type === 'text') { // a skill of Claude Code: its text goes to Codex, the chat shows the "/name"
+      const shown = input[0].text;
+      const text = expandSlash(shown, state.personal, new Set([...state.skills.keys(), ...SLASH.map(s => s.name)]));
+      if (text) { input[0] = { type: 'text', text, text_elements: [] }; state.expanded.set(text, shown); }
+    }
     if (state.turn) { await call('turn/steer', { threadId: state.thread, expectedTurnId: state.turn, input }).catch(e => { if (/cannot steer/i.test(String(e.message))) state.queue.push(message); else out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); }); return; }
     out({ type: 'stream_event', event: { type: 'message_start' } });
     try {
@@ -211,6 +218,10 @@ function main() {
         break;
       case 'item/completed':
         state.liveBlock = false;
+        if (p.item.type === 'userMessage') { // the chat shows "/name args", not the text of the skill
+          const sent = (p.item.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
+          if (state.expanded.has(sent)) p.item = { ...p.item, content: [{ type: 'text', text: state.expanded.get(sent) }] };
+        }
         log(itemLines(p.item, 'completed'));
         out({ type: 'assistant', message: { role: 'assistant', content: [] } }); // the live text of the stream ends here: the transcript has the item
         break;

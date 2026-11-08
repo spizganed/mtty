@@ -155,3 +155,9 @@ A permission request (`permission.asked`) becomes a `can_use_tool` card (`once`,
 (`provider/model`, a variant for the effort). `/new`, `/model`, `/compact`, `/status` and `/help` run in the bridge. There is no way back to the terminal yet.
 The keys of the OpenCode accounts (`~/.config/meowtty/opencode.env`) are read before the bridge starts. Checked in the Dev app with `pt` (a shell tool, a question, usage, `/status`, Stop).
 Not checked: a permission request (the default config asks for none), images, resume of an old chat.
+
+**Slash hints of the chat-only agents.** Claude Code names its commands in the init message. The Codex and OpenCode bridges do the same: the init message
+carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`agentd/skills.mjs`:
+`~/.claude/skills/<name>/SKILL.md` and `~/.claude/commands/<name>.md`, which these agents do not load). `streamParser` keeps them in `state.commands`, and `commands()` adds
+them to the list of the bridge. A `/name args` of a personal skill goes to the agent as the text of the skill (the chat keeps the `/name args`). The window command opens its pipe
+with `<>` so that the bridge starts with the window, not at the first message.
