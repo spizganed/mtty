@@ -226,11 +226,10 @@ internal fun ColumnScope.KeepAliveItems() {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notify = it }
     var local by remember { mutableStateOf(localNetworkAllowed(context)) }
-    var storage by remember { mutableStateOf(storageAllowed()) }
     var installs by remember { mutableStateOf(context.packageManager.canRequestPackageInstalls()) }
     LaunchedEffect(Unit) {
         while (true) {
-            local = localNetworkAllowed(context); storage = storageAllowed(); installs = context.packageManager.canRequestPackageInstalls()
+            local = localNetworkAllowed(context); installs = context.packageManager.canRequestPackageInstalls()
             delay(1000)
         }
     }
@@ -268,9 +267,6 @@ internal fun ColumnScope.KeepAliveItems() {
             Permission("Local network", "Your router, PCs, servers and NAS: ping, ssh, Syncthing, ADB on Wi-Fi. The internet works without it.", local, "Allow") {
                 askLocal.launch(LOCAL_NETWORK)
             }
-        }
-        Permission("Phone storage", "Your photos, downloads and other files at /sdcard in the Linux system.", storage, "Allow") {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
         }
         Permission("Install apps", "The app updater and your agents install APKs on this phone.", installs, "Allow") {
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
@@ -312,13 +308,13 @@ internal fun storageAllowed() = android.os.Environment.isExternalStorageManager(
 internal fun AccessReminder(onOpen: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
-    var show by remember { mutableStateOf(!prefs.getBoolean("access.asked", false) && (!storageAllowed() || !context.packageManager.canRequestPackageInstalls())) }
+    var show by remember { mutableStateOf(!prefs.getBoolean("access.asked", false) && !context.packageManager.canRequestPackageInstalls()) }
     if (!show) return
     fun done() { prefs.edit().putBoolean("access.asked", true).apply(); show = false }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { done() },
-        title = { Text("Allow phone storage and app installs") },
-        text = { Text("The Linux system can use your phone files at /sdcard, and agents can install the apps they build. Android asks for each on its own page.") },
+        title = { Text("Allow app installs") },
+        text = { Text("Agents can install the apps they build. Android asks on its own page.") },
         confirmButton = { androidx.compose.material3.TextButton({ done(); onOpen() }) { Text("Open the list") } },
         dismissButton = { androidx.compose.material3.TextButton({ done() }) { Text("Not now") } },
     )

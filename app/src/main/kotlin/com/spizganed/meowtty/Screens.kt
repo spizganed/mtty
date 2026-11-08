@@ -92,6 +92,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.MenuBook
@@ -290,7 +291,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Notifications("Notifications and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Storage("Storage", Icons.Rounded.Storage), Desktop("Desktop", Icons.Rounded.DesktopWindows),
-    Packages("Packages and tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Guide("Setup guide", Icons.Rounded.Checklist),
+    Packages("Packages and tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Oh My Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
@@ -395,6 +396,7 @@ fun SettingsScreen(
                     }
                     SettingsGroup("System") {
                         SettingsRow(Icons.Rounded.Layers, "Linux systems", "Ubuntu and others: install, switch, copy files") { page = SettingsPage.Linux }
+                        SettingsRow(Icons.Rounded.Lock, "Permissions", "What agents can reach on this phone") { page = SettingsPage.Permissions }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
                         SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
@@ -471,6 +473,7 @@ fun SettingsScreen(
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Chat -> { Spacer(Modifier.height(Space.sm)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
+                SettingsPage.Permissions -> PermissionsPanel()
                 SettingsPage.Guide -> SetupGuidePanel { page = SettingsPage.Linux }
                 SettingsPage.Models -> {
                     var open by remember { mutableStateOf(emptySet<String>()) }

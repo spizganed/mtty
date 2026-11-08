@@ -287,3 +287,29 @@ internal fun ColumnScope.SetupGuidePanel(onLinux: () -> Unit) {
     Text("Install another Linux system or switch to it in Settings, Linux systems.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
     TextButton(onLinux) { Text("Open Linux systems") }
 }
+
+/** Settings, Permissions. */
+@Composable
+internal fun PermissionsPanel() {
+    val context = LocalContext.current
+    val app = context.applicationContext as App
+    val userland = app.userland
+    val scope = rememberCoroutineScope()
+    var storage by remember { mutableStateOf(userland.phoneStorage) }
+    SwitchRow(
+        "Agents can use phone storage",
+        "Shows the shared Android storage (photos, downloads) at /sdcard. Files in the Linux system stay open to agents. The app restarts.",
+        storage,
+    ) { on ->
+        storage = on
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                app.services.stopAll()
+                app.agentd.close()
+                userland.stopAll()
+                userland.phoneStorage = on
+            }
+            restartApp(context)
+        }
+    }
+}

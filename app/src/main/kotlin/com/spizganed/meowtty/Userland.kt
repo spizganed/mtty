@@ -539,9 +539,7 @@ class Userland(private val context: Context) {
         "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", "/proc/self/fd:/dev/fd",
         "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
         "-b", "${files.path}/shm:/dev/shm",
-        // The phone storage. Android checks "All files access" at each read, so the bind works the moment the user allows it.
-        "-b", "/storage", "-b", "/storage/emulated/0:/sdcard",
-    ) + fakeProc.flatMap { (guest, host) -> listOf("-b", "$host:$guest") } + binds.flatMap { listOf("-b", it) } + listOf(
+    ) + (if (phoneStorage) listOf("-b", "/storage", "-b", "/storage/emulated/0:/sdcard") else emptyList()) + fakeProc.flatMap { (guest, host) -> listOf("-b", "$host:$guest") } + binds.flatMap { listOf("-b", it) } + listOf(
         "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ) + cmd
@@ -555,6 +553,15 @@ class Userland(private val context: Context) {
      * fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md): no ptrace, 5 to 50 times faster than proot on many files. It is on unless the
      * file `fastroot-off` is in the files folder (the user turned it off), the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
      */
+    /**
+     * "Agents can use phone storage": the shared Android storage (/sdcard, /storage) is in the Linux system only when the file `phone-storage`
+     * is in the files folder. Off by default: a wrong agent command could delete the photos and files of the user. Android also checks
+     * "All files access" at each read. Sessions start again after a change.
+     */
+    var phoneStorage: Boolean
+        get() = File(files, "phone-storage").exists()
+        set(v) { val f = File(files, "phone-storage"); if (v) f.createNewFile() else f.delete() }
+
     /** The user choice (on by default; the file `fastroot-off` means off). The Linux systems page sets it; sessions start again after a change. */
     var fastrootChosen: Boolean
         get() = !File(files, "fastroot-off").exists()
@@ -577,8 +584,9 @@ class Userland(private val context: Context) {
             ?.map { it.path }?.sorted().orEmpty()
         val lib = (mains + sub).joinToString(":")
         val shim = "$nld/libfastroot.so"
-        val binds = listOf("/dev/shm=${files.path}/shm", "/sdcard=/storage/emulated/0", "/storage=/storage", "/dev/fd=/proc/self/fd",
+        val binds = listOf("/dev/shm=${files.path}/shm", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
+            .plus(if (phoneStorage) listOf("/sdcard=/storage/emulated/0", "/storage=/storage") else emptyList())
             .plus(fakeProc.map { (guest, host) -> "$guest=$host" }).joinToString(";")
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
             "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
