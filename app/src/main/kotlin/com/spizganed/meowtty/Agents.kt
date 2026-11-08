@@ -193,7 +193,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
             Text("Default model", Modifier.padding(top = Space.md), color = cs.onSurface, fontWeight = FontWeight.SemiBold)
             val changes by launch.defaultsChanged.collectAsState()
             val d = remember(a.id, changes) { launch.agentDefault(a.id) }
-            if (d == null) Text("None. Pick a model in New session and tap \"Make this the default\".", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+            if (d == null) Text("None. Pick a model in New chat and tap \"Make this the default\".", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
             else {
                 Text(d.model + (d.effort?.let { " · $it" } ?: ""), Modifier.padding(top = Space.xs), color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small)
                 TextButton({ launch.setAgentDefault(a.id, null) }) { Text("Remove the default") }

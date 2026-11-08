@@ -9,6 +9,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { addWorkspace, branchInfo, findRepos, loadWorkspaces, removeWorkspace, useBranch } from './workspaces.js';
 import { WebSocketServer } from 'ws';
 import { parseStyled, rowText } from './screen.js';
 import { permissionCard } from './permission.js';
@@ -3382,12 +3383,17 @@ async function gitState(path) {
   } catch { return null; }
 }
 
+// The saved workspaces outside ~/projects (Settings: New chat, Add folder or Find repos).
+const WORKSPACES = join(CONF, 'workspaces.json');
+const WORKTREES = join(HOME, '.local', 'share', 'meowtty', 'worktrees');
+
 async function projects() {
   mkdirSync(PROJECTS, { recursive: true });
   const dirs = readdirSync(PROJECTS, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.'));
-  const list = await Promise.all(dirs.map(async d => {
-    const path = join(PROJECTS, d.name);
-    return { name: d.name, path, git: await gitState(path), modified: statSync(path).mtimeMs };
+  const paths = dirs.map(d => join(PROJECTS, d.name));
+  const saved = loadWorkspaces(WORKSPACES).filter(p => !paths.includes(p));
+  const list = await Promise.all([...paths.map(p => [p, false]), ...saved.map(p => [p, true])].map(async ([path, own]) => {
+    return { name: basename(path), path, git: await gitState(path), modified: statSync(path).mtimeMs, saved: own };
   }));
   return list.sort((a, b) => b.modified - a.modified);
 }
@@ -3658,6 +3664,19 @@ function serve(key, checkLimits) {
         if (existsSync(path)) throw new Error(`${m.name} exists already`);
         mkdirSync(path);
         await run('git', ['init', '-q', '-b', 'main', path]);
+      },
+      // Workspaces: a saved list of folders outside ~/projects, and the branch of a workspace.
+      'workspace-add': async m => { addWorkspace(WORKSPACES, String(m.path || '')); for (const r of clients) r({ t: 'projects', list: await projects() }); },
+      'workspace-remove': async m => { removeWorkspace(WORKSPACES, String(m.path || '')); for (const r of clients) r({ t: 'projects', list: await projects() }); },
+      'workspace-find': async () => {
+        const known = [...(await projects()).map(p => p.path)];
+        reply({ t: 'workspace-found', list: await findRepos(HOME, known, [PROJECTS, WORKTREES]) });
+      },
+      branches: async m => reply({ t: 'branches', path: m.path, ...(await branchInfo(String(m.path))) }),
+      'branch-use': async m => {
+        const path = await useBranch(String(m.path), String(m.branch), m.mode, WORKTREES);
+        for (const r of clients) r({ t: 'projects', list: await projects() });
+        reply({ t: 'branch-ready', path, branch: m.branch });
       },
       ls: m => reply({ t: 'dir', ...listDir(m.path) }),
       // One scan at a time for each connection: a new one stops sending the old one.

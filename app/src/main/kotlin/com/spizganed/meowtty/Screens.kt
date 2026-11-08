@@ -256,7 +256,7 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Claude Code, Codex and OpenCode: chat only", color = MaterialTheme.colorScheme.onSurface)
             Text(
-                if (on) "New sessions start with no terminal screen. A button at the top opens the terminal." else "New sessions start as the chat with the terminal of the agent.",
+                if (on) "New chats start with no terminal screen. A button at the top opens the terminal." else "New chats start as the chat with the terminal of the agent.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
             )
         }
@@ -403,8 +403,6 @@ fun SettingsScreen(
                     }
                     SettingsGroup("Features") {
                         SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
-                        SettingsRow(Icons.Rounded.Sync, "Syncthing", "Sync folders with your computers") { page = SettingsPage.Sync }
-                        SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
                     }
                     SettingsGroup("Help") {
                         SettingsRow(Icons.Rounded.Checklist, "Setup guide", "Notifications, battery and process limits") { page = SettingsPage.Guide }
@@ -923,6 +921,7 @@ fun NewSessionScreen(
     agentd: Agentd,
     launch: LaunchPrefs,
     hidden: Map<String, Set<String>>,
+    busyPaths: Set<String>,
     onStart: (Array<Pair<String, Any?>>) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -975,12 +974,43 @@ fun NewSessionScreen(
         if (projects.isNotEmpty() && (p == null || gone)) project = projects.first().path
     }
     val mode by launch.mode.collectAsState()
+    // The branch of the picked workspace. A pick other than the checked-out branch changes the folder when the chat starts.
+    val branchInfo by agentd.branchInfo.collectAsState()
+    val foundRepos by agentd.foundRepos.collectAsState()
+    var branchPick by remember { mutableStateOf<String?>(null) }
+    var branchOpen by remember { mutableStateOf(false) }
+    var askDirty by remember { mutableStateOf(false) }
+    var waitBranch by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf(false) }
+    LaunchedEffect(project, projects) {
+        branchPick = null
+        val p = projects.firstOrNull { it.path == project }
+        if (p?.branch != null) agentd.send("branches", "path" to p.path)
+    }
+    val branches = branchInfo?.takeIf { it.path == project }
 
-    ScreenFrame("New session", onBack, icon = Icons.Rounded.Add) {
+    fun startChat(cwd: String?) {
+        launch.saveLast(project, harness, model, effort, modelSource)
+        if (harness == "claude") launch.saveAccount(account)
+        // Claude models run on the account that the chips picked. The Go and OpenRouter sources have their own login.
+        val source = modelSource ?: realHarness(harness, model, models)
+        val real = if (source == "claude") account else source
+        // A level kept from another harness is not valid here: agentd would refuse it.
+        val level = effort?.takeIf { it in effortsFor(real, model, models) }
+        Haptic.confirm(startView)
+        onStart(arrayOf("cwd" to cwd, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if ((harness == "claude" || real == "codex" || real == "opencode") && launch.chatOnly.value) arrayOf("headless" to true) else emptyArray())))
+    }
+    fun useBranch(mode: String) {
+        waitBranch = true
+        agentd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to mode)
+    }
+    LaunchedEffect(Unit) { agentd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
+
+    ScreenFrame("New chat", onBack, icon = Icons.Rounded.Add) {
         Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Folder", Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm),
+                    "Workspace", Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm),
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
                 )
                 IconButton({ creating = !creating }) { Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary) }
@@ -1000,10 +1030,11 @@ fun NewSessionScreen(
                         creating = false
                         cloning = true
                     }) { Text("Clone from GitHub") }
+                    TextButton({ finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") }) { Text("Find repos") }
                 }
             }
             if (projects.isEmpty()) {
-                Text("No projects in ~/projects yet. Tap + to make one, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                Text("No workspaces yet. Tap + to make one, find repos, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             // The picked folder is one row. A tap opens the list of all folders.
             var folderOpen by remember { mutableStateOf(false) }
@@ -1011,7 +1042,7 @@ fun NewSessionScreen(
             val otherOn = project != null && project != "/" && pickedProject == null
             FolderRow(
                 when { project == "/" -> Icons.Rounded.Dns; otherOn -> Icons.Rounded.FolderOpen; else -> Icons.Rounded.Folder },
-                when { project == "/" -> "Linux system"; pickedProject != null -> pickedProject.name; project != null -> project!!.substringAfterLast('/').ifEmpty { "/" }; else -> "Pick a folder" },
+                when { project == "/" -> "Linux system"; pickedProject != null -> pickedProject.name; project != null -> project!!.substringAfterLast('/').ifEmpty { "/" }; else -> "Pick a workspace" },
                 when {
                     project == "/" -> "The whole system, from /"
                     pickedProject != null -> when { pickedProject.branch == null -> "folder, no git"; pickedProject.changed == 0 -> pickedProject.branch; else -> "${pickedProject.branch} · ${pickedProject.changed} changed" }
@@ -1037,7 +1068,8 @@ fun NewSessionScreen(
                                 )
                             }
                             if (p.path == project) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
-                            IconButton({ trash = p }) { Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            if (p.saved) IconButton({ agentd.send("workspace-remove", "path" to p.path) }) { Icon(Icons.Rounded.Close, "Remove ${p.name} from the list", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            else IconButton({ trash = p }) { Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                     // Not only projects: the whole Linux system, so an agent can set up or repair it, and any other folder.
@@ -1054,9 +1086,23 @@ fun NewSessionScreen(
                     otherPath, { otherPath = it.trim(); if (it.isNotBlank()) project = it.trim() },
                     Modifier.fillMaxWidth().padding(top = Space.xs), label = { Text("Folder path") }, singleLine = true, shape = Corners.large,
                 )
+                TextButton({ agentd.send("workspace-add", "path" to otherPath) }, enabled = otherPath.startsWith("/")) { Text("Save as a workspace") }
+            }
+            // The branch. A pick other than the checked-out one changes the folder at Start.
+            if (branches != null && branches.list.size > 1) {
+                SectionTitle("Branch")
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    Chip(branchPick ?: branches.current, true) { branchOpen = true }
+                }
+                val other = branchPick != null && branchPick != branches.current
+                if (other) Text(
+                    if (project in busyPaths) "Another chat uses this workspace. A worktree gives this chat its own folder."
+                    else if (branches.dirty) "This workspace has changes. Start asks what to do." else "Start switches the workspace to this branch.",
+                    Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+                )
             }
 
-            SectionTitle("Harness")
+            SectionTitle("Agent")
             // The chips come first, so they stay put when the hint under them changes length.
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 chips.forEach { h ->
@@ -1184,19 +1230,69 @@ fun NewSessionScreen(
         }
         Button(
             {
-                launch.saveLast(project, harness, model, effort, modelSource)
-                if (harness == "claude") launch.saveAccount(account)
-                // Claude models run on the account that the chips picked. The Go and OpenRouter sources have their own login.
-                val source = modelSource ?: realHarness(harness, model, models)
-                val real = if (source == "claude") account else source
-                // A level kept from another harness is not valid here: agentd would refuse it.
-                val level = effort?.takeIf { it in effortsFor(real, model, models) }
-                Haptic.confirm(startView)
-                onStart(arrayOf("cwd" to project, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if ((harness == "claude" || real == "codex" || real == "opencode") && launch.chatOnly.value) arrayOf("headless" to true) else emptyArray())))
+                val pick = branchPick
+                when {
+                    pick == null || branches == null || pick == branches.current -> startChat(project)
+                    project in busyPaths -> useBranch("worktree")
+                    branches.dirty -> askDirty = true
+                    else -> useBranch("checkout")
+                }
             },
             Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp),
             enabled = project != null,
-        ) { Text(if (project != null) "Start session" else "Pick a folder to start") }
+        ) { Text(if (project != null) "Start chat" else "Pick a workspace to start") }
+    }
+
+    if (branchOpen && branches != null) {
+        AlertDialog(
+            onDismissRequest = { branchOpen = false },
+            title = { Text("Branch") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    branches.list.forEach { b ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { branchPick = b; branchOpen = false },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(b + if (b == branches.current) " (now)" else "", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                            if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ branchOpen = false }) { Text("Cancel") } },
+        )
+    }
+    if (askDirty) {
+        AlertDialog(
+            onDismissRequest = { askDirty = false },
+            title = { Text("This workspace has changes") },
+            text = { Text("Switch here: the changes stay in the files if they do not clash with ${branchPick}. Worktree: this chat gets its own folder and the changes stay on ${branches?.current}.") },
+            confirmButton = { TextButton({ askDirty = false; useBranch("checkout") }) { Text("Switch here") } },
+            dismissButton = { TextButton({ askDirty = false; useBranch("worktree") }) { Text("Use a worktree") } },
+        )
+    }
+    if (finding) {
+        AlertDialog(
+            onDismissRequest = { finding = false },
+            title = { Text("Find repos") },
+            text = {
+                val list = foundRepos
+                when {
+                    list == null -> Text("Looking for git repos…")
+                    list.isEmpty() -> Text("No new repos found.")
+                    else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        list.forEach { path ->
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { agentd.send("workspace-add", "path" to path); agentd.foundRepos.value = list - path }, verticalAlignment = Alignment.CenterVertically) {
+                                Text(path.removePrefix("/root/"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
+                                Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ finding = false }) { Text("Done") } },
+        )
     }
 
     if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
@@ -1500,7 +1596,7 @@ private fun BackupSettings() {
 
 /** Syncthing in the app's Linux system: install, start and stop, the device ID, and a link to its web page. A stop-gap until MeowTTY has its own sync. */
 @Composable
-private fun SyncSettings() {
+internal fun SyncSettings() {
     val context = LocalContext.current
     val app = context.applicationContext as App
     val userland = app.userland
@@ -1604,7 +1700,7 @@ internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolea
 
 /** Tailscale in the app's Linux system: install, switch on, sign in, and the address. Programs in the Linux system use it through a proxy. */
 @Composable
-private fun TailscaleSettings() {
+internal fun TailscaleSettings() {
     val context = LocalContext.current
     val userland = remember { (context.applicationContext as App).userland }
     val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }

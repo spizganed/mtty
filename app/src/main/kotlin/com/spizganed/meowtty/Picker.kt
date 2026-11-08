@@ -152,7 +152,7 @@ fun ModelSheet(
                 }
                 if (!bypassAllowed) {
                     Text(
-                        "Bypass is off for this session. Pick Bypass in New session to use it in the next one.",
+                        "Bypass is off for this session. Pick Bypass in New chat to use it in the next one.",
                         color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.sm),
                     )
                 }

@@ -12,7 +12,7 @@ Settings, "Servers, services and scripts" (the screen title is "Servers and serv
 A row with a port has an **Open** button that opens `http://127.0.0.1:<port>/`.
 The menu of a row has **Rename**, **Edit**, **Logs** and **Remove**.
 
-**Add** offers three presets: Syncthing, Run a script, Custom. Websites and game servers are examples in the screen text, not presets: an agent sets them up and adds the entry. SSH now comes from Tailscale SSH (Settings, Tailscale). A preset fills the form; nothing starts
+**Add** offers four presets: Syncthing, Tailscale, Run a script, Custom. Syncthing and Tailscale open their setup page (install, sign in, device ID); their rows are in the list once installed, and the row menu has **Set up** and **Logs**. Websites and game servers are examples in the screen text, not presets: an agent sets them up and adds the entry. SSH now comes from Tailscale SSH (Servers, Tailscale, Set up). A preset fills the form; nothing starts
 before you save it.
 
 The form has: name, command, working folder, port, "Start with the app", "Start again when it stops" and the
@@ -53,7 +53,7 @@ How a service starts and stops:
 - The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (and the id in the proot command line). Stop sends SIGKILL to all of them and waits up to 5 s until none is left.
   Was: stop killed only proot; the program inside it lived on as an orphan, and each restart added a copy. Is: the program goes too.
 - Start first ends any copy that still runs, also one of an earlier app process.
-- Syncthing and Tailscale are features of the app, not entries of `services.toml`. They use the same start and stop (ids `syncthing` and `tailscale`, see `features()` in `Services.kt`), but their own Settings pages drive them, and the Services screen does not list them. `meowtty-svc` still knows them.
+- Syncthing and Tailscale are features of the app, not entries of `services.toml`. They use the same start and stop (ids `syncthing` and `tailscale`, see `features()` in `Services.kt`), and the Servers screen lists them. Was: their own Settings pages. Is: a row in Servers; the old setup page opens from the row menu (Set up). `meowtty-svc` still knows them.
   "Start with the app" is a choice of the app (`sync`, `ts`). An entry in `services.toml` that runs one of them (an older app, or the user's own) leaves the file at the next start; its autostart carries over.
 - Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct. tailscaled runs with `--no-logs-no-support`: no log upload to Tailscale; the local log shows on the page. A watchdog in its command starts it again when `tailscale status` gives no answer (`docs/PROOT-NETLINK.md`).
 

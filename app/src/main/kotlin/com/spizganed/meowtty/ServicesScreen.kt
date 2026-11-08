@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,8 +70,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     val context = LocalContext.current
-    // Syncthing and Tailscale are features with pages of their own: not here.
-    val list = services.list.collectAsState().value.filter { !it.feature }
+    val list = services.list.collectAsState().value
     val states by services.states.collectAsState()
     val reasons by services.reasons.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -80,6 +80,17 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     var renaming by remember { mutableStateOf<SvcEntry?>(null) }
     var removing by remember { mutableStateOf<SvcEntry?>(null) }
     var logOf by remember { mutableStateOf<SvcEntry?>(null) }
+    // Syncthing and Tailscale have a setup page of their own: install, sign in, device ID. It opens from the row.
+    var setupOf by remember { mutableStateOf<String?>(null) }
+    BackHandler(setupOf != null) { setupOf = null; services.refreshFeatures() }
+    setupOf?.let { id ->
+        ScreenFrame(if (id == "syncthing") "Syncthing" else "Tailscale", { setupOf = null; services.refreshFeatures() }) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg)) {
+                if (id == "syncthing") SyncSettings() else TailscaleSettings()
+            }
+        }
+        return
+    }
 
     editing?.let { s ->
         ServiceEditScreen(s, editingNew, list.map { it.id }.toSet(), onSave = { services.save(it); editing = null }, onBack = { editing = null })
@@ -91,7 +102,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
         Text(
             "Websites, game servers and scripts that run on this phone. Ask your agent, for example \"host my site on localhost\" " +
                 "or \"set up a Minecraft server\": it adds the entry here. Then you start, stop and watch it here. " +
-                "With Tailscale on, your other devices reach a port at http://${BuildConfig.TS_HOSTNAME}:<port>.",
+                "Syncthing and Tailscale are here too: tap the menu of a row, then Set up. With Tailscale on, your other devices reach a port at http://${BuildConfig.TS_HOSTNAME}:<port>.",
             Modifier.padding(horizontal = Space.lg, vertical = Space.sm), color = muted, fontSize = TextSize.small,
         )
         val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
@@ -112,7 +123,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                     onOpen = { s.port?.let { p ->
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } },
-                    onRename = { renaming = s }, onEdit = { editingNew = false; editing = s }, onLogs = { logOf = s }, onRemove = { removing = s },
+                    onRename = { renaming = s }, onEdit = { if (s.feature) setupOf = s.id else { editingNew = false; editing = s } }, onLogs = { logOf = s }, onRemove = { removing = s },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -120,7 +131,10 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     }
 
     if (adding) {
-        PresetPicker(onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false })
+        PresetPicker(
+            onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false },
+            onFeature = { adding = false; setupOf = it },
+        )
     }
     renaming?.let { s ->
         var name by remember(s.id) { mutableStateOf(s.label) }
@@ -212,10 +226,14 @@ private fun ServiceRow(
         Box {
             IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = muted) }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() })
-                DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
+                if (s.feature) {
+                    DropdownMenuItem({ Text("Set up") }, { menu = false; onEdit() })
+                } else {
+                    DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() })
+                    DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
+                }
                 DropdownMenuItem({ Text("Logs") }, { menu = false; onLogs() })
-                DropdownMenuItem({ Text("Remove") }, { menu = false; onRemove() })
+                if (!s.feature) DropdownMenuItem({ Text("Remove") }, { menu = false; onRemove() })
             }
         }
     }
@@ -223,17 +241,7 @@ private fun ServiceRow(
 
 /** The presets. A preset fills the form; nothing starts until the user saves it. */
 @Composable
-private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
-    val sync = SvcEntry(
-        id = "syncthing",
-        label = "Syncthing",
-        command = "syncthing serve --no-browser --no-upgrade --home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT",
-        cwd = "/root",
-        port = SYNC_PORT,
-        autostart = true,
-        restart = true,
-        env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1"),
-    )
+private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeature: (String) -> Unit) {
     val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
     val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
     AlertDialog(
@@ -241,7 +249,8 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit) {
         title = { Text("Add") },
         text = {
             Column {
-                Preset("Syncthing", "Sync folders between your machines") { onPick(sync) }
+                Preset("Syncthing", "Sync folders between your machines") { onFeature("syncthing") }
+                Preset("Tailscale", "Reach this phone from your other devices") { onFeature("tailscale") }
                 Preset("Run a script", "A command that keeps running") { onPick(script) }
                 Preset("Custom", "Fill in every field yourself") { onPick(custom) }
             }

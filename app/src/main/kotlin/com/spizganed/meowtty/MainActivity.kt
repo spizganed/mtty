@@ -662,7 +662,7 @@ private fun Main(
                     onBack = { filesTarget = null; screen = Screen.Main },
                 )
             }
-            Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, onStart = { fields ->
+            Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, sessions.map { it.path }.toSet(), onStart = { fields ->
                 // The Go plan models of opencode need the Go key before the first session.
                 val f = fields.toMap()
                 val needsKey = when (f["harness"]) {
@@ -1185,7 +1185,7 @@ private fun EmptyState(
         else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             OutlinedButton(onHistory) { Text("History") }
             OutlinedButton(onShell) { Text("Shell") }
-            Button(onNew) { Text("New session") }
+            Button(onNew) { Text("New chat") }
         }
         // Earlier chats: one tap continues one.
         AnimatedVisibility(connected && recent.isNotEmpty(), enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
@@ -1239,8 +1239,9 @@ private fun SessionDrawer(
         if (query.isBlank()) sessions else sessions.filter { it.name.contains(query, true) || it.path.substringAfterLast('/').contains(query, true) }
     }
     val groups = remember(shown) {
-        shown.groupBy { brandOfHarness(it.window) ?: it.window }
-            .toSortedMap(compareBy { order.indexOf(it).let { i -> if (i < 0) order.size else i } })
+        // One group for each workspace, the one with a waiting chat first. A shell has no workspace of its own: its folder names the group.
+        shown.groupBy { it.path.substringAfterLast('/').ifEmpty { "Linux system" } }
+            .toSortedMap(compareBy<String> { k -> if (shown.any { it.prompt != null && (it.path.substringAfterLast('/').ifEmpty { "Linux system" }) == k }) 0 else 1 }.thenBy { it.lowercase() })
             .mapValues { (_, l) -> l.sortedBy { it.prompt == null } }
     }
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background) {
@@ -1263,7 +1264,7 @@ private fun SessionDrawer(
             ) {
                 Icon(Icons.Rounded.Add, null)
                 Spacer(Modifier.width(Space.sm))
-                Text("New session", fontWeight = FontWeight.Bold)
+                Text("New chat", fontWeight = FontWeight.Bold)
             }
             androidx.compose.material3.FilledTonalButton(onShell, Modifier.heightIn(min = 52.dp), shape = Corners.large) {
                 Icon(Icons.Rounded.Terminal, null)
@@ -1289,7 +1290,7 @@ private fun SessionDrawer(
         if (shown.isEmpty()) Text("No session matches.", Modifier.padding(Space.xl), color = cs.onSurfaceVariant)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Space.sm)) {
             groups.forEach { (brand, list) ->
-                val label = if (brand == "pi") "Oh My Pi" else harnessLabel(list.first().window)
+                val label = brand
                 // A tap on the group name folds the group. A search shows every match.
                 val open = query.isNotBlank() || folded[brand] != true
                 item(key = "h-$brand") {
@@ -1297,7 +1298,7 @@ private fun SessionDrawer(
                         Modifier.fillMaxWidth().clickable { folded[brand] = open }.padding(start = 20.dp, end = 20.dp, top = Space.md, bottom = Space.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        brandOfHarness(list.first().window)?.let { BrandIcon(it, cs.onSurfaceVariant, 14.dp); Spacer(Modifier.width(Space.sm)) }
+                        Icon(Icons.Rounded.Folder, null, Modifier.size(14.dp), tint = cs.onSurfaceVariant); Spacer(Modifier.width(Space.sm))
                         Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                         // A folded group still shows that a session in it waits for you.
                         if (!open && list.any { it.prompt != null }) {

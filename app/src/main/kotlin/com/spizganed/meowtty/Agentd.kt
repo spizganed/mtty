@@ -65,7 +65,10 @@ data class FormOption(val label: String, val description: String)
 data class FormQuestion(val question: String, val header: String, val multi: Boolean, val options: List<FormOption>)
 
 /** [branch] is null when the folder is not a git repo. */
-data class Project(val name: String, val path: String, val branch: String?, val changed: Int)
+data class Project(val name: String, val path: String, val branch: String?, val changed: Int, val saved: Boolean = false)
+
+/** The branches of the workspace at [path]: [current] is checked out, [dirty] means uncommitted changes. */
+data class BranchInfo(val path: String, val current: String, val list: List<String>, val dirty: Boolean)
 
 /** One row of a folder listing in the Files screen. */
 data class FileEntry(val name: String, val dir: Boolean, val size: Long)
@@ -271,6 +274,12 @@ class Agentd(private val url: String) {
     /** True after the first session list of this run: before it, an empty list means nothing. */
     val sessionsKnown = MutableStateFlow(false)
     val projects = MutableStateFlow<List<Project>>(emptyList())
+    /** The branches of the workspace that New chat asked about. */
+    val branchInfo = MutableStateFlow<BranchInfo?>(null)
+    /** The folder a chat can use after "branch-use": the workspace itself, or a new worktree. */
+    val branchReady = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** The repos that "Find repos" found, not in the list yet. Null: no scan yet. */
+    val foundRepos = MutableStateFlow<List<String>?>(null)
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
     val accounts = MutableStateFlow<List<Account>>(emptyList())
@@ -477,7 +486,7 @@ class Agentd(private val url: String) {
                 projects.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
                     val git = o.optJSONObject("git")
-                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0)
+                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"))
                 }
             }
             "system" -> system.value = SystemUpdate(
@@ -651,6 +660,11 @@ class Agentd(private val url: String) {
                 m.optInt("selected"), m.optBoolean("secret"), m.text("url"), m.text("code"), m.text("hint"), m.text("text"),
             )
             "ocauth-list" -> ocAccounts.value = m.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getString(it) } }
+            "branches" -> branchInfo.value = BranchInfo(
+                m.getString("path"), m.getString("current"), m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } }, m.getBoolean("dirty"),
+            )
+            "branch-ready" -> branchReady.tryEmit(m.getString("path"))
+            "workspace-found" -> foundRepos.value = m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))

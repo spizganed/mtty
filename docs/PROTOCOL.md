@@ -52,6 +52,10 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat. Claude Code gets `--resume`, pi gets `-c`, Codex runs `codex resume <id>`, OpenCode runs `opencode mini --session <id>`. The chat reader follows the resumed chat |
 | `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
+| `workspace-add`, `workspace-remove` | `path` | Saves or drops a folder in `~/.config/meowtty/workspaces.json`. Replies `projects` (an entry has `saved`) |
+| `workspace-find` | none | Finds git repos in `$HOME`, 4 levels deep. Replies `workspace-found` with `list` |
+| `branches` | `path` | Replies `branches`: `current`, `list`, `dirty` |
+| `branch-use` | `path`, `branch`, `mode` | `checkout` switches the folder. `worktree` adds one under `~/.local/share/meowtty/worktrees` on a new branch. Replies `branch-ready` with the folder |
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
 

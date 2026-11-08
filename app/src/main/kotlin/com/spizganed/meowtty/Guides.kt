@@ -61,12 +61,12 @@ private val GUIDES = listOf(
         "Reach the Linux system of this app from your other machines, and reach them from here: Syncthing, ADB, web servers, " +
             "services, SSH, and SSH through one machine into the next.",
         listOf(
-            "Settings, Tailscale runs tailscaled inside the Linux system of the app. It is sandboxed: only the programs in the Linux system use the tailnet.",
+            "Servers, Tailscale runs tailscaled inside the Linux system of the app. It is sandboxed: only the programs in the Linux system use the tailnet.",
             "For Tailscale on the whole phone and in your other apps, install the Tailscale app from the Play Store.",
             "A home lab or a server on the tailnet gives more: Pi-hole or your own DNS (blocks ads on every device), sync to a NAS with RAID, and more.",
         ),
         listOf(
-            "Open Settings, Tailscale. Install it and sign in.",
+            "Open Settings, Servers, then Add, then Tailscale. Install it and sign in.",
             "Install Tailscale on your PC and sign in with the same account.",
             "Check that both devices show an address that starts with 100.",
         ),
@@ -76,11 +76,11 @@ private val GUIDES = listOf(
     ),
     Guide(
         "Syncthing",
-        "Syncs folders between your devices directly, with no cloud between them. Settings, Syncthing installs it in the Linux system.",
+        "Syncs folders between your devices directly, with no cloud between them. Settings, Servers (Add, Syncthing) installs it in the Linux system.",
         "The same projects on the phone and on the PC, with no git push for each small change. Your agent memory and sessions on every device.",
         listOf("Syncthing finds your devices on the same Wi-Fi. With Tailscale it finds them from any network."),
         listOf(
-            "Open Settings, Syncthing and install it.",
+            "Open Settings, Servers, then Add, then Syncthing. Install it.",
             "Install Syncthing on your PC. Add the device ID of each side on the other side.",
             "Share a folder. Accept it on the other side. See the example setups below.",
         ),

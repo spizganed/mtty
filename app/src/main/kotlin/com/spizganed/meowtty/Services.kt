@@ -467,6 +467,11 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     fun save(s: SvcEntry) {
+        if (s.feature) {
+            prefs.edit().putBoolean(if (s.id == "syncthing") "sync" else "ts", s.autostart).apply()
+            refreshFeatures()
+            return
+        }
         val text = runCatching { file().readText() }.getOrDefault("")
         if (list.value.none { it.id == s.id }) { write(ServicesToml.add(text, s)); reload(); return }
         var t = text
