@@ -40,7 +40,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 
 ## Open
 
-- Chat only is built (Settings, Chat: "Claude Code: chat only", on by default). It needs a switch to the terminal inside one session (`claude --resume <id>` in the other mode) and rate limits in the usage sheet.
+- Chat only is built (Settings, Appearance: "Chat only", on by default). It needs a switch to the terminal inside one session (`claude --resume <id>` in the other mode) and rate limits in the usage sheet.
 - The `Notification` types are `permission_prompt`, `idle_prompt`, `auth_success` and `elicitation_dialog`. Only the first and the last set `waiting`.
 
 ## Chat only for Codex
@@ -57,7 +57,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 | `/model`, `/effort`, `/status`, `/diff`, `/mcp`, `/help`, `/new`, `/resume` | answered by the bridge |
 | `/compact`, `/review`, `/init` | run as Codex turns (review needs a git repo with commits) |
 | Model and effort pills | take effect on the next message |
-| History resume | starts chat only when Settings, Chat is on |
+| History resume | starts chat only when Settings, Appearance, Chat only is on |
 | Not signed in | the window shows "Codex is not signed in" and ends |
 | Question form, file-change approval, permissions request | mapped from the schema, never run live |
 | MCP forms (elicitation) | declined |
