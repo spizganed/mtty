@@ -91,7 +91,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** The color of links and the selection handles, from the app theme. The selection is the same color, see-through. */
     var linkColor = 0xFF00A0FF.toInt()
         set(c) { field = c; invalidateAll() }
-    private val selectionColor get() = (linkColor and 0x00FFFFFF) or SELECTION_ALPHA
+    // A white wash: text in the accent colour (links, a path, the colours of fish) stays readable inside a selection.
+    private val selectionColor get() = SELECTION_COLOR
 
     // ---- Font and cells ----
 
@@ -1031,7 +1032,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         private const val HANDLE_DP = 9f
         /** How long a drag hides the toolbar: the longest time Android allows. Each move starts it again. */
         private const val TOOLBAR_HIDE_MS = 3000L
-        private const val SELECTION_ALPHA = 0x66 shl 24
+        private const val SELECTION_COLOR = 0x59FFFFFF
         private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
         private val LINK = Regex("""https?://[^\s<>"'`]+[^\s<>"'`.,;:)\]}]""")
 
