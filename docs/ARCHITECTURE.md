@@ -98,7 +98,7 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
   its own proot and its own terminal, and no Termux code.
 - **fastroot as an option.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches
   the system call sites instead (5 to 90 times faster on file work). The switch is Settings, Linux systems,
-  "Fast files (fastroot)", which writes `files/fastroot-on`. A call that needs extra binds still uses proot.
+  "Fast files (fastroot)", which writes `files/fastroot-off` when off (fastroot is on by default since 2026-11-08). A call that needs extra binds still uses proot.
 - **agentd inside the Linux system.** The agents, tmux and their files are there. One small server reads transcripts
   and screens where they are, and the app only draws. A second client (`pt`, a CLI tool) uses the same protocol.
 - **tmux for every session.** A session lives on when the app closes or the link drops. The user can open the real

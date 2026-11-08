@@ -552,19 +552,19 @@ class Userland(private val context: Context) {
     )
 
     /**
-     * fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md): no ptrace, 5 to 50 times faster than proot on many files. It is on when the
-     * file `fastroot-on` is in the files folder, the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
+     * fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md): no ptrace, 5 to 50 times faster than proot on many files. It is on unless the
+     * file `fastroot-off` is in the files folder (the user turned it off), the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
      */
-    /** The user choice (the file `fastroot-on`). The Linux systems page sets it; sessions start again after a change. */
+    /** The user choice (on by default; the file `fastroot-off` means off). The Linux systems page sets it; sessions start again after a change. */
     var fastrootChosen: Boolean
-        get() = File(files, "fastroot-on").exists()
-        set(v) { val f = File(files, "fastroot-on"); if (v) f.createNewFile() else f.delete() }
+        get() = !File(files, "fastroot-off").exists()
+        set(v) { val f = File(files, "fastroot-off"); if (v) f.delete() else f.createNewFile() }
 
     /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. Null: no glibc (Alpine). */
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
 
-    private fun fastroot(d: Distro) = File(files, "fastroot-on").exists() && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
+    private fun fastroot(d: Distro) = fastrootChosen && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
         loader(d) != null
 
     private fun fastrootCmd(d: Distro, cmd: Array<out String>): List<String> {
