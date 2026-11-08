@@ -54,6 +54,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1360,7 +1362,8 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
     }
 }
 
-/** The bars of the sheet. A hold and a move changes the order; the top bar shows on the ring. */
+/** The usage sheet as rings, three in a row. A hold on a ring puts it first: the first ring shows on the chat bar. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UsageBars(usage: Usage) {
     val context = LocalContext.current
@@ -1368,53 +1371,29 @@ private fun UsageBars(usage: Usage) {
     val now by rememberNow(true)
     val memory by rememberMemory(true)
     val bars = UsageOrder.sort(usageBars(usage, now, memory), rememberUsageOrder())
-    val current by rememberUpdatedState(bars)
-    val gap = with(LocalDensity.current) { 20.dp.toPx() }
-    val heights = remember { mutableMapOf<String, Int>() }
-    var dragging by remember { mutableStateOf<String?>(null) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    var moving by remember { mutableStateOf<List<String>?>(null) }
-    val shown = moving?.let { m -> bars.sortedBy { m.indexOf(it.key) } } ?: bars
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        for (b in shown) key(b.key) {
-            val lifted = dragging == b.key
-            val color = when (b.warm) {
-                true -> MaterialTheme.colorScheme.primary
-                false -> MaterialTheme.colorScheme.outline
-                null -> if (b.key == "memory") MaterialTheme.colorScheme.primary else levelColor(b.percent)
-            }
-            Box(
-                Modifier
-                    .onGloballyPositioned { heights[b.key] = it.size.height }
-                    .zIndex(if (lifted) 1f else 0f)
-                    .graphicsLayer { if (lifted) { translationY = dragY; shadowElevation = 12.dp.toPx() } }
-                    .then(if (lifted) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
-                    .pointerInput(b.key) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                dragging = b.key; dragY = 0f; moving = current.map { it.key }
-                            },
-                            onDrag = { change, delta ->
-                                change.consume()
-                                dragY += delta.y
-                                val order = (moving ?: return@detectDragGesturesAfterLongPress).toMutableList()
-                                val i = order.indexOf(b.key)
-                                val j = if (dragY > 0) i + 1 else i - 1
-                                val step = order.getOrNull(j)?.let { (heights[it] ?: 0) + gap } ?: return@detectDragGesturesAfterLongPress
-                                if (kotlin.math.abs(dragY) > step / 2) {
-                                    order[i] = order[j].also { order[j] = order[i] }
-                                    dragY -= if (j > i) step else -step
-                                    moving = order
-                                }
-                            },
-                            onDragEnd = { moving?.let { UsageOrder.save(context, it) }; dragging = null; dragY = 0f; moving = null },
-                            onDragCancel = { dragging = null; dragY = 0f; moving = null },
-                        )
+    var picked by remember { mutableStateOf<UsageBar?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 3, horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            for (b in bars) key(b.key) {
+                val color = when (b.warm) {
+                    true -> MaterialTheme.colorScheme.primary
+                    false -> MaterialTheme.colorScheme.outline
+                    null -> if (b.key == "memory") MaterialTheme.colorScheme.primary else levelColor(b.percent)
+                }
+                UsageTile(
+                    b, color, Modifier.weight(1f),
+                    onClick = { picked = if (picked?.key == b.key) null else b },
+                    onHold = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        UsageOrder.save(context, listOf(b.key) + bars.map { it.key }.filter { it != b.key })
                     },
-            ) { UsageRow(b.label, b.percent, b.detail, color, b.value ?: "${b.percent.toInt()} %") }
+                )
+            }
+            // Fill the last row so the rings keep one width.
+            repeat((3 - bars.size % 3) % 3) { Spacer(Modifier.weight(1f)) }
         }
-        Text("Hold a bar and move it. The top bar shows on the ring.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+        picked?.let { b -> Text("${b.label}: ${b.detail}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
+        Text("Tap a ring for details. Hold one to show it on the chat bar.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
     }
 }
 
@@ -1434,22 +1413,27 @@ private fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
     return memory
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UsageRow(label: String, percent: Float, detail: String, color: Color = levelColor(percent), value: String = "${percent.toInt()} %") {
+private fun UsageTile(bar: UsageBar, color: Color, modifier: Modifier, onClick: () -> Unit, onHold: () -> Unit) {
     val track = MaterialTheme.colorScheme.outline
-    Column {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(value, color = color, fontWeight = FontWeight.SemiBold)
+    val value = bar.value ?: "${bar.percent.toInt()} %"
+    Column(
+        modifier.heightIn(min = 48.dp).clip(Corners.medium).combinedClickable(onClick = onClick, onLongClick = onHold)
+            .semantics(mergeDescendants = true) { contentDescription = "${bar.label} $value. ${bar.detail}" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
+                val inset = stroke.width / 2
+                val box = androidx.compose.ui.geometry.Size(size.width - stroke.width, size.height - stroke.width)
+                drawArc(track, 0f, 360f, false, topLeft = Offset(inset, inset), size = box, style = stroke)
+                drawArc(color, -90f, 360f * (bar.percent / 100f).coerceIn(0f, 1f), false, topLeft = Offset(inset, inset), size = box, style = stroke)
+            }
+            Text(value, color = color, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(Space.sm))
-        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-            val y = size.height / 2
-            drawLine(track, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
-            drawLine(color, Offset(0f, y), Offset(size.width * (percent / 100f).coerceIn(0f, 1f), y), size.height, StrokeCap.Round)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+        Text(bar.label, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.caption, maxLines = 1)
     }
 }
 

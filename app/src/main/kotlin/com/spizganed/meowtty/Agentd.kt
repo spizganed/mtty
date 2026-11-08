@@ -573,7 +573,7 @@ class Agentd(private val url: String) {
                     u.optJSONObject("cache")?.let { c ->
                         Cache(c.optString("ttl"), c.optLong("expiresAt"), c.takeIf { it.has("hitRatio") && !it.isNull("hitRatio") }?.getDouble("hitRatio"),
                             c.takeIf { it.has("coldTokens") && !it.isNull("coldTokens") }?.getLong("coldTokens"))
-                    },
+                    } ?: usage.value?.cache, // A status line with no cache data keeps the last clock: the bar must not vanish.
                 )
             }
             "local" -> {
