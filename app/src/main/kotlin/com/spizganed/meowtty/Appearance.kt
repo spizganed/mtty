@@ -67,15 +67,6 @@ fun AppearancePanel() {
         Row(Modifier.fadeEdges(scroll, true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             ThemeMode.entries.forEach { m -> Chip(choiceLabel(m.label, m == Defaults.theme), AppTheme.mode == m) { AppTheme.pickMode(m) } }
         }
-        Text(
-            when (AppTheme.mode) {
-                ThemeMode.System -> "Follows the phone: OLED in dark mode, Light in light mode."
-                ThemeMode.Oled -> "Pure black. It saves power on an OLED screen."
-                ThemeMode.Dark -> "Dark grey surfaces, softer than pure black."
-                ThemeMode.Light -> "Light surfaces. The terminal stays dark."
-            },
-            Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
-        )
     }
     Spacer(Modifier.height(Space.md))
     SettingsCard {
@@ -93,28 +84,16 @@ fun AppearancePanel() {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             ChatStyle.entries.sortedBy { it != Defaults.chatStyle }.forEach { st -> Chip(choiceLabel(st.label, st == Defaults.chatStyle), AppTheme.chatStyle == st) { AppTheme.pickChatStyle(st) } }
         }
-        Text(
-            if (AppTheme.chatStyle == ChatStyle.Terminal) "Monospace text and square corners, like the agent in a terminal." else "Rounded bubbles.",
-            Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
-        )
         Spacer(Modifier.height(Space.lg))
         CardTitle("Chat text")
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             ChatText.entries.sortedBy { it != Defaults.chatText }.forEach { t -> Chip(choiceLabel(t.label, t == Defaults.chatText), AppTheme.chatText == t) { AppTheme.pickChatText(t) } }
         }
-        Text(
-            if (AppTheme.chatText == ChatText.Compact) "Smaller chat text: more of the chat fits on one screen." else "The standard size of the chat text.",
-            Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
-        )
         Spacer(Modifier.height(Space.lg))
         CardTitle("Tool steps")
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             ToolSteps.entries.forEach { t -> Chip(choiceLabel(t.label, t == Defaults.toolSteps), AppTheme.toolSteps == t) { AppTheme.pickToolSteps(t) } }
         }
-        Text(
-            if (AppTheme.toolSteps == ToolSteps.Compact) "The steps of a turn show as one card with the newest step. A tap shows all." else "Every step shows as its own card.",
-            Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
-        )
     }
 }
 

@@ -27,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -167,7 +168,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         return
     }
     ScreenFrame("Storage", onBack, icon = Icons.Rounded.Folder) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.lg), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             Chip("Files", tab == 0) { tab = 0 }
             Chip("Overview", tab == 1) { tab = 1 }
             Chip("Cleanup", tab == 2) { tab = 2 }
@@ -178,8 +179,15 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         }
         // One row: the two places at the left, the file actions as icons at the right.
         Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            Chip("Projects", !system, icon = Icons.Rounded.FolderSpecial) { system = false; agentd.send("ls", "path" to PROJECTS_ROOT) }
-            Chip("System", system, icon = Icons.Rounded.Dns) { system = true; agentd.send("ls", "path" to "/") }
+            // Plain text toggles: the tabs above are the chips, so only one thing looks selected.
+            for ((label, isSystem) in listOf("Projects" to false, "System" to true)) {
+                Text(
+                    label, Modifier.heightIn(min = 48.dp).clip(Corners.medium).clickable { system = isSystem; agentd.send("ls", "path" to if (isSystem) "/" else PROJECTS_ROOT) }
+                        .padding(horizontal = Space.md).wrapContentHeight(Alignment.CenterVertically),
+                    color = if (system == isSystem) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (system == isSystem) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
             Spacer(Modifier.weight(1f))
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             if (distro != null && listing != null) {

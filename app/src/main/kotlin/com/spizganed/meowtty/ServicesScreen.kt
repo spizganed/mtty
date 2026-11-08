@@ -99,17 +99,13 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     logOf?.let { s -> ServiceLogs(services, s, onBack = { logOf = null }); return }
 
     ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }, icon = androidx.compose.material.icons.Icons.Rounded.Dns) {
-        Text(
-            "Websites, game servers and scripts that run on this phone. Ask an agent to add one.",
-            Modifier.padding(horizontal = Space.lg, vertical = Space.sm), color = muted, fontSize = TextSize.small,
-        )
         val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
         var boot by remember { mutableStateOf(BootReceiver.enabled(prefs)) }
         Box(Modifier.padding(horizontal = Space.lg)) {
-            SwitchRow("Start at phone boot", "Run the services that start with the app after a restart.", boot) { boot = it; BootReceiver.enable(prefs, it) }
+            SwitchRow("Start at phone boot", "", boot) { boot = it; BootReceiver.enable(prefs, it) }
         }
         if (list.isEmpty()) {
-            Text("No services yet. Tap Add.", Modifier.padding(Space.lg), color = muted, fontSize = TextSize.body)
+            Text("Nothing here yet. Tap Add.", Modifier.padding(Space.lg), color = muted, fontSize = TextSize.body)
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg)) {
             items(list, key = { it.id }) { s ->
@@ -185,8 +181,6 @@ private fun ServiceRow(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.xs, top = Space.md, bottom = Space.md), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(stateColor(state), CircleShape))
-        Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f)) {
             Text(s.label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -194,7 +188,7 @@ private fun ServiceRow(
                     append(stateText(state))
                     s.port?.let { append(" · 127.0.0.1:$it") }
                 },
-                color = if (s.error != null || state == SvcState.Failed) MaterialTheme.colorScheme.error else muted, fontSize = TextSize.caption,
+                color = if (s.error != null) MaterialTheme.colorScheme.error else stateColor(state), fontSize = TextSize.caption,
             )
             // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -207,13 +201,6 @@ private fun ServiceRow(
                 )
             }
             if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = TextSize.caption)
-            // Autostart is not the switch at the end of the row: that switch starts and stops the service now.
-            // A boolean is a switch, so this one has its own name next to it.
-            Row(Modifier.clip(Corners.medium).toggleable(s.autostart, role = Role.Switch, onValueChange = onAutostart), verticalAlignment = Alignment.CenterVertically) {
-                Switch(s.autostart, null)
-                Spacer(Modifier.width(Space.sm))
-                Text("Start with the app", color = muted, fontSize = TextSize.caption)
-            }
         }
         if (s.port != null) TextButton(onOpen) { Text("Open") }
         Switch(
@@ -229,6 +216,7 @@ private fun ServiceRow(
                     DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() })
                     DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
                 }
+                DropdownMenuItem({ Text(if (s.autostart) "Start with the app: on" else "Start with the app: off") }, { onAutostart(!s.autostart) })
                 DropdownMenuItem({ Text("Logs") }, { menu = false; onLogs() })
                 if (!s.feature) DropdownMenuItem({ Text("Remove") }, { menu = false; onRemove() })
             }

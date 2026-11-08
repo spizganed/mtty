@@ -1188,31 +1188,16 @@ private fun EmptyState(
         Text("MeowTTY", Modifier.padding(top = Space.md, bottom = Space.xl), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
         if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            OutlinedButton(onHistory) { Text("History") }
+            // A new app has no agent: one button opens the list, and a chat needs one.
+            if (!showAgents) OutlinedButton(onHistory) { Text("History") }
             OutlinedButton(onShell) { Text("Shell") }
-            Button(onNew) { Text("New chat") }
+            if (showAgents) Button(onAgents) { Text("Add an agent") } else Button(onNew) { Text("New chat") }
         }
         // Earlier chats: one tap continues one.
         AnimatedVisibility(connected && recent.isNotEmpty(), enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
             Column(Modifier.padding(top = 28.dp, start = Space.xl, end = Space.xl).fillMaxWidth()) {
                 Text("Continue where you left off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, modifier = Modifier.padding(bottom = 6.dp, start = Space.xs))
                 recent.forEach { e -> HistoryRow(e) { onResume(e) } }
-            }
-        }
-        // First run: a new app has no agent. One tap opens the list.
-        AnimatedVisibility(showAgents, enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
-            Column(
-                Modifier.padding(top = Space.xxl, start = Space.xl, end = Space.xl).fillMaxWidth().clip(Corners.large)
-                    .background(MaterialTheme.colorScheme.surface).padding(Space.lg),
-            ) {
-                Text("Choose your agents", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    "No agent is installed yet. Pick the ones you want: Claude Code, Oh My Pi, OpenCode or Codex. You can add or remove them later in Settings.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-                )
-                Spacer(Modifier.height(Space.sm))
-                Button(onAgents) { Text("Choose agents") }
             }
         }
         }

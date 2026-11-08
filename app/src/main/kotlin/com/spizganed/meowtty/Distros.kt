@@ -81,13 +81,9 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
 
-    Text(
-        "Each system has its own files, programs and logins. The sessions run in the one in use.",
-        Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
-    )
-    Spacer(Modifier.height(Space.md))
+    Spacer(Modifier.height(Space.sm))
     var fast by remember { mutableStateOf(userland.fastrootChosen) }
-    SwitchRow("Fast files (fastroot)", "Many file calls run 4 to 11 times faster than with proot. The app restarts.", fast) { on ->
+    SwitchRow("Fast files (fastroot)", "", fast) { on ->
         fast = on
         scope.launch {
             withContext(Dispatchers.IO) {
@@ -120,22 +116,17 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                                 now -> "In use"
                                 installing == d && running -> "Installing…"
                                 installed -> d.line
-                                else -> "${d.line} ${d.size} MB download."
+                                else -> "${d.size} MB"
                             },
                             color = if (now) MaterialTheme.colorScheme.primary else muted, fontSize = TextSize.caption,
                         )
                     }
                     // Installed: a check mark, and a bin to remove it. The system in use cannot go.
-                    if (installed) Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
+                    if (now) Icon(Icons.Rounded.CheckCircle, "In use", tint = MaterialTheme.colorScheme.primary)
+                    else if (installed) TextButton({ ask = DistroAsk.Use(d) }, enabled = !running && !copyBusy) { Text("Use") }
+                    else if (!(installing == d && running)) TextButton({ ask = DistroAsk.Install(d) }, enabled = !running) { Text("Install") }
                     if (installed && !now) IconButton({ ask = DistroAsk.Remove(d) }, enabled = !running && !copyBusy) {
                         Icon(Icons.Rounded.Delete, "Remove ${d.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                if (!now) Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                    when {
-                        installed -> Button({ ask = DistroAsk.Use(d) }, enabled = !running && !copyBusy) { Text("Use this one") }
-                        installing == d && running -> {}
-                        else -> OutlinedButton({ ask = DistroAsk.Install(d) }, enabled = !running) { Text("Install") }
                     }
                 }
                 // An old unpack made each file without an x bit 0600: one tap gives back the modes of the tarball (Userland.fixModes).
@@ -280,12 +271,7 @@ internal fun restartApp(context: Context) {
 @Composable
 internal fun ColumnScope.SetupGuidePanel(onLinux: () -> Unit) {
     Spacer(Modifier.height(Space.sm))
-    Text("Keep the agents running", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-    Spacer(Modifier.height(Space.sm))
     KeepAliveItems()
-    SectionTitle("Linux system")
-    Text("Install another Linux system or switch to it in Settings, Linux systems.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-    TextButton(onLinux) { Text("Open Linux systems") }
 }
 
 /** Settings, Permissions. */
@@ -298,7 +284,7 @@ internal fun PermissionsPanel() {
     var storage by remember { mutableStateOf(userland.phoneStorage) }
     SwitchRow(
         "Agents can use phone storage",
-        "Shows the shared Android storage (photos, downloads) at /sdcard. Files in the Linux system stay open to agents. The app restarts.",
+        "Shared Android storage at /sdcard: photos, downloads. The app restarts.",
         storage,
     ) { on ->
         storage = on

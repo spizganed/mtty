@@ -22,6 +22,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
@@ -515,13 +517,20 @@ private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false) 
     if (AppTheme.chatStyle == ChatStyle.Terminal) { TerminalUserLine(text, ts, pending); return }
     Box(Modifier.fillMaxWidth().padding(top = Space.lg, bottom = Space.sm), contentAlignment = Alignment.CenterEnd) {
         Column(horizontalAlignment = Alignment.End) {
-            MessageActions(text, Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary)) {
-                Text(
-                    text,
-                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = TextSize.reading,
-                )
+            // On the accent bubble a selection is the dark text colour: the accent wash would vanish.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(
+                    MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f),
+                ),
+            ) {
+                MessageActions(text, Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary)) {
+                    Text(
+                        text,
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontSize = TextSize.reading,
+                    )
+                }
             }
             // A mark says whether the agent has the message yet: a clock while it is on its way, a check after that.
             Row(Modifier.padding(top = Space.xxs, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -1362,7 +1371,7 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
     }
 }
 
-/** The usage sheet as rings, three in a row. A hold on a ring puts it first: the first ring shows on the chat bar. */
+/** The usage sheet as rings, three in a row. A hold and a drag moves a ring: the first ring shows on the chat bar. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UsageBars(usage: Usage) {
@@ -1371,6 +1380,9 @@ private fun UsageBars(usage: Usage) {
     val now by rememberNow(true)
     val memory by rememberMemory(true)
     val bars = UsageOrder.sort(usageBars(usage, now, memory), rememberUsageOrder())
+    val bounds = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var drag by remember { mutableStateOf(Offset.Zero) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
         FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 3, horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             for (b in bars) key(b.key) {
@@ -1379,18 +1391,36 @@ private fun UsageBars(usage: Usage) {
                     false -> MaterialTheme.colorScheme.outline
                     null -> if (b.key == "memory") MaterialTheme.colorScheme.primary else levelColor(b.percent)
                 }
+                val lifted = dragKey == b.key
                 UsageTile(
-                    b, color, Modifier.weight(1f),
-                    onHold = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        UsageOrder.save(context, listOf(b.key) + bars.map { it.key }.filter { it != b.key })
-                    },
+                    b, color,
+                    Modifier.weight(1f)
+                        .onGloballyPositioned { bounds[b.key] = it.boundsInRoot() }
+                        .zIndex(if (lifted) 1f else 0f)
+                        .graphicsLayer { if (lifted) { translationX = drag.x; translationY = drag.y; scaleX = 1.08f; scaleY = 1.08f } }
+                        .pointerInput(b.key) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); dragKey = b.key; drag = Offset.Zero },
+                                onDrag = { change, amount -> change.consume(); drag += amount },
+                                onDragEnd = {
+                                    val from = bounds[b.key]
+                                    val target = from?.let { f -> bounds.entries.firstOrNull { it.key != b.key && it.value.contains(f.center + drag) }?.key }
+                                    if (target != null) {
+                                        val keys = bars.map { it.key }.toMutableList()
+                                        keys.remove(b.key)
+                                        keys.add(keys.indexOf(target).let { if (bars.indexOfFirst { x -> x.key == target } > bars.indexOfFirst { x -> x.key == b.key }) it + 1 else it }, b.key)
+                                        UsageOrder.save(context, keys)
+                                    }
+                                    dragKey = null; drag = Offset.Zero
+                                },
+                                onDragCancel = { dragKey = null; drag = Offset.Zero },
+                            )
+                        },
                 )
             }
             // Fill the last row so the rings keep one width.
             repeat((3 - bars.size % 3) % 3) { Spacer(Modifier.weight(1f)) }
         }
-        Text("Hold a ring to show it on the chat bar.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
     }
 }
 
@@ -1412,11 +1442,11 @@ private fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UsageTile(bar: UsageBar, color: Color, modifier: Modifier, onHold: () -> Unit) {
+private fun UsageTile(bar: UsageBar, color: Color, modifier: Modifier) {
     val track = MaterialTheme.colorScheme.outline
     val value = bar.value ?: "${bar.percent.toInt()} %"
     Column(
-        modifier.heightIn(min = 48.dp).clip(Corners.medium).combinedClickable(onClick = {}, onLongClick = onHold)
+        modifier.heightIn(min = 48.dp).clip(Corners.medium)
             .semantics(mergeDescendants = true) { contentDescription = "${bar.label} $value. ${bar.detail}" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

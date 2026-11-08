@@ -236,10 +236,10 @@ internal fun ColumnScope.KeepAliveItems() {
     val askLocal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { local = it }
 
     run {
-        Body("Agents work for minutes or hours. Android stops apps in the background to save power. Allow these, so an agent runs on with the screen off.")
+        Body("Allow these so an agent runs on with the screen off.")
         Spacer(Modifier.height(Space.sm))
         if (Build.VERSION.SDK_INT >= 33) {
-            Permission("Notifications", "An alert comes when an agent finishes or waits for you.", notify, "Allow") {
+            Permission("Notifications", "Alerts when an agent ends or waits.", notify, "Allow") {
                 ask.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -252,11 +252,11 @@ internal fun ColumnScope.KeepAliveItems() {
         ) {
             Column(Modifier.weight(1f).padding(end = Space.md)) {
                 Text("Chat bubbles (optional)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text("An alert shows as a floating bubble. You can answer an agent from any app. Change it later in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                Text("Answer an agent from any app.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
             androidx.compose.material3.Switch(bubbles, null)
         }
-        Permission("No battery limit", "Android does not stop MeowTTY to save power.", battery, "Allow") {
+        Permission("No battery limit", "Android does not stop MeowTTY.", battery, "Allow") {
             context.startActivity(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
             )
@@ -264,18 +264,17 @@ internal fun ColumnScope.KeepAliveItems() {
         Spacer(Modifier.height(Space.md))
         Body("Access for the Linux system and the agents:")
         if (Build.VERSION.SDK_INT >= 37) {
-            Permission("Local network", "Your router, PCs, servers and NAS: ping, ssh, Syncthing, ADB on Wi-Fi. The internet works without it.", local, "Allow") {
+            Permission("Local network", "Reach your router, PCs and NAS.", local, "Allow") {
                 askLocal.launch(LOCAL_NETWORK)
             }
         }
-        Permission("Install apps", "The app updater and your agents install APKs on this phone.", installs, "Allow") {
+        Permission("Install apps", "Agents install the apps they build.", installs, "Allow") {
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
         }
         when {
             Build.VERSION.SDK_INT >= 34 -> Permission(
                 "No child process limit",
-                "Android stops the processes of an app above a limit. Open Developer options and switch on " +
-                    "\"Disable child process restrictions\". Developer options: tap Build number 7 times in About phone.",
+                "Developer options: switch on \"Disable child process restrictions\".",
                 null, "Open",
             ) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
             Build.VERSION.SDK_INT >= 31 -> {
@@ -326,10 +325,10 @@ private fun notifyAllowed(context: Context) =
 /** One item: [done] true shows a checkmark, false the button, null (the app cannot read it) the button too. */
 @Composable
 private fun Permission(title: String, text: String, done: Boolean?, button: String?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+            if (done != true) Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         }
         if (done == true) Icon(Icons.Rounded.Check, "Done", tint = MaterialTheme.colorScheme.primary)
         else if (button != null) OutlinedButton(onClick) { Text(button) }

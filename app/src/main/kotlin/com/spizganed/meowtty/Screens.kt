@@ -199,29 +199,16 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Spacer(Modifier.height(Space.sm))
-        Text(
-            "An alert comes when an agent waits for you or finishes.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-        )
-        BubbleSettings(launch) { if (it && !allowed) openSystem(true) }
         SettingsCard {
-            Text("The notification that always shows", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Android requires it for every app that runs in the background. Without it, Android stops MeowTTY and your agents with it. Expand it to stop the app.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-            )
-        }
-        if (bubblesOn && !allowed) {
-            Column(
-                Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
-                verticalArrangement = Arrangement.spacedBy(Space.sm),
-            ) {
-                Text("Android blocks bubbles for MeowTTY", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text("Open the Android page and choose \"All conversations can bubble\".", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                Button({ openSystem(true) }) { Text("Open bubble settings") }
+            BubbleSettings(launch) { if (it && !allowed) openSystem(true) }
+            if (bubblesOn && !allowed) {
+                Row(Modifier.fillMaxWidth().padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Android blocks bubbles.", Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small)
+                    TextButton({ openSystem(true) }) { Text("Allow") }
+                }
             }
         }
-        OutlinedButton({ openSystem(false) }) { Text("Android notification settings") }
+        SettingsRow(Icons.Rounded.Notifications, "Android notification settings", "") { openSystem(false) }
     }
 }
 
@@ -235,10 +222,6 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
     ) {
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Chat bubbles", color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                "Chat with a session over any app.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
-            )
         }
         Switch(on, null)
     }
@@ -254,11 +237,7 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
     ) {
         Icon(Icons.Rounded.Forum, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(end = Space.md)) {
-            Text("Claude Code, Codex and OpenCode: chat only", color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                if (on) "New chats start with no terminal screen. A button at the top opens the terminal." else "New chats start as the chat with the terminal of the agent.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
-            )
+            Text("Chat only", color = MaterialTheme.colorScheme.onSurface)
         }
         Switch(on, null)
     }
@@ -275,10 +254,6 @@ private fun VoiceSettings(launch: LaunchPrefs) {
         Icon(Icons.Rounded.Mic, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Voice input", color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                "A microphone button in the message box. Tap it and speak: the words show as you say them. Tap again to stop.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
-            )
         }
         Switch(on, null)
     }
@@ -298,10 +273,8 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
 /** A titled group of Settings rows on one card. */
 @Composable
 private fun SettingsGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Text(
-        title, Modifier.padding(start = Space.xs, top = Space.lg, bottom = Space.sm),
-        color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold,
-    )
+    // The icons and names of the rows say what a group holds: the cards alone, with space between them.
+    Spacer(Modifier.height(Space.md))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(vertical = Space.xs), content = content)
 }
 
@@ -320,7 +293,7 @@ private fun SettingsRow(icon: ImageVector?, title: String, summary: String, onCl
         Spacer(Modifier.width(Space.lg))
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (summary.isNotEmpty()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -383,35 +356,30 @@ fun SettingsScreen(
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
                     val have = agents.filter { it.installed }.map { it.name }
                     SettingsGroup("Look and feel") {
-                        SettingsRow(Icons.Rounded.Palette, "Appearance", "${AppTheme.mode.label} theme, accent colour, ${AppTheme.chatStyle.label.lowercase()}") { page = SettingsPage.Appearance }
-                        SettingsRow(Icons.Rounded.Forum, "Chat", "Voice input") { page = SettingsPage.Chat }
-                        SettingsRow(Icons.Rounded.Terminal, "Terminal", "Shell, keys row") { page = SettingsPage.Windows }
-                        SettingsRow(Icons.Rounded.Notifications, "Notifications and bubbles", "Alerts and floating chat bubbles") { page = SettingsPage.Notifications }
-                        SettingsRow(Icons.Rounded.Apps, "Shortcuts", "The buttons of the session list") { page = SettingsPage.Shortcuts }
+                        SettingsRow(Icons.Rounded.Palette, "Appearance", "") { page = SettingsPage.Appearance }
+                        SettingsRow(Icons.Rounded.Terminal, "Terminal", "") { page = SettingsPage.Windows }
+                        SettingsRow(Icons.Rounded.Notifications, "Alerts and bubbles", "") { page = SettingsPage.Notifications }
+                        SettingsRow(Icons.Rounded.Apps, "Shortcuts", "") { page = SettingsPage.Shortcuts }
                     }
-                    SettingsGroup("Agents and models") {
-                        SettingsRow(Icons.Rounded.SmartToy, "Agents", if (have.isEmpty()) "Choose the agents to install" else have.joinToString(", ")) { page = SettingsPage.Agents }
-                        SettingsRow(Icons.Rounded.Key, "Accounts and providers", "Claude, OpenCode, OpenRouter, Oh My Pi" + if (accounts.any { it.installed }) ", GitHub" else "") { page = SettingsPage.AllAccounts }
-                        SettingsRow(Icons.Rounded.AutoAwesome, "Models", "Which models show in the model list") { page = SettingsPage.Models }
-                        SettingsRow(Icons.Rounded.Memory, "Local AI", "Models that run on this phone") { page = SettingsPage.Local }
+                    SettingsGroup("Agents") {
+                        SettingsRow(Icons.Rounded.SmartToy, "Agents", "") { page = SettingsPage.Agents }
+                        SettingsRow(Icons.Rounded.Key, "Accounts", "") { page = SettingsPage.AllAccounts }
+                        SettingsRow(Icons.Rounded.AutoAwesome, "Models", "") { page = SettingsPage.Models }
                     }
                     SettingsGroup("System") {
-                        SettingsRow(Icons.Rounded.Layers, "Linux systems", "Ubuntu and others: install, switch, copy files") { page = SettingsPage.Linux }
-                        SettingsRow(Icons.Rounded.Lock, "Permissions", "What agents can reach on this phone") { page = SettingsPage.Permissions }
-                        SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
-                        SettingsRow(Icons.Rounded.Storage, "Storage", "Files, space and cleanup") { onStorage() }
-                        SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
-                    }
-                    SettingsGroup("Features") {
-                        SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
+                        SettingsRow(Icons.Rounded.Layers, "Linux systems", "") { page = SettingsPage.Linux }
+                        SettingsRow(Icons.Rounded.Lock, "Permissions", "") { page = SettingsPage.Permissions }
+                        SettingsRow(Icons.Rounded.Dns, "Servers", "", onServices)
+                        SettingsRow(Icons.Rounded.Storage, "Storage", "") { onStorage() }
+                        SettingsRow(Icons.Rounded.Save, "Backup and restore", "") { page = SettingsPage.Backup }
+                        SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "") { page = SettingsPage.Desktop }
                     }
                     SettingsGroup("Help") {
-                        SettingsRow(Icons.Rounded.Checklist, "Setup guide", "Notifications, battery and process limits") { page = SettingsPage.Guide }
-                        SettingsRow(Icons.Rounded.MenuBook, "Guides", "Always-on ADB, Tailscale, Syncthing, SSH, example setups", onGuides)
-                        SettingsRow(null, "About MeowTTY", "Version, links and credits", onAbout)
+                        SettingsRow(Icons.Rounded.Checklist, "Setup guide", "") { page = SettingsPage.Guide }
+                        SettingsRow(null, "About MeowTTY", "", onAbout)
                     }
                 }
-                SettingsPage.Appearance -> AppearancePanel()
+                SettingsPage.Appearance -> { AppearancePanel(); Spacer(Modifier.height(Space.md)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()
@@ -472,9 +440,10 @@ fun SettingsScreen(
                 SettingsPage.Chat -> { Spacer(Modifier.height(Space.sm)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> PermissionsPanel()
-                SettingsPage.Guide -> SetupGuidePanel { page = SettingsPage.Linux }
+                SettingsPage.Guide -> { SetupGuidePanel { page = SettingsPage.Linux }; SettingsRow(Icons.Rounded.MenuBook, "More guides", "", onGuides) }
                 SettingsPage.Models -> {
                     var open by remember { mutableStateOf(emptySet<String>()) }
+                    SettingsRow(Icons.Rounded.Memory, "Local AI", "") { openFrom(SettingsPage.Models, SettingsPage.Local) }
                     // Each Claude account has the same models: only the main account shows its list.
                     models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") }.forEach { (harness, m) ->
                         // A long catalog (OpenCode lists 78 models) starts collapsed: the sections below it stay in reach.
@@ -598,7 +567,7 @@ private fun AboutRow(brand: String?, title: String, summary: String, onClick: ()
         Spacer(Modifier.width(Space.md))
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            if (summary.isNotEmpty()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -1676,7 +1645,7 @@ internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolea
     ) {
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface)
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            if (summary.isNotEmpty()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
         if (busy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = Space.sm), strokeWidth = 2.dp)
         Switch(on, null, enabled = !busy)

@@ -3181,7 +3181,7 @@ function watchSessions() {
         alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}` });
       }
       if (prompt && prompt !== was.prompt) {
-        alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'A question', text: `${s.window} waits in ${basename(s.path)}` });
+        alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'Needs your answer', text: `${s.window} waits in ${basename(s.path)}` });
       }
       // The turn is over: the messages that the user sent meanwhile go in now.
       if (was.busy && !s.busy && !s.prompt) drainQueue(s.name).catch(() => {});

@@ -253,12 +253,12 @@ object Notify {
         val waiting = a.kind == "waiting"
         val agent = agentName(harness)
         val heading = when {
-            waiting && prompt != null -> "$agent asks you a question"
-            waiting -> "$agent is waiting for you"
-            else -> "$agent finished"
+            waiting && prompt != null -> "$agent needs an answer"
+            waiting -> "$agent needs your OK"
+            else -> "$agent is done"
         }
         // The window title of a done alert is the task: "Fix the login bug". agentd's own line is the fallback.
-        val body = if (waiting) a.title.ifBlank { a.text } else a.title.ifBlank { "Your turn." }
+        val body = if (waiting) a.title.ifBlank { "Tap to review." } else a.title.ifBlank { "Tap to read the reply." }
         val b = Notification.Builder(context, ALERTS)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(heading)

@@ -280,7 +280,10 @@ fun MeowTheme(content: @Composable () -> Unit) {
         )
     }
     CompositionLocalProvider(LocalAppColors provides remember(style) { appColors(style) }) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        // A selection is a neutral wash: it must not take the accent colour, which the user bubble, links and paths also use.
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(scheme.primary, scheme.onSurface.copy(alpha = 0.28f)),
+        ) { MaterialTheme(colorScheme = scheme, content = content) }
     }
 }
 

@@ -50,9 +50,8 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     Spacer(Modifier.height(Space.sm))
     SystemUpdateCard(agentd, system)
     Spacer(Modifier.height(Space.sm))
-    Text("Install the agents you want. Remove one at any time.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
     agents.forEach { a ->
-        Column(Modifier.fillMaxWidth().padding(top = Space.md).clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
+        Column(Modifier.fillMaxWidth().padding(top = Space.sm).clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.lg, vertical = Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 brandOfHarness(a.id)?.let { b ->
                     if (hasBrandIcon(b)) {
@@ -72,8 +71,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
                     else -> Button({ agentd.send("agent-install", "id" to a.id) }) { Text("Install") }
                 }
             }
-            Spacer(Modifier.height(Space.xs))
-            Text(a.about, color = muted, fontSize = TextSize.small)
+            Text(a.about.substringBefore(". ").trimEnd('.') + ".", color = muted, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (a.busy != null) Text(
                 (if (a.busy == "install") "Installing: " else "Removing: ") + a.line, Modifier.padding(top = 6.dp),
                 color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis,
