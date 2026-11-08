@@ -87,7 +87,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         (terminal as? GhosttyTerminal)?.close()
         val cols = maxOf(view.columns, 2)
         val rows = maxOf(view.rows, 1)
-        val useGhostty = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(GHOSTTY_KEY, false)
+        val useGhostty = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE).getBoolean(GHOSTTY_KEY, true)
         val t: TermCore = if (useGhostty && GhosttyTerminal.available) GhosttyTerminal(cols, rows, 2000, host) else Terminal(cols, rows, 2000, host)
         terminal = t
         view.terminal = t

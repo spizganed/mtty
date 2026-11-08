@@ -1,7 +1,7 @@
 # libghostty-vt for MeowTTY
 
 `build.sh android|host` builds libghostty-vt 1.0.0 (checked against the published SHA256SUMS) and the JNI shim `shim.c` into one library:
-`app/src/main/jniLibs/arm64-v8a/libmeowtty-vt.so` (android) or `term/build/native/libmeowtty-vt-host.so` (host, for the JVM tests).
+`app/src/main/jniLibs/arm64-v8a/libmeowtty-vt.so` (android) or `libmeowtty-vt-host.so` in the folder term/build/native (host, for the JVM tests).
 It runs on the phone (arm64 Linux) and needs curl, tar, unzip, python3 and strip. The phone CPU traps SVE, so `build.sh` patches two CPU register
 reads in the Zig compiler (`zigp`). About 700 MB download and 7 minutes for each target. Run it only when the phone is idle.
 
