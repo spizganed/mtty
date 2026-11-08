@@ -21,7 +21,7 @@ Android is built on the Linux kernel. What it lacks is the normal Linux programs
 
 MeowTTY adds them:
 
-- **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Ubuntu, Debian, Fedora or Alpine) into the app. You get `apt` or `pacman`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
+- **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Ubuntu, Debian or Fedora) into the app. You get `apt` or `pacman`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
 - **proot.** A small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone. It does not need an unlocked bootloader. An option, fastroot, does the same job with no tracing and is many times faster on file work.
 - **agentd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
 

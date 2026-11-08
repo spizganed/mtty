@@ -21,15 +21,16 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
 
 - **The app** (`app/`, package `com.spizganed.meowtty`). It installs the Linux system, starts agentd, and shows the
   sessions as a chat or a terminal. `App.kt` owns the agentd link and the userland, so both live on in the background.
-  `LinkService.kt` is the foreground service that keeps the process alive, with a wakelock.
+  `LinkService.kt` is the foreground service (wakelock) that keeps the process alive.
 - **Userland** (`Userland.kt`). It downloads a distro image (Ubuntu 26.04 by default, also Debian 13, Fedora 45,
-  Alpine 3.24), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
-  The unpack keeps the file modes and stores the non-root owners of the tarball for fastroot (`Owners.kt`), and marks the
-  system (the file var/lib/fastroot/modes-kept): fastroot then checks the rights of fake users (`FR_DAC=1`). Was: each file without x was 0600.
+  Alpine 3.24: hidden), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
+  The unpack keeps the file modes and the non-root owners of the tarball (`Owners.kt`), and marks the system (var/lib/fastroot/modes-kept):
+  fastroot then checks the rights of fake users (`FR_DAC=1`).
   Every program in it runs under proot (`libproot.so`) or fastroot (`libfastroot-launch.so`), see "Why" below.
+  The phone storage (`/sdcard`, `/storage`) is bound only when the file `phone-storage` exists (Settings, Permissions).
 - **agentd** (`agentd/server.js`, Node). It runs inside the Linux system and listens on `127.0.0.1`: port 18766 in
   the Dev app, 8765 in the release app (`BuildConfig.AGENTD_PORT`). The token is in `~/.config/meowtty/token`.
-  The messages are in `docs/PROTOCOL.md`.
+  Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
 - **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, a shell). Each one runs as a tmux window. agentd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the agentd link.
@@ -38,7 +39,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   requests to the app, because the app runs the services and the other Linux systems and owns the phone (`ApiCommand.kt`:
   clipboard, toast, vibrate, battery, open a link).
 - **Home screen and boot** (`ServicesWidget.kt`, `ScriptsWidget.kt`, `BootReceiver.kt`): the services widget, the scripts widget
-  (the files of `~/.shortcuts`, run in the background, a notification shows the result), and the switch "Start at phone boot"
+  (the files of `~/.shortcuts`, run in the background), and the switch "Start at phone boot"
   that starts the app service after a restart of the phone.
 
 ## Main flows
@@ -97,12 +98,11 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
 - **No root, no kernel module.** proot runs a normal Linux system as an app. Was: Termux as the host. Is: the app has
   its own proot and its own terminal, and no Termux code.
 - **fastroot as an option.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches
-  the system call sites instead (5 to 90 times faster on file work). The switch is Settings, Linux systems,
-  "Fast files (fastroot)", which writes `files/fastroot-off` when off (fastroot is on by default since 2026-11-08). A call that needs extra binds still uses proot.
+  the system call sites instead (5 to 90 times faster on file work). It is on by default. Settings, Linux systems,
+  "Fast files (fastroot)" writes `files/fastroot-off` when off. A call that needs extra binds still uses proot.
 - **agentd inside the Linux system.** The agents, tmux and their files are there. One small server reads transcripts
-  and screens where they are, and the app only draws. A second client (`pt`, a CLI tool) uses the same protocol.
-- **tmux for every session.** A session lives on when the app closes or the link drops. The user can open the real
-  terminal of any chat.
+  and screens where they are, and the app only draws. A second client (`pt`) uses the same protocol.
+- **tmux for every session.** It lives on when the app closes or the link drops. The user can open the real terminal of any chat.
 - **Transcript plus screen.** The transcript gives exact items. The screen gives the live text, the spinner, prompts
   and login cards, which the transcript does not have.
 - **The harness is not changed.** agentd types into the real CLI. So a new version of Claude Code or Codex needs no new
