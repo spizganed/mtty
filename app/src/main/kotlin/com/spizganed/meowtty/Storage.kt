@@ -64,25 +64,10 @@ private fun scannedText(at: Long): String {
 
 private fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 
-/**
- * Storage: three parts. File manager opens the Files screen. Overview shows the free space and the biggest folders.
- * Cleanup lists the build caches that a build makes again. Every delete asks first.
- */
-@Composable
-fun StoragePanel(agentd: Agentd, onFiles: () -> Unit) {
-    var tab by remember { mutableStateOf(0) }
-    Spacer(Modifier.height(Space.sm))
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Chip("Overview", tab == 0) { tab = 0 }
-        Chip("Cleanup", tab == 1) { tab = 1 }
-        Chip("File manager", false) { onFiles() }
-    }
-    if (tab == 0) StorageOverview(agentd) else StorageCleanup(agentd)
-}
-
+// Storage has three tabs on the Files screen (Files.kt): Files, Overview and Cleanup. Every delete asks first.
 /** The free space, then the folders of one place by size. A tap on a folder goes into it. */
 @Composable
-private fun StorageOverview(agentd: Agentd) {
+internal fun StorageOverview(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     val scan by agentd.storage.collectAsState()
@@ -122,7 +107,7 @@ private fun StorageOverview(agentd: Agentd) {
 
 /** The build caches. */
 @Composable
-private fun StorageCleanup(agentd: Agentd) {
+internal fun StorageCleanup(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     val caches by agentd.caches.collectAsState()

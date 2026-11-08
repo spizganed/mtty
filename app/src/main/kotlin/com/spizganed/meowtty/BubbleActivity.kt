@@ -84,6 +84,8 @@ class BubbleActivity : ComponentActivity() {
                     }
                     if (sessions.isNotEmpty() || connected) known = names
                 }
+                // An error of the agent (for example "Wait until Claude Code has finished its answer") shows as in the app.
+                LaunchedEffect(Unit) { agentd.events.collect { e -> if (e is Event.Failed) snackbar.showSnackbar(e.error) } }
                 // The terminal view attaches the session once the link is up, and again after a reconnect.
                 LaunchedEffect(connected) { if (connected) term.show(session) }
                 val terminal = terminalWanted || !chatAvailable
@@ -107,7 +109,11 @@ class BubbleActivity : ComponentActivity() {
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                                 )
                             }, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, MaterialTheme.colorScheme.primary) }
-                            if (chatAvailable) IconButton({ terminalWanted = !terminalWanted }) {
+                            // A chat-only window has no terminal screen: this button starts the terminal in the same session, as in the app.
+                            if (current?.headless == true) IconButton({ agentd.send("interface", "session" to session, "to" to "terminal"); terminalWanted = false }) {
+                                Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            else if (chatAvailable) IconButton({ terminalWanted = !terminalWanted }) {
                                 Icon(
                                     if (terminal) Icons.Rounded.ChatBubbleOutline else Icons.Rounded.Terminal,
                                     if (terminal) "Show chat" else "Show terminal", tint = MaterialTheme.colorScheme.primary,

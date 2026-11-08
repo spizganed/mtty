@@ -100,21 +100,18 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
 
     ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }, icon = androidx.compose.material.icons.Icons.Rounded.Dns) {
         Text(
-            "Websites, game servers and scripts that run on this phone. Ask your agent, for example \"host my site on localhost\" " +
-                "or \"set up a Minecraft server\": it adds the entry here. Then you start, stop and watch it here. " +
-                "Syncthing and Tailscale are here too: tap the menu of a row, then Set up. With Tailscale on, your other devices reach a port at http://${BuildConfig.TS_HOSTNAME}:<port>.",
+            "Websites, game servers and scripts that run on this phone. Ask an agent to add one.",
             Modifier.padding(horizontal = Space.lg, vertical = Space.sm), color = muted, fontSize = TextSize.small,
         )
         val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
         var boot by remember { mutableStateOf(BootReceiver.enabled(prefs)) }
-        SwitchRow(
-            "Start at phone boot", "After a restart of the phone, the app starts and runs the services that start with the app.",
-            boot,
-        ) { boot = it; BootReceiver.enable(prefs, it) }
+        Box(Modifier.padding(horizontal = Space.lg)) {
+            SwitchRow("Start at phone boot", "Run the services that start with the app after a restart.", boot) { boot = it; BootReceiver.enable(prefs, it) }
+        }
         if (list.isEmpty()) {
             Text("No services yet. Tap Add.", Modifier.padding(Space.lg), color = muted, fontSize = TextSize.body)
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg)) {
             items(list, key = { it.id }) { s ->
                 ServiceRow(
                     s, states[s.id] ?: SvcState.Stopped, reasons[s.id],

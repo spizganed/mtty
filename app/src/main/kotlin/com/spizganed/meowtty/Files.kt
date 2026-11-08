@@ -89,7 +89,8 @@ internal fun sizeText(bytes: Long) = when {
  * It starts in the folder of the open session, or in the home folder.
  */
 @Composable
-fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLink: Boolean = false, onBack: () -> Unit) {
+fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLink: Boolean = false, startTab: Int = 0, onBack: () -> Unit) {
+    var tab by remember { mutableStateOf(startTab) } // 0 Files, 1 Overview, 2 Cleanup
     val listing by agentd.dir.collectAsState()
     val file by agentd.file.collectAsState()
     var viewing by remember { mutableStateOf(false) }
@@ -165,7 +166,16 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         ) { FileViewer(open) }
         return
     }
-    ScreenFrame("Files", onBack, icon = Icons.Rounded.Folder) {
+    ScreenFrame("Storage", onBack, icon = Icons.Rounded.Folder) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.lg), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Chip("Files", tab == 0) { tab = 0 }
+            Chip("Overview", tab == 1) { tab = 1 }
+            Chip("Cleanup", tab == 2) { tab = 2 }
+        }
+        if (tab != 0) {
+            Column(Modifier.weight(1f).padding(horizontal = Space.lg)) { if (tab == 1) StorageOverview(agentd) else StorageCleanup(agentd) }
+            return@ScreenFrame
+        }
         // One row: the two places at the left, the file actions as icons at the right.
         Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
             Chip("Projects", !system, icon = Icons.Rounded.FolderSpecial) { system = false; agentd.send("ls", "path" to PROJECTS_ROOT) }

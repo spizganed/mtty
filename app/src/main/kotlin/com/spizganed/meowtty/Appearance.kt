@@ -252,8 +252,10 @@ private fun TermFontList() {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var failed by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableStateOf(0) } // changes after a download, so the rows read the files again
+    var all by remember { mutableStateOf(false) } // the list shows the font in use; a button shows the others
     Column {
         TermFont.entries.forEach { f ->
+            if (!all && Fonts.picked != f) return@forEach
             val here = remember(f, version) { Fonts.has(context, f) }
             val busy = Fonts.loading[f] == true
             val family = remember(f, here) {
@@ -291,7 +293,8 @@ private fun TermFontList() {
             }
         }
         failed?.let { Text(it, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
-        Text(
+        androidx.compose.material3.TextButton({ all = !all }) { Text(if (all) "Show fewer" else "Change font") }
+        if (all) Text(
             "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
             Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )

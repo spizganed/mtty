@@ -442,6 +442,7 @@ private fun Main(
     LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == DrawerValue.Open) { focus.clearFocus(); term.hideKeyboard() } }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    var filesTab by remember { mutableStateOf(0) } // the Storage screen opens on Files, or on Overview from Settings
     var draft by remember { mutableStateOf("") }
 
     // First connect: open the first session, or ask for a new one.
@@ -643,7 +644,7 @@ private fun Main(
                 onPollLocalStats = { agentd.send("local-stats") },
                 onAbout = { screen = Screen.About },
                 onServices = { screen = Screen.Services },
-                onFiles = { filesTarget = null; screen = Screen.Files },
+                onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
                 onKeys = { screen = Screen.Keys },
                 onGuides = { screen = Screen.Guides },
                 onBack = { screen = Screen.Main },
@@ -662,7 +663,8 @@ private fun Main(
                     start = if (t == null) current?.path else if (t.dir) t.path else t.path.substringBeforeLast('/').ifEmpty { "/" },
                     openFile = t?.takeIf { !it.dir }?.path,
                     fromLink = t != null,
-                    onBack = { filesTarget = null; screen = Screen.Main },
+                    startTab = filesTab,
+                    onBack = { filesTarget = null; filesTab = 0; screen = Screen.Main },
                 )
             }
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, sessions.map { it.path }.toSet(), onStart = { fields ->

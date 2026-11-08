@@ -29,7 +29,7 @@ export function permissionAnswer(requestId, answer) {
 export function streamParser(chatItems) {
   const state = {
     busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
-    live: '', think: '', limits: null, effort: null, usage: null, lastUsage: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
+    live: '', think: '', limits: null, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
   };
   const feed = line => {
     let e;
@@ -54,7 +54,7 @@ export function streamParser(chatItems) {
       case 'assistant':
       case 'user':
         if (e.type === 'user') { state.busy = true; if (!state.since) state.since = Date.now(); }
-        if (e.type === 'assistant' && e.message?.usage) state.lastUsage = e.message.usage;
+        if (e.type === 'assistant' && e.message?.usage) { state.lastUsage = e.message.usage; state.lastUsageAt = Math.floor(Date.now() / 1000); }
         state.live = ''; state.think = '';
         return { items: chatItems(line) };
       case 'result':

@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { writeSync, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { writeSync, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -690,6 +690,15 @@ function headlessContext(st) {
   return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
 }
 
+// The prompt cache of a chat-only session: it lives from the last reply on, 1 h if that reply wrote to the 1 h cache, else 5 min.
+function headlessCache(st) {
+  const u = st.lastUsage;
+  if (!u || !st.lastUsageAt || !((u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0))) return null;
+  const ttl = u.cache_creation?.ephemeral_1h_input_tokens > 0 ? '1h' : '5m';
+  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+  return { ttl, expiresAt: st.lastUsageAt + (ttl === '1h' ? 3600 : 300), hitRatio: null, coldTokens: used };
+}
+
 // A permission request that the hook bridge (hook.mjs) holds for the app. Claude Code gives the whole request, so the card needs no screen parsing.
 function pendingPermission(sf, text) {
   const hl = headlessFor(sf);
@@ -945,9 +954,14 @@ const piText = e => {
 // The chats of this machine, newest first. Claude Code keeps them by config folder, pi in the kept session files.
 function chatHistory(limit = 60) {
   const found = [];
+  const seenDirs = new Set(); // linked accounts share one transcript folder (claude-links.txt): list its chats once
   for (const harness of harnessList().filter(h => h !== 'shell' && isClaude(h))) {
     const root = join(CONFIG_DIR(harness), 'projects');
     for (const d of safeList(root)) {
+      let real;
+      try { real = realpathSync(join(root, d)); } catch { continue; }
+      if (seenDirs.has(real)) continue;
+      seenDirs.add(real);
       for (const f of safeList(join(root, d)).filter(f => f.endsWith('.jsonl'))) {
         const file = join(root, d, f);
         try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
@@ -2847,7 +2861,7 @@ function reader(send, images) {
       // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
       const st = headlessSync(hl).parser.state;
       const usage = st.model ? {
-        fiveHour: st.limits?.fiveHour || null, sevenDay: st.limits?.sevenDay || null, context: headlessContext(st), model: prettyModel(st.model), modelId: st.model, effort: st.effort || null, cache: null,
+        fiveHour: st.limits?.fiveHour || null, sevenDay: st.limits?.sevenDay || null, context: headlessContext(st), model: prettyModel(st.model), modelId: st.model, effort: st.effort || null, cache: headlessCache(st),
         windows: (st.limits?.extra || []).map(x => ({ label: x.label, used_percentage: x.used_percentage, resets_at: x.resets_at })),
       } : null;
       const sig = JSON.stringify(usage);

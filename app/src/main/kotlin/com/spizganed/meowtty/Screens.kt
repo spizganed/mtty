@@ -290,7 +290,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
     Notifications("Notifications and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
-    Tailscale("Tailscale", Icons.Rounded.VpnLock), Storage("Storage", Icons.Rounded.Storage), Desktop("Desktop", Icons.Rounded.DesktopWindows),
+    Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows),
     Packages("Packages and tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Oh My Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
@@ -349,7 +349,7 @@ fun SettingsScreen(
     onOpenRouterKey: (String) -> Unit,
     onAbout: () -> Unit,
     onServices: () -> Unit,
-    onFiles: () -> Unit,
+    onStorage: () -> Unit,
     onKeys: () -> Unit,
     onGuides: () -> Unit,
     onBack: () -> Unit,
@@ -399,7 +399,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Layers, "Linux systems", "Ubuntu and others: install, switch, copy files") { page = SettingsPage.Linux }
                         SettingsRow(Icons.Rounded.Lock, "Permissions", "What agents can reach on this phone") { page = SettingsPage.Permissions }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
-                        SettingsRow(Icons.Rounded.Storage, "Storage", "File manager, space and cleanup") { page = SettingsPage.Storage }
+                        SettingsRow(Icons.Rounded.Storage, "Storage", "Files, space and cleanup") { onStorage() }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
                     SettingsGroup("Features") {
@@ -560,7 +560,6 @@ fun SettingsScreen(
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
-                SettingsPage.Storage -> StoragePanel(agentd, onFiles)
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Packages -> PackagesSettings()
                 SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
@@ -641,7 +640,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Text("MeowTTY", Modifier.padding(top = Space.md), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
             Text("Version ${build.version} (${build.code})", color = muted)
             Text(
-                "An all-in-one dev environment for developers and their agents, on your phone. A full Linux system, a clean first screen, and everything customizable. Free and open source.",
+                "A Linux computer in your pocket, with a chat for AI coding agents.",
                 Modifier.padding(top = Space.md, start = Space.lg, end = Space.lg), color = cs.onSurface,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -651,25 +650,10 @@ fun AboutScreen(onBack: () -> Unit) {
                 AboutTile("kofi", null, "Ko-fi", Modifier.weight(1f)) { links.openUri("https://ko-fi.com/spizganed") }
             }
             Spacer(Modifier.height(Space.sm))
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                AboutTile(null, Icons.Rounded.MenuBook, "Changelog", Modifier.weight(1f)) { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
-                AboutTile(null, Icons.Rounded.Language, "meowtty.dev", Modifier.weight(1f)) { links.openUri("https://meowtty.dev") }
-            }
+            AboutTile(null, Icons.Rounded.MenuBook, "Changelog", Modifier.fillMaxWidth()) { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
             Column(Modifier.fillMaxWidth()) {
-                SectionTitle("Licence")
-                AboutRow(null, "GNU AGPL v3.0 or later", "The full text. A commercial licence is also available.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
-                SectionTitle("Built with MeowTTY")
-                Text(
-                    "MeowTTY was built partly on a PC and partly in MeowTTY itself, and so were QuickBuds and other projects. " +
-                        "You do not need a PC or a laptop to build an app. The limit: packages and tools that exist only for x86.",
-                    color = muted, fontSize = TextSize.small,
-                )
-                SectionTitle("Credits")
-                Text(
-                    "The terminal is our own. The Linux system runs with proot. " +
-                        "Claude Code, Codex, OpenCode and Oh My Pi are the agents of other makers.",
-                    color = muted, fontSize = TextSize.small,
-                )
+                AboutRow(null, "GNU AGPL v3.0 or later", "Free and open source. Read the full text.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
+                Text("Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
                 Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.caption)
             }
         }

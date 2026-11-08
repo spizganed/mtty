@@ -1259,19 +1259,19 @@ internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): L
     u.fiveHour?.let { add(UsageBar("5h", "5 hours", it.percent, "resets in ${left(it.resetsAt)}")) }
     u.sevenDay?.let { add(UsageBar("7d", "7 days", it.percent, "resets in ${left(it.resetsAt)}")) }
     u.windows.forEach { add(UsageBar("w:${it.label}", it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}")) }
-    u.context?.let { add(UsageBar("context", "Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)} tokens")) }
+    u.context?.let { add(UsageBar("context", "Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)}")) }
     u.cache?.let { c ->
         val remaining = (c.expiresAt - now).coerceAtLeast(0)
         val warm = remaining > 0
         val detail = when {
-            warm -> "A message in this time costs the cheap rate"
-            else -> c.coldTokens?.let { "The next message caches ${tokens(it)} tokens again" } ?: "The next message caches the context again"
+            warm -> "cheap rate until it ends"
+            else -> c.coldTokens?.let { "next message caches ${tokens(it)} again" } ?: "next message caches again"
         }
         add(UsageBar("cache", if (warm) "Cache warm" else "Cache cold", 100f * remaining / (if (c.ttl == "1h") 3600f else 300f), detail, "%d:%02d".format(remaining / 60, remaining % 60), warm))
     }
     memory?.let { (used, total) ->
         val gb = { bytes: Long -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0) }
-        add(UsageBar("memory", "Memory", 100f * used / total.coerceAtLeast(1), "${gb(used)} of ${gb(total)} in use"))
+        add(UsageBar("memory", "RAM", 100f * used / total.coerceAtLeast(1), "${gb(used)} of ${gb(total)}"))
     }
 }
 
@@ -1351,7 +1351,7 @@ fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), o
                 if (s.running) {
                     Spacer(Modifier.height(Space.sm))
                     Text("Speed: read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                    Text("Memory: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                    Text("RAM: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
                 }
             }
             if (usage.fiveHour == null && usage.sevenDay == null && usage.windows.isEmpty() && usage.cost == null) {
@@ -1371,7 +1371,6 @@ private fun UsageBars(usage: Usage) {
     val now by rememberNow(true)
     val memory by rememberMemory(true)
     val bars = UsageOrder.sort(usageBars(usage, now, memory), rememberUsageOrder())
-    var picked by remember { mutableStateOf<UsageBar?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
         FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 3, horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             for (b in bars) key(b.key) {
@@ -1382,7 +1381,6 @@ private fun UsageBars(usage: Usage) {
                 }
                 UsageTile(
                     b, color, Modifier.weight(1f),
-                    onClick = { picked = if (picked?.key == b.key) null else b },
                     onHold = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         UsageOrder.save(context, listOf(b.key) + bars.map { it.key }.filter { it != b.key })
@@ -1392,8 +1390,7 @@ private fun UsageBars(usage: Usage) {
             // Fill the last row so the rings keep one width.
             repeat((3 - bars.size % 3) % 3) { Spacer(Modifier.weight(1f)) }
         }
-        picked?.let { b -> Text("${b.label}: ${b.detail}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
-        Text("Tap a ring for details. Hold one to show it on the chat bar.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+        Text("Hold a ring to show it on the chat bar.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
     }
 }
 
@@ -1415,11 +1412,11 @@ private fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UsageTile(bar: UsageBar, color: Color, modifier: Modifier, onClick: () -> Unit, onHold: () -> Unit) {
+private fun UsageTile(bar: UsageBar, color: Color, modifier: Modifier, onHold: () -> Unit) {
     val track = MaterialTheme.colorScheme.outline
     val value = bar.value ?: "${bar.percent.toInt()} %"
     Column(
-        modifier.heightIn(min = 48.dp).clip(Corners.medium).combinedClickable(onClick = onClick, onLongClick = onHold)
+        modifier.heightIn(min = 48.dp).clip(Corners.medium).combinedClickable(onClick = {}, onLongClick = onHold)
             .semantics(mergeDescendants = true) { contentDescription = "${bar.label} $value. ${bar.detail}" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1434,6 +1431,7 @@ private fun UsageTile(bar: UsageBar, color: Color, modifier: Modifier, onClick: 
             Text(value, color = color, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
         }
         Text(bar.label, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.caption, maxLines = 1)
+        Text(bar.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, textAlign = TextAlign.Center, minLines = 2, maxLines = 2)
     }
 }
 
