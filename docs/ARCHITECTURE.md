@@ -17,6 +17,11 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of Terminal) ─�
   sequence. A parameter after `:` is a sub-parameter (ITU T.416).
 - `Terminal.kt`: the screen. It implements `ParserHandler`: the cursor, the modes, the main and the alternate screen,
   scroll regions, reflow on a resize. `TerminalHost` carries what goes back to the app.
+- `TermCore.kt`: what `TermView`, `Keys` and the app need from a core (screen rows, history, cursor, modes, `feed`, `resize`).
+  `Terminal` is the core above. `GhosttyTerminal.kt` is a second core on libghostty-vt: `GhosttyNative.kt` calls the JNI shim
+  (`tools/libghostty/shim.c` in the MeowTTY repo), which holds one libghostty terminal for each handle. Rows are read when the
+  view asks (`nReadRows`: 24 bytes for each cell, see `tools/libghostty/README.md`), not after each feed. The app picks the core
+  for a new session (`Term.kt`, the Appearance switch). Without the native library, `GhosttyTerminal.available` is false.
 - `Row.kt`: one row of cells. A cell is a code point and a `Style`. A wide character uses 2 cells. Combining marks go
   into `extra`.
 - `Style.kt`: the style of a cell, packed into one `Long` (foreground, background, attribute flags).
@@ -46,3 +51,12 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of Terminal) ─�
 - **Shapes for box drawing.** Phone fonts leave gaps between cells and lack some symbols. A shape fills the cell.
 - **Generated tables.** The width and box tables come from the Unicode data, so a new Unicode version is one script run.
 - **No app code.** The module has no link to agentd, so its tests run on the JVM (`sh gradlew :term:testDebugUnitTest`).
+
+## Why two cores
+
+Was: only our own `Terminal`. Is: a `TermCore` interface with two cores, until the libghostty core has run on the real screen long enough.
+`CoreTest` runs the same tests on both (`TerminalTest`, `GhosttyTerminalTest`); the JVM tests load the host build of the shim
+(`tools/libghostty/build.sh host`, a property `meowtty.vt.host`) and skip when it is missing. `StressTest` feeds random input, random
+resizes and floods to both. Differences that remain: libghostty has only the URI of an OSC 8 link, so two links with the same URI and a
+different `id=` share a link id; after a resize to fewer columns the cursor row and the top wrapped row can sit differently.
+The shim feeds a write in pieces of about 48 rows of scroll, so that its anchor row stays in the history and the scroll count stays exact.
