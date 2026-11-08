@@ -3002,6 +3002,7 @@ function bridgeCommands(own, fromAgent) {
   }
   return out;
 }
+const BUILTIN_NAMES = new Set(BUILTIN.map(c => c.name));
 function commands(cwd, harness, headless = false, fromAgent = null) {
   if (harness === 'codex' && headless) return bridgeCommands(CODEX_SLASH, fromAgent);
   if (harness === 'opencode' && headless) return bridgeCommands(OPENCODE_SLASH, fromAgent);
@@ -3021,8 +3022,9 @@ function commands(cwd, harness, headless = false, fromAgent = null) {
     }
     for (const f of safeList(join(d, 'commands')).filter(f => f.endsWith('.md'))) known.set(f.slice(0, -3), described(join(d, 'commands', f)));
   }
+  // The probe is cached for 12 h: a skill or a command file added since then is not in it. The files on disk join the probed names.
   const probed = claudeCommandCache.get(key)?.names;
-  const names = probed || [...known.keys()];
+  const names = probed ? [...new Set([...probed, ...[...known.keys()].filter(n => !BUILTIN_NAMES.has(n))])] : [...known.keys()];
   return names.map(name => ({ name, description: known.get(name) || '' }));
 }
 

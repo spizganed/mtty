@@ -53,6 +53,8 @@ internal fun ColumnScope.SessionPane(
     covered: Boolean = false,
 ) {
     val commands by agentd.commands.collectAsState()
+    // The bubble shows this body too and has no other code that asks: each session asks agentd for its slash hints.
+    LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) agentd.send("commands") }
     // The draft and the attached files survive a rebuild of the activity (a rotation of the bubble, a font change).
     var draft by rememberSaveable { mutableStateOf("") }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box;

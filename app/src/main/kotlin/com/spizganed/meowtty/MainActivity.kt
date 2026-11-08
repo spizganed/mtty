@@ -469,7 +469,6 @@ private fun Main(
         val w = current?.window
         if (connected && w != null && w !in models) agentd.send("models", "harness" to w)
     }
-    LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) agentd.send("commands") }
     LaunchedEffect(Unit) {
         agentd.events.collect { e ->
             when (e) {
@@ -493,7 +492,10 @@ private fun Main(
         // A strong dim: on a black ground the default scrim does not part the menu from the terminal behind it.
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f),
         drawerContent = {
-            SessionDrawer(sessions, wanted, onPick = {
+            SessionDrawer(sessions, wanted, recent = recentChats.take(6), onResume = { e ->
+                agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
+                scope.launch { drawer.close() }
+            }, onPick = {
                 agentd.attach(it)
                 scope.launch { drawer.close() }
             }, onNew = {
@@ -641,6 +643,7 @@ private fun Main(
                 onPollLocalStats = { agentd.send("local-stats") },
                 onAbout = { screen = Screen.About },
                 onServices = { screen = Screen.Services },
+                onFiles = { filesTarget = null; screen = Screen.Files },
                 onKeys = { screen = Screen.Keys },
                 onGuides = { screen = Screen.Guides },
                 onBack = { screen = Screen.Main },
@@ -1219,6 +1222,8 @@ private fun EmptyState(
 private fun SessionDrawer(
     sessions: List<Session>,
     selected: String?,
+    recent: List<HistoryEntry>,
+    onResume: (HistoryEntry) -> Unit,
     onPick: (String) -> Unit,
     onNew: () -> Unit,
     onShell: () -> Unit,
@@ -1272,10 +1277,10 @@ private fun SessionDrawer(
                 Text("Shell", fontWeight = FontWeight.Bold)
             }
         }
-        if (sessions.isEmpty()) {
+        if (sessions.isEmpty() && recent.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Text("Start a session with Claude Code, Codex, OpenCode, Oh My Pi or a shell.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
+                Text("Start a chat with Claude Code, Codex, OpenCode or Oh My Pi, or open a terminal.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
             }
         } else Column(Modifier.weight(1f)) {
         if (sessions.size >= 5) OutlinedTextField(
@@ -1287,7 +1292,7 @@ private fun SessionDrawer(
                 focusedContainerColor = cs.surface, unfocusedContainerColor = cs.surface, unfocusedBorderColor = Color.Transparent,
             ),
         )
-        if (shown.isEmpty()) Text("No session matches.", Modifier.padding(Space.xl), color = cs.onSurfaceVariant)
+        if (shown.isEmpty() && sessions.isNotEmpty()) Text("No session matches.", Modifier.padding(Space.xl), color = cs.onSurfaceVariant)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Space.sm)) {
             groups.forEach { (brand, list) ->
                 val label = brand
@@ -1365,6 +1370,25 @@ private fun SessionDrawer(
                         }
                     }
                   }
+                }
+            }
+            // Earlier chats, newest first, with the workspace. A tap resumes one in a new window.
+            if (recent.isNotEmpty() && query.isBlank()) {
+                item(key = "h-recent") {
+                    Text("RECENT", Modifier.padding(start = 20.dp, end = 20.dp, top = Space.lg, bottom = Space.xs), color = cs.onSurfaceVariant,
+                        fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                }
+                items(recent, key = { "r-${it.harness}-${it.id}" }) { e ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onResume(e) }.padding(horizontal = 20.dp, vertical = Space.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        brandOfHarness(e.harness)?.let { BrandIcon(it, cs.onSurfaceVariant, 16.dp); Spacer(Modifier.width(Space.md)) }
+                        Column(Modifier.weight(1f)) {
+                            Text(e.title.ifBlank { "Chat" }, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(e.cwd.substringAfterLast('/').ifEmpty { "Linux system" }, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1)
+                        }
+                    }
                 }
             }
         }

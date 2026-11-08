@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,10 +65,64 @@ private fun scannedText(at: Long): String {
 private fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 
 /**
- * Storage: the free space, and the build caches that a build makes again. Every delete asks first.
+ * Storage: three parts. File manager opens the Files screen. Overview shows the free space and the biggest folders.
+ * Cleanup lists the build caches that a build makes again. Every delete asks first.
  */
 @Composable
-fun StoragePanel(agentd: Agentd) {
+fun StoragePanel(agentd: Agentd, onFiles: () -> Unit) {
+    var tab by remember { mutableStateOf(0) }
+    Spacer(Modifier.height(Space.sm))
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Chip("Overview", tab == 0) { tab = 0 }
+        Chip("Cleanup", tab == 1) { tab = 1 }
+        Chip("File manager", false) { onFiles() }
+    }
+    if (tab == 0) StorageOverview(agentd) else StorageCleanup(agentd)
+}
+
+/** The free space, then the folders of one place by size. A tap on a folder goes into it. */
+@Composable
+private fun StorageOverview(agentd: Agentd) {
+    val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scan by agentd.storage.collectAsState()
+    var path by remember { mutableStateOf("") } // "" is the home folder of the Linux system
+    var fresh by remember { mutableStateOf(0) }
+    LaunchedEffect(path, fresh) {
+        agentd.storage.value = null
+        agentd.send("storage-scan", "path" to path, "fresh" to (fresh > 0))
+    }
+    val disk = remember(scan?.done) { android.os.StatFs(context.filesDir.path) }
+    Spacer(Modifier.height(Space.sm))
+    Text("${bytesText(disk.availableBytes)} free of ${bytesText(disk.totalBytes)}", color = cs.onSurface, fontSize = TextSize.small)
+    LinearProgressIndicator({ (1f - disk.availableBytes.toFloat() / disk.totalBytes).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = Space.lg))
+    val d = scan
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (d == null) "Measuring…" else shortPath(d.path), Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (d?.done == false || d == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else TextButton({ fresh++ }) { Text("Scan again") }
+    }
+    if (d?.done == true) Text(scannedText(d.at), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+    d?.error?.let { Text(it, color = cs.error, fontSize = TextSize.small) }
+    if (d != null && d.parent != null) {
+        StorageRow(Icons.Rounded.Folder, "..", shortPath(d.parent), 0L, null, onClick = { path = d.parent }, onDelete = null, showSize = false)
+    }
+    val sorted = d?.entries.orEmpty().sortedByDescending { it.bytes }
+    val biggest = sorted.firstOrNull()?.bytes?.coerceAtLeast(1L) ?: 1L
+    sorted.forEach { e ->
+        StorageRow(
+            if (e.dir) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, e.name, null, e.bytes, e.bytes.toFloat() / biggest,
+            onClick = if (e.dir) ({ path = e.path }) else null, onDelete = null,
+        )
+    }
+}
+
+/** The build caches. */
+@Composable
+private fun StorageCleanup(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     val caches by agentd.caches.collectAsState()
@@ -75,11 +130,7 @@ fun StoragePanel(agentd: Agentd) {
 
     LaunchedEffect(Unit) { if (caches == null) agentd.send("storage-caches") }
 
-    // The free space of the phone storage that holds the Linux systems. It changes after each delete.
-    val disk = remember(caches) { android.os.StatFs(context.filesDir.path) }
-    Spacer(Modifier.height(Space.sm))
-    Text("${bytesText(disk.availableBytes)} free of ${bytesText(disk.totalBytes)}", color = cs.onSurface, fontSize = TextSize.small)
-    LinearProgressIndicator({ (1f - disk.availableBytes.toFloat() / disk.totalBytes).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = Space.lg))
+    Spacer(Modifier.height(Space.md))
 
     run {
         val c = caches
@@ -132,6 +183,7 @@ private fun StorageRow(
     fraction: Float?,
     onClick: (() -> Unit)?,
     onDelete: (() -> Unit)?,
+    showSize: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
@@ -144,7 +196,7 @@ private fun StorageRow(
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), color = cs.onSurface, fontSize = TextSize.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(bytesText(bytes), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
+                if (showSize) Text(bytesText(bytes), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
             }
             detail?.let { Text(it, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             fraction?.let {

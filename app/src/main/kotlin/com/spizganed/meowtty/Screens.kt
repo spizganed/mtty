@@ -349,6 +349,7 @@ fun SettingsScreen(
     onOpenRouterKey: (String) -> Unit,
     onAbout: () -> Unit,
     onServices: () -> Unit,
+    onFiles: () -> Unit,
     onKeys: () -> Unit,
     onGuides: () -> Unit,
     onBack: () -> Unit,
@@ -398,7 +399,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Layers, "Linux systems", "Ubuntu and others: install, switch, copy files") { page = SettingsPage.Linux }
                         SettingsRow(Icons.Rounded.Lock, "Permissions", "What agents can reach on this phone") { page = SettingsPage.Permissions }
                         SettingsRow(Icons.Rounded.Dns, "Servers, services and scripts", "Websites, game servers, background programs", onServices)
-                        SettingsRow(Icons.Rounded.Storage, "Storage", "Biggest folders and build caches") { page = SettingsPage.Storage }
+                        SettingsRow(Icons.Rounded.Storage, "Storage", "File manager, space and cleanup") { page = SettingsPage.Storage }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "Export your data, or import it into a fresh install") { page = SettingsPage.Backup }
                     }
                     SettingsGroup("Features") {
@@ -559,7 +560,7 @@ fun SettingsScreen(
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
-                SettingsPage.Storage -> StoragePanel(agentd)
+                SettingsPage.Storage -> StoragePanel(agentd, onFiles)
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Packages -> PackagesSettings()
                 SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
