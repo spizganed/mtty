@@ -405,7 +405,6 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "A Linux desktop on this phone (test)") { page = SettingsPage.Desktop }
                         SettingsRow(Icons.Rounded.Sync, "Syncthing", "Sync folders with your computers") { page = SettingsPage.Sync }
                         SettingsRow(Icons.Rounded.VpnLock, "Tailscale", "Your tailnet from inside the Linux system") { page = SettingsPage.Tailscale }
-                        SettingsRow(Icons.Rounded.Build, "Packages and tools", "Search, install and update programs; Android app builds") { page = SettingsPage.Packages }
                     }
                     SettingsGroup("Help") {
                         SettingsRow(Icons.Rounded.Checklist, "Setup guide", "Notifications, battery and process limits") { page = SettingsPage.Guide }

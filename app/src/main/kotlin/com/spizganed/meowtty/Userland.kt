@@ -33,7 +33,7 @@ enum class Distro(val label: String, val line: String, val size: Int, val pm: Pm
     Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35, Pm.Apt),
     Debian("Debian 13", "Stable and slow to change.", 50, Pm.Apt),
     Fedora("Fedora 45", "New packages, a new release each 6 months.", 68, Pm.Dnf),
-    Alpine("Alpine 3.24", "Very small and fast (musl, not glibc). Some programs do not run.", 4, Pm.Apk),
+    Alpine("Alpine 3.24", "Very small and fast (musl, not glibc). Some programs do not run.", 4, Pm.Apk, listed = false),
     Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201, Pm.Pacman, listed = false),
     ;
 
