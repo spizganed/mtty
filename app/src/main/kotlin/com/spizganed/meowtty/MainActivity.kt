@@ -1257,7 +1257,7 @@ private fun SessionDrawer(
 ) {
     val cs = MaterialTheme.colorScheme
     // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
-    val order = listOf("claude", "codex", "opencode", "pi", "shell")
+    val order = listOf("claude", "codex", "opencode", "pi", "hermes", "shell")
     // A search box shows from 5 sessions on. It matches the name and the project folder.
     var query by remember { mutableStateOf("") }
     val folded = remember { mutableStateMapOf<String, Boolean>() }

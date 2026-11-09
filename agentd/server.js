@@ -107,6 +107,7 @@ const HARNESS = {
   claude: 'claude',
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
+  hermes: 'hermes', // Hermes Agent (Nous Research): terminal only, no chat view yet
   ...readJson(join(CONF, 'harness.json')),
 };
 
@@ -154,7 +155,7 @@ Other agents
 const PROMPT = ENV_NOTES;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex', 'hermes'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -1752,6 +1753,13 @@ const AGENTS = {
     install: `${NODE_SETUP}\nnpm install -g @openai/codex`,
     remove: `${NPM} uninstall -g @openai/codex`,
   },
+  hermes: {
+    name: 'Hermes', about: 'The self-improving agent of Nous Research. Terminal only. Use an API key or a provider such as OpenRouter, not a Claude subscription.',
+    check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
+    install: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive',
+    // The program goes. Its settings and memory in ~/.hermes stay.
+    remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
+  },
 };
 const agentJob = {}; // id -> { what: 'install' | 'remove', line }
 const agentError = {}; // id -> the last error line
@@ -2946,6 +2954,12 @@ const ADAPTERS = {
     command: (h, { mode, model, effort, resume, headless }) => (headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume)),
     models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
+  },
+  // Hermes runs in the terminal only. It has no transcript reader, no model list and no resume yet.
+  hermes: {
+    command: (h, { resume }) => { if (resume) throw new Error('Hermes cannot resume a chat from here yet'); return HARNESS[h]; },
+    models: async () => NO_MODELS,
+    slash: () => [],
   },
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {

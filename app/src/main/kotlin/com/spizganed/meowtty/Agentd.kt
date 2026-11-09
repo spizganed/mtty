@@ -181,6 +181,7 @@ private fun harnessLabelOf(id: String) = when (id) {
     "pi" -> "Oh My Pi"
     "local" -> "Oh My Pi · on this phone"
     "codex" -> "Codex"
+    "hermes" -> "Hermes"
     "shell" -> "Shell"
     else -> id
 }
@@ -192,6 +193,7 @@ fun harnessHint(id: String) = when (id) {
     "opencode" -> "An open coding agent. Free models need no account. Slow with a model on this phone."
     "pi" -> "A light agent. The best fit for models on this phone; cloud models need a key in Settings."
     "local" -> "Oh My Pi on a model that runs on this phone. No account. Small models struggle with long tasks."
+    "hermes" -> "The self-improving agent of Nous Research. Terminal only. Needs an API key or a provider, not a Claude sign-in."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""
 }
