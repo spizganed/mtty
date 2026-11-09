@@ -337,9 +337,9 @@ fun SettingsScreen(
     fun back() { forward = false; page = from; from = null }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
-    val accounts by agentd.accounts.collectAsState()
-    val claudeAccounts by agentd.claudeAccounts.collectAsState()
-    val agents by agentd.agents.collectAsState()
+    val accounts by agentd.accountSetup.accounts.collectAsState()
+    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
+    val agents by agentd.agentSetup.agents.collectAsState()
     LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents"); agentd.send("claude-accounts") }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
     // Each page starts at its top. A page slides in from the right; Back slides it out.
@@ -720,7 +720,7 @@ private fun LocalAiSettings(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${local[id]?.name ?: id}?") },
             text = { Text(if (local[id]?.custom == true) "The model file is deleted and the model leaves the list." else "The model file is deleted. You can install it again.") },
-            confirmButton = { TextButton({ agentd.send("local-remove", "model" to id); removing = null }) { Text("Remove") } },
+            confirmButton = { TextButton({ agentd.localAi.remove(id); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
@@ -885,7 +885,7 @@ fun NewSessionScreen(
     LaunchedEffect(Unit) { agentd.send("agents"); agentd.send("claude-accounts") }
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
-    val agents by agentd.agents.collectAsState()
+    val agents by agentd.agentSetup.agents.collectAsState()
     // A shell is not an agent: the drawer and the empty screen have their own Shell button.
     val chips = listOf("claude", "opencode", "pi", "codex").filter { c ->
         // A chip shows only for an agent that is installed. Before agentd answers, all show.
@@ -896,7 +896,7 @@ fun NewSessionScreen(
     val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
     var harness by choice::harness
     // The Claude Code account of a "claude" session: the harness "claude" is the main one. The last choice stays.
-    val claudeAccounts by agentd.claudeAccounts.collectAsState()
+    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
     var account by choice::account
     LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == account }) account = "claude" }
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }

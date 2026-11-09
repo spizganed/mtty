@@ -62,7 +62,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
         shape = Corners.large,
     )
     Button(
-        { agentd.send("claude-account-add", "name" to name.trim()); name = "" },
+        { agentd.accountSetup.addClaude(name.trim()); name = "" },
         Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 52.dp), enabled = name.isNotBlank(),
     ) { Text("Add account") }
 
@@ -72,7 +72,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
             title = { Text("Remove ${a.name}?") },
             text = { Text("This signs the account out of this phone and deletes its chats here. Your subscription stays. Close its sessions first.") },
             confirmButton = {
-                TextButton({ agentd.send("claude-account-remove", "id" to a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                TextButton({ agentd.accountSetup.removeClaude(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )

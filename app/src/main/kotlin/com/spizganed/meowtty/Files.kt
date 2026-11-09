@@ -92,16 +92,16 @@ internal fun sizeText(bytes: Long) = when {
 @Composable
 fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLink: Boolean = false, startTab: Int = 0, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(startTab) } // 0 Files, 1 Overview, 2 Cleanup
-    val listing by agentd.dir.collectAsState()
-    val file by agentd.file.collectAsState()
+    val listing by agentd.files.dir.collectAsState()
+    val file by agentd.files.file.collectAsState()
     var viewing by remember { mutableStateOf(false) }
     // Two tabs: the projects folder, and the whole Linux system. The screen opens on the tab that holds the start folder.
     var system by remember { mutableStateOf(start != null && !start.contains("/projects")) }
     LaunchedEffect(Unit) {
         val folder = start?.takeIf { it.isNotBlank() } ?: PROJECTS_ROOT
-        agentd.send("ls", "path" to folder)
+        agentd.files.list(folder)
         if (openFile != null) {
-            agentd.file.value = null
+            agentd.files.file.value = null
             viewing = true
             agentd.send("cat", "path" to openFile)
         }
@@ -125,7 +125,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
     var exporting by remember { mutableStateOf<FileEntry?>(null) }
     var incoming by remember { mutableStateOf<List<Uri>>(emptyList()) }
     fun hostOf(path: String) = FilesOps.host(userland.root(distro!!), path)
-    fun refresh() = listing?.let { agentd.send("ls", "path" to it.path) }
+    fun refresh() = listing?.let { agentd.files.list(it.path) }
     fun work(label: String, job: () -> Unit) {
         busy = true; message = label
         scope.launch {
@@ -154,7 +154,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
             // Opened from a path in a chat: Back returns to the chat at once.
             fromLink -> onBack()
             viewing -> viewing = false
-            up != null -> agentd.send("ls", "path" to up)
+            up != null -> agentd.files.list(up)
             else -> onBack()
         }
     }
@@ -200,7 +200,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         message?.let { Text(it, Modifier.padding(horizontal = Space.lg, vertical = Space.xs), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs).heightIn(min = 48.dp)
-                .clip(Corners.large).clickable(enabled = up != null) { up?.let { agentd.send("ls", "path" to it) } },
+                .clip(Corners.large).clickable(enabled = up != null) { up?.let { agentd.files.list(it) } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (up != null) "Up one folder" else null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (up != null) 1f else 0.38f))
@@ -220,8 +220,8 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
                         .background(MaterialTheme.colorScheme.surface)
                         .clickable {
                             val path = dir.path.trimEnd('/') + "/" + e.name
-                            if (e.dir) agentd.send("ls", "path" to path) else {
-                                agentd.file.value = null
+                            if (e.dir) agentd.files.list(path) else {
+                                agentd.files.file.value = null
                                 viewing = true
                                 agentd.send("cat", "path" to path)
                             }

@@ -138,7 +138,7 @@ class BubbleActivity : ComponentActivity() {
                         onMode = { agentd.send("mode", "mode" to it); modelOpen = false },
                         onDismiss = { modelOpen = false },
                     )
-                    if (usageOpen) UsageSheet(usage ?: Usage.EMPTY, agentd.localStats.collectAsState().value) { usageOpen = false }
+                    if (usageOpen) UsageSheet(usage ?: Usage.EMPTY, agentd.localAi.stats.collectAsState().value) { usageOpen = false }
                 }
             }
         }

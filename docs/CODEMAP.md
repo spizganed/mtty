@@ -33,6 +33,7 @@ Largest files first.
   with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before, and `settling` ignores late messages of that session until agentd answers.
 - `Picker.kt`: `ModelSheet`, `ModelPill`, `ModeButton`, `LaunchPrefs` (last choices), `HiddenModels`, `SlashHints`, `PromptCard`, `WaitingCard`, `LoginCard`.
 - `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: background programs from `services.toml`.
+- `AgentSetupClient.kt` (agents, system update), `AccountSetupClient.kt` (git and Claude accounts), `LocalAiClient.kt` (Local AI models, stats, pi providers), `FilesClient.kt` (file browser): feature clients like the three below. Each owns its flows, its sends and the decode of its messages; `Agentd.handle` offers a message to each.
 - `OpenCodeAuthClient.kt`: the OpenCode sign-in step and accounts list (third feature client). The screen is `OpenCodeAuth.kt`.
 - `HuggingFaceClient.kt`: the Hugging Face search flows and messages (second feature client). The screen is `HuggingFaceSearch` in `Screens.kt`.
 - `StorageClient.kt`: the storage screen's flows, messages and decode (the first feature client taken out of `Agentd.kt`). `Storage.kt` is the screen.
@@ -64,6 +65,7 @@ Largest files first.
 - `harness.js`: what each agent can do (Claude Code, pi, chat-only, chat source). Tests: `harness.test.js`.
 - `sessionstate.js`: the Maps of per-session state. `forget(session)` clears them all when a session has ended.
 - `protocol.test.js`: keeps `server.js`, `Agentd.kt` and `docs/PROTOCOL.md` from drifting (the known gaps are listed in it).
+- `usage.js`: the usage message of each agent as pure functions (status line, chat-only, Codex, pi). `transcript.js`: `createTail`, the chat file follower of `reader`. Tests beside them.
 - `huggingface.js`: Hugging Face search, links and model entries. The network call is a parameter. Tests: `huggingface.test.js`.
 - `system-update.js`: the script of the system update. `adapters` (command, models, slash hints for each agent) are in `server.js`, `ADAPTERS` and `adapterOf`.
 - `storage.js`: the storage page (folder sizes, build caches, delete). Tests: `storage.test.js`.

@@ -270,13 +270,6 @@ class Agentd(private val url: String) {
     val foundRepos = MutableStateFlow<List<String>?>(null)
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
-    val accounts = MutableStateFlow<List<Account>>(emptyList())
-    /** The Claude Code accounts. The first is the main one. */
-    val claudeAccounts = MutableStateFlow<List<ClaudeAccount>>(emptyList())
-    val agents = MutableStateFlow<List<Agent>>(emptyList())
-    val system = MutableStateFlow(SystemUpdate())
-    val dir = MutableStateFlow<DirListing?>(null)
-    val file = MutableStateFlow<FileView?>(null)
     val harness = MutableStateFlow(listOf("claude", "opencode", "local", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
@@ -307,20 +300,24 @@ class Agentd(private val url: String) {
     /** Images by source. An entry exists once the UI asks for the image. */
     val images = mutableStateMapOf<String, Pic>()
 
-    /** The Local AI models by id, in the order agentd sends them. */
-    val local = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
 
     /** The storage screen: the scanned folder and the build caches. */
     val storage = StorageClient(this)
 
+    /** The agents and the update of the Linux system. */
+    val agentSetup = AgentSetupClient(this)
+
+    /** The git accounts and the Claude Code accounts. */
+    val accountSetup = AccountSetupClient(this)
+
+    /** The Local AI models, their live stats and the pi providers. */
+    val localAi = LocalAiClient(this)
+
+    /** The file browser. */
+    val files = FilesClient(this)
+
     /** The Hugging Face search: results, the files of one repo, and the last error. */
     val hf = HuggingFaceClient(this)
-
-    /** The state of the pi harness; null until agentd answers. */
-    val pi = MutableStateFlow<PiProviders?>(null)
-
-    /** The live stats by Local AI model id. */
-    val localStats = MutableStateFlow<Map<String, LocalStats>>(emptyMap())
 
     /** Model lists by harness name. */
     val models = MutableStateFlow<Map<String, Models>>(emptyMap())
@@ -401,8 +398,7 @@ class Agentd(private val url: String) {
             override fun onOpen(webSocket: WebSocket, response: Response) = main.post {
                 connected.value = true
                 send("list")
-                send("local-status")
-                send("pi-status")
+                localAi.refresh()
             }.let {}
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -456,7 +452,9 @@ class Agentd(private val url: String) {
             if (System.currentTimeMillis() < settleUntil) return
             settling = null
         }
-        if (storage.handle(type, m) || hf.handle(type, m) || ocAuth.handle(type, m)) return
+        if (storage.handle(type, m) || hf.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
+            accountSetup.handle(type, m) || localAi.handle(type, m) || files.handle(type, m)
+        ) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
             "sessions" -> {
@@ -486,35 +484,6 @@ class Agentd(private val url: String) {
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"))
                 }
             }
-            "system" -> system.value = SystemUpdate(
-                m.getBoolean("running"), m.optString("line"), m.text("error"), m.optInt("step"), m.optInt("steps"),
-                m.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
-            )
-            "agents" -> {
-                val list = m.getJSONArray("list")
-                agents.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"))
-                }
-            }
-            "accounts" -> {
-                val list = m.getJSONArray("list")
-                accounts.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    Account(
-                        o.getString("id"), o.getString("name"), o.getString("host"), o.getBoolean("installed"), o.text("user"),
-                        o.getString("state"), o.text("code"), o.text("url"), o.text("error"),
-                    )
-                }
-            }
-            "claude-accounts" -> {
-                val list = m.getJSONArray("list")
-                claudeAccounts.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    ClaudeAccount(o.getString("id"), o.getString("harness"), o.getString("name"), o.getBoolean("signedIn"))
-                }
-                ClaudeAccountNames.byHarness = claudeAccounts.value.associate { it.harness to it.name }
-            }
             "history" -> {
                 val list = m.getJSONArray("list")
                 history.value = (0 until list.length()).map {
@@ -522,19 +491,6 @@ class Agentd(private val url: String) {
                     HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"))
                 }
             }
-            "dir" -> {
-                val list = m.getJSONArray("entries")
-                dir.value = DirListing(
-                    m.getString("path"), m.text("parent"),
-                    (0 until list.length()).map {
-                        val o = list.getJSONObject(it)
-                        FileEntry(o.getString("name"), o.getBoolean("dir"), o.getLong("size"))
-                    },
-                )
-            }
-            "file" -> file.value = FileView(
-                m.getString("path"), m.getLong("size"), m.getBoolean("binary"), m.optBoolean("truncated"), m.getString("text"),
-            )
             "repos" -> {
                 val list = m.getJSONArray("list")
                 repos.value = (0 until list.length()).map {
@@ -583,24 +539,6 @@ class Agentd(private val url: String) {
                     } ?: usage.value?.cache, // A status line with no cache data keeps the last clock: the bar must not vanish.
                 )
             }
-            "local" -> {
-                local.value += m.getString("model") to LocalAi(
-                    m.getString("name"), m.getString("size"), m.getString("state"), m.optString("line"), m.optBoolean("custom"),
-                )
-                if (m.getString("state") == "ready") send("models", "harness" to "local")
-            }
-            "local-gone" -> { local.value -= m.getString("model"); send("models", "harness" to "local") }
-            "pi-providers" -> {
-                val l = m.getJSONArray("list")
-                pi.value = PiProviders(
-                    m.getBoolean("installed"), m.getBoolean("installing"), m.optString("line"),
-                    (0 until l.length()).map { l.getJSONObject(it).let { o -> PiProvider(o.getString("id"), o.getString("name"), o.getBoolean("hasKey")) } },
-                )
-                if (m.getBoolean("installed")) send("models", "harness" to "pi")
-            }
-            "local-stats" -> localStats.value += m.getString("model") to LocalStats(
-                m.getBoolean("running"), m.optDouble("promptTps"), m.optDouble("genTps"), m.optInt("busy") > 0, m.optInt("rssMb"),
-            )
             "scrollbar" -> scrollbar.value = Scrollbar(m.optBoolean("mode"), m.optInt("pos"), m.optInt("hist"), m.optInt("rows"))
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "limits" -> limits.value += m.optString("harness").ifEmpty { "claude" } to (m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit))
