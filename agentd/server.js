@@ -20,6 +20,7 @@ import { controlRequest, permissionAnswer, streamParser, userMessage } from './h
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
+import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -1803,38 +1804,17 @@ async function systemUpdate() {
   sysUpdate = { line: 'Starting', step: 0, steps: 0 };
   tellSystem();
   const have = (await agentList()).filter(a => a.installed).map(a => a.id);
-  // Each step prints its label first: the label moves the progress one step.
-  const labels = new Set();
-  const step = (label, cmd) => { labels.add(label); return `echo "${label}"\n${cmd} || FAILED="$FAILED ${label}"`; };
-  const parts = [
-    'export DEBIAN_FRONTEND=noninteractive PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"',
-    'if command -v pacman >/dev/null; then',
-    step('Updating the packages', 'pacman -Syu --noconfirm'),
-    'elif command -v dnf >/dev/null; then',
-    step('Updating the packages', 'dnf -y upgrade && dnf clean all'),
-    'elif command -v apk >/dev/null; then',
-    step('Updating the packages', 'apk update && apk upgrade'),
-    'else',
-    step('Updating the package list', 'apt-get update'),
-    step('Upgrading the packages', 'apt-get -y -o Dpkg::Options::=--force-confold full-upgrade'),
-    'apt-get clean',
-    'fi',
-    have.includes('claude') ? step('Updating Claude Code', 'claude update') : '',
-    have.includes('opencode') ? step('Updating OpenCode', OPENCODE_INSTALL) : '',
-    have.includes('pi') ? step('Updating Oh My Pi', OMP_INSTALL) : '',
-    have.includes('codex') ? step('Updating Codex', `${NPM} install -g @openai/codex@latest`) : '',
-    '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
-  ].filter(Boolean).join('\n');
+  const { script: parts, labels } = updateScript(have, { opencodeInstall: OPENCODE_INSTALL, ompInstall: OMP_INSTALL, npm: NPM });
   // pacman, dnf and apk have one step, apt two: count the steps of the package manager in use.
   const apt = await new Promise(r => execFile('sh', ['-c', 'command -v apt-get'], e => r(!e)));
-  sysUpdate.steps = labels.size - (apt ? 1 : 2);
+  sysUpdate.steps = stepCount(labels, apt);
   const p = spawn('sh', ['-c', parts], { env: { ...process.env, NO_COLOR: '1' } });
   let last = '';
   let timer = null;
   const read = d => {
     const lines = String(d).split(/[\r\n]+/).map(x => x.trimEnd()).filter(x => x.trim());
     if (!lines.length || !sysUpdate) return;
-    for (const l of lines) if (labels.has(l.trim())) sysUpdate.step++;
+    sysUpdate.step += labelsIn(labels, lines);
     sysLog = sysLog.concat(lines.map(l => l.slice(0, 200))).slice(-SYS_LOG_LINES);
     last = lines[lines.length - 1].trim();
     sysUpdate.line = last.slice(0, 120);
