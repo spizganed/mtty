@@ -10,18 +10,17 @@ program bytes ─▶ Parser ──ParserHandler──▶ Terminal ──▶ Row[
                                               │                                │
                                               └─ TerminalHost (replies, OSC 52, └─ Client (size, links,
                                                  title, bell) to the app           clipboard, keyboard)
-keys, touch ─▶ TermView ─▶ Keys (encode from the modes of Terminal) ─▶ bytes to the program
+keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─▶ bytes to the program
 ```
 
-- `Parser.kt`: the VT state machine (ESC, CSI, OSC, DCS, UTF-8). It calls `ParserHandler` for each print and each
-  sequence. A parameter after `:` is a sub-parameter (ITU T.416).
-- `Terminal.kt`: the screen. It implements `ParserHandler`: the cursor, the modes, the main and the alternate screen,
-  scroll regions, reflow on a resize. `TerminalHost` carries what goes back to the app.
-- `TermCore.kt`: what `TermView`, `Keys` and the app need from a core (screen rows, history, cursor, modes, `feed`, `resize`).
-  `Terminal` is the core above. `GhosttyTerminal.kt` is a second core on libghostty-vt: `GhosttyNative.kt` calls the JNI shim
-  (`tools/libghostty/shim.c` in the MeowTTY repo), which holds one libghostty terminal for each handle. Rows are read when the
-  view asks (`nReadRows`: 24 bytes for each cell, see `tools/libghostty/README.md`), not after each feed. The app picks the core
-  for a new session (`Term.kt`, the Appearance switch). Without the native library, `GhosttyTerminal.available` is false.
+- `TermCore.kt`: what `TermView`, `Keys` and the app need from a core (screen rows, history, cursor, modes, `feed`, `resize`), and
+  `TerminalHost`, which carries what goes back to the app (replies, OSC 52, title, bell).
+- `GhosttyTerminal.kt`: the one core, on libghostty-vt. `GhosttyNative.kt` calls the JNI shim (`tools/libghostty/shim.c` in the
+  MeowTTY repo), which holds one libghostty terminal for each handle. Rows are read when the view asks (`nReadRows`: 24 bytes for
+  each cell, see `tools/libghostty/README.md`), not after each feed. Without the native library, `GhosttyTerminal.available` is false
+  and the JVM tests that need it skip.
+  Was: our own Kotlin core (`Parser.kt`, `Terminal.kt`) beside it, picked by a switch. Is: removed on 2026-11-09; libghostty ran for
+  days with no break.
 - `Row.kt`: one row of cells. A cell is a code point and a `Style`. A wide character uses 2 cells. Combining marks go
   into `extra`.
 - `Style.kt`: the style of a cell, packed into one `Long` (foreground, background, attribute flags).
@@ -38,15 +37,15 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of Terminal) ─�
 
 ## Main flow
 
-1. The app (`Term.kt` in MeowTTY) makes a `Terminal(columns, rows, history, host)` and a `TermView`.
-2. Bytes from agentd go to `Terminal.feed()`. The parser calls the handler, and the rows change.
+1. The app (`Term.kt` in MeowTTY) makes a `GhosttyTerminal(columns, rows, history, host)` and a `TermView`.
+2. Bytes from agentd go to `feed()`. libghostty changes the rows.
 3. The view draws on the next frame. With synchronized output (mode 2026) on, it waits for the end mark or a time out.
 4. A key goes from `TermView` to `Keys`, then to `Client`, which sends the bytes to agentd.
 
 ## Why it is built this way
 
-- **Our own core.** Was: the Termux terminal library. Is: our own code, from the specs only (xterm ctlseqs, vt100.net,
-  Kitty docs, Unicode data). The licenses of MeowTTY and this repo stay free to choose.
+- **libghostty-vt as the core.** Was: the Termux terminal library, then our own Kotlin core. Is: libghostty-vt (MIT) behind `TermCore`;
+  the view, the keys and the width tables stay ours, from the specs only.
 - **A cell is a code point and a `Long`.** No object for each cell, so a 60000-line flood draws at about 3 ms a frame.
 - **Shapes for box drawing.** Phone fonts leave gaps between cells and lack some symbols. A shape fills the cell.
 - **Generated tables.** The width and box tables come from the Unicode data, so a new Unicode version is one script run.

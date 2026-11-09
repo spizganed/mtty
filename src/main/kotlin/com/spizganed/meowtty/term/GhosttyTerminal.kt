@@ -114,7 +114,8 @@ class GhosttyTerminal(
     override val cursorShape get() = run { sync(); info[3] }
     override val cursorBlink get() = run { sync(); info[4] != 0 }
     override val mouseMode get() = run { sync(); info[7] }
-    override val keyboardFlags get() = run { sync(); info[8] }
+    /** Only the flags the key encoder does (see [Keys.KITTY_SUPPORTED]): libghostty keeps all 5, and a program that asks for more must not get what we cannot send. */
+    override val keyboardFlags get() = run { sync(); info[8] and Keys.KITTY_SUPPORTED }
     private fun mode(bit: Int) = run { sync(); info[9] and bit != 0 }
     override val cursorKeysApp get() = mode(1)
     override val keypadApp get() = mode(2)

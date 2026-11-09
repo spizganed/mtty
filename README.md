@@ -1,6 +1,6 @@
 # meowtty-term
 
-The terminal core of MeowTTY: a VT parser, a screen with history and reflow, key encoding and an Android view.
+The terminal core of MeowTTY: a view on libghostty-vt (the VT core), key encoding and an Android view.
 It is an Android library (Gradle module `:term`, package `com.spizganed.meowtty.term`).
 It has no import of app code. New features come from the specs only (xterm ctlseqs, vt100.net, Kitty docs, Unicode data).
 
