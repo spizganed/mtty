@@ -4,18 +4,21 @@
 // The lists below are the gaps that exist today. A gap that gets closed must leave its list (the test says so).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..');
+const appDir = join(repo, 'app/src/main/kotlin/com/spizganed/meowtty');
 const files = {
   server: join(here, 'server.js'),
-  app: join(repo, 'app/src/main/kotlin/com/spizganed/meowtty/Agentd.kt'),
+  app: join(appDir, 'Agentd.kt'),
   doc: join(repo, 'docs/PROTOCOL.md'),
 };
 const inRepo = Object.values(files).every(existsSync);
+// Agentd.kt and the feature clients (StorageClient.kt, ...) read the messages.
+const appFiles = () => [files.app, ...readdirSync(appDir).filter(f => /Client\.kt$/.test(f)).map(f => join(appDir, f))];
 
 // Messages that agentd sends to its command line tools, not to the app.
 const FOR_TOOLS = ['api', 'api-res', 'capture', 'detached', 'run', 'run-res', 'screen', 'shell-commands', 'svc', 'svc-res'];
@@ -66,7 +69,7 @@ const UNDOCUMENTED_SENT = [
 
 function read() {
   const server = readFileSync(files.server, 'utf8');
-  const app = readFileSync(files.app, 'utf8');
+  const app = appFiles().map(f => readFileSync(f, 'utf8')).join('\n');
   const doc = readFileSync(files.doc, 'utf8');
   const sent = [...new Set([...server.matchAll(/\bt: '([a-z][a-z0-9-]*)'/g)].map(m => m[1]))];
   const handled = new Set([...app.matchAll(/^\s+"([a-z][a-z0-9-]*)"(?:, "[a-z0-9-]+")* ->/gm)].map(m => m[1]));
@@ -75,10 +78,10 @@ function read() {
   return { sent, handled, handlers, doc };
 }
 
-test('every message that agentd sends to the app is handled in Agentd.kt', { skip: !inRepo }, () => {
+test('every message that agentd sends to the app is handled in Agentd.kt or a feature client', { skip: !inRepo }, () => {
   const { sent, handled } = read();
   const missing = sent.filter(t => !handled.has(t) && !FOR_TOOLS.includes(t));
-  assert.deepEqual(missing, [], `Agentd.kt has no branch for: ${missing.join(', ')}`);
+  assert.deepEqual(missing, [], `The app has no branch for: ${missing.join(', ')}`);
 });
 
 test('every handler of agentd is in docs/PROTOCOL.md, except the known gaps', { skip: !inRepo }, () => {

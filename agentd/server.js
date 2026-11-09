@@ -20,6 +20,7 @@ import { controlRequest, permissionAnswer, streamParser, userMessage } from './h
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
+import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
 import { createBusyHold, dialogGone, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
@@ -2368,36 +2369,16 @@ const localInstalls = new Map(); // model -> { line } of a running install
 // A `local` message: the model, with its name and size for the Settings row.
 const localMsg = (model, state, line) => ({ model, name: LOCAL_MODELS[model].name, size: LOCAL_MODELS[model].size, state, line, custom: !BUILTIN_LOCAL.has(model) });
 
-// Hugging Face: search GGUF models, list the GGUF files of one repo, add one file as a local model.
-const HF = 'https://huggingface.co';
-const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
-async function hfSearch(q) {
-  const url = `${HF}/api/models?search=${encodeURIComponent(q)}&filter=gguf&sort=downloads&direction=-1&limit=25`;
-  const list = await (await fetch(url, { signal: AbortSignal.timeout(15000) })).json();
-  return list.map(m => ({ repo: m.id, downloads: m.downloads || 0, likes: m.likes || 0 }));
-}
-async function hfFiles(repo) {
-  const res = await fetch(`${HF}/api/models/${repo}/tree/main?recursive=true`, { signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error(res.status === 404 ? 'No such model on Hugging Face.' : `Hugging Face answered ${res.status}.`);
-  // The vision projector (mmproj) is not a model of its own. A model split in parts (-00001-of-00003) is too big for a phone anyway.
-  return (await res.json())
-    .filter(e => e.type === 'file' && /\.gguf$/i.test(e.path) && !/mmproj/i.test(e.path) && !/-\d{5}-of-\d{5}/.test(e.path))
-    .map(e => ({ name: e.path, size: e.lfs?.size || e.size || 0 }))
-    .sort((a, b) => a.size - b.size);
-}
-// A link to a repo or to one file: https://huggingface.co/<owner>/<repo>[/resolve|blob/<rev>/<file>]. Also a bare "owner/repo".
-function hfParse(text) {
-  const t = text.trim().replace(/^hf\.co\//, `${HF}/`).replace(/\?.*$/, '');
-  const m = t.match(/^(?:https?:\/\/(?:www\.)?huggingface\.co\/)?([\w.-]+\/[\w.-]+)(?:\/(?:resolve|blob)\/[^/]+\/(.+\.gguf))?\/?$/i);
-  return m ? { repo: m[1], file: m[2] ? decodeURIComponent(m[2]) : null } : null;
-}
+// Hugging Face (huggingface.js): search GGUF models, list the GGUF files of one repo, add one file as a local model.
+const hf = createHuggingFace();
+const hfSearch = q => hf.search(q);
+const hfFiles = repo => hf.files(repo);
 function hfAdd(repo, file, size) {
-  const base = basename(file).replace(/\.gguf$/i, '');
-  const id = base.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'model';
+  const id = hfModelId(file);
   if (!LOCAL_MODELS[id]) {
     const used = new Set(Object.values(LOCAL_MODELS).map(m => m.port));
     let port = 8090; while (used.has(port)) port++;
-    const entry = { name: base, port, size: size ? gb(size) : '?', file: basename(file), url: `${HF}/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`, repo };
+    const entry = hfEntry(repo, file, size, port);
     const custom = readCustomLocal();
     custom[id] = entry;
     writeFileSync(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
