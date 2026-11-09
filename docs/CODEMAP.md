@@ -33,6 +33,7 @@ Largest files first.
   with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before, and `settling` ignores late messages of that session until agentd answers.
 - `Picker.kt`: `ModelSheet`, `ModelPill`, `ModeButton`, `LaunchPrefs` (last choices), `HiddenModels`, `SlashHints`, `PromptCard`, `WaitingCard`, `LoginCard`.
 - `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: background programs from `services.toml`.
+- `StorageClient.kt`: the storage screen's flows, messages and decode (the first feature client taken out of `Agentd.kt`). `Storage.kt` is the screen.
 - `Keys.kt`, `Shortcuts.kt`: the extra keys of the terminal and the drawer shortcuts.
 - `Files.kt`, `FilesOps.kt`: the file browser and its actions.
 - `Setup.kt`, `Distros.kt`, `Packages.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, Linux systems page, package search, image unpack and check.
@@ -59,6 +60,8 @@ Largest files first.
   11. `paneScreen`, `paneCommands`, then `serve` (WebSocket server, the `handlers` object, the two tick timers of a connection).
 - `livestate.js`: the rules for the live state of a window (busy hold, screen state, dialog rules). Pure, with a clock parameter. Tests: `livestate.test.js`.
 - `harness.js`: what each agent can do (Claude Code, pi, chat-only, chat source). Tests: `harness.test.js`.
+- `sessionstate.js`: the Maps of per-session state. `forget(session)` clears them all when a session has ended.
+- `protocol.test.js`: keeps `server.js`, `Agentd.kt` and `docs/PROTOCOL.md` from drifting (the known gaps are listed in it).
 - `storage.js`: the storage page (folder sizes, build caches, delete). Tests: `storage.test.js`.
 - `parsers.js`: pure parsers (status line, Codex and Pi usage, transcript lines). Tests in `parsers.test.js`.
 - `headless.js`: the stream of a chat-only Claude process. `codex-bridge.mjs`, `opencode-bridge.mjs`, `pi-bridge.ts`: the bridges for the other agents.

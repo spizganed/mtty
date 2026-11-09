@@ -152,13 +152,6 @@ data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int 
 
 data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
 
-/** One child of a scanned folder, with its size in bytes. */
-data class StorageEntry(val name: String, val path: String, val bytes: Long, val dir: Boolean)
-/** A folder scan: it grows until [done]. [total] and [free] are the bytes of the phone storage. */
-/** [at]: when the oldest size in it was measured (ms since 1970). agentd keeps the sizes until a fresh scan. */
-data class StorageDir(val path: String, val parent: String?, val entries: List<StorageEntry>, val done: Boolean, val total: Long, val free: Long, val error: String?, val at: Long = 0)
-data class CacheItem(val path: String, val label: String, val project: String?, val bytes: Long)
-data class Caches(val items: List<CacheItem>, val done: Boolean, val at: Long = 0)
 
 /** A Hugging Face repo with GGUF files, from a search. */
 data class HfModel(val repo: String, val downloads: Long, val likes: Long)
@@ -332,8 +325,7 @@ class Agentd(private val url: String) {
     val local = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
 
     /** The storage screen: the scanned folder and the build caches. */
-    val storage = MutableStateFlow<StorageDir?>(null)
-    val caches = MutableStateFlow<Caches?>(null)
+    val storage = StorageClient(this)
 
     /** The Hugging Face search: results, the files of one repo, and the last error. */
     val hfResults = MutableStateFlow<List<HfModel>?>(null)
@@ -480,6 +472,7 @@ class Agentd(private val url: String) {
             if (System.currentTimeMillis() < settleUntil) return
             settling = null
         }
+        if (storage.handle(type, m)) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
             "sessions" -> {
@@ -622,26 +615,6 @@ class Agentd(private val url: String) {
                 val l = m.getJSONArray("files")
                 hfError.value = null
                 hfFiles.value = HfFiles(m.getString("repo"), (0 until l.length()).map { i -> l.getJSONObject(i).let { HfFile(it.getString("name"), it.optLong("size")) } }, m.optLong("ram"))
-            }
-            "storage" -> {
-                val l = m.getJSONArray("entries")
-                storage.value = StorageDir(
-                    m.getString("path"), m.optString("parent").takeIf { m.has("parent") && !m.isNull("parent") && it.isNotEmpty() },
-                    (0 until l.length()).map { i -> l.getJSONObject(i).let { StorageEntry(it.getString("name"), it.getString("path"), it.optLong("bytes"), it.optBoolean("dir")) } },
-                    m.optBoolean("done"), m.optLong("total"), m.optLong("free"), m.optString("error").ifEmpty { null }, m.optLong("at"),
-                )
-            }
-            "storage-caches" -> {
-                val l = m.getJSONArray("items")
-                caches.value = Caches(
-                    (0 until l.length()).map { i -> l.getJSONObject(i).let { CacheItem(it.getString("path"), it.getString("label"), it.optString("project").ifEmpty { null }, it.optLong("bytes")) } },
-                    m.optBoolean("done"), m.optLong("at"),
-                )
-            }
-            "storage-deleted" -> {
-                val p = m.getString("path")
-                caches.value = caches.value?.let { c -> c.copy(items = c.items.filterNot { it.path == p }) }
-                storage.value = storage.value?.let { d -> d.copy(entries = d.entries.filterNot { it.path == p }) }
             }
             "hf-added" -> { hfFiles.value = null; hfResults.value = null }
             "hf-error" -> hfError.value = m.getString("text")

@@ -70,12 +70,11 @@ private fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 internal fun StorageOverview(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scan by agentd.storage.collectAsState()
+    val scan by agentd.storage.scan.collectAsState()
     var path by remember { mutableStateOf("") } // "" is the home folder of the Linux system
     var fresh by remember { mutableStateOf(0) }
     LaunchedEffect(path, fresh) {
-        agentd.storage.value = null
-        agentd.send("storage-scan", "path" to path, "fresh" to (fresh > 0))
+        agentd.storage.scanFolder(path, fresh > 0)
     }
     val disk = remember(scan?.done) { android.os.StatFs(context.filesDir.path) }
     Spacer(Modifier.height(Space.sm))
@@ -110,10 +109,10 @@ internal fun StorageOverview(agentd: Agentd) {
 internal fun StorageCleanup(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
-    val caches by agentd.caches.collectAsState()
+    val caches by agentd.storage.caches.collectAsState()
     var deleting by remember { mutableStateOf<Pair<String, List<String>>?>(null) } // the question, the paths
 
-    LaunchedEffect(Unit) { if (caches == null) agentd.send("storage-caches") }
+    LaunchedEffect(Unit) { agentd.storage.scanCaches() }
 
     Spacer(Modifier.height(Space.md))
 
@@ -134,7 +133,7 @@ internal fun StorageCleanup(agentd: Agentd) {
         if (c != null && c.done && c.items.isNotEmpty()) {
             Row(Modifier.padding(vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Button({ deleting = "Delete all ${c.items.size} caches (${bytesText(total)})?" to c.items.map { it.path } }) { Text("Delete all") }
-                TextButton({ agentd.caches.value = null; agentd.send("storage-caches", "fresh" to true) }) { Text("Scan again") }
+                TextButton({ agentd.storage.scanCaches(fresh = true) }) { Text("Scan again") }
             }
         }
         c?.items?.forEach { item ->
@@ -152,7 +151,7 @@ internal fun StorageCleanup(agentd: Agentd) {
             onDismissRequest = { deleting = null },
             title = { Text(question) },
             text = { Text("This cannot be undone.") },
-            confirmButton = { TextButton({ paths.forEach { agentd.send("storage-delete", "path" to it) }; deleting = null }) { Text("Delete") } },
+            confirmButton = { TextButton({ agentd.storage.delete(paths); deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
         )
     }
