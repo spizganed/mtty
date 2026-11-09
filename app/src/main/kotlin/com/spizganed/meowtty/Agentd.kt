@@ -41,14 +41,6 @@ data class Session(
 /** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
 data class Waiting(val type: String, val message: String)
 
-/**
- * One step of the OpenCode sign-in window. [kind]: "choice" (options), "text" (a box, [secret] for a key), "link" (a page and
- * maybe a [code]), "wait", "done", "error" or "none" (no window).
- */
-data class OcAuth(
-    val kind: String, val title: String? = null, val options: List<String> = emptyList(), val selected: Int = 0, val secret: Boolean = false,
-    val url: String? = null, val code: String? = null, val hint: String? = null, val text: String? = null,
-)
 
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
 data class Login(
@@ -290,9 +282,8 @@ class Agentd(private val url: String) {
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 64) // Room for many uploads of one pick at once.
 
-    /** The OpenCode sign-in step, and the accounts OpenCode lists (null until asked). */
-    val ocAuth = MutableStateFlow<OcAuth?>(null)
-    val ocAccounts = MutableStateFlow<List<String>?>(null)
+    /** The OpenCode sign-in and the accounts OpenCode lists. */
+    val ocAuth = OpenCodeAuthClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
     /** The text of a prompt that a Stop gave back to the chat box. The screen takes it and clears it. */
     val takenBack = MutableStateFlow<String?>(null)
@@ -465,7 +456,7 @@ class Agentd(private val url: String) {
             if (System.currentTimeMillis() < settleUntil) return
             settling = null
         }
-        if (storage.handle(type, m) || hf.handle(type, m)) return
+        if (storage.handle(type, m) || hf.handle(type, m) || ocAuth.handle(type, m)) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
             "sessions" -> {
@@ -629,12 +620,6 @@ class Agentd(private val url: String) {
                     list.getJSONObject(it).let { o -> Command(o.getString("name"), o.optString("description")) }
                 }
             }
-            "ocauth-state" -> ocAuth.value = OcAuth(
-                m.getString("kind"), m.text("title"),
-                m.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
-                m.optInt("selected"), m.optBoolean("secret"), m.text("url"), m.text("code"), m.text("hint"), m.text("text"),
-            )
-            "ocauth-list" -> ocAccounts.value = m.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getString(it) } }
             "branches" -> branchInfo.value = BranchInfo(
                 m.getString("path"), m.getString("current"), m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } }, m.getBoolean("dirty"),
             )
