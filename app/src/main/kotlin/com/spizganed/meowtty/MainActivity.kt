@@ -1319,8 +1319,11 @@ private fun SessionDrawer(
                   androidx.compose.material3.SwipeToDismissBox(
                     state = dismiss, modifier = Modifier.animateItem(), enableDismissFromStartToEnd = false,
                     backgroundContent = {
-                        Box(Modifier.fillMaxSize().padding(horizontal = Space.md, vertical = 3.dp).clip(Corners.large).background(cs.error.copy(alpha = 0.85f)), contentAlignment = Alignment.CenterEnd) {
-                            Text("Close", Modifier.padding(end = 20.dp), color = cs.onError, fontWeight = FontWeight.Bold)
+                        // Only while the row moves: a red block behind a row at rest shows as red pixels at its rounded corners.
+                        if (dismiss.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                            Box(Modifier.fillMaxSize().padding(horizontal = Space.md, vertical = 3.dp).clip(Corners.large).background(cs.error.copy(alpha = 0.85f)), contentAlignment = Alignment.CenterEnd) {
+                                Text("Close", Modifier.padding(end = 20.dp), color = cs.onError, fontWeight = FontWeight.Bold)
+                            }
                         }
                     },
                   ) {
@@ -1333,9 +1336,9 @@ private fun SessionDrawer(
                             .clickable { onPick(s.name) }.padding(start = Space.md, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // The disc takes the grey of the row, not black: the marks sit on the same surface as the rest.
+                        // No disc of its own: the mark sits on the surface of the row, picked or not.
                         StateRing(s.busy, waiting = s.prompt != null, connected = true, size = 44.dp) {
-                            Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                 brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 18.dp) }
                             }
                         }
