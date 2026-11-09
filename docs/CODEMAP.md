@@ -11,7 +11,7 @@ Line numbers are not listed, because they go stale.
 - **What agentd sends as usage**: `server.js`, `reader` (Claude status line), `headlessContext`, `headlessCache`, `codexUsage` and `piUsage`.
 - **The top bar, the drawer, the key tray, the composer**: `MainActivity.kt`, `TopBar`, `SessionDrawer`, `KeysTray`, `Composer`.
 - **Switch between chat and terminal, the scroll place of a chat**: `Session.kt`, `SessionPane`.
-- **New session screen** (folders, branch, agent, model): `Screens.kt`, `NewSessionScreen`, `FolderRow`, `ModelRow`. Its rules (effort, model source) are in `NewSessionRules.kt`, with tests.
+- **New session screen** (folders, branch, agent, model): `Screens.kt`, `NewSessionScreen`, `FolderRow`, `ModelRow`. Its parts: `WorkspaceSection` (`NewSessionWorkspace.kt`), `AgentSection` and the `AgentChoice` holder (`NewSessionAgent.kt`); the rules (effort, model source) are in `NewSessionRules.kt`, with tests.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, and one `...Settings` function for each page.
 - **Model sheet, permission mode, slash hints, prompt and login cards**: `Picker.kt`.
 - **A new message between agentd and the app**: `server.js`, the `handlers` object in `serve` (app to agentd), `send({ t: ... })` calls (agentd to app), and the `when` in `Agentd.kt` (the app side). Document it in `PROTOCOL.md` (Settings, storage and Local AI messages: `PROTOCOL-SETTINGS.md`).

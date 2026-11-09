@@ -892,23 +892,23 @@ fun NewSessionScreen(
         val installed = agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
         installed && c in harnesses
     }
-    var harness by remember { mutableStateOf(launch.lastHarness ?: "claude") }
+    // The choice of agent, account, model and effort lives in one holder (see AgentChoice); these names read and write it.
+    val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
+    var harness by choice::harness
     // The Claude Code account of a "claude" session: the harness "claude" is the main one. The last choice stays.
     val claudeAccounts by agentd.claudeAccounts.collectAsState()
-    var account by remember { mutableStateOf(launch.lastAccount ?: "claude") }
+    var account by choice::account
     LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == account }) account = "claude" }
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
-    var model by remember { mutableStateOf(launch.lastModel) }
-    // The source of the picked model: the same id can belong to two harnesses, and the tap says which one.
-    var modelSource by remember { mutableStateOf(launch.lastSource) }
-    var effort by remember { mutableStateOf(launch.lastEffort) }
+    var model by choice::model
+    var modelSource by choice::modelSource
+    var effort by choice::effort
     // A chip tap loads the default of that agent, when it has one. The first pass keeps the choices of the last session.
     var firstChip by remember { mutableStateOf(true) }
     LaunchedEffect(harness) {
         if (firstChip) { firstChip = false; return@LaunchedEffect }
         launch.agentDefault(harness)?.let { model = it.model; modelSource = it.source; effort = it.effort }
     }
-    var query by remember { mutableStateOf("") }
     var trash by remember { mutableStateOf<Project?>(null) }
     var cloning by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -963,130 +963,7 @@ fun NewSessionScreen(
                 onTrash = { trash = it }, onClone = { cloning = true },
                 onFind = { finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") },
             )
-            SectionTitle("Agent")
-            // The chips come first, so they stay put when the hint under them changes length.
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                chips.forEach { h ->
-                    Chip(harnessLabel(h), h == harness, brandOfHarness(h)) {
-                        harness = h
-                        model = null
-                        modelSource = null
-                        effort = null
-                    }
-                }
-            }
-            Text(harnessHint(harness), Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-
-            if (harness == "claude" && claudeAccounts.size > 1) {
-                SectionTitle("Account")
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    claudeAccounts.forEach { a -> Chip(if (a.signedIn) a.name else "${a.name} · sign in", a.harness == account) { account = a.harness } }
-                }
-            }
-
-            if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
-                // Pi starts without a model: it lists no model until a provider has a key or a Local AI model is installed.
-                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Oh My Pi also has /login.", Modifier.padding(top = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
-            if (harness != "shell") {
-                // Claude Code also runs the OpenRouter models, and pi also runs the models on this phone.
-                val sources = when (harness) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
-                // The same id can sit in two sources (Claude Haiku 5.5 is a Claude model and an OpenCode Go model).
-                // Both show, each under its own source, so a tap says which harness serves it.
-                val picks = sources.flatMap { h ->
-                    models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it }
-                }
-                // Codex has its own default model, so it shows the effort even with no OpenCode Go model.
-                if (picks.isNotEmpty() || harness == "codex") {
-                  if (picks.isNotEmpty()) {
-                    SectionTitle("Model")
-                    var open by remember { mutableStateOf(false) }
-                    // One row is the picked one: the source of the tap, else the first source that has the model.
-                    val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == modelSource }
-                        ?: picks.firstOrNull { it.second.id == model })?.first
-                    val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
-                    // The picked model is one row. A tap opens the list of all models.
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
-                            .clickable { open = !open }.padding(horizontal = Space.lg),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val pickedBrand = picked?.let { brandOfModel(it.id + " " + it.name) }
-                        if (hasBrandIcon(pickedBrand)) {
-                            BrandIcon(pickedBrand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
-                            Spacer(Modifier.width(Space.md))
-                        }
-                        Text(picked?.name ?: "Default", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "model-arrow")
-                        Icon(Icons.Rounded.KeyboardArrowDown, if (open) "Hide the models" else "Show the models", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-                        Column(Modifier.padding(top = Space.sm)) {
-                            // A long list (pi lists every OpenRouter model) gets a search box. The picked model stays in the list.
-                            if (picks.size > 10) {
-                                OutlinedTextField(
-                                    query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
-                                    shape = Corners.large,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedBorderColor = Color.Transparent,
-                                    ),
-                                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
-                                )
-                                Spacer(Modifier.height(Space.sm))
-                            }
-                            val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
-                            if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val listScroll = rememberScrollState()
-                            Column(Modifier.heightIn(max = 360.dp).fadeEdges(listScroll, false).verticalScroll(listScroll)) {
-                                ModelRow("Default", null, model == null) { model = null; modelSource = null; open = false }
-                                val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
-                                bySource.entries.forEach { (label, rows) ->
-                                    if (bySource.size > 1) Row(Modifier.padding(top = Space.md, bottom = Space.xs, start = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                                        val brand = rows.firstOrNull()?.first?.let { brandOfHarness(it) }
-                                        if (hasBrandIcon(brand)) {
-                                            BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
-                                            Spacer(Modifier.width(6.dp))
-                                        }
-                                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                                    }
-                                    rows.forEach { (h, m) ->
-                                        val on = m.id == model && h == pickedSource
-                                        ModelRow(m.name, brandOfModel(m.id + " " + m.name), on) { model = m.id; modelSource = h; open = false }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                  }
-                    // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
-                    val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
-                    val levels = effortsFor(owner, model, models)
-                    if (levels.isNotEmpty()) {
-                        SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")
-                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            Chip("Default", effort == null) { effort = null }
-                            levels.forEach { e -> Chip(e, e == effort) { effort = e } }
-                        }
-                    }
-                }
-            }
-            model?.let { m ->
-                val changes by launch.defaultsChanged.collectAsState()
-                val saved = remember(harness, changes) { launch.agentDefault(harness) }
-                val isDefault = saved != null && saved.model == m && saved.source == modelSource && saved.effort == effort
-                TextButton({ launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(m, modelSource, effort)); }, Modifier.padding(top = Space.sm)) {
-                    Text(if (isDefault) "Default of ${harnessLabel(harness)}: remove" else "Make this the default of ${harnessLabel(harness)}")
-                }
-            }
-            if (harness == "claude") {
-                // The mode of the new window. The app keeps the last pick for the next session.
-                SectionTitle("Permission mode")
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    PERMISSION_MODES.forEach { (id, label) -> Chip(label, mode == id) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } }
-                }
-                Text(PERMISSION_HELP[mode].orEmpty(), Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
+            AgentSection(choice, chips, claudeAccounts, models, hidden, launch)
             Spacer(Modifier.height(Space.xl))
         }
         Button(
@@ -1176,7 +1053,7 @@ fun NewSessionScreen(
 
 /** One model in the open list. The brand slot stays empty when the maker has no mark, so the names line up. */
 @Composable
-private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> Unit) {
+internal fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = Space.xxs).heightIn(min = 48.dp).clip(Corners.medium)
             .background(MaterialTheme.colorScheme.surface)
