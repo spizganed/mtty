@@ -14,6 +14,7 @@ Rules for every screen. Read the `ui-ux` skill too. Values are for Material 3 on
 - `TextSize` (Theme.kt) names every text size: caption 12, small 13, body 14, reading 15 (chat), title 16, heading 17, brand 20, code 24. A screen writes `fontSize = TextSize.small`, never an sp value. Line heights still use sp values.
 - `Space` (Theme.kt) names the spacing scale: xxs 2, xs 4, sm 8, md 12, lg 16, xl 24, xxl 32. Padding, gaps and spacers use it.
 - `Corners` (Theme.kt) names the shapes: small 8, medium 12, large 16, extraLarge 24, pill. A screen writes `Corners.large`, never `RoundedCornerShape(16.dp)`.
+- `Outline.picked` (Theme.kt, 2 dp): a picked choice (`Chip`, option rows of the model sheet) keeps the fill of the others and gets an accent outline. No fill change, no disc behind a brand mark: brand colours stay visible on any accent.
 - About 310 `.dp` values remain. Most are sizes (icons, touch targets, widths). Some are spacing off the scale (6, 10, 14, 18, 20): each one is a design choice to make, one screen at a time (task 15).
 - Raw colours remain only in `Theme.kt`, `Brands.kt` (brand marks) and the image viewer of `Chat.kt` (black on purpose).
 

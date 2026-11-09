@@ -101,14 +101,14 @@ fun hasBrandIcon(brand: String?) = brand != null && (brand in BRAND_PATHS || bra
 
 /**
  * The mark of a brand in its own colour. "pi" is the letter and "shell" is the terminal symbol. [tint] is not used.
- * [onAccent] is true on an orange background: the mark then sits on a small dark disc, so its colour stays visible.
+ * No mark sits on a disc: every row and chip has a neutral ground, so the brand colour always reads.
  */
 @Composable
-fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, onAccent: Boolean = false, useTint: Boolean = false) {
-    // pi, the shell and the white marks take the text colour, so they show on a light theme too. On the dark disc they stay soft white.
+fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, useTint: Boolean = false) {
+    // pi, the shell and the white marks take the text colour, so they show on a light theme too.
     // [useTint]: the mark takes [tint], as the icons of the app do (links of the About screen).
     val own = BRAND_COLORS[brand]?.let { Color(it) }?.takeIf { it.luminance() < 0.8f }
-    val color = if (useTint) tint else own ?: if (onAccent) Color(0xFFE8E8E8) else MaterialTheme.colorScheme.onSurface
+    val color = if (useTint) tint else own ?: MaterialTheme.colorScheme.onSurface
     val mark: @Composable (Dp) -> Unit = { s ->
         when (brand) {
             "pi" -> Text("\u03c0", color = color, fontSize = (s.value + 2).sp, fontWeight = FontWeight.Bold)
@@ -116,8 +116,7 @@ fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, onAccent: Boolean = 
             else -> vector(brand)?.let { Icon(it, null, Modifier.size(s), tint = color) }
         }
     }
-    if (onAccent) Box(Modifier.size(size + 8.dp).clip(CircleShape).background(Color(0xFF111111)), contentAlignment = Alignment.Center) { mark(size - 2.dp) }
-    else mark(size)
+    mark(size)
 }
 
 /** The brand of a harness chip. */

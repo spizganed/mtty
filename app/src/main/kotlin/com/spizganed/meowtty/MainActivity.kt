@@ -519,6 +519,7 @@ private fun Main(
                     agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
                 }
                 filesTarget = null
+                if (sc == Shortcut.Storage) filesTab = 1
                 settingsStart = sc.page
                 screen = sc.screen
             }, onEditShortcuts = {
@@ -796,17 +797,20 @@ private fun StateRing(busy: Boolean, waiting: Boolean, connected: Boolean, size:
 
 @Composable
 internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
-    val bg by androidx.compose.animation.animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+    // The picked chip keeps the ground of the others and gets an accent outline, so every brand colour stays visible on it.
+    // The outline is always there (clear when not picked): a pick moves no pixel.
+    val line by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         tween(Motion.SMALL), label = "chip",
     )
-    val ink = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val ink = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.clip(Corners.pill).background(bg).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = Space.sm),
+        Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant).border(Outline.picked, line, Corners.pill)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hasBrandIcon(brand)) {
-            BrandIcon(brand!!, ink, 15.dp, onAccent = selected)
+            BrandIcon(brand!!, ink, 15.dp)
             Spacer(Modifier.width(Space.sm))
         } else if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp), tint = ink)
@@ -843,7 +847,7 @@ internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false
     ) {
         keys.chunked(KeysLayout.perRow).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { k -> Key(k.label, latched(k), hold(k)) { onKey(k) } }
+                row.forEach { k -> Key(k.label, latched(k), hold(k), k.repeats()) { onKey(k) } }
                 // A short last line keeps the width of its keys.
                 repeat(KeysLayout.perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -860,8 +864,10 @@ internal val KEY_ICONS = mapOf(
 
 /** One key: a cap that sinks under the finger and flashes the accent. A latched key (Ctrl, Alt) is filled with the accent. */
 @Composable
-private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolean) -> Unit)? = null, onClick: () -> Unit) {
+private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolean) -> Unit)? = null, repeats: Boolean = false, onClick: () -> Unit) {
     val view = LocalView.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val click by androidx.compose.runtime.rememberUpdatedState(onClick)
     val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -881,7 +887,19 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
                         source.emit(press)
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         hold(true)
-                        try { tryAwaitRelease() } finally { hold(false); source.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
+                        // A text key also repeats, as a keyboard does: more key-down events after 400 ms, then the key-up on release.
+                        val again = if (repeats) scope.launch { kotlinx.coroutines.delay(KEY_REPEAT_DELAY); while (true) { hold(true); kotlinx.coroutines.delay(KEY_REPEAT_EVERY) } } else null
+                        try { tryAwaitRelease() } finally { again?.cancel(); hold(false); source.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
+                    })
+                } else if (repeats) Modifier.pointerInput(Unit) {
+                    // A hold repeats the key: first after 400 ms, then every 50 ms, until the finger lifts.
+                    detectTapGestures(onPress = { at ->
+                        val press = androidx.compose.foundation.interaction.PressInteraction.Press(at)
+                        source.emit(press)
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        click()
+                        val job = scope.launch { kotlinx.coroutines.delay(KEY_REPEAT_DELAY); while (true) { click(); kotlinx.coroutines.delay(KEY_REPEAT_EVERY) } }
+                        try { tryAwaitRelease() } finally { job.cancel(); source.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
                     })
                 } else Modifier.clickable(source, null) {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1385,7 +1403,7 @@ private fun SessionDrawer(
             }
         }
         }
-        // The shortcuts: a grid of up to 4 x 2 at the foot. A long press opens their page in Settings.
+        // The shortcuts: a grid of up to 4 x 3 at the foot. A long press opens their page in Settings.
         Box(Modifier.padding(horizontal = Space.md).padding(top = Space.sm, bottom = Space.md)) {
             ShortcutGrid(shortcuts, editing = false, onOpen = onShortcut, onEdit = onEditShortcuts)
         }

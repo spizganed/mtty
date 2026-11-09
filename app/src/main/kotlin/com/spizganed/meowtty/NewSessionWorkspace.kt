@@ -96,8 +96,8 @@ internal fun WorkspaceSection(
     if (projects.isEmpty()) {
         Text("No workspaces yet. Tap + to make one, find repos, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
     }
-    // The picked folder is one row. The list of all folders starts open; a pick closes it, a tap on the row opens it again.
-    var folderOpen by remember { mutableStateOf(true) }
+    // The picked folder is one row. The list of all folders starts closed; a tap on the row opens it, a pick closes it.
+    var folderOpen by remember { mutableStateOf(false) }
     val pickedProject = projects.firstOrNull { it.path == project }
     val otherOn = project != null && project != "/" && pickedProject == null
     FolderRow(
