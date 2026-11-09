@@ -97,7 +97,10 @@ for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.
 // The shell of the user's own windows: fish (default) or bash. Agents always run their commands in bash ($SHELL stays bash).
 const SHELLS = ['fish', 'bash'];
 // Root in proot is a sandbox: IS_SANDBOX=1 lets Claude Code run bypass permissions there, also from a shell window.
-const SHELL_ENV = process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '';
+// A hard link on this file system is a symlink to a hidden `.l2s.*` file with an absolute path. A rename of the folder breaks it.
+// uv does this with its cache (Hermes: "unable to read METADATA"), so uv copies files: UV_LINK_MODE=copy for agentd and all it starts.
+process.env.UV_LINK_MODE ??= 'copy';
+const SHELL_ENV = (process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '') + 'UV_LINK_MODE=copy ';
 const SHELL_PATH = SHELL_ENV + 'PATH="/usr/games:$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"';
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
