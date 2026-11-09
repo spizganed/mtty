@@ -94,7 +94,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `error` | `error`, `id` |
 
 A session is `{ name, path, window, title, busy, mode, prompt, waiting, headless, attached }`. `headless` is true for a chat-only window (Claude Code, Codex or OpenCode). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal).
-`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when agentd holds the request: `form` is the list of questions with options) (a permission, the folder trust, a question), else null.
+`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when agentd holds the request: `form` is the list of questions with options) (a permission, the trust, a question), else null.
 A `done` alert comes from the Claude Code `Stop` hook: agentd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
 
@@ -131,7 +131,7 @@ A window starts clean, as a new login does: agentd removes `SSH_*`, `CLAUDE*` an
 
 ## Shell hooks and the command log
 
-agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's own rc file runs first. The hooks send OSC 133 marks (tmux keeps them: copy mode can jump from prompt to prompt) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end. A command that clears the screen (`clear`) moves the lines, so its output can be wrong.
+agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's own rc file runs first. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end.  `clear` moves the lines: its output can be wrong.
 
 `meowtty-screen` (in `/usr/local/bin`) uses `screen` and `shell-commands` from a shell or an agent: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
 
