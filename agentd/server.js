@@ -20,6 +20,7 @@ import { controlRequest, permissionAnswer, streamParser, userMessage } from './h
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
+import { createTail } from './transcript.js';
 import { claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage } from './usage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
@@ -1597,7 +1598,6 @@ function claudeOnboard(harness, cwd) {
 }
 
 const MAX_HISTORY = 400; // items sent on a reset
-const TAIL_BYTES = 3 * 1024 * 1024;
 
 // Models of Claude Code: the list that Claude Code itself shows in /model. Claude Code keeps it for each account in
 // <config>/cache/model-catalog/<org>-<id>-cc.json: the main models, then older ones ("overflow"). A model the account
@@ -2661,7 +2661,8 @@ async function switchModel(session, model) {
 
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(send, images) {
-  let key = '', file, offset = 0, rest = '', statusMtime = 0, sentUsage;
+  let key = '', statusMtime = 0, sentUsage;
+  const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
@@ -2685,7 +2686,7 @@ function reader(send, images) {
     const oc = harness === 'opencode';
     const cx = harness === 'codex';
     if (!session || !hasChat(harness)) {
-      if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
+      if (key !== '-') { key = '-'; tail.file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
       return;
     }
     // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
@@ -2702,7 +2703,7 @@ function reader(send, images) {
     }
     if (cx && !headlessFor(statusFile(session, harness))) {
       const k2 = `${session}.codex.${born}`;
-      if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
+      if (k2 !== key) { key = k2; tail.file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
       const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
       if (want) {
         const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
@@ -2716,7 +2717,7 @@ function reader(send, images) {
     }
     const k = `${session}.${harness}.${born}`;
     if (k !== key) {
-      key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
     }
@@ -2774,23 +2775,23 @@ function reader(send, images) {
     liveClaude(session);
     return follow(session, statusTranscript !== undefined
       ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
-      : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
+      : (tail.file && existsSync(tail.file) ? tail.file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
   };
 
   // Sends the new items of [want], or all of them after a change of file.
-  function follow(session, want, parse, tail = false) {
+  function follow(session, want, parse, fromEnd = false) {
     // The transcript of the window is gone for a moment, or its status write lost the path: keep the chat.
-    if (want === null && file) return;
-    if (want !== file) {
-      file = want; offset = 0; rest = '';
+    if (want === null && tail.file) return;
+    if (want !== tail.file) {
+      tail.switchTo(want);
       answers.delete(session); answerItems.delete(session);
-      const items = file ? readNew(parse, tail) : [];
+      const items = tail.file ? tail.read(parse, fromEnd) : [];
       remember(session, items);
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
       return;
     }
-    if (!file) return;
-    const items = readNew(parse);
+    if (!tail.file) return;
+    const items = tail.read(parse);
     if (!items.length) return;
     remember(session, items);
     send({ t: 'chat', items });
@@ -2800,25 +2801,6 @@ function reader(send, images) {
   function remember(session, items) {
     const item = items.filter(i => i.kind === 'text' && i.id !== 'live').pop();
     if (item) { answers.set(session, item.text); answerItems.set(session, item); }
-  }
-
-  // Reads the bytes after offset. A part line waits for the next check.
-  function readNew(parse, tail = false) {
-    let size;
-    try { size = statSync(file).size; } catch { return []; }
-    if (size < offset) { offset = 0; rest = ''; }
-    if (size === offset) return [];
-    // A new window of a big chat shows the end of it: read the last 3 MB only and drop the part line at the cut.
-    const cut = tail && offset === 0 && size > TAIL_BYTES;
-    if (cut) offset = size - TAIL_BYTES;
-    const fd = openSync(file, 'r');
-    const buf = Buffer.alloc(size - offset);
-    try { readSync(fd, buf, 0, buf.length, offset); } finally { closeSync(fd); }
-    offset = size;
-    const lines = (rest + buf.toString('utf8')).split('\n');
-    if (cut) lines.shift();
-    rest = lines.pop();
-    return lines.flatMap(parse);
   }
 }
 
