@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
@@ -120,7 +119,8 @@ internal fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
             .background(cs.surface).clickable(onClick = onClick).padding(start = Space.md, end = Space.lg, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+        // No disc behind the mark: it sits on the surface of the row.
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             val brand = brandOfHarness(e.harness)
             if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 18.dp)
             else Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp), tint = cs.onSurface)
