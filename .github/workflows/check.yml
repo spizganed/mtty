@@ -23,4 +23,4 @@ jobs:
       - name: agentd tests
         run: node --test agentd/*.test.js
       - name: docs lint
-        run: sh scripts/docs-lint.sh
+        run: DOCS_LINT_NO_PATHS=1 sh scripts/docs-lint.sh
