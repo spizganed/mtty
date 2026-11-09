@@ -573,11 +573,7 @@ private fun Main(
         }
     }
 
-    usage?.let { u ->
-        if (usageOpen) UsageSheet(
-            u, agentd.localStats.collectAsState().value,
-        ) { usageOpen = false }
-    }
+    if (usageOpen && wanted != null) UsageSheet(usage ?: Usage.EMPTY, agentd.localStats.collectAsState().value) { usageOpen = false }
     run {
         // The list can be old: a harness that was installed or signed in since the start adds its models now.
         LaunchedEffect(modelOpen, current?.window) {
@@ -747,7 +743,8 @@ private fun TopBar(
                 }
             }
         }
-        if (usage?.fiveHour != null || usage?.context != null) UsageRing(usage, onUsage)
+        // The ring stays while a session is open: with no usage yet it shows 0, so it does not blink on a switch.
+        if (harness != null) UsageRing(usage ?: Usage.EMPTY, onUsage)
     }
 }
 

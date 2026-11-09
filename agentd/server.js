@@ -17,7 +17,8 @@ import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { createBusyHold, dialogGone, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -529,10 +530,6 @@ function tmuxInput(input, ...args) {
 // While Claude Code works, its screen has a spinner line such as "✢ Thinking… (4s · ↓ 253 tokens".
 // The title is no signal: it keeps ✳ while busy.
 
-// The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
-const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
-const MODE_LINE = /(?:⏵⏵|⏸)\s+(manual mode|accept edits|plan mode|auto mode|bypass permissions) on/;
-
 async function screen(session) {
   try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
 }
@@ -542,16 +539,7 @@ async function screenHistory(session) {
   try { return await tmux('capture-pane', '-p', '-S', '-40', '-t', session); } catch { return ''; }
 }
 
-// The Codex screen of an empty chat is a picture of dots, braille characters like a spinner. Codex says "Working (3s" while it works.
-const CODEX_WORKING = /Working\.\.\.|Working \(\d+[ms]/;
-
-function screenState(text, window) {
-  const mode = text.match(MODE_LINE)?.[1];
-  return {
-    busy: (window === 'codex' ? CODEX_WORKING : SPINNER).test(text), prompt: parsePrompt(text) || opencodeNews(text), mode: mode ? MODES[mode] : null,
-    shells: isClaude(window) ? backgroundShells(text) : 0, // the background shells that the footer of Claude Code counts
-  };
-}
+const screenState = (text, window) => screenStateOf(text, window, isClaude(window));
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
 // When each window began, in ms: the Codex reader skips the rollouts of earlier windows.
@@ -684,7 +672,8 @@ async function headlessOf(session) {
 const prettyModel = id => id.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
 // The context of the last request as the status line gives it.
 function headlessContext(st) {
-  const u = st.lastUsage, size = st.modelUsage?.[st.model]?.contextWindow;
+  // The key of modelUsage can differ from the init model (a date or a [1m] suffix): fall back to the only entry.
+  const u = st.lastUsage, size = (st.modelUsage?.[st.model] || Object.values(st.modelUsage || {})[0])?.contextWindow;
   if (!u || !size) return null;
   const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
@@ -716,7 +705,7 @@ function pendingPermission(sf, text) {
     let alive = true;
     try { process.kill(req.pid, 0); } catch { alive = false; }
     // The dialog is gone from the screen: the user answered in the terminal and no later event came yet. The first seconds give the dialog time to show.
-    const gone = Date.now() - req.at > 3000 && !PROMPT_FOOT.test(text);
+    const gone = dialogGone(req.at, Date.now(), text);
     if (!alive || gone) { try { writeFileSync(`${base}.answer`, '{}'); } catch {} continue; }
     if (!best || req.at < best.at) best = { ...req, base };
   }
@@ -725,13 +714,12 @@ function pendingPermission(sf, text) {
 
 // Claude Code waits for something that has no card in the app (a dialog of an MCP server, a picker, a screen of a new version).
 // The Notification hook says so, or a dialog footer ("Esc to cancel") sits at the bottom of the screen. The app then offers the terminal.
-const WAIT_FOOT = /\besc to (cancel|close|clear|exit|go back|dismiss)\b|\benter to (confirm|select)\b/i; // the footers of the dialogs of Claude Code (2.1.319)
 function waitingOther(sf, text) {
-  const foot = text.split('\n').map(l => l.trim()).filter(Boolean).slice(-3).some(l => WAIT_FOOT.test(l));
+  const foot = hasDialogFoot(text);
   let n = null;
   try { n = JSON.parse(readFileSync(`${sf}.notify`, 'utf8')); } catch {}
   // The user answered in the terminal and no later event came yet. The first seconds give the dialog time to show.
-  if (n && !foot && Date.now() - n.at > 3000) { rmSync(`${sf}.notify`, { force: true }); n = null; }
+  if (notifyStale(n, foot, Date.now())) { rmSync(`${sf}.notify`, { force: true }); n = null; }
   const asked = n && /^(permission_prompt|elicitation_dialog)$/.test(n.type);
   if (!foot && !asked) return null;
   return { type: n?.type || 'dialog', message: n?.message || 'A dialog is open in the terminal.' };
@@ -1146,17 +1134,8 @@ async function busyNow(session) {
   } catch { return false; }
 }
 
-// Claude Code sometimes clears its screen and draws it again. A capture in that moment shows no spinner, although
-// the turn runs on. So a window counts as busy until no capture has shown the spinner for BUSY_HOLD_MS.
-// Was: one capture with no spinner ended the turn, and the queue went into the running turn.
-// The session poll runs every 1.5 s: 2.5 s takes 2 polls with no spinner.
-const BUSY_HOLD_MS = 2500;
-const busyAt = new Map(); // session -> the time of the newest capture with the spinner
-function steadyBusy(session, raw) {
-  const now = Date.now();
-  if (raw) { busyAt.set(session, now); return true; }
-  return now - (busyAt.get(session) ?? 0) < BUSY_HOLD_MS;
-}
+const busyHold = createBusyHold();
+const steadyBusy = (session, raw) => busyHold.steady(session, raw);
 
 // The slash commands of a chat-only Codex window: the bridge runs them (codex-bridge.mjs, `slash` control request).
 async function tryCodexSlash(session, hl, text) {

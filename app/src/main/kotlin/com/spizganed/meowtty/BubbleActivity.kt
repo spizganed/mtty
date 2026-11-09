@@ -120,7 +120,7 @@ class BubbleActivity : ComponentActivity() {
                                 )
                             }
                             // The same ring as the app: the use of the plan and of the context.
-                            usage?.takeIf { it.fiveHour != null || it.context != null }?.let { u -> UsageRing(u) { usageOpen = true } }
+                            UsageRing(usage ?: Usage.EMPTY) { usageOpen = true }
                         }
                         SessionPane(
                             agentd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = { modelOpen = true },
@@ -138,7 +138,7 @@ class BubbleActivity : ComponentActivity() {
                         onMode = { agentd.send("mode", "mode" to it); modelOpen = false },
                         onDismiss = { modelOpen = false },
                     )
-                    usage?.let { u -> if (usageOpen) UsageSheet(u, agentd.localStats.collectAsState().value) { usageOpen = false } }
+                    if (usageOpen) UsageSheet(usage ?: Usage.EMPTY, agentd.localStats.collectAsState().value) { usageOpen = false }
                 }
             }
         }

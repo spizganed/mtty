@@ -1,0 +1,76 @@
+# Code map
+
+This file says where things are in the big files. `ARCHITECTURE.md` says how the parts connect and why.
+Names below are symbols: find one with `rg -n "fun Name"` (app) or `rg -n "function name"` (agentd).
+Line numbers are not listed, because they go stale.
+
+## Where to change what
+
+- **A chat row** (message, tool card, diff, table, image): `Chat.kt`, `ChatList` and the `Reply`, `UserBubble`, `ToolCard`, `Diff`, `Markdown` functions.
+- **The usage rings and the usage sheet**: `Chat.kt`, `usageBars`, `UsageRing`, `UsageSheet`, `UsageTile`. Order is in `UsageOrder`.
+- **What agentd sends as usage**: `server.js`, `reader` (Claude status line), `headlessContext`, `headlessCache`, `codexUsage` and `piUsage`.
+- **The top bar, the drawer, the key tray, the composer**: `MainActivity.kt`, `TopBar`, `SessionDrawer`, `KeysTray`, `Composer`.
+- **Switch between chat and terminal, the scroll place of a chat**: `Session.kt`, `SessionPane`.
+- **New session screen** (folders, branch, agent, model): `Screens.kt`, `NewSessionScreen`, `FolderRow`, `ModelRow`.
+- **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, and one `...Settings` function for each page.
+- **Model sheet, permission mode, slash hints, prompt and login cards**: `Picker.kt`.
+- **A new message between agentd and the app**: `server.js`, the `handlers` object in `serve` (app to agentd), `send({ t: ... })` calls (agentd to app), and the `when` in `Agentd.kt` (the app side). Document it in `PROTOCOL.md`.
+- **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
+
+## App (`app/src/main/kotlin/com/spizganed/meowtty/`)
+
+Largest files first.
+
+- `Screens.kt`: all the screens above Main. `Screen` (enum of screens), `ScreenFrame` and `ScreenBar` (the frame with a back arrow),
+  `SettingsScreen` with `SettingsPage`, `AboutScreen`, `NewSessionScreen`. Also the helpers `fadeEdges` and `scrollFaded`.
+- `Chat.kt`: the chat view. `ChatView` (entry), `ChatScroll` (the scroll place, one for each session), `ChatList`, the message and tool rows,
+  `Markdown` (blocks, tables, inline), `ImageViewer`, and the usage rings and sheet at the end of the file.
+- `MainActivity.kt`: `MainActivity`, `Main` (the screen that holds all others), `Motion`, `TopBar`, `StateRing`, `SessionDrawer`,
+  `KeysRow`/`KeysTray`, `Composer`, the attachment preview, `RepoSheet`.
+- `Userland.kt`: install, start and stop of the Linux system (distro image, proot or fastroot, agentd start, the Syncthing port).
+- `Desktop.kt`: the desktop screen (landscape) and its input. `DesktopFb.kt` (VNC or mapped-screen link), `DesktopGl.kt`, `DesktopAudio.kt`.
+- `Agentd.kt`: the WebSocket client. The data classes of the protocol (`Session`, `Usage`, `ChatItem`, `Model`, ...) and class `Agentd`
+  with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before.
+- `Picker.kt`: `ModelSheet`, `ModelPill`, `ModeButton`, `LaunchPrefs` (last choices), `HiddenModels`, `SlashHints`, `PromptCard`, `WaitingCard`, `LoginCard`.
+- `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: background programs from `services.toml`.
+- `Keys.kt`, `Shortcuts.kt`: the extra keys of the terminal and the drawer shortcuts.
+- `Files.kt`, `FilesOps.kt`: the file browser and its actions.
+- `Setup.kt`, `Distros.kt`, `Packages.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, Linux systems page, package search, image unpack and check.
+- `Sync.kt`, `Backup.kt`, `Storage.kt`: Syncthing REST client, backup and restore, the storage page.
+- `App.kt`, `LinkService.kt`, `BootReceiver.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, boot, bubble window, alert buttons.
+- `Session.kt`: `SessionPane`, the chat or terminal for one session. `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core.
+- `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance settings, fonts, brand marks, code colors.
+- `Accounts.kt`, `ClaudeAccounts.kt`, `OpenCodeAuth.kt`, `Agents.kt`, `History.kt`, `Guides.kt`: accounts and sign-in, agents page, chat history, guides.
+- `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `meowtty-api`, `meowtty-run`, the Scripts widget, voice input.
+
+## agentd (`agentd/`)
+
+- `server.js` (about 3900 lines): everything that runs in the Linux system. It is one file, in this order (search the function names):
+  1. Files and set-up: `listDir`, `readTextFile`, `ensure...` (git, npm, shell, tools), `harnessCommand`.
+  2. tmux and screen: `tmux`, `tmuxInput`, `screen`, `screenState`, `loginState`.
+  3. Chat-only (headless) sessions: `headlessFor`, `headlessSync`, `headlessContext`, `headlessCache`.
+  4. Sessions: `sessions`, `newSession`, `selectWindow`, `switchInterface`, `send`, the queue (`drainQueue`).
+  5. Chat from transcripts: `chatHistory`, `chatItems`, `piItems`, `newestTranscript`, `newestCodexSession`.
+  6. Accounts and models: `claudeAccountAdd`, `claudeModels`, `goModels`, `codexOptions`, `opencodeCommand`, `modelList`, `switchModel`.
+  7. Local AI and installs: `hfSearch`, `localStats`, `installLocal`, `installPi`.
+  8. `reader` (one for each connection): reads transcripts and status files and sends `chat`, `usage` and `working` messages.
+  9. Commands and answers: `commands`, `answer`, `setMode`, `watchSessions`, `planLimits`.
+  10. Storage and projects: `storageScan`, `storageCaches`, `projects`, `watchProjects`, `gitState`.
+  11. `paneScreen`, `paneCommands`, then `serve` (WebSocket server, the `handlers` object, the two tick timers of a connection).
+- `parsers.js`: pure parsers (status line, Codex and Pi usage, transcript lines). Tests in `parsers.test.js`.
+- `headless.js`: the stream of a chat-only Claude process. `codex-bridge.mjs`, `opencode-bridge.mjs`, `pi-bridge.ts`: the bridges for the other agents.
+- `local-commands.js`, `skills.mjs`, `permission.js`, `hook.mjs`: slash commands, skills as hints, permission hook.
+- `workspaces.js`, `screen.js`: the workspace list and the screen as data.
+- `meowtty-svc.mjs`, `meowtty-run.mjs`, `meowtty-screen.mjs`, `meowtty-api.mjs`: the command line tools.
+- `modules/` (install scripts for modules), `desktop/fb.py` (mapped-screen server), `shell/` (shell integration).
+
+## Other parts
+
+- `term/`: terminal core (own repo, Gradle module `:term`). See `term/docs/ARCHITECTURE.md`.
+- `tools/fastroot/`: the proot replacement (own repo). See `tools/fastroot/docs/ARCHITECTURE.md`.
+- `setup/`: scripts (`pack-agentd.sh` copies agentd into the app). `docs/`: this documentation.
+- Tests of agentd: `node --test` in `agentd/`.
+
+## Keep this file true
+
+Update this file in the same commit when a file is added, removed or split, or when a big file gets a new section.

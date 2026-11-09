@@ -990,8 +990,8 @@ fun NewSessionScreen(
             if (projects.isEmpty()) {
                 Text("No workspaces yet. Tap + to make one, find repos, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
             }
-            // The picked folder is one row. A tap opens the list of all folders.
-            var folderOpen by remember { mutableStateOf(false) }
+            // The picked folder is one row. The list of all folders starts open; a pick closes it, a tap on the row opens it again.
+            var folderOpen by remember { mutableStateOf(true) }
             val pickedProject = projects.firstOrNull { it.path == project }
             val otherOn = project != null && project != "/" && pickedProject == null
             FolderRow(

@@ -135,7 +135,12 @@ data class Usage(
     val tokens: Long? = null,
     val windows: List<Window> = emptyList(),
     val cache: Cache? = null,
-)
+) {
+    companion object {
+        /** A session that has sent no usage yet: the rings show 0. */
+        val EMPTY = Usage(null, null, null, null, null, null)
+    }
+}
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
 data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList())
@@ -768,6 +773,8 @@ class Agentd(private val url: String) {
     val wanted = MutableStateFlow<String?>(null)
 
     fun attach(name: String) {
+        // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
+        if (wanted.value != name) { chat.value = emptyList(); usage.value = null }
         wanted.value = name
     }
 
