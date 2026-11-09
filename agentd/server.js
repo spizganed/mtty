@@ -16,8 +16,9 @@ import { permissionCard } from './permission.js';
 import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js';
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
+import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
@@ -97,7 +98,10 @@ for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.
 // The shell of the user's own windows: fish (default) or bash. Agents always run their commands in bash ($SHELL stays bash).
 const SHELLS = ['fish', 'bash'];
 // Root in proot is a sandbox: IS_SANDBOX=1 lets Claude Code run bypass permissions there, also from a shell window.
-const SHELL_ENV = process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '';
+// A hard link on this file system is a symlink to a hidden `.l2s.*` file with an absolute path. A rename of the folder breaks it.
+// uv does this with its cache (Hermes: "unable to read METADATA"), so uv copies files: UV_LINK_MODE=copy for agentd and all it starts.
+process.env.UV_LINK_MODE ??= 'copy';
+const SHELL_ENV = (process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '') + 'UV_LINK_MODE=copy ';
 const SHELL_PATH = SHELL_ENV + 'PATH="/usr/games:$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"';
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
@@ -107,6 +111,8 @@ const HARNESS = {
   claude: 'claude',
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
+  hermes: 'hermes', // Hermes Agent (Nous Research): terminal only, no chat view yet
+  antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI: terminal only. The script uses the Google Gemini key of Oh My Pi, if any.
   ...readJson(join(CONF, 'harness.json')),
 };
 
@@ -121,13 +127,13 @@ for (const a of claudeAccounts()) HARNESS[accountHarness(a.id)] = `CLAUDE_CONFIG
 const ENV_NOTES = `You run inside MeowTTY, an Android app. The user is on their phone and reads your replies in a chat view on a small screen. They can also open your terminal.
 
 Where you run
-- You run on the phone of the user (Android, ARM64), in a Debian 13 userland under proot, inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
+- You run on the phone of the user (Android, ARM64), in a Debian 13 userland under fastroot (proot only if fastroot fails), inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
 - You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.
 - The user's own terminal windows run fish. Your commands run in bash ($SHELL is bash). Write bash syntax.
-- Installed: git, gh, curl, node, npm, tmux, python3, ripgrep (rg), jq, adb, pp and apt. Not installed: a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
+- Installed: git, gh, curl, node, npm, tmux, python3, ripgrep (rg), jq, adb and apt. pp (whiskerADB) is a module: "meowtty-module install whiskeradb" installs it. Not installed: a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
 - The projects are in ~/projects. Each session starts in one project folder: work there.
 - The phone is the device under test too. If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone and "adb shell" runs on it.
-- To test or drive an Android app, use pp (whiskerADB) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap "label" taps a node by its text, pp shot takes a screenshot, pp audit checks touch targets. Run pp with no arguments for the list. Read the text with pp texts before you take a screenshot. Run pp display hidden first, so your tests use a second screen with no window and the user keeps the phone; it also works while the phone is locked. Run pp display off when you finish: the display keeps the phone awake. Never rotate the phone.
+- To test or drive an Android app, use pp (whiskerADB; if pp is missing, run meowtty-module install whiskeradb) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap "label" taps a node by its text, pp shot takes a screenshot, pp audit checks touch targets. Run pp with no arguments for the list. Read the text with pp texts before you take a screenshot. Run pp display hidden first, so your tests use a second screen with no window and the user keeps the phone; it also works while the phone is locked. Run pp display off when you finish: the display keeps the phone awake. Never rotate the phone.
 - File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths. Prefix one-thread file work with meowtty-fast (meowtty-fast git status, meowtty-fast du -sh .): it runs on the fastest CPU core and is 2 to 5 times faster. Do not use it for builds or other parallel work.
 - You have network access. Use the web_search and web_fetch tools (Oh My Pi) or curl to reach the internet. Do not say that you are sandboxed or offline.
 
@@ -152,9 +158,16 @@ Other agents
 
 // Added to the Claude Code system prompt.
 const PROMPT = ENV_NOTES;
+// Quick reactions (Settings, Appearance): the file ~/.config/meowtty/reactions turns them on. It costs tokens, so it is off by default.
+const REACT_NOTES = `
+
+Quick reactions
+- If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: 👍] or another single emoji, or with one short sentence. The app shows it as a mark on the message.
+- Never use a reaction for a question, a task or a request for an opinion.`;
+const reactionsOn = () => existsSync(join(CONF, 'reactions'));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex', 'hermes', 'antigravity'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -256,33 +269,32 @@ const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermis
 
 // `mode` is the permission mode for the new window. `bypass` puts bypass permissions in the Shift+Tab cycle.
 // Programs every system needs. A system made before a program joined the list has some missing: install them in the
-// background at each start. Each entry: the command to look for, then the package for apt, pacman, dnf and apk
-// ('' when that distro has none; busybox gives some commands on Alpine).
+// background at each start. Each entry: the command to look for, then the package for apt, pacman and dnf
+// ('' when that distro has none).
 // adb and python3 are there for whiskerADB (pp), which agents use to test Android apps.
 const TOOLS = [
-  ['fish', 'fish', 'fish', 'fish', 'fish'], ['man', 'man-db', 'man-db man-pages', 'man-db man-pages', 'mandoc man-pages'],
-  ['tree', 'tree', 'tree', 'tree', 'tree'], ['sl', 'sl', 'sl', 'sl', ''],
-  ['adb', 'adb', 'android-tools', 'android-tools', 'android-tools'], ['python3', 'python3 python3-pil', 'python python-pillow', 'python3 python3-pillow', 'python3 py3-pillow'],
-  ['rg', 'ripgrep', 'ripgrep', 'ripgrep', 'ripgrep'], ['jq', 'jq', 'jq', 'jq', 'jq'], ['unzip', 'unzip', 'unzip', 'unzip', 'unzip'], ['nano', 'nano', 'nano', 'nano', 'nano'],
-  ['zip', 'zip', 'zip', 'zip', 'zip'], ['htop', 'htop', 'htop', 'htop', 'htop'], ['rsync', 'rsync', 'rsync', 'rsync', 'rsync'],
-  ['ssh', 'openssh-client', 'openssh', 'openssh-clients', 'openssh-client'], ['file', 'file', 'file', 'file', 'file'],
+  ['fish', 'fish', 'fish', 'fish'], ['man', 'man-db', 'man-db man-pages', 'man-db man-pages'],
+  ['tree', 'tree', 'tree', 'tree'], ['sl', 'sl', 'sl', 'sl'],
+  ['adb', 'adb', 'android-tools', 'android-tools'], ['python3', 'python3 python3-pil', 'python python-pillow', 'python3 python3-pillow'],
+  ['rg', 'ripgrep', 'ripgrep', 'ripgrep'], ['jq', 'jq', 'jq', 'jq'], ['unzip', 'unzip', 'unzip', 'unzip'], ['nano', 'nano', 'nano', 'nano'],
+  ['zip', 'zip', 'zip', 'zip'], ['htop', 'htop', 'htop', 'htop'], ['rsync', 'rsync', 'rsync', 'rsync'],
+  ['ssh', 'openssh-client', 'openssh', 'openssh-clients'], ['file', 'file', 'file', 'file'],
   // Network basics. The container images leave them out (a container usually cannot send ping packets; this app can).
-  ['ping', 'iputils-ping', 'iputils', 'iputils', 'iputils'], ['ip', 'iproute2', 'iproute2', 'iproute', 'iproute2'],
-  ['dig', 'bind9-dnsutils', 'bind', 'bind-utils', 'bind-tools'], ['nc', 'netcat-openbsd', 'openbsd-netcat', 'nmap-ncat', 'netcat-openbsd'],
-  ['traceroute', 'traceroute', 'traceroute', 'traceroute', ''], ['wget', 'wget', 'wget', 'wget', ''],
+  ['ping', 'iputils-ping', 'iputils', 'iputils'], ['ip', 'iproute2', 'iproute2', 'iproute'],
+  ['dig', 'bind9-dnsutils', 'bind', 'bind-utils'], ['nc', 'netcat-openbsd', 'openbsd-netcat', 'nmap-ncat'],
+  ['traceroute', 'traceroute', 'traceroute', 'traceroute'], ['wget', 'wget', 'wget', 'wget'],
   // What a normal distro ships and the container images leave out. A name with a slash is a file to test for.
-  ['ps', 'procps', 'procps-ng', 'procps-ng', 'procps'], ['killall', 'psmisc', 'psmisc', 'psmisc', 'psmisc'], ['less', 'less', 'less', 'less', 'less'],
-  ['vim', 'vim', 'vim', 'vim-enhanced', 'vim'], ['sudo', 'sudo', 'sudo', 'sudo', 'sudo'], ['lsof', 'lsof', 'lsof', 'lsof', 'lsof'],
-  ['hostname', 'hostname', 'inetutils', 'hostname', ''],
-  ['xz', 'xz-utils', 'xz', 'xz', 'xz'], ['bzip2', 'bzip2', 'bzip2', 'bzip2', 'bzip2'], ['zstd', 'zstd', 'zstd', 'zstd', 'zstd'], ['7z', '7zip', '7zip', '7zip', '7zip'],
-  ['gpg', 'gnupg', 'gnupg', 'gnupg2', 'gnupg'], ['openssl', 'openssl', 'openssl', 'openssl', 'openssl'], ['sqlite3', 'sqlite3', 'sqlite', 'sqlite', 'sqlite'], ['bc', 'bc', 'bc', 'bc', 'bc'],
+  ['ps', 'procps', 'procps-ng', 'procps-ng'], ['killall', 'psmisc', 'psmisc', 'psmisc'], ['less', 'less', 'less', 'less'],
+  ['vim', 'vim', 'vim', 'vim-enhanced'], ['sudo', 'sudo', 'sudo', 'sudo'], ['lsof', 'lsof', 'lsof', 'lsof'],
+  ['hostname', 'hostname', 'inetutils', 'hostname'],
+  ['xz', 'xz-utils', 'xz', 'xz'], ['bzip2', 'bzip2', 'bzip2', 'bzip2'], ['zstd', 'zstd', 'zstd', 'zstd'], ['7z', '7zip', '7zip', '7zip'],
+  ['gpg', 'gnupg', 'gnupg', 'gnupg2'], ['openssl', 'openssl', 'openssl', 'openssl'], ['sqlite3', 'sqlite3', 'sqlite', 'sqlite'], ['bc', 'bc', 'bc', 'bc'],
   // A C and C++ compiler: npm and pip build native modules with it.
-  ['gcc', 'build-essential', 'gcc', 'gcc gcc-c++', 'build-base'], ['pkg-config', 'pkg-config', 'pkgconf', 'pkgconf', 'pkgconf'],
-  ['make', 'make', 'make', 'make', 'make'], ['pip3', 'python3-pip python3-venv', 'python-pip', 'python3-pip', 'py3-pip'],
-  ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata', 'tzdata', 'tzdata'],
-  ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion', 'bash-completion', 'bash-completion'],
+  ['gcc', 'build-essential', 'gcc', 'gcc gcc-c++'], ['pkg-config', 'pkg-config', 'pkgconf', 'pkgconf'],
+  ['make', 'make', 'make', 'make'], ['pip3', 'python3-pip python3-venv', 'python-pip', 'python3-pip'],
+  ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata', 'tzdata'],
+  ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion', 'bash-completion'],
 ];
-const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
 // git creates objects with link(). proot turns each hard link into a symlink and hidden .l2s.* files, which break
 // Syncthing. createObject=rename avoids link(). Set it once in the global git config; keep a value the user chose.
 // untrackedCache: proot makes each stat slow, and the cache skips the scan of folders that did not change.
@@ -354,8 +366,8 @@ function ensureTools() {
   const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null'
     : cmd.startsWith('/') ? `[ -e ${cmd} ]` : `command -v ${cmd} >/dev/null`);
   const script = `
-    apt=""; pac=""; dnf=""; apk=""
-    ${TOOLS.map(t => `${probe(t)} || { apt="$apt ${t[1]}"; pac="$pac ${t[2]}"; dnf="$dnf ${t[3]}"; apk="$apk ${t[4]}"; }`).join('\n    ')}
+    apt=""; pac=""; dnf=""
+    ${TOOLS.map(t => `${probe(t)} || { apt="$apt ${t[1]}"; pac="$pac ${t[2]}"; dnf="$dnf ${t[3]}"; }`).join('\n    ')}
     if [ -n "$apt$pac" ]; then
       # One missing name fails the whole list: then each package goes alone.
       if command -v apt-get >/dev/null; then
@@ -364,17 +376,13 @@ function ensureTools() {
         apt-get -y install --no-install-recommends $apt || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done
       elif command -v dnf >/dev/null; then
         dnf -y install $dnf || for p in $dnf; do dnf -y install $p || true; done
-      elif command -v apk >/dev/null; then
-        [ -n "$(echo $apk)" ] && { apk add $apk || for p in $apk; do apk add $p || true; done; }
       else
         pacman -Sy --noconfirm --needed $pac || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
       fi
     fi
-    # whiskerADB (pp): agents drive and test the Android apps of the phone with it. Clone once, then update.
+    # whiskerADB (pp) is the module whiskeradb. An installed copy gets its update here.
     dir="$HOME/.local/share/whiskerADB"
-    if [ -d "$dir/.git" ]; then (cd "$dir" && timeout 30 git pull -q --ff-only) || true
-    else timeout 120 git clone -q --depth 1 ${WHISKER_URL} "$dir" || true; fi
-    [ -x "$dir/bin/pp" ] && ln -sf "$dir/bin/pp" /usr/local/bin/pp && ln -sf "$dir/bin/adb-ready" /usr/local/bin/adb-ready
+    if [ -d "$dir/.git" ]; then (cd "$dir" && timeout 30 git pull -q --ff-only) || true; fi
     true`;
   run('sh', ['-c', script]).catch(e => {
     try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} tools install failed: ${e.message || e}\n`); } catch {}
@@ -455,8 +463,10 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
   writeFileSync(file, JSON.stringify(headless ? { hooks: { Stop: hooks.Stop } } : { statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
-  writeFileSync(prompt, PROMPT);
-  const line = `${sandbox}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
+  writeFileSync(prompt, PROMPT + (reactionsOn() ? REACT_NOTES : ''));
+  // A chat-only run names itself, as T3 Code does (t3code PR 28410): the entrypoint is `meowtty`, not the SDK default `sdk-cli`.
+  const entry = headless ? 'CLAUDE_CODE_ENTRYPOINT=meowtty ' : '';
+  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
   if (!headless) return line;
   // Headless: JSON lines in through a pipe, JSON lines out to a file. agentd writes the pipe and follows the file (see `headlessFor`).
   // A new chat names its session id, so the app can resume it later in the terminal.
@@ -620,6 +630,37 @@ async function ocAuthStart(action, target) {
   await tmux('new-session', '-d', '-s', OC_AUTH, '-n', 'ocauth', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c', cmd);
 }
 
+// Antigravity usage: agy shows its quotas only in the /usage panel. A hidden window runs agy, sends /usage and reads the panel.
+const AGY_USAGE = '_agyusage';
+let agyUsageBusy = false;
+async function agyUsage() {
+  if (agyUsageBusy) return { ok: false, error: 'A check is running' };
+  agyUsageBusy = true;
+  try {
+    await tmux('kill-session', '-t', AGY_USAGE).catch(() => {});
+    const cwd = join(CONF, 'agy-usage'); // an empty folder: agy asks once to trust it
+    mkdirSync(cwd, { recursive: true });
+    await tmux('new-session', '-d', '-s', AGY_USAGE, '-n', 'agyusage', '-x', '100', '-y', '60', '-c', cwd, 'sh', '-c', `sh "${join(CONF, 'agy.sh')}"`);
+    const read = () => tmux('capture-pane', '-p', '-J', '-t', AGY_USAGE).catch(() => '');
+    const wait = async (test, secs) => { for (let i = 0; i < secs * 2; i++) { const t = await read(); if (test(t)) return t; await new Promise(r => setTimeout(r, 500)); } return null; };
+    let first = await wait(t => /for shortcuts|Select login method|not signed in|trust the contents/i.test(t), 40);
+    if (first !== null && /trust the contents/i.test(first)) {
+      await tmux('send-keys', '-t', AGY_USAGE, 'Enter');
+      first = await wait(t => /for shortcuts|Select login method|not signed in/i.test(t), 30);
+    }
+    if (first === null) return { ok: false, error: 'agy did not start' };
+    if (/not signed in|Select login method/i.test(first)) return { ok: false, error: 'Sign in first' };
+    await tmux('send-keys', '-t', AGY_USAGE, '/usage', 'Enter');
+    const panel = await wait(t => /Remaining/.test(t) && /Account:/.test(t), 30);
+    if (panel === null) return { ok: false, error: 'No usage panel' };
+    const state = agyQuotaState(panel);
+    return state.groups.length ? { ok: true, ...state } : { ok: false, error: 'Could not read the panel' };
+  } finally {
+    await tmux('kill-session', '-t', AGY_USAGE).catch(() => {});
+    agyUsageBusy = false;
+  }
+}
+
 /**
  * The state of the hidden window as one card: a choice, a text box (secret for a key), a link with a code, a result.
  * The joined capture (-J) gives a long link whole.
@@ -758,7 +799,7 @@ async function sessions() {
     const state = screenState(hl ? '' : text, window);
     state.busy = hl ? headlessSync(hl).parser.state.busy : steadyBusy(name, state.busy);
     if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
-    const perm = isClaude(window) ? pendingPermission(sf, text) : null;
+    const perm = isClaude(window) || hl ? pendingPermission(sf, text) : null;
     if (perm) state.prompt = perm.prompt;
     const login = await loginState(name, text);
     const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
@@ -1140,7 +1181,7 @@ async function tryCodexSlash(session, hl, text) {
   const m = text.trim().match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
   if (!m) return false;
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : null;
+  const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : win === 'antigravity' ? AGY_SLASH : null;
   if (!own || !own.some(c => c.name === m[1].toLowerCase())) return false;
   headlessWrite(hl, controlRequest(`slash-${Date.now()}`, { subtype: 'slash', command: m[1].toLowerCase(), args: (m[2] || '').trim() }));
   return true;
@@ -1302,9 +1343,11 @@ function chatItems(line, images) {
   try { e = JSON.parse(line); } catch { return []; }
   // A message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment, not as a user line.
   const a = e.type === 'attachment' && !e.isSidechain ? e.attachment : null;
-  if (a?.type === 'queued_command' && a.origin?.kind === 'human' && typeof a.prompt === 'string' && a.prompt.trim()) {
-    return [{ id: e.uuid, kind: 'user', text: a.prompt, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
-  }
+  const queued = queuedPrompt(a);
+  if (queued) return [{ id: e.uuid, kind: 'user', text: queued, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
+  // A finished background task, a monitor event or a scheduled prompt: one muted line, so the turn that follows has a reason.
+  const notice = queued ? '' : queuedNotice(a);
+  if (notice) return [{ id: e.uuid, kind: 'notice', text: notice, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
   if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
@@ -1750,15 +1793,30 @@ const AGENTS = {
     install: `${NODE_SETUP}\nnpm install -g @openai/codex`,
     remove: `${NPM} uninstall -g @openai/codex`,
   },
+  hermes: {
+    name: 'Hermes', about: 'The self-improving agent of Nous Research. Terminal only. Use an API key or a provider such as OpenRouter, not a Claude subscription.',
+    check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
+    install: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive',
+    // The program goes. Its settings and memory in ~/.hermes stay.
+    remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
+  },
+  antigravity: {
+    name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Terminal only. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
+    check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
+    install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    remove: 'rm -f "$HOME/.local/bin/agy"',
+  },
 };
 const agentJob = {}; // id -> { what: 'install' | 'remove', line }
 const agentError = {}; // id -> the last error line
+const agentLog = {}; // id -> the last lines of output of the last install or remove: the app shows them as a terminal
+const AGENT_LOG_LINES = 120;
 
 async function agentList() {
   return Promise.all(Object.entries(AGENTS).map(async ([id, a]) => {
     const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
     const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
-    return { id, name: a.name, about: a.about, installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null };
+    return { id, name: a.name, about: a.about, installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
   }));
 }
 const tellAgents = async () => { const list = await agentList(); for (const c of clients) c({ t: 'agents', list }); };
@@ -1770,11 +1828,18 @@ function agentRun(id, what) {
   delete agentError[id];
   if (id === 'pi' && what === 'install') { installPi(); const t = setInterval(() => { tellAgents(); if (!piInstall) clearInterval(t); }, 2000); return tellAgents(); }
   agentJob[id] = { what, line: 'Starting' };
+  agentLog[id] = [];
   const p = spawn('sh', ['-c', `set -e\nexport PATH="$HOME/.local/bin:$PATH"\n${what === 'install' ? a.install : a.remove}`], { env: { ...process.env, NO_COLOR: '1' } });
   let last = '';
+  let timer = null;
   const read = d => {
-    const line = String(d).split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).pop();
-    if (line) { last = line; agentJob[id].line = line.slice(0, 120); tellAgents(); }
+    const lines = String(d).split(/[\r\n]+/).map(x => x.trimEnd()).filter(x => x.trim());
+    if (!lines.length || !agentJob[id]) return;
+    agentLog[id] = agentLog[id].concat(lines.map(l => l.slice(0, 200))).slice(-AGENT_LOG_LINES);
+    last = lines[lines.length - 1].trim();
+    agentJob[id].line = last.slice(0, 120);
+    // Many lines come at once: tell the app at most 4 times a second.
+    if (!timer) timer = setTimeout(() => { timer = null; tellAgents(); }, 250);
   };
   p.stdout.on('data', read);
   p.stderr.on('data', read);
@@ -1803,7 +1868,7 @@ async function systemUpdate() {
   tellSystem();
   const have = (await agentList()).filter(a => a.installed).map(a => a.id);
   const { script: parts, labels } = updateScript(have, { opencodeInstall: OPENCODE_INSTALL, ompInstall: OMP_INSTALL, npm: NPM });
-  // pacman, dnf and apk have one step, apt two: count the steps of the package manager in use.
+  // pacman and dnf have one step, apt two: count the steps of the package manager in use.
   const apt = await new Promise(r => execFile('sh', ['-c', 'command -v apt-get'], e => r(!e)));
   sysUpdate.steps = stepCount(labels, apt);
   const p = spawn('sh', ['-c', parts], { env: { ...process.env, NO_COLOR: '1' } });
@@ -1888,6 +1953,18 @@ function codexHeadlessCommand(model, effort, mode, resume) {
     model && `MEOWTTY_CODEX_MODEL=${model}`, effort && `MEOWTTY_CODEX_EFFORT=${effort}`, resume && `MEOWTTY_CODEX_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+}
+
+// Chat only for Antigravity: acp-bridge.mjs runs `agy acp` (the Google key of Oh My Pi is used as in the terminal, see agy.sh) and talks to agentd like `claude -p` does.
+// The chat is a Claude-format transcript that the bridge writes to AGY_CHAT/<session id>.jsonl.
+const AGY_CHAT = join(HOME, '.local', 'share', 'meowtty', 'agy-chat');
+function antigravityHeadlessCommand(model, mode) {
+  if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${AGY_CHAT}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass'].filter(Boolean).join(' ');
+  const f = '"$MEOWTTY_STATUS"';
+  // The folder is trusted by the user when the chat starts: ACP has no trust question.
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/omp.env" ] && . "$HOME/.config/meowtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to agentd like `claude -p` does (pipe in, file out).
@@ -2085,7 +2162,6 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   echo "First start: building llama.cpp. This takes several minutes."
   if command -v apt-get >/dev/null; then apt-get -y install --no-install-recommends cmake g++ make git
   elif command -v dnf >/dev/null; then dnf -y install cmake gcc-c++ make git
-  elif command -v apk >/dev/null; then apk add cmake build-base git
   else pacman -S --noconfirm --needed cmake gcc make git; fi
   [ -d "$D/llama.cpp" ] || git clone --depth 1 https://github.com/ggml-org/llama.cpp "$D/llama.cpp"
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
@@ -2093,8 +2169,6 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
 fi
 if [ ! -x "$HOME/.local/bin/omp" ]; then
   echo "Installing Oh My Pi."
-  # The musl build of omp needs these libraries (Alpine).
-  if command -v apk >/dev/null; then apk add libstdc++ libgcc >/dev/null; fi
   curl -fsSL https://omp.sh/install | sh -s -- --binary >"$D/omp.log" 2>&1 || {
     echo "Oh My Pi install failed: $(tail -2 "$D/omp.log" | tr '\\n' ' ')"
     exit 1
@@ -2137,6 +2211,21 @@ fi
 // in auth.json), with no setup wizard and with our agent folder. omp has web search built in.
 const OMP_SH = join(CONF, 'omp.sh');
 const OMP_ENV = join(CONF, 'omp.env');
+// With a Google key on the accounts page agy runs on that key (modelProvider gemini). Without one it asks for a Google sign-in, as before.
+const AGY_SCRIPT = `#!/bin/sh
+# Written by agentd: runs Antigravity with the Google key of MeowTTY, if there is one.
+C="$HOME/.config/meowtty"
+S="$HOME/.gemini/antigravity-cli/settings.json"
+[ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
+if [ -n "$GEMINI_API_KEY" ]; then
+  mkdir -p "$(dirname "$S")"; [ -f "$S" ] || echo '{}' > "$S"
+  jq '.modelProvider="gemini"' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"; : > "$C/agy-key-mode"
+elif [ -f "$C/agy-key-mode" ]; then
+  [ -f "$S" ] && { jq 'del(.modelProvider)' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"; }
+  rm -f "$C/agy-key-mode"
+fi
+exec agy "$@"
+`;
 const OMP_SCRIPT = `#!/bin/sh
 # Written by agentd: runs Oh My Pi with the keys of MeowTTY.
 C="${CONF}"
@@ -2166,6 +2255,7 @@ function setupLocal() {
   writeFileSync(join(CONF, 'local-lfm.sh'), localScript());
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
   writeFileSync(OMP_SH, OMP_SCRIPT);
+  writeFileSync(join(CONF, 'agy.sh'), AGY_SCRIPT);
   writeOmpEnv();
   writeFileSync(join(PI_DIR, 'AGENTS.md'), ENV_NOTES); // pi reads AGENTS.md in its agent folder for every session
   mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });
@@ -2328,7 +2418,6 @@ async function installGitCli() {
   tellAccounts();
   const script = `if command -v pacman >/dev/null; then pacman -S --noconfirm --needed github-cli glab
     elif command -v dnf >/dev/null; then dnf -y install gh glab
-    elif command -v apk >/dev/null; then apk add github-cli glab
     else apt-get update && apt-get -y install --no-install-recommends gh glab; fi`;
   const r = await capture('sh', ['-c', script]);
   for (const st of Object.values(acct)) Object.assign(st, { state: 'idle', error: r.code === 0 ? null : (r.text.split('\n').pop() || 'Install failed') });
@@ -2750,7 +2839,7 @@ function reader(send, images) {
     // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
     // The stream adds the text that grows now.
     const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
-    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : harness === 'antigravity' ? join(AGY_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
     const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
     const liveSig = `${st.live.length}|${st.think.length}`;
     if (liveSig !== hlLive) {
@@ -2945,6 +3034,20 @@ const ADAPTERS = {
     models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
   },
+  // Hermes runs in the terminal only. It has no transcript reader, no model list and no resume yet.
+  hermes: {
+    command: (h, { resume }) => { if (resume) throw new Error('Hermes cannot resume a chat from here yet'); return HARNESS[h]; },
+    models: async () => NO_MODELS,
+    slash: () => [],
+  },
+  antigravity: {
+    command: (h, { resume, headless, model, mode }) => {
+      if (resume) throw new Error('Antigravity cannot resume a chat from here yet');
+      return headless ? antigravityHeadlessCommand(model, mode) : HARNESS[h];
+    },
+    models: async () => NO_MODELS,
+    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
+  },
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {
     command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),
@@ -3035,7 +3138,7 @@ async function image(src, images, session) {
 async function answer(session, index, answers, typed) {
   const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const text = await screen(session);
-  const perm = isClaude(window) ? pendingPermission(statusFile(session, window), text) : null;
+  const perm = isClaude(window) || (headlessCapable(window) && headlessFor(statusFile(session, window))) ? pendingPermission(statusFile(session, window), text) : null;
   if (perm?.headless) {
     let out;
     if (perm.tool === 'AskUserQuestion') {
@@ -3547,6 +3650,7 @@ function serve(key, checkLimits) {
       system: () => reply(systemState()),
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
+      'agy-usage': async () => reply({ t: 'agy-usage', ...(await agyUsage()) }),
       'oc-auth-start': async m => { await ocAuthStart(m.action || 'login', m.target || ''); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'ocauth-state', ...(await ocAuthRead()) }); },
       'oc-auth-state': async () => {
         const st = await ocAuthRead();

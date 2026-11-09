@@ -41,6 +41,7 @@ Largest files first.
 - `Files.kt`, `FilesOps.kt`: the file browser and its actions.
 - `Setup.kt`, `Distros.kt`, `Packages.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, Linux systems page, package search, image unpack and check.
 - `Sync.kt`, `Backup.kt`, `Storage.kt`: Syncthing REST client, backup and restore, the storage page.
+- `SmallBackup.kt`: the plain small backup (script runs in the Linux system, the app copies the file to the backup folder). `LinkService.kt` checks every 30 min if the nightly run is due. `LowMemory.kt`: the low-memory exit notice.
 - `App.kt`, `LinkService.kt`, `BootReceiver.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, boot, bubble window, alert buttons.
 - `Session.kt`: `SessionPane`, the chat or terminal for one session. `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core.
 - `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance settings, fonts, brand marks, code colors.
@@ -70,7 +71,7 @@ Largest files first.
 - `system-update.js`: the script of the system update. `adapters` (command, models, slash hints for each agent) are in `server.js`, `ADAPTERS` and `adapterOf`.
 - `storage.js`: the storage page (folder sizes, build caches, delete). Tests: `storage.test.js`.
 - `parsers.js`: pure parsers (status line, Codex and Pi usage, transcript lines). Tests in `parsers.test.js`.
-- `headless.js`: the stream of a chat-only Claude process. `codex-bridge.mjs`, `opencode-bridge.mjs`, `pi-bridge.ts`: the bridges for the other agents.
+- `headless.js`: the stream of a chat-only Claude process. `codex-bridge.mjs`, `opencode-bridge.mjs`, `acp-bridge.mjs` (Antigravity), `pi-bridge.ts`: the bridges for the other agents.
 - `local-commands.js`, `skills.mjs`, `permission.js`, `hook.mjs`: slash commands, skills as hints, permission hook.
 - `workspaces.js`, `screen.js`: the workspace list and the screen as data.
 - `meowtty-svc.mjs`, `meowtty-run.mjs`, `meowtty-screen.mjs`, `meowtty-api.mjs`: the command line tools.

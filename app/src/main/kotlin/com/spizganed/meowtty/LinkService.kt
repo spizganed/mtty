@@ -60,9 +60,17 @@ class LinkService : Service() {
             setReferenceCounted(false)
             runCatching { acquire() }
         }
+        // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup).
+        if (nightly == null) nightly = Thread {
+            while (running) {
+                runCatching { if (SmallBackup.due(this)) SmallBackup.run(this) }
+                runCatching { Thread.sleep(30 * 60 * 1000L) }
+            }
+        }.apply { isDaemon = true; start() }
         return START_STICKY
     }
 
+    private var nightly: Thread? = null
     private var lock: PowerManager.WakeLock? = null
     private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
 

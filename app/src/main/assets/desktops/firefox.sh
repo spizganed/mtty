@@ -12,7 +12,6 @@ case "$ID" in
     # firefox-esr: Firefox 157 crashes its content processes under proot ("Shared memory PlatformHandle is not safe to map"). ESR 153 runs.
     apt-get -y install --no-install-recommends firefox-esr ;;
   fedora) dnf -y install firefox ;;
-  alpine) apk add firefox ;;
   arch) pacman -S --noconfirm --needed firefox ;;
 esac
 # Policies for Firefox. No Android phone has video decode for it (no MediaCodec), so the CPU decodes. We hide the AV1 and VP9

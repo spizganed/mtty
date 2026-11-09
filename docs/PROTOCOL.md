@@ -72,8 +72,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `screen` | `cols`, `rows`, `history`, `cursor` {`x`, `y`, `visible`}, `alternate`, `copyMode`, `command`, `title`, `lines`: [{`text`, `runs`: [{`text`, style}]}]. A style has only the values that are not default: `bold`, `dim`, `italic`, `underline` (`single`, `double`, `curly`, `dotted`, `dashed`), `blink`, `inverse`, `hidden`, `strike`, `overline`, `fg`, `bg`, `underlineColor` (a palette index or `#rrggbb`), `link`. `error` if the session is not there |
 | `shell-commands` | `list`: [{`cmd`, `exit`, `time`, `seconds`, `running`, `output`, `cut`}], newest last |
 | `uploaded` | `path`, relative to the session folder |
-| `detached` | `session` |
-| `killed` | `session` |
+| `detached` | `session` (the terminal of the shown session ended; the app drops the row at once, then sends `list`) |
+| `killed` | `session` (the app already hid the row when it sent `kill`; a row still listed after 5 s comes back with an error) |
 | `projects` | `list`: `{ name, path, git, modified }` |
 | `dir` | `path` (absolute), `parent` (null at `/`), `entries`: `{ name, dir, size }`, folders first |
 | `file` | `path`, `size`, `binary`; `truncated` and `text` (empty for a binary file) |
@@ -85,7 +85,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window ("Cascading… 1m 44s · ↓ 5.9k tokens"), read from the visible screen every 600 ms. `elapsedMs` is the time of the turn at the moment of the message; the app counts it on. Null when the window stops working |
 | `queue` | `session`; `list`: `{ id, text, claude? }`, the messages that wait for the turn to end (`claude`: they wait in Claude Code's own queue). Sent when it changes, and on `attach` |
 | `taken-back` | `session`, `text`: the prompt that a Stop gave back to the input box of Claude Code. The app moves the text from its bubble to its chat box |
-| `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON. Codex: limits from the rollout `rate_limits` (a window of 300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other is in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. Each connection gets the usage again when it attaches |
+| `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON. Codex: limits from the rollout `rate_limits` (a window of 300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other is in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
 | `local` | `model`, `name`, `size`, `gpu`; `state`: `none`, `installing`, `ready` or `failed`; `line`: the last output line of the install |
@@ -94,14 +94,15 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `error` | `error`, `id` |
 
 A session is `{ name, path, window, title, busy, mode, prompt, waiting, headless, attached }`. `headless` is true for a chat-only window (Claude Code, Codex or OpenCode). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal).
-`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when agentd holds the request: `form` is the list of questions with options) (a permission, the folder trust, a question), else null.
+`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when agentd holds the request: `form` is the list of questions with options) (a permission, the trust, a question), else null.
 A `done` alert comes from the Claude Code `Stop` hook: agentd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
 
 A chat item is one of:
-- `{ id, kind: 'user', text }`
+- `{ id, kind: 'user', text }`: a message of the user (also one sent during a turn: a `queued_command` of the transcript)
+- `{ id, kind: 'notice', text }`: one muted line for a finished background task, a monitor event or a scheduled prompt
 - `{ id, kind: 'text', text }`: a reply in Markdown
-- `{ id, kind: 'tool', name, input }`: a tool call. Long input strings end after 4000 characters.
+- `{ id, kind: 'tool', name, input }`: a tool call. Long strings end after 4000 characters.
 - `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
 - `{ id, kind: 'image', src }`: an image the user sent
 
@@ -130,7 +131,7 @@ A window starts clean, as a new login does: agentd removes `SSH_*`, `CLAUDE*` an
 
 ## Shell hooks and the command log
 
-agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's own rc file runs first. The hooks send OSC 133 marks (tmux keeps them: copy mode can jump from prompt to prompt) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end. A command that clears the screen (`clear`) moves the lines, so its output can be wrong.
+agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's rc file runs first. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end.  `clear` moves the lines: its output can be wrong.
 
 `meowtty-screen` (in `/usr/local/bin`) uses `screen` and `shell-commands` from a shell or an agent: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
 

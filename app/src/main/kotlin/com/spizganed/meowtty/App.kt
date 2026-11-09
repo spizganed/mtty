@@ -59,6 +59,8 @@ class App : Application() {
     /** Installs [d] and keeps the process alive with the foreground service while it runs. */
     fun install(d: Distro, modules: Set<String> = emptySet()) {
         if (userland.running.value) return
+        // The first install ends in New chat with Claude picked (see Main).
+        getSharedPreferences("meowtty", MODE_PRIVATE).edit().putBoolean("openNewChat", true).apply()
         if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
         scope.launch { userland.install(d, modules) }
     }
@@ -110,6 +112,8 @@ fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?:
     "codex" -> "Codex"
     "opencode" -> "OpenCode"
     "pi" -> "Oh My Pi"
+    "hermes" -> "Hermes"
+    "antigravity" -> "Antigravity"
     "shell" -> "Shell"
     else -> "The agent"
 }

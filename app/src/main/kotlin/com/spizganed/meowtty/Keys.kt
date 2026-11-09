@@ -174,9 +174,16 @@ fun keyBytes(send: String): ByteArray {
 val DEFAULT_KEYS = listOf(
     KeyDef("Esc", "\\e"), KeyDef("Tab", "\\t"), KeyDef("⇧Tab", "\\e[Z"), KeyDef("Ctrl", latch = "ctrl"),
     KeyDef("Alt", latch = "alt"), KeyDef("^C", "^C"), KeyDef("↑", "\\e[A"), KeyDef("⏎", "\\r"),
-    KeyDef("/", "/"), KeyDef("@", "@"), KeyDef("|", "|"), KeyDef("~", "~"),
-    KeyDef("-", "-"), KeyDef("←", "\\e[D"), KeyDef("↓", "\\e[B"), KeyDef("→", "\\e[C"),
+    KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"),
+    KeyDef("|", "|"), KeyDef("←", "\\e[D"), KeyDef("↓", "\\e[B"), KeyDef("→", "\\e[C"),
 )
+
+/** Keys that repeat while held: the arrows, Tab, Shift+Tab, Del and the page keys. Ctrl, Alt, Esc, Enter and symbols do not. */
+fun KeyDef.repeats() = send in REPEAT_SENDS || combo in REPEAT_COMBOS
+private val REPEAT_SENDS = setOf("\\e[A", "\\e[B", "\\e[C", "\\e[D", "\\t", "\\e[Z")
+private val REPEAT_COMBOS = setOf("pgup", "pgdn", "delete")
+const val KEY_REPEAT_DELAY = 400L
+const val KEY_REPEAT_EVERY = 50L
 
 const val KEYS_PER_ROW = 8
 

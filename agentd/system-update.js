@@ -14,8 +14,6 @@ export function updateScript(have, { opencodeInstall, ompInstall, npm }) {
     step('Updating the packages', 'pacman -Syu --noconfirm'),
     'elif command -v dnf >/dev/null; then',
     step('Updating the packages', 'dnf -y upgrade && dnf clean all'),
-    'elif command -v apk >/dev/null; then',
-    step('Updating the packages', 'apk update && apk upgrade'),
     'else',
     step('Updating the package list', 'apt-get update'),
     step('Upgrading the packages', 'apt-get -y -o Dpkg::Options::=--force-confold full-upgrade'),
@@ -30,7 +28,7 @@ export function updateScript(have, { opencodeInstall, ompInstall, npm }) {
   return { script, labels };
 }
 
-/** pacman, dnf and apk have one step, apt two: the steps of the package manager in use. [apt] says apt-get is there. */
+/** pacman and dnf have one step, apt two: the steps of the package manager in use. [apt] says apt-get is there. */
 export const stepCount = (labels, apt) => labels.size - (apt ? 1 : 2);
 
 /** How many of the output [lines] are step labels. */

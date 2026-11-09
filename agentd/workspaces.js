@@ -50,7 +50,8 @@ export async function findRepos(home, known, skip = []) {
 
 /** The local branches of the repo at [path], the one that is checked out, and whether it has changes. */
 export async function branchInfo(path) {
-  const current = await git(path, 'rev-parse', '--abbrev-ref', 'HEAD');
+  // symbolic-ref also works in a repo with no commit yet (rev-parse HEAD fails there).
+  const current = await git(path, 'symbolic-ref', '--short', 'HEAD').catch(() => git(path, 'rev-parse', '--abbrev-ref', 'HEAD'));
   const list = (await git(path, 'for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads')).split('\n').filter(Boolean);
   const dirty = (await git(path, 'status', '--porcelain')) !== '';
   return { current, list, dirty };

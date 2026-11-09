@@ -8,8 +8,8 @@ it lives in `~/.config/meowtty/services.toml`, and a public build carries no ent
 
 ## The screen
 
-Settings, "Servers, services and scripts" (the screen title is "Servers and services"). One row for each entry: the name, a dot (green running, grey stopped, red failed) and a switch.
-A row with a port has an **Open** button that opens `http://127.0.0.1:<port>/`.
+Settings, "Servers, services and scripts" (the screen title is "Servers and services"). One card for each entry: a state dot (green running, grey stopped, red failed), the name, the state line and a switch. The foot of the card has **Open** (with a port), **Logs** and a menu. A line on top says how many run.
+A card with a port has an **Open** button that opens `http://127.0.0.1:<port>/`.
 The menu of a row has **Rename**, **Edit**, **Logs** and **Remove**.
 
 **Add** offers four presets: Syncthing, Tailscale, Run a script, Custom. Syncthing and Tailscale open their setup page (install, sign in, device ID); their rows are in the list once installed, and the row menu has **Set up** and **Logs**. Websites and game servers are examples in the screen text, not presets: an agent sets them up and adds the entry. SSH now comes from Tailscale SSH (Servers, Tailscale, Set up). A preset fills the form; nothing starts

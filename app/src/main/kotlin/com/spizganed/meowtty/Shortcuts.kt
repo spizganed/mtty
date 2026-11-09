@@ -32,6 +32,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Dns
@@ -79,17 +85,22 @@ import kotlin.math.roundToInt
 enum class Shortcut(val label: String, val icon: ImageVector, val screen: Screen, val page: String? = null) {
     History("History", Icons.Rounded.History, Screen.History),
     Files("Files", Icons.Rounded.Folder, Screen.Files),
+    Storage("Storage", Icons.Rounded.Storage, Screen.Files), // opens the Storage tab of Files
     Desktop("Desktop", Icons.Rounded.DesktopWindows, Screen.Settings, "Desktop"),
-    Storage("Storage", Icons.Rounded.Storage, Screen.Settings, "Storage"),
     Services("Services", Icons.Rounded.Dns, Screen.Services),
     Linux("Linux", Icons.Rounded.Layers, Screen.Settings, "Linux"),
+    Agents("Agents", Icons.Rounded.SmartToy, Screen.Settings, "Agents"),
+    Accounts("Accounts", Icons.Rounded.Key, Screen.Settings, "AllAccounts"),
+    Models("Models", Icons.Rounded.AutoAwesome, Screen.Settings, "Models"),
     LocalAi("Local AI", Icons.Rounded.Memory, Screen.Settings, "Local"),
-    Sync("Syncthing", Icons.Rounded.Sync, Screen.Settings, "Sync"),
+    Terminal("Terminal", Icons.Rounded.Terminal, Screen.Settings, "Windows"),
+    Appearance("Appearance", Icons.Rounded.Palette, Screen.Settings, "Appearance"),
+    Backup("Backup", Icons.Rounded.Save, Screen.Settings, "Backup"),
     Settings("Settings", Icons.Rounded.Settings, Screen.Settings),
 }
 
 /**
- * The shortcuts of the drawer: [MAX] places in a grid of 4 x 2. Each place holds a shortcut or is blank, so a user can
+ * The shortcuts of the drawer: [MAX] places in a grid of 4 x 3. Each place holds a shortcut or is blank, so a user can
  * put a shortcut anywhere and the others do not move. Settings is always in the grid.
  */
 class ShortcutPrefs(private val prefs: SharedPreferences) {
@@ -125,7 +136,7 @@ class ShortcutPrefs(private val prefs: SharedPreferences) {
     fun move(from: Int, to: Int) = set(slots.value.toMutableList().apply { this[to] = this[from].also { this[from] = this[to] } })
 
     companion object {
-        const val MAX = 8
+        const val MAX = 12
         const val COLUMNS = 4
         private const val KEY = "drawer.shortcuts"
         val DEFAULT = listOf(Shortcut.History, Shortcut.Files, Shortcut.Settings)

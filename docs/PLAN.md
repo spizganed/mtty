@@ -4,7 +4,7 @@
 
 - One app. It needs no other app.
 - The terminal is our own (`com.spizganed.meowtty.term`), written from the public specs. No Termux code is in the app.
-- Userland: a normal Linux distro under `proot`. The user picks it at first start: Ubuntu (default), or Debian, Fedora or Alpine as other systems (`docs/DISTROS.md`); Arch Linux ARM is no longer offered for a new install.
+- Userland: a normal Linux distro under `proot`. The user picks it at first start: Ubuntu (default), or Debian or Fedora as other systems (`docs/DISTROS.md`); Arch Linux ARM is no longer offered for a new install.
   - The APK ships `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
   - proot starts the distro's own glibc loader, so glibc programs run with no glibc-runner.
   - Packages come from the distro's official repositories. Agents install with their official install scripts.

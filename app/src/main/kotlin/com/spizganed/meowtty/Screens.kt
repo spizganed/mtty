@@ -238,6 +238,7 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
         Icon(Icons.Rounded.Forum, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Chat only", color = MaterialTheme.colorScheme.onSurface)
+            Text("Claude Code runs without its terminal screen. On a subscription, Anthropic counts this use faster against the 5-hour limit.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
         Switch(on, null)
     }
@@ -265,8 +266,8 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
     Notifications("Notifications and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
-    Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows),
-    Packages("Packages and tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
+    Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
+    Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Oh My Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
@@ -373,6 +374,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Storage, "Storage", "") { onStorage() }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "") { page = SettingsPage.Backup }
                         SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "") { page = SettingsPage.Desktop }
+                        SettingsRow(Icons.Rounded.Build, "Developer tools", "") { page = SettingsPage.Tools }
                     }
                     SettingsGroup("Help") {
                         SettingsRow(Icons.Rounded.Checklist, "Setup guide", "") { page = SettingsPage.Guide }
@@ -412,16 +414,6 @@ fun SettingsScreen(
                 SettingsPage.Windows -> {
                     Spacer(Modifier.height(Space.sm))
                     SettingsCard { ShellSettings(launch, shells) }
-                    Spacer(Modifier.height(Space.md))
-                    SettingsCard {
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
-                        var on by remember { mutableStateOf(prefs.getBoolean(Term.GHOSTTY_KEY, true)) }
-                        SwitchRow(
-                            "Terminal core: libghostty", "Runs the terminal on libghostty-vt. A session you open after the change uses it. Off is the built-in core.",
-                            on,
-                        ) { on = it; prefs.edit().putBoolean(Term.GHOSTTY_KEY, it).apply() }
-                    }
                     Spacer(Modifier.height(Space.md))
                     // The keys row as the terminal shows it. A tap on the card edits it.
                     SettingsCard(Modifier.clickable(onClick = onKeys)) {
@@ -530,7 +522,7 @@ fun SettingsScreen(
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Desktop -> DesktopSettings()
-                SettingsPage.Packages -> PackagesSettings()
+                SettingsPage.Tools -> ToolsSettings()
                 SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
             }
         }
@@ -887,7 +879,7 @@ fun NewSessionScreen(
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
     val agents by agentd.agentSetup.agents.collectAsState()
     // A shell is not an agent: the drawer and the empty screen have their own Shell button.
-    val chips = listOf("claude", "opencode", "pi", "codex").filter { c ->
+    val chips = listOf("claude", "opencode", "pi", "codex", "hermes", "antigravity").filter { c ->
         // A chip shows only for an agent that is installed. Before agentd answers, all show.
         val installed = agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
         installed && c in harnesses
@@ -1253,6 +1245,38 @@ private fun BackupSettings() {
             Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 48.dp),
             enabled = !busy && distro != null && pass.length >= 8 && pass == again,
         ) { Text(if (canWrite) "Back up everything" else "Pick a folder and back up") }
+    }
+
+    // The small backup: settings, agent files, chats and unpushed work, as a plain file. It uses the folder of the backup above.
+    var small by remember { mutableStateOf(SmallBackup.mode(context)) }
+    var lastSmall by remember { mutableStateOf(SmallBackup.last(context)) }
+    fun smallNow() = run("Writing the small backup…") {
+        val err = SmallBackup.run(context)
+        lastSmall = SmallBackup.last(context)
+        if (err != null) error(err)
+        status = "Small backup saved."
+    }
+    SettingsCard(Modifier.padding(top = Space.lg)) {
+        Text("Small backup", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "A plain file with settings, agent files, chats and unpushed work of your repos. No logins and no keys: the encrypted backup holds those. " +
+                "Automatic backs up every night while the phone charges and keeps the newest ${SmallBackup.KEEP}.",
+            color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            SmallBackup.Mode.entries.forEach { m ->
+                Chip(if (m == SmallBackup.Mode.Auto) "Automatic" else m.name, small == m) { small = m; SmallBackup.setMode(context, m) }
+            }
+        }
+        if (lastSmall > 0) Text(
+            "Last: " + java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(lastSmall), java.time.ZoneId.systemDefault()).toString().take(16).replace('T', ' '),
+            color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.sm),
+        )
+        OutlinedButton(
+            { smallNow() },
+            Modifier.fillMaxWidth().padding(top = Space.md).heightIn(min = 48.dp),
+            enabled = !busy && canWrite && distro != null && small != SmallBackup.Mode.Off,
+        ) { Text(if (canWrite) "Back up now" else "Pick a folder above first") }
     }
 
     SettingsCard(Modifier.padding(top = Space.lg)) {

@@ -22,19 +22,17 @@ const val TS_SOCKS = BuildConfig.TS_SOCKS_PORT
 private const val SYNC_VERSION = "2.1.7"
 
 /** The package manager of a distro. */
-enum class Pm(val cmd: String) { Apt("apt"), Pacman("pacman"), Dnf("dnf"), Apk("apk") }
 
 /**
  * A distro the app can install. [size] is the download in MB. Each image comes from the distro itself (docs/DISTROS.md).
  * [listed]: false for a distro that the app no longer offers; an installed one still shows, so the user can use or remove it.
  * Do not rename an entry: the name is the folder and the saved choice of an existing install.
  */
-enum class Distro(val label: String, val line: String, val size: Int, val pm: Pm, val listed: Boolean = true) {
-    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35, Pm.Apt),
-    Debian("Debian 13", "Stable and slow to change.", 50, Pm.Apt),
-    Fedora("Fedora 45", "New packages, a new release each 6 months.", 68, Pm.Dnf),
-    Alpine("Alpine 3.24", "Very small and fast (musl, not glibc). Some programs do not run.", 4, Pm.Apk, listed = false),
-    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201, Pm.Pacman, listed = false),
+enum class Distro(val label: String, val line: String, val size: Int, val listed: Boolean = true) {
+    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35),
+    Debian("Debian 13", "Stable and slow to change.", 50),
+    Fedora("Fedora 45", "New packages, a new release each 6 months.", 68),
+    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201, listed = false),
     ;
 
     /** The key of its mark in Brands.kt. */
@@ -64,6 +62,11 @@ val MODULES = listOf(
         "JDK 21, the Android command line tools, the SDK licenses and an aapt2 that runs on ARM. Build apps with gradlew. No Gradle is installed.",
         700, "root/android-sdk/cmdline-tools/latest/bin/sdkmanager", setOf(Distro.Debian, Distro.Ubuntu),
     ),
+    ModuleDef(
+        "whiskeradb", "whiskerADB",
+        "ADB (Android Debug Bridge) is the tool that lets a program press buttons, read the screen and install apps on an Android phone. whiskerADB lets your agents test Android apps on this phone, on a second hidden screen, while you keep using it.",
+        1, "root/.local/share/whiskerADB/bin/pp", Distro.entries.toSet(),
+    ),
 )
 
 /** What [Userland.copyHome] copies. */
@@ -85,7 +88,7 @@ class Userland(private val context: Context) {
     private val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
 
     /** The installed distro, or null before the install ends. */
-    val installed = MutableStateFlow(prefs.getString("distro", null)?.let { Distro.valueOf(it) })
+    val installed = MutableStateFlow(prefs.getString("distro", null)?.let { n -> Distro.entries.firstOrNull { it.name == n } })
 
     val steps = MutableStateFlow<List<Step>>(emptyList())
     val running = MutableStateFlow(false)
@@ -330,15 +333,6 @@ class Userland(private val context: Context) {
             }
             // The official Docker image of Fedora (made by the Fedora project): one layer.
             Distro.Fedora -> dockerLayer("library/fedora", "45", d, i)
-            // The official minirootfs. The sha256 comes from the release list of the same branch.
-            Distro.Alpine -> {
-                val base = "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64"
-                val yaml = URL("$base/latest-releases.yaml").readText()
-                val entry = yaml.split("\n-").firstOrNull { "flavor: alpine-minirootfs" in it } ?: error("No Alpine minirootfs found")
-                fun field(k: String) = Regex("""\b$k: (\S+)""").find(entry)?.groupValues?.get(1) ?: error("No $k in the Alpine release list")
-                val f = fetch("$base/${field("file")}", tarball(d), i)
-                if (sha256(f) != field("sha256")) { f.delete(); error("The Alpine download is damaged. Try again.") }
-            }
             Distro.Ubuntu -> {
                 val base = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release"
                 val name = "ubuntu-base-26.04.1-base-arm64.tar.gz"
@@ -500,8 +494,7 @@ class Userland(private val context: Context) {
                 }
             }
         }
-        // Alpine has busybox, no bash: its setup installs bash.
-        if (!File(root, "usr/bin/bash").exists() && !File(root, "bin/busybox").exists()) error("The unpack failed. Free some space, then try again.")
+        if (!File(root, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
         // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
         File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
         File(files, "shm").apply { mkdirs(); setWritable(true, false) }
@@ -562,19 +555,33 @@ class Userland(private val context: Context) {
         get() = File(files, "phone-storage").exists()
         set(v) { val f = File(files, "phone-storage"); if (v) f.createNewFile() else f.delete() }
 
+    /**
+     * "Quick reactions": the file `~/.config/meowtty/reactions` in the Linux system. agentd reads it when it starts a Claude Code window and
+     * adds a few lines to the prompt (see REACT_NOTES in agentd). It costs tokens, so it is off by default. New chats use a change.
+     */
+    var quickReactions: Boolean
+        get() = installed.value?.let { File(root(it), "root/.config/meowtty/reactions").exists() } ?: false
+        set(v) {
+            val f = File(root(installed.value ?: return), "root/.config/meowtty/reactions")
+            if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
+        }
+
     /** The user choice (on by default; the file `fastroot-off` means off). The Linux systems page sets it; sessions start again after a change. */
     var fastrootChosen: Boolean
         get() = !File(files, "fastroot-off").exists()
         set(v) { val f = File(files, "fastroot-off"); if (v) f.delete() else f.createNewFile() }
 
-    /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. Null: no glibc (Alpine). */
+    /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. */
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
 
-    private fun fastroot(d: Distro) = fastrootChosen && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
+    /** Set when agentd died at start under fastroot: proot runs everything until the app restarts. */
+    @Volatile private var fastrootFailed = false
+
+    private fun fastroot(d: Distro) = fastrootChosen && !fastrootFailed && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
         loader(d) != null
 
-    private fun fastrootCmd(d: Distro, cmd: Array<out String>): List<String> {
+    private fun fastrootCmd(d: Distro, cmd: Array<out String>, extra: List<String> = emptyList()): List<String> {
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
@@ -587,7 +594,8 @@ class Userland(private val context: Context) {
         val binds = listOf("/dev/shm=${files.path}/shm", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
             .plus(if (phoneStorage) listOf("/sdcard=/storage/emulated/0", "/storage=/storage") else emptyList())
-            .plus(fakeProc.map { (guest, host) -> "$guest=$host" }).joinToString(";")
+            .plus(fakeProc.map { (guest, host) -> "$guest=$host" })
+            .plus(extra.map { it.substringAfter(':') + "=" + it.substringBefore(':') }).joinToString(";") // "host:guest" like proot -b
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
             "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
@@ -669,14 +677,13 @@ class Userland(private val context: Context) {
         return n
     }
 
-    /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] (extra folders) need proot. */
+    /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] are "host:guest" folders. */
     private fun proot(d: Distro, vararg cmd: String, binds: List<String> = emptyList()): List<String> =
-        if (binds.isEmpty() && fastroot(d)) fastrootCmd(d, cmd) else prootCmd(d, *cmd, binds = binds)
+        if (fastroot(d)) fastrootCmd(d, cmd, binds) else prootCmd(d, *cmd, binds = binds)
 
     /** Runs [script] with bash inside [d]. The last output line is the step detail. */
     private fun shell(i: Int, d: Distro, script: String) {
-        // Before the setup of Alpine there is no bash: its setup script is plain sh.
-        val sh = if (File(root(d), "bin/bash").exists() || File(root(d), "usr/bin/bash").exists()) "/bin/bash" else "/bin/sh"
+        val sh = "/bin/bash"
         val p = prootEnv(ProcessBuilder(proot(d, sh, "-c", "set -e\n$script"))).redirectErrorStream(true).start()
         val tail = ArrayDeque<String>()
         p.inputStream.bufferedReader().forEachLine { line ->
@@ -715,7 +722,6 @@ class Userland(private val context: Context) {
             grep -q '^install_weak_deps' /etc/dnf/dnf.conf || echo 'install_weak_deps=False' >> /etc/dnf/dnf.conf
             dnf -y makecache
         """.trimIndent()
-        Distro.Alpine -> "apk update && apk add bash"
         Distro.Ubuntu, Distro.Debian -> "apt-get update"
     }
 
@@ -727,7 +733,6 @@ class Userland(private val context: Context) {
         Distro.Ubuntu, Distro.Debian -> "python3 python3-venv python3-pip ripgrep fd-find jq unzip zip xz-utils file wget openssh-client rsync sqlite3 psmisc lsof iproute2 iputils-ping bind9-dnsutils nano patch bc htop"
         Distro.Arch -> "python python-pip ripgrep fd jq unzip zip xz file wget openssh rsync sqlite psmisc lsof iproute2 iputils bind nano patch bc htop"
         Distro.Fedora -> "python3 python3-pip ripgrep fd-find jq unzip zip xz file wget openssh-clients rsync sqlite psmisc lsof iproute iputils bind-utils nano patch bc htop"
-        Distro.Alpine -> "python3 py3-pip ripgrep fd jq unzip zip xz file wget openssh-client rsync sqlite psmisc lsof iproute2 iputils bind-tools nano patch bc htop"
     }
 
     private fun agentTools(d: Distro, install: String) =
@@ -745,12 +750,6 @@ class Userland(private val context: Context) {
             dnf -y install bash fish tmux nodejs npm git curl ca-certificates procps-ng gh glab man-db man-pages less tree sl fastfetch
             ${agentTools(d, "dnf -y install")}
             dnf clean all
-        """.trimIndent()
-        // musl: gcompat and libstdc++ load the glibc build of node-pty in agentd. Claude Code needs libgcc, libstdc++ and ripgrep.
-        Distro.Alpine -> """
-            apk upgrade
-            apk add bash fish tmux nodejs npm git curl ca-certificates procps github-cli glab mandoc man-pages less tree fastfetch gcompat libstdc++ libgcc ripgrep shadow tar findutils coreutils
-            ${agentTools(d, "apk add")}
         """.trimIndent()
         // Debian and Ubuntu: skip docs, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
         // Man pages stay. The Ubuntu image skips them in its own excludes file: that one goes.
@@ -843,6 +842,12 @@ class Userland(private val context: Context) {
         repeat(30) {
             if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
             Thread.sleep(500)
+        }
+        // fastroot is the engine. If node died under it, proot runs the system until the app restarts.
+        if (agentd?.isAlive == false && fastroot(d)) {
+            fastrootFailed = true
+            runCatching { File(files, "agentd.log").appendText("fastroot failed: agentd uses proot now\n") }
+            return@withContext startAgentdOnce()
         }
         null
     }

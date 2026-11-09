@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -112,8 +113,7 @@ fun ModelSheet(
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xxl).scrollFaded()) {
             if (models != null && usage != null) {
-                Text("Model", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(Space.sm))
+                SheetTitle("Model")
                 val choices = models.list.filter { it.usable && (it.id !in hidden || selected(it, usage.modelId)) }
                 // A long list (pi lists every OpenRouter model) gets a search box. The model in use stays in the list.
                 var query by remember { mutableStateOf("") }
@@ -124,7 +124,7 @@ fun ModelSheet(
                     )
                     Spacer(Modifier.height(Space.sm))
                 }
-                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }.forEach { m ->
                         OptionRow(m.name, m.id, selected(m, usage.modelId), brandOfModel(m.id + " " + m.name) ?: "") { onModel(m.id) }
                     }
@@ -132,9 +132,7 @@ fun ModelSheet(
                 // Claude has effort levels, pi has thinking levels (agentd sets them through the pi bridge), OpenCode has variants (agentd drives its /variants list).
                 val pi = harness == "pi" || harness == "local"
                 if ((pi || harness == "opencode" || harness == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
-                    Spacer(Modifier.height(20.dp))
-                    Text(if (pi) "Thinking" else "Effort", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(Space.sm))
+                    SheetTitle(if (pi) "Thinking" else "Effort")
                     Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         val now = usage.effort ?: if (harness == "opencode") "default" else null
                         // Each Codex model has its own levels.
@@ -142,13 +140,13 @@ fun ModelSheet(
                         levels.forEach { e -> Chip(e, e == now) { if (e != now) onEffort(e) } }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
             }
             if (mode != null) {
-                Text("Permission mode", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(Space.sm))
-                PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
-                    OptionRow(name, MODE_HELP[id].orEmpty(), id == mode) { onMode(id) }
+                SheetTitle("Permission mode")
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
+                        OptionRow(name, MODE_HELP[id].orEmpty(), id == mode) { onMode(id) }
+                    }
                 }
                 if (!bypassAllowed) {
                     Text(
@@ -176,27 +174,34 @@ private val MODE_HELP = mapOf(
     "bypassPermissions" to "Runs every command with no question.",
 )
 
-/** One choice in a sheet: a name, a line of help, and a check on the choice in use. A picked row keeps its ground:
- *  the check is the only mark of the choice. */
+/** One choice in a sheet: a name, a line of help, and an accent outline plus a check on the choice in use.
+ *  The ground is the same for every row, as for a [Chip]. */
 @Composable
 private fun OptionRow(title: String, help: String, on: Boolean, brand: String? = null, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Corners.medium)
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable { if (!on) onClick() }.padding(horizontal = Space.lg, vertical = 6.dp),
+            .background(cs.surfaceVariant).border(Outline.picked, if (on) cs.primary else Color.Transparent, Corners.medium)
+            .clickable { if (!on) onClick() }.padding(horizontal = Space.lg, vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A list with icons keeps the slot of a row that has none: the titles stay in line. Brand null: a list with no icons.
         if (brand != null) {
-            if (hasBrandIcon(brand)) BrandIcon(brand, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) else Spacer(Modifier.width(18.dp))
+            if (hasBrandIcon(brand)) BrandIcon(brand, cs.onSurfaceVariant, 18.dp) else Spacer(Modifier.width(18.dp))
             Spacer(Modifier.width(Space.md))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            if (help.isNotEmpty()) Text(help, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            Text(title, color = if (on) cs.primary else cs.onSurface, fontWeight = FontWeight.SemiBold)
+            if (help.isNotEmpty()) Text(help, color = cs.onSurfaceVariant, fontSize = TextSize.caption)
         }
-        if (on) Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
+        if (on) Icon(Icons.Rounded.Check, "In use", tint = cs.primary)
     }
+}
+
+/** A section title of the model sheet. All sections use this one style. */
+@Composable
+private fun SheetTitle(text: String) {
+    Text(text, Modifier.padding(top = Space.lg, bottom = Space.sm), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** The OpenCode Go key. agentd saves it in opencode.env. */
@@ -315,7 +320,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val chatOnly = MutableStateFlow(prefs.getBoolean(CHAT_ONLY, true))
 
     /** A resumed or new chat of this harness starts chat only: Claude Code, Codex and OpenCode, when the setting is on. */
-    fun headlessFor(harness: String) = chatOnly.value && (harness.startsWith("claude") || harness == "codex" || harness == "opencode")
+    fun headlessFor(harness: String) = chatOnly.value && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity")
 
     fun setChatOnly(on: Boolean) {
         chatOnly.value = on

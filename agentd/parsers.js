@@ -473,3 +473,58 @@ export function backgroundShells(text) {
   const m = foot.match(/·\s*(\d+)\s+(?:background\s+)?(?:shells?|tasks?)\b/);
   return m ? Number(m[1]) : 0;
 }
+
+/**
+ * The text of a message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment.
+ * The prompt is a string, or a list of content blocks (newer versions, with no `origin`). A command of the system
+ * (a task notification, a hook) has an `origin` that is not "human": it is no bubble. Returns '' for those.
+ */
+export function queuedPrompt(attachment) {
+  const a = attachment;
+  if (a?.type !== 'queued_command') return '';
+  if (a.origin && a.origin.kind !== 'human') return '';
+  if (a.commandMode && a.commandMode !== 'prompt' && !a.origin) return '';
+  const p = a.prompt;
+  const text = typeof p === 'string' ? p : Array.isArray(p) ? p.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n') : '';
+  return text.trim() ? text : '';
+}
+
+/**
+ * A line of status for a system message that Claude Code queues: a finished background task or monitor event
+ * (`<task-notification>` with a `<summary>`), or a prompt from a schedule. It is no bubble of the user. Returns '' for a human prompt.
+ */
+export function queuedNotice(attachment) {
+  const a = attachment;
+  if (a?.type !== 'queued_command' || queuedPrompt(a)) return '';
+  const raw = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map(b => b?.text || '').join('\n') : '';
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(raw)?.[1]?.trim();
+  if (summary) return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary;
+  if (a.commandMode === 'task-notification' || a.origin?.kind === 'task-notification') return 'A background task sent an update';
+  const text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const who = a.origin?.kind && a.origin.kind !== 'human' ? a.origin.kind : (a.commandMode && a.commandMode !== 'prompt' ? a.commandMode : '');
+  return text && who ? `${who}: ${text.length > 120 ? `${text.slice(0, 117)}...` : text}` : '';
+}
+
+/**
+ * The /usage panel of Antigravity ("Models & Quota"), as text. A group header is an upper case line ("GEMINI MODELS"). Each limit has
+ * a label ending in "Remaining", a bar with the percent, and a note ("Refreshes in 167h 58m", "Quota available").
+ * Returns { account, groups: [{ name, limits: [{ label, pct, note }] }] }.
+ */
+export function agyQuotaState(text) {
+  const lines = String(text || '').split('\n').map(l => l.replace(/\s+$/, ''));
+  const account = lines.map(l => l.match(/Account:\s*(\S+)/)).find(Boolean)?.[1] || '';
+  const groups = [];
+  let group = null, limit = null;
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (/^[A-Z][A-Z0-9 &]{3,}$/.test(l)) { group = { name: l, limits: [] }; groups.push(group); limit = null; continue; }
+    if (!group) continue;
+    const label = l.match(/^(.*?)\s*Remaining$/);
+    if (label) { limit = { label: label[1], pct: null, note: '' }; group.limits.push(limit); continue; }
+    if (!limit) continue;
+    const bar = l.match(/[█▓▒░]\s*([\d.]+)\s*%?/) || l.match(/\]\s*([\d.]+)\s*%?/);
+    if (bar && limit.pct === null) { limit.pct = Number(bar[1]); continue; }
+    if (limit.pct !== null && !limit.note && l) { limit.note = l; limit = null; }
+  }
+  return { account, groups };
+}

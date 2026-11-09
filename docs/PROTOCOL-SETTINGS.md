@@ -20,6 +20,7 @@ decoders in `Agentd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `agentd/
 | `openrouter-key` | `key` | Saves the OpenRouter key and sends `models`. |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
 | `oc-auth-start` | `action` (default `login`), `target` | Starts an OpenCode sign-in window, then sends `ocauth-state`. |
+| `agy-usage` | | Opens `agy` in a hidden window, runs `/usage`, reads the panel (up to 70 s) and answers `agy-usage`. |
 | `oc-auth-state` | | Sends `ocauth-state`. |
 | `oc-auth-choose` | `index` | Picks an option in the sign-in window. |
 | `oc-auth-text` | `text` | Types text in the sign-in window. |
@@ -38,6 +39,7 @@ decoders in `Agentd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `agentd/
 | Message | Fields |
 | --- | --- |
 | `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
+| `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
 | `ocauth-state` | `kind`, `title`, `options`, `selected`, `secret`, `url`, `code`, `hint`, `text` |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
 | `local-stats` | `model`, `running`, `promptTps`, `genTps`, `busy`, `rssMb` |

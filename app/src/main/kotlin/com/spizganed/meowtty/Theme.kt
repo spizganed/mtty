@@ -61,6 +61,11 @@ object Space {
     val xxl = 32.dp
 }
 
+/** The width of the outline that marks the picked choice (chips, option rows). A choice never changes its fill: the outline is the mark. */
+object Outline {
+    val picked = 2.dp
+}
+
 /**
  * The corner shapes of the app. small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
  * chat bubbles. extraLarge: big panels. pill: fully round ends (buttons, the top pill, the message field).

@@ -1,12 +1,19 @@
 package com.spizganed.meowtty
 
-import com.spizganed.meowtty.term.Terminal
+import com.spizganed.meowtty.term.GhosttyTerminal
 import com.spizganed.meowtty.term.TerminalHost
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 class ComboTest {
-    private val t = Terminal(80, 24, 10, object : TerminalHost { override fun write(text: String) {} })
+    private lateinit var t: GhosttyTerminal
+
+    @Before fun core() {
+        assumeTrue("libmeowtty-vt-host.so is missing", GhosttyTerminal.available)
+        t = GhosttyTerminal(80, 24, 10, object : TerminalHost { override fun write(text: String) {} })
+    }
 
     @Test fun controlAndAlt() {
         assertEquals("\u001a", Combo.encode(t, "ctrl+z"))
