@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -126,16 +127,16 @@ private fun SystemUpdateCard(agentd: Agentd, system: SystemUpdate) {
     }
 }
 
-/** The output of a job as a small terminal that follows the newest line: the updates, a desktop install. */
+/** The output of a job in a small real terminal window with rounded corners: the updates, a desktop install. */
 @Composable
 internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
-    LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
-    Text(
-        lines.joinToString("\n"),
-        modifier.fillMaxWidth().height(180.dp).clip(Corners.medium)
-            .background(LocalAppColors.current.terminal).verticalScroll(scroll).padding(Space.md),
-        color = LocalAppColors.current.terminalText, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 16.sp,
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val term = remember { LogTerm(context) }
+    androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
+    androidx.compose.ui.viewinterop.AndroidView(
+        { term.view },
+        modifier.fillMaxWidth().height(180.dp).clip(Corners.large)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Corners.large),
     )
 }
 
