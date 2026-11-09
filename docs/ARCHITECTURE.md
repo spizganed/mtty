@@ -33,8 +33,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
 - **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, a shell). Each one runs as a tmux window. agentd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
-  `exactTargets()` in `server.js` makes every `-t` target an exact name (`=name:`). Was: a bare name. tmux matches a bare
-  name by prefix, so a second `kill-session -t foo` killed `foo-2`.
+  `exactTargets()` makes every `-t` target exact (`=name:`). Was: a bare name, which tmux matches by prefix (`foo` hit `foo-2`).
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the agentd link.
 - **CLI tools** for agents in the Linux system: `meowtty-svc`, `meowtty-run`, `meowtty-api` and `meowtty-screen`
   (`agentd/*.mjs`). Each one opens a WebSocket to agentd. agentd passes `meowtty-svc`, `meowtty-run` and `meowtty-api`
@@ -118,7 +117,6 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
 shows the title Claude Code stores in them (`agentName`, `customTitle`, `aiTitle`), the same order as its `/resume`. A new window
 reads only the last 3 MB of a big chat file. Slash commands: `commands()` takes the names from the first message of
 `claude -p --output-format stream-json` (`probeClaudeCommands`, cached 12 h in `claude-commands.json`), per config folder and project.
-Was: a fixed list of built-ins and the first message as the title. Is: the names and titles of Claude Code itself.
 
 **Approvals by hook.** For Claude Code, agentd writes a `PermissionRequest` hook into `claude-settings.json`. `agentd/hook.mjs` writes the request
 (tool, input, suggestions) to `<status file>.perm.<id>.json` and waits for `.answer`. `pendingPermission()` turns it into the card of the app, and
@@ -142,7 +140,6 @@ the stream file with its own parser (`follow`): live text grows one item, the as
 last request and the plan limits (`rate_limit_event`). Sessions, kill, alerts and the queue work as before because the window is a tmux window.
 The chat is the transcript file of Claude Code, which agentd follows; the stream adds the text that grows now. `interface` (`switchInterface`) swaps the window between
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
-Was: the chat of Claude Code came from the screen and the transcript only. Is: those two, or the stream, for each session.
 
 **Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into
 the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
