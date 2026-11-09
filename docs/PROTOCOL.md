@@ -72,8 +72,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `screen` | `cols`, `rows`, `history`, `cursor` {`x`, `y`, `visible`}, `alternate`, `copyMode`, `command`, `title`, `lines`: [{`text`, `runs`: [{`text`, style}]}]. A style has only the values that are not default: `bold`, `dim`, `italic`, `underline` (`single`, `double`, `curly`, `dotted`, `dashed`), `blink`, `inverse`, `hidden`, `strike`, `overline`, `fg`, `bg`, `underlineColor` (a palette index or `#rrggbb`), `link`. `error` if the session is not there |
 | `shell-commands` | `list`: [{`cmd`, `exit`, `time`, `seconds`, `running`, `output`, `cut`}], newest last |
 | `uploaded` | `path`, relative to the session folder |
-| `detached` | `session` |
-| `killed` | `session` |
+| `detached` | `session` (the terminal of the shown session ended; the app drops the row at once, then sends `list`) |
+| `killed` | `session` (the app already hid the row when it sent `kill`; a row still listed after 5 s comes back with an error) |
 | `projects` | `list`: `{ name, path, git, modified }` |
 | `dir` | `path` (absolute), `parent` (null at `/`), `entries`: `{ name, dir, size }`, folders first |
 | `file` | `path`, `size`, `binary`; `truncated` and `text` (empty for a binary file) |

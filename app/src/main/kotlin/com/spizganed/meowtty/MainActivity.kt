@@ -525,7 +525,7 @@ private fun Main(
                 // A shell is not an agent: one tap starts it in the home folder of the Linux system (no cwd). `cd` goes on from there.
                 agentd.send("new", "harness" to "shell", *launch.fields())
                 scope.launch { drawer.close() }
-            }, onKill = { agentd.send("kill", "session" to it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
+            }, onKill = { agentd.kill(it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
                 // The drawer stays open under the screen: Back comes back to it.
                 if (sc == Shortcut.Desktop && (appContext as App).userland.desktopReady()) { desktopOpen = true; return@SessionDrawer }
                 if (sc.screen == Screen.Settings) {
@@ -1339,7 +1339,7 @@ private fun SessionDrawer(
                 if (open) items(list, key = { it.name }) { s ->
                   val rowView = LocalView.current
                   // A swipe to the left closes the session. The row slides away and a red "Close" shows under it.
-                  val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = {
+                  val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
                       if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); onKill(s.name); true } else false
                   })
                   // The row leaves when agentd removes the session. A session that is still here after 2 s did not close:

@@ -421,7 +421,10 @@ class Agentd(private val url: String) {
             "sessions" -> {
                 sessionsKnown.value = true
                 val list = m.getJSONArray("list")
-                sessions.value = (0 until list.length()).map { session(list.getJSONObject(it)) }
+                val all = (0 until list.length()).map { session(list.getJSONObject(it)) }
+                // A session the user just closed stays out of the list until agentd confirms it is gone.
+                closing.retainAll(all.map { it.name }.toSet())
+                sessions.value = all.filter { it.name !in closing }
                 val h = m.getJSONArray("harness")
                 harness.value = (0 until h.length()).map { h.getString(it) }
             }
@@ -436,7 +439,12 @@ class Agentd(private val url: String) {
             }
             "reported" -> events.tryEmit(Event.Reported(m.getString("path")))
             "interface" -> send("list")
-            "killed", "detached" -> send("list")
+            "killed" -> send("list")
+            // The terminal of the shown session ended (the user typed exit, or the agent quit): drop its row at once, then ask for the truth.
+            "detached" -> {
+                m.optString("session").takeIf { it.isNotEmpty() }?.let { n -> sessions.value = sessions.value.filter { it.name != n } }
+                send("list")
+            }
             "projects" -> {
                 val list = m.getJSONArray("list")
                 projects.value = (0 until list.length()).map {
@@ -647,6 +655,25 @@ class Agentd(private val url: String) {
     }
 
     private var pendingSeq = 0
+
+    private val closing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * Closes a session in the UI at once. agentd kills it in the background. If the session is still listed after 5 s,
+     * the close failed: the row comes back and an error shows.
+     */
+    fun kill(session: String) {
+        val name = sessions.value.firstOrNull { it.name == session }?.name ?: session
+        closing += session
+        sessions.value = sessions.value.filter { it.name != session }
+        send("kill", "session" to session)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (closing.remove(session)) {
+                send("list")
+                events.tryEmit(Event.Failed("Could not close $name."))
+            }
+        }, 5000)
+    }
 
     fun send(type: String, vararg fields: Pair<String, Any?>) {
         val o = JSONObject().put("t", type)
