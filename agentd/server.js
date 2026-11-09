@@ -20,6 +20,7 @@ import { controlRequest, permissionAnswer, streamParser, userMessage } from './h
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
+import { claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage } from './usage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
@@ -668,25 +669,6 @@ async function headlessOf(session) {
     return headlessCapable(win) ? headlessFor(statusFile(session, win)) && headlessSync(headlessFor(statusFile(session, win))) : null;
   } catch { return null; }
 }
-const prettyModel = id => id.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
-// The context of the last request as the status line gives it.
-function headlessContext(st) {
-  // The key of modelUsage can differ from the init model (a date or a [1m] suffix): fall back to the only entry.
-  const u = st.lastUsage, size = (st.modelUsage?.[st.model] || Object.values(st.modelUsage || {})[0])?.contextWindow;
-  if (!u || !size) return null;
-  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
-}
-
-// The prompt cache of a chat-only session: it lives from the last reply on, 1 h if that reply wrote to the 1 h cache, else 5 min.
-function headlessCache(st) {
-  const u = st.lastUsage;
-  if (!u || !st.lastUsageAt || !((u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0))) return null;
-  const ttl = u.cache_creation?.ephemeral_1h_input_tokens > 0 ? '1h' : '5m';
-  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  return { ttl, expiresAt: st.lastUsageAt + (ttl === '1h' ? 3600 : 300), hitRatio: null, coldTokens: used };
-}
-
 // A permission request that the hook bridge (hook.mjs) holds for the app. Claude Code gives the whole request, so the card needs no screen parsing.
 function pendingPermission(sf, text) {
   const hl = headlessFor(sf);
@@ -2723,21 +2705,9 @@ function reader(send, images) {
       if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
       const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
       if (want) {
-        let usage = codexUsage(want);
-        // The pill shows the name of the model ("Luna 6.0"), as every other harness reports it, not its id.
-        if (usage) usage = { ...usage, model: codexOwnModels().find(m => m.id === usage.modelId)?.name || usage.model };
-        // The model picked in the app shows until a new turn reports its own.
-        const c = cxChosen.get(session);
-        if (c && usage) {
-          const reported = `${usage.modelId}|${usage.effort}`;
-          c.base ??= reported;
-          if (reported !== c.base) cxChosen.delete(session);
-          else usage = {
-            ...usage,
-            ...(c.modelId ? { modelId: c.modelId, model: codexOwnModels().find(m => m.id === c.modelId)?.name || c.modelId } : {}),
-            effort: c.effort ?? usage.effort,
-          };
-        }
+        const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
+        if (shown.dropChosen) cxChosen.delete(session);
+        const usage = shown.usage;
         const sig = JSON.stringify(usage);
         if (usage) cxLast.set(session, usage);
         if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
@@ -2757,7 +2727,7 @@ function reader(send, images) {
       piBridge(`${sf}.pisock`);
       const base = piUsage.get(`${sf}.pisock`);
       const spent = piCost.get(`${sf}.pisock`);
-      const usage = base && spent ? { ...base, cost: spent.cost, tokens: spent.tokens } : base;
+      const usage = piShownUsage(base, spent);
       const sig = JSON.stringify(usage);
       if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
       const pending = piLivePending.get(`${sf}.pisock`);
@@ -2771,14 +2741,10 @@ function reader(send, images) {
     if (hl) {
       // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
       const st = headlessSync(hl).parser.state;
-      const usage = st.model ? {
-        fiveHour: st.limits?.fiveHour || null, sevenDay: st.limits?.sevenDay || null, context: headlessContext(st), model: prettyModel(st.model), modelId: st.model, effort: st.effort || null, cache: headlessCache(st),
-        windows: (st.limits?.extra || []).map(x => ({ label: x.label, used_percentage: x.used_percentage, resets_at: x.resets_at })),
-      } : null;
+      const usage = headlessUsage(st);
       const sig = JSON.stringify(usage);
       if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
-      const w = st.busy ? { verb: 'Working', elapsedMs: Date.now() - (st.since || Date.now()), tokens: st.tokens || null } : null;
-      const wsig = w ? `${Math.floor(w.elapsedMs / 1000)}|${w.tokens}` : 'null';
+      const { working: w, sig: wsig } = headlessWorking(st, Date.now());
       if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
       // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
       // The stream adds the text that grows now.
@@ -2803,18 +2769,7 @@ function reader(send, images) {
     if (status?.transcript_path) statusTranscript = status.transcript_path;
     // A new window has an empty status file: it has no transcript yet. The newest transcript of the folder is an old chat.
     else if (hasStatus && statusTranscript === undefined) statusTranscript = null;
-    if (status?.model) {
-      send({ t: 'usage', usage: {
-        fiveHour: status.rate_limits?.five_hour || null,
-        sevenDay: status.rate_limits?.seven_day || null,
-        context: status.context_window || null,
-        model: status.model?.display_name || null,
-        modelId: status.model?.id || null,
-        effort: status.model?.id?.startsWith('claude-') ? status.effort?.level || null : null, // other models ignore it
-        // The warm cache of Claude Code: it holds the context cheap until expires_at (s since 1970). The usage sheet shows the clock.
-        cache: status.prompt_cache?.expires_at ? { ttl: status.prompt_cache.ttl, expiresAt: status.prompt_cache.expires_at, hitRatio: status.prompt_cache.hit_ratio ?? null, coldTokens: status.prompt_cache.recache_tokens_if_cold ?? null } : null,
-      } });
-    }
+    if (status?.model) send({ t: 'usage', usage: claudeStatusUsage(status) });
 
     liveClaude(session);
     return follow(session, statusTranscript !== undefined

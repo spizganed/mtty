@@ -1,0 +1,75 @@
+// The usage message that the app shows (the rings, the model pill): built from what each kind of agent reports.
+// Pure functions: the input is what the agent wrote, the output is the object for `{ t: 'usage', usage }`.
+
+/** "claude-opus-4-1-20250805" shows as "Opus 4.1". */
+export const prettyModel = id => id.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
+
+/** The context of the last request, from a chat-only (headless) state [st]. */
+export function headlessContext(st) {
+  // The key of modelUsage can differ from the init model (a date or a [1m] suffix): fall back to the only entry.
+  const u = st.lastUsage, size = (st.modelUsage?.[st.model] || Object.values(st.modelUsage || {})[0])?.contextWindow;
+  if (!u || !size) return null;
+  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+  return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
+}
+
+/** The prompt cache of a chat-only session: it lives from the last reply on, 1 h if that reply wrote to the 1 h cache, else 5 min. */
+export function headlessCache(st) {
+  const u = st.lastUsage;
+  if (!u || !st.lastUsageAt || !((u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0))) return null;
+  const ttl = u.cache_creation?.ephemeral_1h_input_tokens > 0 ? '1h' : '5m';
+  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+  return { ttl, expiresAt: st.lastUsageAt + (ttl === '1h' ? 3600 : 300), hitRatio: null, coldTokens: used };
+}
+
+/** The usage of a chat-only session, or null before the first message names a model. */
+export const headlessUsage = st => (st.model ? {
+  fiveHour: st.limits?.fiveHour || null, sevenDay: st.limits?.sevenDay || null, context: headlessContext(st), model: prettyModel(st.model), modelId: st.model,
+  effort: st.effort || null, cache: headlessCache(st),
+  windows: (st.limits?.extra || []).map(x => ({ label: x.label, used_percentage: x.used_percentage, resets_at: x.resets_at })),
+} : null);
+
+/** The working row of a chat-only session: the message and a signature that changes each second. [now] is in ms. */
+export function headlessWorking(st, now) {
+  const working = st.busy ? { verb: 'Working', elapsedMs: now - (st.since || now), tokens: st.tokens || null } : null;
+  return { working, sig: working ? `${Math.floor(working.elapsedMs / 1000)}|${working.tokens}` : 'null' };
+}
+
+/** The usage of a Claude Code window, from the JSON that its status line writes. */
+export const claudeStatusUsage = status => ({
+  fiveHour: status.rate_limits?.five_hour || null,
+  sevenDay: status.rate_limits?.seven_day || null,
+  context: status.context_window || null,
+  model: status.model?.display_name || null,
+  modelId: status.model?.id || null,
+  effort: status.model?.id?.startsWith('claude-') ? status.effort?.level || null : null, // other models ignore it
+  // The warm cache of Claude Code: it holds the context cheap until expires_at (s since 1970). The usage sheet shows the clock.
+  cache: status.prompt_cache?.expires_at ? {
+    ttl: status.prompt_cache.ttl, expiresAt: status.prompt_cache.expires_at, hitRatio: status.prompt_cache.hit_ratio ?? null,
+    coldTokens: status.prompt_cache.recache_tokens_if_cold ?? null,
+  } : null,
+});
+
+/**
+ * The usage of a Codex window. [usage] comes from the rollout file. The pill shows the name of the model ("Luna 6.0"), not its id.
+ * [chosen] is the model and effort that the user picked in the app: it shows until a new turn reports its own, and then [dropChosen] is true.
+ * It sets [chosen].base to the first report (the model of the window before the pick).
+ */
+export function codexShownUsage(usage, chosen, ownModels) {
+  if (!usage) return { usage, dropChosen: false };
+  const nameOf = id => ownModels.find(m => m.id === id)?.name;
+  let shown = { ...usage, model: nameOf(usage.modelId) || usage.model };
+  if (!chosen) return { usage: shown, dropChosen: false };
+  const reported = `${usage.modelId}|${usage.effort}`;
+  chosen.base ??= reported;
+  if (reported !== chosen.base) return { usage: shown, dropChosen: true };
+  shown = {
+    ...shown,
+    ...(chosen.modelId ? { modelId: chosen.modelId, model: nameOf(chosen.modelId) || chosen.modelId } : {}),
+    effort: chosen.effort ?? usage.effort,
+  };
+  return { usage: shown, dropChosen: false };
+}
+
+/** The usage of a pi window: the base from the extension plus the cost of the chat file. */
+export const piShownUsage = (base, spent) => (base && spent ? { ...base, cost: spent.cost, tokens: spent.tokens } : base);
