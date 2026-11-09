@@ -1,6 +1,6 @@
 // The live state of a window, read from its screen: busy, prompt, permission mode, open dialog.
 // Pure rules with no tmux and no timer. A clock is a parameter, so a test sets the time.
-import { PROMPT_FOOT, SPINNER, backgroundShells, opencodeNews, parsePrompt } from './parsers.js';
+import { PROMPT_FOOT, SPINNER, backgroundShells, opencodeNews, parsePrompt, replyCore } from './parsers.js';
 
 // The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
 export const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
@@ -51,3 +51,29 @@ export const hasDialogFoot = text => text.split('\n').map(l => l.trim()).filter(
 
 /** The Notification hook said "waiting" at [n.at]: it still holds while a footer shows or the grace time runs. */
 export const notifyStale = (n, foot, now) => !!n && !foot && now - n.at > DIALOG_GRACE_MS;
+
+/**
+ * One look at a Claude Code window that streams its answer. Claude Code writes a text block to the transcript only when it ends;
+ * the screen has the text while it streams. [st] is { text, sig }: the live text and the spinner last sent (sig "null" = none).
+ * [look] is { busy, status, text, answer, lastItem }: the screen shows a spinner, the spinner word and tokens, the text on the screen,
+ * the answer that the transcript sent last, and the chat item of that answer. Returns the messages to send and updates [st].
+ */
+export function liveStep(st, { busy, status, text, answer, lastItem }) {
+  const out = [];
+  if (!busy) {
+    // A finished turn: the transcript has the answer, and the working row goes away.
+    if (st.sig !== 'null') { st.sig = 'null'; out.push({ t: 'working', working: null }); }
+    // A live copy that came after the transcript answer stays in the app: the answer again replaces it.
+    if (st.text !== null) { st.text = null; if (lastItem) out.push({ t: 'chat', items: [lastItem] }); }
+    return out;
+  }
+  const sig = status ? `${status.verb}|${status.tokens}` : 'null';
+  if (sig !== st.sig) { st.sig = sig; out.push({ t: 'working', working: status }); }
+  // The screen shows the Markdown as plain text (no "**", "#" or "`"): compare the letters and digits only.
+  const known = answer ? replyCore(answer) : '';
+  const core = replyCore(text || '');
+  if (!text || text === st.text || (known && core && (known.startsWith(core) || core.startsWith(known)))) return out;
+  st.text = text;
+  out.push({ t: 'chat', items: [{ id: 'live', kind: 'text', text }] });
+  return out;
+}

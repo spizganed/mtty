@@ -17,12 +17,12 @@ import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
-import { createBusyHold, dialogGone, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
+import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -2730,25 +2730,10 @@ function reader(send, images) {
     st.at = Date.now();
     // The spinner and the status live at the foot of the visible screen: the scrollback can hold an old one.
     const shown = await screen(session);
-    if (!screenState(shown, 'claude').busy) {
-      // A finished turn: the transcript has the answer, and the working row goes away.
-      if (st.sig !== 'null') { st.sig = 'null'; send({ t: 'working', working: null }); }
-      // A live copy that came after the transcript answer stays in the app: the answer again replaces it.
-      if (st.text !== null) { st.text = null; const last = answerItems.get(session); if (last) send({ t: 'chat', items: [last] }); }
-      return;
-    }
-    // The word of the spinner, the time of the turn and the tokens that came down.
-    const status = spinnerStatus(shown);
-    const sig = status ? `${status.verb}|${status.tokens}` : 'null';
-    if (sig !== st.sig) { st.sig = sig; send({ t: 'working', working: status }); }
-    const text = liveReply(await screenHistory(session));
-    // The transcript writes a text block when it ends: until then the screen shows the same text.
-    // The screen shows the Markdown as plain text (no "**", "#" or "`"): compare the letters and digits only.
-    const known = answers.has(session) ? replyCore(answers.get(session)) : '';
-    const core = replyCore(text || '');
-    if (!text || text === st.text || (known && core && (known.startsWith(core) || core.startsWith(known)))) return;
-    st.text = text;
-    send({ t: 'chat', items: [{ id: 'live', kind: 'text', text }] });
+    const busy = screenState(shown, 'claude').busy;
+    const status = busy ? spinnerStatus(shown) : null; // the word of the spinner, the time of the turn and the tokens that came down
+    const text = busy ? liveReply(await screenHistory(session)) : null;
+    for (const msg of liveStep(st, { busy, status, text, answer: answers.get(session), lastItem: answerItems.get(session) })) send(msg);
   }
   return function check(session, harness, cwd) {
     const pi = isPi(harness);
