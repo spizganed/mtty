@@ -99,8 +99,8 @@ A `done` alert comes from the Claude Code `Stop` hook: agentd adds it to the set
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
 
 A chat item is one of:
-- `{ id, kind: 'user', text }`: a message of the user. A message sent during a turn comes as a `queued_command` of the transcript (a string, or a list of text blocks).
-- `{ id, kind: 'notice', text }`: one muted line for a system message that Claude Code queues: a finished background task or monitor event (its `<summary>`), or a scheduled prompt
+- `{ id, kind: 'user', text }`: a message of the user (also one sent during a turn: a `queued_command` of the transcript)
+- `{ id, kind: 'notice', text }`: one muted line for a finished background task, a monitor event or a scheduled prompt
 - `{ id, kind: 'text', text }`: a reply in Markdown
 - `{ id, kind: 'tool', name, input }`: a tool call. Long input strings end after 4000 characters.
 - `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
