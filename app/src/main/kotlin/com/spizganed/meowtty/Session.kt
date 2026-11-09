@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
@@ -116,6 +121,7 @@ internal fun ColumnScope.SessionPane(
                     .requiredHeight(underHeight).padding(horizontal = Space.sm, vertical = Space.xs),
             )
             if (terminal) TermSlider(agentd, term, Modifier.align(Alignment.CenterEnd))
+            if (terminal) ZoomLock(term, Modifier.align(Alignment.TopEnd))
             // The switch to the terminal: the chat sinks back while the terminal rolls down from the top, as an old
             // screen that warms up, with a glowing line at its lower edge. The switch back: the chat comes forward.
             val roll = remember { androidx.compose.animation.core.Animatable(if (terminal) 1f else 0f) }
@@ -254,3 +260,19 @@ internal fun ColumnScope.SessionPane(
 
 /** The image files that agentd pastes as images (IMAGE_FILE in agentd/server.js). */
 private val IMAGE_NAME = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
+
+/** The zoom lock: a small chip that shows for 3 s after a pinch (also one that the lock ignored), and is gone the rest of the time. */
+@Composable
+private fun ZoomLock(term: Term, modifier: Modifier) {
+    val locked by term.zoomLocked.collectAsState()
+    val stamp by term.zoomStamp.collectAsState()
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(stamp) { if (stamp > 0) { shown = true; kotlinx.coroutines.delay(3000); shown = false } }
+    androidx.compose.animation.AnimatedVisibility(shown, modifier.padding(Space.md), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        androidx.compose.material3.FilledTonalButton({ term.lockZoom(!locked) }, Modifier.heightIn(min = 48.dp)) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Lock, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(Space.sm))
+            androidx.compose.material3.Text(if (locked) "Zoom locked" else "Lock zoom")
+        }
+    }
+}

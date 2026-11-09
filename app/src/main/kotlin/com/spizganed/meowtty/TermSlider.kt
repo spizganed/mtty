@@ -73,18 +73,19 @@ fun TermSlider(agentd: Agentd, term: Term, modifier: Modifier = Modifier) {
         enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.SCREEN)),
     ) {
         var trackPx by remember { mutableStateOf(0) }
-        val thumbHeight = 48.dp
+        val thumbHeight = 96.dp // tall and wide: a finger must catch it
+        val touchWidth = 72.dp
         val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { thumbHeight.toPx() }
         val room = (trackPx - thumbPx).coerceAtLeast(1f)
         // The top is the oldest line (pos = hist). The bottom is the live screen (pos = 0).
         val read = (1f - bar.pos.toFloat() / bar.hist.coerceAtLeast(1)).coerceIn(0f, 1f)
         val fraction by animateFloatAsState(dragFraction ?: read, if (dragFraction != null) snap() else tween(READ_GAP_MS.toInt()), label = "thumb")
-        Box(Modifier.fillMaxHeight().width(thumbHeight).onSizeChanged { trackPx = it.height }) {
-            // The touch area is 48 dp square; the drawn thumb is a thin bar at its right edge.
+        Box(Modifier.fillMaxHeight().width(touchWidth).onSizeChanged { trackPx = it.height }) {
+            // The touch area is 72 x 96 dp; the drawn thumb is a bar in the accent colour at its right edge.
             Box(
                 Modifier
                     .offset { IntOffset(0, (fraction * room).roundToInt()) }
-                    .width(thumbHeight).height(thumbHeight)
+                    .width(touchWidth).height(thumbHeight)
                     .semantics { contentDescription = "Scroll position" }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
@@ -104,9 +105,9 @@ fun TermSlider(agentd: Agentd, term: Term, modifier: Modifier = Modifier) {
                     },
             ) {
                 Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = Space.xs).width(Space.sm).fillMaxHeight()
+                    Modifier.align(Alignment.CenterEnd).padding(end = Space.xs).width(10.dp).fillMaxHeight()
                         .background(
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (dragFraction != null) 0.7f else 0.4f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (dragFraction != null) 1f else 0.75f),
                             Corners.small,
                         ),
                 )
