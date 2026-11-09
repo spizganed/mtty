@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
 /** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
-data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?)
+data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList())
 
 /** The state of the "update everything" run. */
 /** The update of the Linux system and the agents: [step] of [steps] done, and the last lines of its output. */
@@ -40,7 +40,8 @@ class AgentSetupClient(private val agentd: Agentd) {
                 val list = m.getJSONArray("list")
                 agents.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
-                    Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"))
+                    Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"),
+                        o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
                 }
             }
             else -> return false

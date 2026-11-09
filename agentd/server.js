@@ -1768,12 +1768,14 @@ const AGENTS = {
 };
 const agentJob = {}; // id -> { what: 'install' | 'remove', line }
 const agentError = {}; // id -> the last error line
+const agentLog = {}; // id -> the last lines of output of the last install or remove: the app shows them as a terminal
+const AGENT_LOG_LINES = 120;
 
 async function agentList() {
   return Promise.all(Object.entries(AGENTS).map(async ([id, a]) => {
     const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
     const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
-    return { id, name: a.name, about: a.about, installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null };
+    return { id, name: a.name, about: a.about, installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
   }));
 }
 const tellAgents = async () => { const list = await agentList(); for (const c of clients) c({ t: 'agents', list }); };
@@ -1785,11 +1787,18 @@ function agentRun(id, what) {
   delete agentError[id];
   if (id === 'pi' && what === 'install') { installPi(); const t = setInterval(() => { tellAgents(); if (!piInstall) clearInterval(t); }, 2000); return tellAgents(); }
   agentJob[id] = { what, line: 'Starting' };
+  agentLog[id] = [];
   const p = spawn('sh', ['-c', `set -e\nexport PATH="$HOME/.local/bin:$PATH"\n${what === 'install' ? a.install : a.remove}`], { env: { ...process.env, NO_COLOR: '1' } });
   let last = '';
+  let timer = null;
   const read = d => {
-    const line = String(d).split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).pop();
-    if (line) { last = line; agentJob[id].line = line.slice(0, 120); tellAgents(); }
+    const lines = String(d).split(/[\r\n]+/).map(x => x.trimEnd()).filter(x => x.trim());
+    if (!lines.length || !agentJob[id]) return;
+    agentLog[id] = agentLog[id].concat(lines.map(l => l.slice(0, 200))).slice(-AGENT_LOG_LINES);
+    last = lines[lines.length - 1].trim();
+    agentJob[id].line = last.slice(0, 120);
+    // Many lines come at once: tell the app at most 4 times a second.
+    if (!timer) timer = setTimeout(() => { timer = null; tellAgents(); }, 250);
   };
   p.stdout.on('data', read);
   p.stderr.on('data', read);

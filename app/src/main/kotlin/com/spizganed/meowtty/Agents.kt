@@ -73,10 +73,8 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
                 }
             }
             Text(a.about.substringBefore(". ").trimEnd('.') + ".", color = muted, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (a.busy != null) Text(
-                (if (a.busy == "install") "Installing: " else "Removing: ") + a.line, Modifier.padding(top = 6.dp),
-                color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+            // The output of the job in a small terminal: while it runs, and after a failure.
+            androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(top = Space.sm)) }
             a.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -177,8 +175,9 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
             if (a.busy != null) WorkingSpinner()
             else Button({ agentd.agentSetup.install(a.id) }) { Text(if (a.installed) "Update" else "Install") }
-            if (a.busy != null) Text((if (a.busy == "install") "Installing: " else "Removing: ") + a.line, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (a.busy != null) Text(if (a.busy == "install") "Installing" else "Removing", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
         }
+        androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(top = Space.sm)) }
         a.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }
     if (a.installed) {
