@@ -488,3 +488,19 @@ export function queuedPrompt(attachment) {
   const text = typeof p === 'string' ? p : Array.isArray(p) ? p.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n') : '';
   return text.trim() ? text : '';
 }
+
+/**
+ * A line of status for a system message that Claude Code queues: a finished background task or monitor event
+ * (`<task-notification>` with a `<summary>`), or a prompt from a schedule. It is no bubble of the user. Returns '' for a human prompt.
+ */
+export function queuedNotice(attachment) {
+  const a = attachment;
+  if (a?.type !== 'queued_command' || queuedPrompt(a)) return '';
+  const raw = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map(b => b?.text || '').join('\n') : '';
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(raw)?.[1]?.trim();
+  if (summary) return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary;
+  if (a.commandMode === 'task-notification' || a.origin?.kind === 'task-notification') return 'A background task sent an update';
+  const text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const who = a.origin?.kind && a.origin.kind !== 'human' ? a.origin.kind : (a.commandMode && a.commandMode !== 'prompt' ? a.commandMode : '');
+  return text && who ? `${who}: ${text.length > 120 ? `${text.slice(0, 117)}...` : text}` : '';
+}

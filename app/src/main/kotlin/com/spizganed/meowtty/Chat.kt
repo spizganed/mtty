@@ -186,7 +186,7 @@ private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
         is ChatItem.Image -> listOf(item.src)
         is ChatItem.Tool -> item.images
         is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { it.src }
-        is ChatItem.User, is ChatItem.Failure, is ChatItem.Thinking -> emptyList()
+        is ChatItem.User, is ChatItem.Failure, is ChatItem.Notice, is ChatItem.Thinking -> emptyList()
     }
 }.distinct()
 
@@ -328,6 +328,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
                     else -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 }
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
+                is ChatItem.Notice -> NoticeLine(item.text, item.ts)
                 is ChatItem.Thinking -> Reply(item.text, item.ts, live = busy && item.id == "live-think") // some models write their narration here: it reads as a reply
             }
             }
@@ -496,6 +497,18 @@ private fun Modifier.revealOnOpen(open: Boolean): Modifier {
         }
     }
     return bringIntoViewRequester(requester)
+}
+
+/** One muted line for a system event (a background task finished, a monitor event, a schedule): it explains the turn that follows. */
+@Composable
+private fun NoticeLine(text: String, ts: Long? = null) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Schedule, null, Modifier.size(14.dp), tint = muted)
+        Spacer(Modifier.width(Space.sm))
+        Text(text, Modifier.weight(1f), color = muted, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        ts?.let { Spacer(Modifier.width(Space.sm)); Text(formatTime(it), color = muted, fontSize = TextSize.caption) }
+    }
 }
 
 /** A failed turn. The text is the error of the provider. The red edge and the label say it is an error. */

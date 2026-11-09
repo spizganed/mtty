@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { queuedPrompt, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { queuedNotice, queuedPrompt, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -379,4 +379,13 @@ test('queuedPrompt: a message sent during a turn', () => {
   assert.equal(queuedPrompt({ type: 'queued_command', commandMode: 'task-notification', prompt: 'x' }), '');
   assert.equal(queuedPrompt({ type: 'other' }), '');
   assert.equal(queuedPrompt({ type: 'queued_command', prompt: [{ type: 'image' }] }), '');
+});
+
+test('queuedNotice: a system message becomes one line', () => {
+  const tn = '<task-notification>\n<task-id>x</task-id>\n<summary>Background command "sleep 6" completed (exit code 0)</summary>\n</task-notification>';
+  assert.equal(queuedNotice({ type: 'queued_command', commandMode: 'task-notification', origin: { kind: 'task-notification' }, prompt: tn }), 'Background command "sleep 6" completed (exit code 0)');
+  assert.equal(queuedNotice({ type: 'queued_command', commandMode: 'task-notification', prompt: '<task-notification/>' }), 'A background task sent an update');
+  assert.equal(queuedNotice({ type: 'queued_command', origin: { kind: 'schedule' }, prompt: 'check the build' }), 'schedule: check the build');
+  assert.equal(queuedNotice({ type: 'queued_command', commandMode: 'prompt', prompt: [{ type: 'text', text: 'hi' }] }), ''); // a human prompt is a bubble, not a notice
+  assert.equal(queuedNotice({ type: 'other' }), '');
 });

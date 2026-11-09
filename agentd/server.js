@@ -17,7 +17,7 @@ import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { ART, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
@@ -1306,6 +1306,9 @@ function chatItems(line, images) {
   const a = e.type === 'attachment' && !e.isSidechain ? e.attachment : null;
   const queued = queuedPrompt(a);
   if (queued) return [{ id: e.uuid, kind: 'user', text: queued, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
+  // A finished background task, a monitor event or a scheduled prompt: one muted line, so the turn that follows has a reason.
+  const notice = queued ? '' : queuedNotice(a);
+  if (notice) return [{ id: e.uuid, kind: 'notice', text: notice, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
   if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
