@@ -1,0 +1,55 @@
+# Protocol: Settings, storage and Local AI messages
+
+This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from `agentd/server.js` (`handlers`) and the
+decoders in `Agentd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `agentd/protocol.test.js` fails when a message is missing here and in `PROTOCOL.md`.
+
+## App to agentd
+
+| Message | Fields | What agentd does |
+| --- | --- | --- |
+| `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
+| `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
+| `account-login` | `id` | GitHub only: starts the browser code flow. Other ids give an error. |
+| `account-token` | `id`, `token` | Signs in with a token for a host. |
+| `account-logout` | `id` | Signs out of one host. |
+| `account-cancel` | `id` | Stops a login in progress. |
+| `account-install` | | Installs the git CLI (`gh`). |
+| `pi-status` | | Answers `pi-providers`. |
+| `pi-install` | | Installs Oh My Pi, then answers `pi-providers`. |
+| `pi-key` | `provider`, `key` | Saves the key of a provider, then sends `pi-providers`. |
+| `openrouter-key` | `key` | Saves the OpenRouter key and sends `models`. |
+| `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
+| `oc-auth-start` | `action` (default `login`), `target` | Starts an OpenCode sign-in window, then sends `ocauth-state`. |
+| `oc-auth-state` | | Sends `ocauth-state`. |
+| `oc-auth-choose` | `index` | Picks an option in the sign-in window. |
+| `oc-auth-text` | `text` | Types text in the sign-in window. |
+| `oc-auth-cancel` | | Ends the sign-in window. |
+| `local-stats` | | Sends one `local-stats` for each ready model. |
+| `local-remove` | `model` | Removes a model file. A model from Hugging Face also leaves the list: `local-gone`. Else `local`. |
+| `hf-search` | `q` | A search text, or a link to a repo or a file. Answers `hf-results`, `hf-files` or `hf-error`. |
+| `hf-files` | `repo` | Lists the GGUF files of a repo: `hf-files`, or `hf-error`. |
+| `hf-add` | `repo`, `file`, `size` | Adds the file as a local model and starts the download: `local`, then `hf-added`. |
+| `storage-scan` | `path` (empty: home), `fresh` | Scans a folder. A `storage` message grows until `done`. `fresh` measures again. |
+| `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
+| `storage-delete` | `path` | Deletes a file or folder. Some folders never go: the home folder, `~/projects`, `~/.config`. Answers `storage-deleted`. |
+
+## agentd to the app
+
+| Message | Fields |
+| --- | --- |
+| `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
+| `ocauth-state` | `kind`, `title`, `options`, `selected`, `secret`, `url`, `code`, `hint`, `text` |
+| `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
+| `local-stats` | `model`, `running`, `promptTps`, `genTps`, `busy`, `rssMb` |
+| `local-gone` | `model`: a custom model that was removed |
+| `hf-results` | `models`: `{ repo, downloads, likes }` |
+| `hf-files` | `repo`, `files`: `{ name, size }` smallest first, `ram` (bytes of the phone) |
+| `hf-added` | The file was added: the app clears its search. |
+| `hf-error` | `text` |
+| `storage` | `path`, `parent`, `entries`: `{ name, path, bytes, dir }`, `done`, `total`, `free`, `error`, `at` (ms of the oldest size) |
+| `storage-caches` | `items`: `{ path, label, project, bytes }`, `done`, `at` |
+| `storage-deleted` | `path`, `freed` (bytes) |
+
+## Other
+
+`thinking` is a request from agentd to the pi extension of a window (`{ t: 'thinking', level }`), not a message to the app.

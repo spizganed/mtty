@@ -15,6 +15,7 @@ const files = {
   server: join(here, 'server.js'),
   app: join(appDir, 'Agentd.kt'),
   doc: join(repo, 'docs/PROTOCOL.md'),
+  more: join(repo, 'docs/PROTOCOL-SETTINGS.md'),
 };
 const inRepo = Object.values(files).every(existsSync);
 // Agentd.kt and the feature clients (StorageClient.kt, ...) read the messages.
@@ -23,54 +24,13 @@ const appFiles = () => [files.app, ...readdirSync(appDir).filter(f => /Client\.k
 // Messages that agentd sends to its command line tools, not to the app.
 const FOR_TOOLS = ['api', 'api-res', 'capture', 'detached', 'run', 'run-res', 'screen', 'shell-commands', 'svc', 'svc-res'];
 // Gaps in docs/PROTOCOL.md today. Close one by documenting it and removing it here.
-const UNDOCUMENTED_HANDLERS = [
-  'account-cancel',
-  'account-install',
-  'account-login',
-  'account-logout',
-  'account-token',
-  'agent-install',
-  'agent-remove',
-  'hf-add',
-  'hf-files',
-  'hf-search',
-  'local-remove',
-  'local-stats',
-  'oc-auth-cancel',
-  'oc-auth-choose',
-  'oc-auth-list',
-  'oc-auth-start',
-  'oc-auth-state',
-  'oc-auth-text',
-  'openrouter-key',
-  'pi-install',
-  'pi-key',
-  'pi-status',
-  'storage-caches',
-  'storage-delete',
-  'storage-scan',
-  'system-update',
-];
-const UNDOCUMENTED_SENT = [
-  'hf-added',
-  'hf-error',
-  'hf-files',
-  'hf-results',
-  'local-gone',
-  'local-stats',
-  'ocauth-list',
-  'ocauth-state',
-  'pi-providers',
-  'storage',
-  'storage-caches',
-  'storage-deleted',
-  'thinking',
-];
+const UNDOCUMENTED_HANDLERS = [];
+const UNDOCUMENTED_SENT = [];
 
 function read() {
   const server = readFileSync(files.server, 'utf8');
   const app = appFiles().map(f => readFileSync(f, 'utf8')).join('\n');
-  const doc = readFileSync(files.doc, 'utf8');
+  const doc = readFileSync(files.doc, 'utf8') + '\n' + readFileSync(files.more, 'utf8'); // PROTOCOL.md and PROTOCOL-SETTINGS.md
   const sent = [...new Set([...server.matchAll(/\bt: '([a-z][a-z0-9-]*)'/g)].map(m => m[1]))];
   const handled = new Set([...app.matchAll(/^\s+"([a-z][a-z0-9-]*)"(?:, "[a-z0-9-]+")* ->/gm)].map(m => m[1]));
   const from = server.indexOf('const handlers = {');
