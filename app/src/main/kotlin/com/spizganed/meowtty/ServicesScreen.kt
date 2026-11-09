@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -101,13 +102,22 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }, icon = androidx.compose.material.icons.Icons.Rounded.Dns) {
         val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
         var boot by remember { mutableStateOf(BootReceiver.enabled(prefs)) }
-        Box(Modifier.padding(horizontal = Space.lg)) {
-            SwitchRow("Start at phone boot", "", boot) { boot = it; BootReceiver.enable(prefs, it) }
-        }
-        if (list.isEmpty()) {
-            Text("Nothing here yet. Tap Add.", Modifier.padding(Space.lg), color = muted, fontSize = TextSize.body)
-        }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg)) {
+        val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            item {
+                Text(
+                    if (list.isEmpty()) "No servers yet." else "$running of ${list.size} running",
+                    Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
+                )
+            }
+            item {
+                Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.lg)) {
+                    SwitchRow("Start at phone boot", "Servers set to start with the app then start too.", boot) { boot = it; BootReceiver.enable(prefs, it) }
+                }
+            }
+            if (list.isEmpty()) item {
+                Button({ adding = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Add a server") }
+            }
             items(list, key = { it.id }) { s ->
                 ServiceRow(
                     s, states[s.id] ?: SvcState.Stopped, reasons[s.id],
@@ -118,8 +128,8 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                     } },
                     onRename = { renaming = s }, onEdit = { if (s.feature) setupOf = s.id else { editingNew = false; editing = s } }, onLogs = { logOf = s }, onRemove = { removing = s },
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
+            item { Spacer(Modifier.height(Space.xxl)) }
         }
     }
 
@@ -180,45 +190,51 @@ private fun ServiceRow(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.xs, top = Space.md, bottom = Space.md), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(s.label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                s.error ?: reason ?: buildString {
-                    append(stateText(state))
-                    s.port?.let { append(" · 127.0.0.1:$it") }
-                },
-                color = if (s.error != null) MaterialTheme.colorScheme.error else stateColor(state), fontSize = TextSize.caption,
-            )
-            // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val tailnet = (context.applicationContext as App).services.states.collectAsState().value["tailscale"] == SvcState.Running
-            if (tailnet && s.port != null && s.error == null) {
-                val url = "http://${BuildConfig.TS_HOSTNAME}:${s.port}"
+    val on = state == SvcState.Running || state == SvcState.Starting
+    // One card for each server: the state dot, the name and the switch on top; the facts below; the actions at the foot.
+    Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(start = Space.lg, end = Space.sm, top = Space.md, bottom = Space.sm)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(Space.sm + Space.xxs).clip(CircleShape).background(stateColor(state)).semantics { contentDescription = stateText(state) })
+            Spacer(Modifier.width(Space.md))
+            Column(Modifier.weight(1f)) {
+                Text(s.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "Tailnet: $url", Modifier.clickable { (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("url", url)) },
-                    color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption,
+                    s.error ?: reason ?: buildString {
+                        append(stateText(state))
+                        s.port?.let { append(" · 127.0.0.1:$it") }
+                    },
+                    color = if (s.error != null) MaterialTheme.colorScheme.error else stateColor(state), fontSize = TextSize.caption,
                 )
             }
-            if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", color = StateColor.warn, fontSize = TextSize.caption)
+            Switch(on, onToggle, Modifier.semantics { contentDescription = "Run ${s.label}" }, enabled = s.error == null)
         }
-        if (s.port != null) TextButton(onOpen) { Text("Open") }
-        Switch(
-            state == SvcState.Running || state == SvcState.Starting, onToggle,
-            Modifier.semantics { contentDescription = "Run ${s.label}" }, enabled = s.error == null,
-        )
-        Box {
-            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = muted) }
-            DropdownMenu(menu, { menu = false }) {
-                if (s.feature) {
-                    DropdownMenuItem({ Text("Set up") }, { menu = false; onEdit() })
-                } else {
-                    DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() })
-                    DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
+        // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val tailnet = (context.applicationContext as App).services.states.collectAsState().value["tailscale"] == SvcState.Running
+        if (tailnet && s.port != null && s.error == null) {
+            val url = "http://${BuildConfig.TS_HOSTNAME}:${s.port}"
+            Text(
+                "Tailnet: $url", Modifier.padding(top = Space.xs, end = Space.md).clickable { (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("url", url)) },
+                color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption,
+            )
+        }
+        if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", Modifier.padding(top = Space.xs), color = StateColor.warn, fontSize = TextSize.caption)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (s.autostart) Text("Starts with the app", Modifier.weight(1f), color = muted, fontSize = TextSize.caption) else Spacer(Modifier.weight(1f))
+            if (s.port != null) TextButton(onOpen) { Text("Open") }
+            TextButton(onLogs) { Text("Logs") }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = muted) }
+                DropdownMenu(menu, { menu = false }) {
+                    if (s.feature) {
+                        DropdownMenuItem({ Text("Set up") }, { menu = false; onEdit() })
+                    } else {
+                        DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() })
+                        DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
+                    }
+                    DropdownMenuItem({ Text(if (s.autostart) "Start with the app: on" else "Start with the app: off") }, { onAutostart(!s.autostart) })
+                    if (!s.feature) DropdownMenuItem({ Text("Remove") }, { menu = false; onRemove() })
                 }
-                DropdownMenuItem({ Text(if (s.autostart) "Start with the app: on" else "Start with the app: off") }, { onAutostart(!s.autostart) })
-                DropdownMenuItem({ Text("Logs") }, { menu = false; onLogs() })
-                if (!s.feature) DropdownMenuItem({ Text("Remove") }, { menu = false; onRemove() })
             }
         }
     }
