@@ -95,6 +95,12 @@ fun AppearancePanel() {
             ToolSteps.entries.forEach { t -> Chip(choiceLabel(t.label, t == Defaults.toolSteps), AppTheme.toolSteps == t) { AppTheme.pickToolSteps(t) } }
         }
     }
+    Spacer(Modifier.height(Space.md))
+    SettingsCard {
+        val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
+        var react by remember { mutableStateOf(userland.quickReactions) }
+        SwitchRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. It adds about 80 tokens to each new Claude Code chat. New chats use a change.", react) { react = it; userland.quickReactions = it }
+    }
 }
 
 /** The name of a block inside a Settings card. */

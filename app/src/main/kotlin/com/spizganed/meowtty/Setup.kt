@@ -345,11 +345,6 @@ private fun Install(steps: List<Step>, running: Boolean, onRetry: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             steps.forEach { StepRow(it) }
         }
-        Spacer(Modifier.height(Space.xl))
-        Text(
-            "Also installed: whiskerADB (the command pp). Your agents use it to tap, read and test Android apps on this phone, on a second screen, while you keep the phone. It is a great tool: ask an agent to test an app with pp.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-        )
     }
 }
 

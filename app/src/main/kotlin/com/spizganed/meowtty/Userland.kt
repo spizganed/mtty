@@ -62,6 +62,11 @@ val MODULES = listOf(
         "JDK 21, the Android command line tools, the SDK licenses and an aapt2 that runs on ARM. Build apps with gradlew. No Gradle is installed.",
         700, "root/android-sdk/cmdline-tools/latest/bin/sdkmanager", setOf(Distro.Debian, Distro.Ubuntu),
     ),
+    ModuleDef(
+        "whiskeradb", "whiskerADB",
+        "ADB (Android Debug Bridge) is the tool that lets a program press buttons, read the screen and install apps on an Android phone. whiskerADB lets your agents test Android apps on this phone, on a second hidden screen, while you keep using it.",
+        1, "root/.local/share/whiskerADB/bin/pp", Distro.entries.toSet(),
+    ),
 )
 
 /** What [Userland.copyHome] copies. */
@@ -550,6 +555,17 @@ class Userland(private val context: Context) {
         get() = File(files, "phone-storage").exists()
         set(v) { val f = File(files, "phone-storage"); if (v) f.createNewFile() else f.delete() }
 
+    /**
+     * "Quick reactions": the file `~/.config/meowtty/reactions` in the Linux system. agentd reads it when it starts a Claude Code window and
+     * adds a few lines to the prompt (see REACT_NOTES in agentd). It costs tokens, so it is off by default. New chats use a change.
+     */
+    var quickReactions: Boolean
+        get() = installed.value?.let { File(root(it), "root/.config/meowtty/reactions").exists() } ?: false
+        set(v) {
+            val f = File(root(installed.value ?: return), "root/.config/meowtty/reactions")
+            if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
+        }
+
     /** The user choice (on by default; the file `fastroot-off` means off). The Linux systems page sets it; sessions start again after a change. */
     var fastrootChosen: Boolean
         get() = !File(files, "fastroot-off").exists()
@@ -559,10 +575,13 @@ class Userland(private val context: Context) {
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
 
-    private fun fastroot(d: Distro) = fastrootChosen && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
+    /** Set when agentd died at start under fastroot: proot runs everything until the app restarts. */
+    @Volatile private var fastrootFailed = false
+
+    private fun fastroot(d: Distro) = fastrootChosen && !fastrootFailed && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
         loader(d) != null
 
-    private fun fastrootCmd(d: Distro, cmd: Array<out String>): List<String> {
+    private fun fastrootCmd(d: Distro, cmd: Array<out String>, extra: List<String> = emptyList()): List<String> {
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
@@ -575,7 +594,8 @@ class Userland(private val context: Context) {
         val binds = listOf("/dev/shm=${files.path}/shm", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
             .plus(if (phoneStorage) listOf("/sdcard=/storage/emulated/0", "/storage=/storage") else emptyList())
-            .plus(fakeProc.map { (guest, host) -> "$guest=$host" }).joinToString(";")
+            .plus(fakeProc.map { (guest, host) -> "$guest=$host" })
+            .plus(extra.map { it.substringAfter(':') + "=" + it.substringBefore(':') }).joinToString(";") // "host:guest" like proot -b
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
             "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
@@ -657,9 +677,9 @@ class Userland(private val context: Context) {
         return n
     }
 
-    /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] (extra folders) need proot. */
+    /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] are "host:guest" folders. */
     private fun proot(d: Distro, vararg cmd: String, binds: List<String> = emptyList()): List<String> =
-        if (binds.isEmpty() && fastroot(d)) fastrootCmd(d, cmd) else prootCmd(d, *cmd, binds = binds)
+        if (fastroot(d)) fastrootCmd(d, cmd, binds) else prootCmd(d, *cmd, binds = binds)
 
     /** Runs [script] with bash inside [d]. The last output line is the step detail. */
     private fun shell(i: Int, d: Distro, script: String) {
@@ -822,6 +842,12 @@ class Userland(private val context: Context) {
         repeat(30) {
             if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
             Thread.sleep(500)
+        }
+        // fastroot is the engine. If node died under it, proot runs the system until the app restarts.
+        if (agentd?.isAlive == false && fastroot(d)) {
+            fastrootFailed = true
+            runCatching { File(files, "agentd.log").appendText("fastroot failed: agentd uses proot now\n") }
+            return@withContext startAgentdOnce()
         }
         null
     }

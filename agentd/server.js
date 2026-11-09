@@ -111,7 +111,7 @@ const HARNESS = {
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
   hermes: 'hermes', // Hermes Agent (Nous Research): terminal only, no chat view yet
-  antigravity: 'agy', // Google Antigravity CLI: terminal only
+  antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI: terminal only. The script uses the Google Gemini key of Oh My Pi, if any.
   ...readJson(join(CONF, 'harness.json')),
 };
 
@@ -126,13 +126,13 @@ for (const a of claudeAccounts()) HARNESS[accountHarness(a.id)] = `CLAUDE_CONFIG
 const ENV_NOTES = `You run inside MeowTTY, an Android app. The user is on their phone and reads your replies in a chat view on a small screen. They can also open your terminal.
 
 Where you run
-- You run on the phone of the user (Android, ARM64), in a Debian 13 userland under proot, inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
+- You run on the phone of the user (Android, ARM64), in a Debian 13 userland under fastroot (proot only if fastroot fails), inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
 - You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.
 - The user's own terminal windows run fish. Your commands run in bash ($SHELL is bash). Write bash syntax.
-- Installed: git, gh, curl, node, npm, tmux, python3, ripgrep (rg), jq, adb, pp and apt. Not installed: a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
+- Installed: git, gh, curl, node, npm, tmux, python3, ripgrep (rg), jq, adb and apt. pp (whiskerADB) is a module: "meowtty-module install whiskeradb" installs it. Not installed: a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
 - The projects are in ~/projects. Each session starts in one project folder: work there.
 - The phone is the device under test too. If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone and "adb shell" runs on it.
-- To test or drive an Android app, use pp (whiskerADB) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap "label" taps a node by its text, pp shot takes a screenshot, pp audit checks touch targets. Run pp with no arguments for the list. Read the text with pp texts before you take a screenshot. Run pp display hidden first, so your tests use a second screen with no window and the user keeps the phone; it also works while the phone is locked. Run pp display off when you finish: the display keeps the phone awake. Never rotate the phone.
+- To test or drive an Android app, use pp (whiskerADB; if pp is missing, run meowtty-module install whiskeradb) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap "label" taps a node by its text, pp shot takes a screenshot, pp audit checks touch targets. Run pp with no arguments for the list. Read the text with pp texts before you take a screenshot. Run pp display hidden first, so your tests use a second screen with no window and the user keeps the phone; it also works while the phone is locked. Run pp display off when you finish: the display keeps the phone awake. Never rotate the phone.
 - File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths. Prefix one-thread file work with meowtty-fast (meowtty-fast git status, meowtty-fast du -sh .): it runs on the fastest CPU core and is 2 to 5 times faster. Do not use it for builds or other parallel work.
 - You have network access. Use the web_search and web_fetch tools (Oh My Pi) or curl to reach the internet. Do not say that you are sandboxed or offline.
 
@@ -157,6 +157,13 @@ Other agents
 
 // Added to the Claude Code system prompt.
 const PROMPT = ENV_NOTES;
+// Quick reactions (Settings, Appearance): the file ~/.config/meowtty/reactions turns them on. It costs tokens, so it is off by default.
+const REACT_NOTES = `
+
+Quick reactions
+- If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: 👍] or another single emoji, or with one short sentence. The app shows it as a mark on the message.
+- Never use a reaction for a question, a task or a request for an opinion.`;
+const reactionsOn = () => existsSync(join(CONF, 'reactions'));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
 const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex', 'hermes', 'antigravity'];
@@ -287,7 +294,6 @@ const TOOLS = [
   ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata', 'tzdata'],
   ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion', 'bash-completion'],
 ];
-const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
 // git creates objects with link(). proot turns each hard link into a symlink and hidden .l2s.* files, which break
 // Syncthing. createObject=rename avoids link(). Set it once in the global git config; keep a value the user chose.
 // untrackedCache: proot makes each stat slow, and the cache skips the scan of folders that did not change.
@@ -373,11 +379,9 @@ function ensureTools() {
         pacman -Sy --noconfirm --needed $pac || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
       fi
     fi
-    # whiskerADB (pp): agents drive and test the Android apps of the phone with it. Clone once, then update.
+    # whiskerADB (pp) is the module whiskeradb. An installed copy gets its update here.
     dir="$HOME/.local/share/whiskerADB"
-    if [ -d "$dir/.git" ]; then (cd "$dir" && timeout 30 git pull -q --ff-only) || true
-    else timeout 120 git clone -q --depth 1 ${WHISKER_URL} "$dir" || true; fi
-    [ -x "$dir/bin/pp" ] && ln -sf "$dir/bin/pp" /usr/local/bin/pp && ln -sf "$dir/bin/adb-ready" /usr/local/bin/adb-ready
+    if [ -d "$dir/.git" ]; then (cd "$dir" && timeout 30 git pull -q --ff-only) || true; fi
     true`;
   run('sh', ['-c', script]).catch(e => {
     try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} tools install failed: ${e.message || e}\n`); } catch {}
@@ -458,7 +462,7 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
   writeFileSync(file, JSON.stringify(headless ? { hooks: { Stop: hooks.Stop } } : { statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
-  writeFileSync(prompt, PROMPT);
+  writeFileSync(prompt, PROMPT + (reactionsOn() ? REACT_NOTES : ''));
   // A chat-only run names itself, as T3 Code does (t3code PR 28410): the entrypoint is `meowtty`, not the SDK default `sdk-cli`.
   const entry = headless ? 'CLAUDE_CODE_ENTRYPOINT=meowtty ' : '';
   const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
@@ -1765,7 +1769,7 @@ const AGENTS = {
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },
   antigravity: {
-    name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Terminal only. Sign in with a Google account in the terminal.",
+    name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Terminal only. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
     check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
     install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     remove: 'rm -f "$HOME/.local/bin/agy"',
@@ -2163,6 +2167,21 @@ fi
 // in auth.json), with no setup wizard and with our agent folder. omp has web search built in.
 const OMP_SH = join(CONF, 'omp.sh');
 const OMP_ENV = join(CONF, 'omp.env');
+// With a Google key on the accounts page agy runs on that key (modelProvider gemini). Without one it asks for a Google sign-in, as before.
+const AGY_SCRIPT = `#!/bin/sh
+# Written by agentd: runs Antigravity with the Google key of MeowTTY, if there is one.
+C="$HOME/.config/meowtty"
+S="$HOME/.gemini/antigravity-cli/settings.json"
+[ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
+if [ -n "$GEMINI_API_KEY" ]; then
+  mkdir -p "$(dirname "$S")"; [ -f "$S" ] || echo '{}' > "$S"
+  jq '.modelProvider="gemini"' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"; : > "$C/agy-key-mode"
+elif [ -f "$C/agy-key-mode" ]; then
+  [ -f "$S" ] && { jq 'del(.modelProvider)' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"; }
+  rm -f "$C/agy-key-mode"
+fi
+exec agy "$@"
+`;
 const OMP_SCRIPT = `#!/bin/sh
 # Written by agentd: runs Oh My Pi with the keys of MeowTTY.
 C="${CONF}"
@@ -2192,6 +2211,7 @@ function setupLocal() {
   writeFileSync(join(CONF, 'local-lfm.sh'), localScript());
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
   writeFileSync(OMP_SH, OMP_SCRIPT);
+  writeFileSync(join(CONF, 'agy.sh'), AGY_SCRIPT);
   writeOmpEnv();
   writeFileSync(join(PI_DIR, 'AGENTS.md'), ENV_NOTES); // pi reads AGENTS.md in its agent folder for every session
   mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });

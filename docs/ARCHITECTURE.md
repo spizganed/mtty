@@ -98,9 +98,9 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
 
 - **No root, no kernel module.** proot runs a normal Linux system as an app. Was: Termux as the host. Is: the app has
   its own proot and its own terminal, and no Termux code.
-- **fastroot as an option.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches
+- **fastroot is the engine, proot the fallback.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches
   the system call sites instead (5 to 90 times faster on file work). It is on by default. Settings, Linux systems,
-  "Fast files (fastroot)" writes `files/fastroot-off` when off. A call that needs extra binds still uses proot.
+  "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If agentd dies at start under fastroot, `fastrootFailed` makes proot run everything until the app restarts. Was: a call with extra binds used proot.
 - **agentd inside the Linux system.** The agents, tmux and their files are there. One small server reads transcripts
   and screens where they are, and the app only draws. A second client (`pt`) uses the same protocol.
 - **tmux for every session.** It lives on when the app closes or the link drops. The user can open the real terminal of any chat.
