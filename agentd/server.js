@@ -18,6 +18,7 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createBusyHold, dialogGone, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 const require = createRequire(import.meta.url);
@@ -151,10 +152,8 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   return rank(a) - rank(b);
 });
 
-const isPi = harness => /omp\.sh/.test(HARNESS[harness] || '');
-const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
-// Chat only (headless): Claude Code runs `claude -p`, Codex and OpenCode run through codex-bridge.mjs and opencode-bridge.mjs. All speak the same stream to agentd.
-const headlessCapable = harness => isClaude(harness) || harness === 'codex' || harness === 'opencode';
+// What each harness can do: harness.js. The chat-only bridges are codex-bridge.mjs and opencode-bridge.mjs; all speak the same stream to agentd.
+const { isPi, isClaude, headlessCapable, hasChat } = createHarnesses(() => HARNESS);
 
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
@@ -829,7 +828,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
-  if (headless && !headlessCapable(harness)) throw new Error('Only Claude Code, Codex and OpenCode have a chat-only mode');
+  if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
   const sessionId = headless ? resume || randomUUID() : undefined;
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
@@ -1020,7 +1019,7 @@ function withOpenCodeChats(list, limit = 60) {
 async function switchInterface(session, to) {
   if (!['chat', 'terminal'].includes(to)) throw new Error(`unknown interface: ${to}`);
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  if (!headlessCapable(win)) throw new Error('Only Claude Code, Codex and OpenCode have a chat-only mode');
+  if (!headlessCapable(win)) throw new Error(HEADLESS_NOTE);
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const hl = headlessFor(sf);
@@ -1201,7 +1200,7 @@ async function sendWithFiles(session, text, files) {
     lastSent.set(session, text);
     return;
   }
-  const native = isClaude(win) || win === 'codex' || win === 'opencode';
+  const native = headlessCapable(win);
   const mentions = [];
   for (const f of files) {
     const abs = resolve(cwd, String(f));
@@ -2770,7 +2769,7 @@ function reader(send, images) {
     const pi = isPi(harness);
     const oc = harness === 'opencode';
     const cx = harness === 'codex';
-    if (!session || !(pi || isClaude(harness) || oc || cx)) {
+    if (!session || !hasChat(harness)) {
       if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
       return;
     }

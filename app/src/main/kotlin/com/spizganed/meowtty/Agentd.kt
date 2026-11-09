@@ -203,6 +203,9 @@ data class Queued(val id: String, val text: String)
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
 internal const val PENDING = "pending-"
+
+/** The time that a chat, usage or working message of a session switch waits for the answer of agentd to the attach. */
+private const val SETTLE_MS = 1500L
 private var liveSeq = 0
 
 /** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
@@ -464,8 +467,20 @@ class Agentd(private val url: String) {
         if (!closed) main.postDelayed({ if (!closed) connect() }, 2000)
     }.let {}
 
+    /**
+     * After [attach], messages of the session before can still be on the way. A chat, usage or working message waits until agentd
+     * answers the attach (its queue message names the session), or until [SETTLE_MS] pass, so a lost answer never blanks the chat.
+     */
+    private var settling: String? = null
+    private var settleUntil = 0L
+
     private fun handle(m: JSONObject) {
-        when (m.optString("t")) {
+        val type = m.optString("t")
+        if (settling != null && (type == "chat" || type == "usage" || type == "working")) {
+            if (System.currentTimeMillis() < settleUntil) return
+            settling = null
+        }
+        when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
             "sessions" -> {
                 sessionsKnown.value = true
@@ -560,6 +575,7 @@ class Agentd(private val url: String) {
             }
             "taken-back" -> takenBack.value = m.getString("text")
             "queue" -> {
+                if (m.optString("session") == settling) settling = null
                 val list = m.getJSONArray("list")
                 queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text")) } }
             }
@@ -774,7 +790,10 @@ class Agentd(private val url: String) {
 
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
-        if (wanted.value != name) { chat.value = emptyList(); usage.value = null }
+        if (wanted.value != name) {
+            chat.value = emptyList(); usage.value = null; working.value = null
+            settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
+        }
         wanted.value = name
     }
 
