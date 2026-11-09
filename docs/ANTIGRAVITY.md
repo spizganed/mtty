@@ -16,15 +16,20 @@ Headless has no permission requests: an action that needs approval is soft-denie
 ## Sign-in
 
 Cached credentials from one interactive `agy` run, or `agy acp --login`. Without them: error -32000 "Authentication required". The auth methods are `oauth-personal`
-(Google account), `oauth-business` and `gemini-api-key` (reads `GEMINI_API_KEY` from the environment). A key from Google AI Studio would be the free route without a browser sign-in.
+(Google account), `oauth-business` and `gemini-api-key`. Key route (official docs, read 2026-11-09): set `modelProvider` to `gemini` in `~/.gemini/antigravity-cli/settings.json`
+and export `GEMINI_API_KEY`. `agy` skips the sign-in screen. It does not read `.env` files or `GOOGLE_API_KEY`. If the key is unset while `modelProvider` is `gemini`, `agy` does not start.
+The UI has no field for it yet: the Antigravity card only says "sign in in the terminal" (`agentd/server.js`, `HARNESSES_INFO.antigravity`).
 
 ## Free tier
 
 Third-party sources describe a free plan with weekly limits. Google gives no exact numbers. Gemini CLI ended for free accounts on 2026-06-18; `agy` replaced it. Not checked on Google's pricing page.
 
-## Open questions
+## Terms (forum reports, not the official text)
 
-- Is it allowed to start `agy` from another app and use the user's sign-in? A forum thread asks this (discuss.ai.google.dev, 2026-09-15). No answer was read. The user signs in to the official binary, and MeowTTY never touches the token.
+- Section 6 of the Antigravity Additional Terms bars third-party clients that use Antigravity OAuth. Suspensions (403) are reported.
+- Replies that look like Google staff say: running the official `agy` binary locally under your own account, also headless from a script, is allowed.
+  An MCP bridge for third-party agents is not. Third-party ACP clients get Gemini models only.
+- Safe route for MeowTTY: the user signs in to the official binary, or uses a Google AI Studio key. MeowTTY never touches the OAuth token. Ask Google before a public release.
 
 ## Plan
 
