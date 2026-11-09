@@ -2681,85 +2681,72 @@ function reader(send, images) {
     const text = busy ? liveReply(await screenHistory(session)) : null;
     for (const msg of liveStep(st, { busy, status, text, answer: answers.get(session), lastItem: answerItems.get(session) })) send(msg);
   }
-  return function check(session, harness, cwd) {
-    const pi = isPi(harness);
-    const oc = harness === 'opencode';
-    const cx = harness === 'codex';
-    if (!session || !hasChat(harness)) {
-      if (key !== '-') { key = '-'; tail.file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
-      return;
+  // The usage message is sent again only when it changed.
+  const sendUsage = usage => {
+    const sig = JSON.stringify(usage);
+    if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
+  };
+  // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
+  const windowKey = (session, harness) => `${session}.${harness}.${createdAt.get(session) || 0}`;
+  // For the windows that have no chat to show: the shell, or no session.
+  function clearChat() {
+    if (key !== '-') { key = '-'; tail.file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
+  }
+  // One function for each kind of window. They share the state above: the key, the file followed and the last usage sent.
+  function readOpenCode(session, harness, cwd) {
+    // A new OpenCode window shows no usage or model of the window before it.
+    const k = windowKey(session, harness);
+    if (key !== k) {
+      key = k;
+      for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
+      send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
     }
-    // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
-    const born = createdAt.get(session) || 0;
-    if (oc && !headlessFor(statusFile(session, harness))) {
-      // A new OpenCode window shows no usage or model of the window before it.
-      if (key !== `${session}.${harness}.${born}`) {
-        key = `${session}.${harness}.${born}`;
-        for (const [k, st] of ocState) if (k.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
-        send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
-      }
-      opencodeRead(send, session, cwd);
-      return;
+    opencodeRead(send, session, cwd);
+  }
+  function readCodex(session, cwd) {
+    const k = windowKey(session, 'codex');
+    if (k !== key) { key = k; tail.file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
+    const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
+    if (want) {
+      const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
+      if (shown.dropChosen) cxChosen.delete(session);
+      if (shown.usage) cxLast.set(session, shown.usage);
+      sendUsage(shown.usage);
     }
-    if (cx && !headlessFor(statusFile(session, harness))) {
-      const k2 = `${session}.codex.${born}`;
-      if (k2 !== key) { key = k2; tail.file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
-      const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
-      if (want) {
-        const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
-        if (shown.dropChosen) cxChosen.delete(session);
-        const usage = shown.usage;
-        const sig = JSON.stringify(usage);
-        if (usage) cxLast.set(session, usage);
-        if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
-      }
-      return follow(session, want, codexItems);
+    return follow(session, want, codexItems);
+  }
+  function readPi(session, sf) {
+    piBridge(`${sf}.pisock`);
+    sendUsage(piShownUsage(piUsage.get(`${sf}.pisock`), piCost.get(`${sf}.pisock`)));
+    const pending = piLivePending.get(`${sf}.pisock`);
+    const thinking = piThinkPending.get(`${sf}.pisock`);
+    if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
+    if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
+    const piFile = newestPiSession(`${sf}.pi`);
+    return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
+  }
+  // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
+  function readHeadless(session, harness, cwd, sf, hl) {
+    const st = headlessSync(hl).parser.state;
+    sendUsage(headlessUsage(st));
+    const { working: w, sig: wsig } = headlessWorking(st, Date.now());
+    if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
+    // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
+    // The stream adds the text that grows now.
+    const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
+    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
+    const liveSig = `${st.live.length}|${st.think.length}`;
+    if (liveSig !== hlLive) {
+      hlLive = liveSig;
+      if (st.think) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: st.think }] });
+      if (st.live) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: st.live }] });
     }
-    const k = `${session}.${harness}.${born}`;
-    if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
-      live.clear(); // the new session sends its own spinner, even when the word is the same
-      send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
-    }
-
+    return r;
+  }
+  // Claude Code in a terminal window: the status line JSON gives usage and the transcript path, the screen gives the live text.
+  function readClaude(session, harness, cwd, sf) {
     let status = null;
-    const sf = statusFile(session, harness);
-    if (pi) {
-      piBridge(`${sf}.pisock`);
-      const base = piUsage.get(`${sf}.pisock`);
-      const spent = piCost.get(`${sf}.pisock`);
-      const usage = piShownUsage(base, spent);
-      const sig = JSON.stringify(usage);
-      if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
-      const pending = piLivePending.get(`${sf}.pisock`);
-      const thinking = piThinkPending.get(`${sf}.pisock`);
-      if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
-      if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
-      const piFile = newestPiSession(`${sf}.pi`);
-      return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
-    }
-    const hl = headlessFor(sf);
-    if (hl) {
-      // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
-      const st = headlessSync(hl).parser.state;
-      const usage = headlessUsage(st);
-      const sig = JSON.stringify(usage);
-      if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
-      const { working: w, sig: wsig } = headlessWorking(st, Date.now());
-      if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
-      // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
-      // The stream adds the text that grows now.
-      const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
-      const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
-      const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
-      const liveSig = `${st.live.length}|${st.think.length}`;
-      if (liveSig !== hlLive) {
-        hlLive = liveSig;
-        if (st.think) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: st.think }] });
-        if (st.live) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: st.live }] });
-      }
-      return r;
-    }
     let hasStatus = false;
     try {
       const m = statSync(sf).mtimeMs;
@@ -2776,6 +2763,23 @@ function reader(send, images) {
     return follow(session, statusTranscript !== undefined
       ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
       : (tail.file && existsSync(tail.file) ? tail.file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
+  }
+
+  return function check(session, harness, cwd) {
+    if (!session || !hasChat(harness)) return clearChat();
+    const sf = statusFile(session, harness);
+    const hl = headlessFor(sf);
+    if (harness === 'opencode' && !hl) return readOpenCode(session, harness, cwd);
+    if (harness === 'codex' && !hl) return readCodex(session, cwd);
+    const k = windowKey(session, harness);
+    if (k !== key) {
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
+      live.clear(); // the new session sends its own spinner, even when the word is the same
+      send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
+    }
+    if (isPi(harness)) return readPi(session, sf);
+    if (hl) return readHeadless(session, harness, cwd, sf, hl);
+    return readClaude(session, harness, cwd, sf);
   };
 
   // Sends the new items of [want], or all of them after a change of file.
