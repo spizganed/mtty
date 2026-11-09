@@ -4,7 +4,8 @@ import android.content.Context
 import android.graphics.Typeface
 import android.util.TypedValue
 import com.spizganed.meowtty.term.TermView
-import com.spizganed.meowtty.term.Terminal
+import com.spizganed.meowtty.term.GhosttyTerminal
+import com.spizganed.meowtty.term.TerminalHost
 
 /**
  * A read-only terminal window for the output of a job (an install, an update). It is a real terminal: colors, progress
@@ -12,7 +13,7 @@ import com.spizganed.meowtty.term.Terminal
  */
 internal class LogTerm(context: Context) : TermView.Client {
     val view = TermView(context, this)
-    private var terminal: Terminal? = null
+    private var terminal: GhosttyTerminal? = null
     private var pending = ""
     private val textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics).toInt()
 
@@ -32,10 +33,13 @@ internal class LogTerm(context: Context) : TermView.Client {
     override fun onResize(columns: Int, rows: Int) {
         val t = terminal
         if (t == null) {
-            terminal = Terminal(columns, rows, 2000).also { view.terminal = it; it.feed(pending.toByteArray()) }
+            terminal = GhosttyTerminal(columns, rows, 2000, object : TerminalHost {}).also { view.terminal = it; it.feed(pending.toByteArray()) }
         } else t.resize(columns, rows)
         view.onScreenUpdated()
     }
+
+    /** Frees the native terminal. Call when the window leaves the screen. */
+    fun close() { terminal?.close(); terminal = null }
 
     override fun write(text: String) {}
     override fun onTap(column: Int, row: Int) {}

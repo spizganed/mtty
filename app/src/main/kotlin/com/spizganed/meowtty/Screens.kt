@@ -414,16 +414,6 @@ fun SettingsScreen(
                     Spacer(Modifier.height(Space.sm))
                     SettingsCard { ShellSettings(launch, shells) }
                     Spacer(Modifier.height(Space.md))
-                    SettingsCard {
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
-                        var on by remember { mutableStateOf(prefs.getBoolean(Term.GHOSTTY_KEY, true)) }
-                        SwitchRow(
-                            "Terminal core: libghostty", "Runs the terminal on libghostty-vt. A session you open after the change uses it. Off is the built-in core.",
-                            on,
-                        ) { on = it; prefs.edit().putBoolean(Term.GHOSTTY_KEY, it).apply() }
-                    }
-                    Spacer(Modifier.height(Space.md))
                     // The keys row as the terminal shows it. A tap on the card edits it.
                     SettingsCard(Modifier.clickable(onClick = onKeys)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

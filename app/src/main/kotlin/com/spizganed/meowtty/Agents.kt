@@ -130,6 +130,7 @@ private fun SystemUpdateCard(agentd: Agentd, system: SystemUpdate) {
 internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val term = remember { LogTerm(context) }
+    androidx.compose.runtime.DisposableEffect(term) { onDispose { term.close() } }
     androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
     androidx.compose.ui.viewinterop.AndroidView(
         { term.view },
