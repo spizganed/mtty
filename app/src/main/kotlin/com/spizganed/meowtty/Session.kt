@@ -148,10 +148,13 @@ internal fun ColumnScope.SessionPane(
                 exit = fadeOut(tween(Motion.VIEW / 2)) + androidx.compose.animation.scaleOut(tween(Motion.VIEW / 2), 0.92f),
             ) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    ChatView(
-                        agentd, chat, current?.busy == true, current?.path, agentd.localStats.collectAsState().value,
-                        current?.ready == true, agentd.working.collectAsState().value, scroll,
-                    )
+                    // One list for each session: the rows of the session before do not stay on screen.
+                    androidx.compose.runtime.key(current?.name) {
+                        ChatView(
+                            agentd, chat, current?.busy == true, current?.path, agentd.localAi.stats.collectAsState().value,
+                            current?.ready == true, agentd.working.collectAsState().value, scroll,
+                        )
+                    }
                 }
             }
         }

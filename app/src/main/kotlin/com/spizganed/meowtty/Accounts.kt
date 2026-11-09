@@ -62,7 +62,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 Text("Installing gh and glab…", color = muted, fontSize = TextSize.small)
             } else {
                 Text("gh and glab are not installed here yet.", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
-                Button({ agentd.send("account-install") }) { Text("Install") }
+                Button({ agentd.accountSetup.installGit() }) { Text("Install") }
             }
         }
     }
@@ -77,7 +77,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 !a.installed -> Text("Not available until gh and glab are installed.", color = muted, fontSize = TextSize.small)
                 a.user != null -> {
                     Text("Signed in as ${a.user}", color = MaterialTheme.colorScheme.onSurface)
-                    TextButton({ agentd.send("account-logout", "id" to a.id) }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+                    TextButton({ agentd.accountSetup.logout(a.id) }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
                 }
                 a.state == "waiting" -> {
                     val uri = LocalUriHandler.current
@@ -104,7 +104,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                             Text("Waiting for you…", color = muted, fontSize = TextSize.small)
                         }
                     }
-                    TextButton({ agentd.send("account-cancel", "id" to a.id) }) { Text("Cancel") }
+                    TextButton({ agentd.accountSetup.cancel(a.id) }) { Text("Cancel") }
                 }
                 a.state == "working" -> Row(verticalAlignment = Alignment.CenterVertically) {
                     WorkingSpinner()
@@ -112,7 +112,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                     Text("Signing in…", color = muted, fontSize = TextSize.small)
                 }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    if (a.id == "github") Button({ agentd.send("account-login", "id" to a.id) }) { Text("Connect with a code") }
+                    if (a.id == "github") Button({ agentd.accountSetup.login(a.id) }) { Text("Connect with a code") }
                     if (a.id == "github") OutlinedButton({ tokenFor = a }) { Text("Use a token") }
                     else Button({ tokenFor = a }) { Text("Connect with a token") }
                 }
@@ -151,7 +151,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 }
             },
             confirmButton = {
-                TextButton({ agentd.send("account-token", "id" to a.id, "token" to token); tokenFor = null }, enabled = token.length >= 8) { Text("Connect") }
+                TextButton({ agentd.accountSetup.loginWithToken(a.id, token); tokenFor = null }, enabled = token.length >= 8) { Text("Connect") }
             },
             dismissButton = { TextButton({ tokenFor = null }) { Text("Cancel") } },
         )

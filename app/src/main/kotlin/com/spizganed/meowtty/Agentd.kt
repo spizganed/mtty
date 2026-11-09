@@ -41,15 +41,6 @@ data class Session(
 /** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
 data class Waiting(val type: String, val message: String)
 
-/**
- * One step of the OpenCode sign-in window. [kind]: "choice" (options), "text" (a box, [secret] for a key), "link" (a page and
- * maybe a [code]), "wait", "done", "error" or "none" (no window).
- */
-data class OcAuth(
-    val kind: String, val title: String? = null, val options: List<String> = emptyList(), val selected: Int = 0, val secret: Boolean = false,
-    val url: String? = null, val code: String? = null, val hint: String? = null, val text: String? = null,
-)
-
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
 data class Login(
     val url: String?, val code: Boolean, val title: String? = null, val hint: String? = null, val shown: String? = null, val key: Boolean = false, val back: Boolean = false,
@@ -69,15 +60,6 @@ data class Project(val name: String, val path: String, val branch: String?, val 
 
 /** The branches of the workspace at [path]: [current] is checked out, [dirty] means uncommitted changes. */
 data class BranchInfo(val path: String, val current: String, val list: List<String>, val dirty: Boolean)
-
-/** One row of a folder listing in the Files screen. */
-data class FileEntry(val name: String, val dir: Boolean, val size: Long)
-
-/** A folder as agentd lists it. [parent] is null at the root. */
-data class DirListing(val path: String, val parent: String?, val entries: List<FileEntry>)
-
-/** A text file for the viewer. [text] is empty for a binary file; [truncated] means agentd cut it at 256 KB. */
-data class FileView(val path: String, val size: Long, val binary: Boolean, val truncated: Boolean, val text: String)
 
 data class Repo(val name: String, val private: Boolean, val description: String)
 
@@ -135,7 +117,12 @@ data class Usage(
     val tokens: Long? = null,
     val windows: List<Window> = emptyList(),
     val cache: Cache? = null,
-)
+) {
+    companion object {
+        /** A session that has sent no usage yet: the rings show 0. */
+        val EMPTY = Usage(null, null, null, null, null, null)
+    }
+}
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
 data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList())
@@ -144,45 +131,6 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
 /** The scroll state of a tmux pane. [pos] counts lines up from the bottom; [hist] is the lines above the screen. */
 data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int = 0, val rows: Int = 0)
-
-data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
-
-/** One child of a scanned folder, with its size in bytes. */
-data class StorageEntry(val name: String, val path: String, val bytes: Long, val dir: Boolean)
-/** A folder scan: it grows until [done]. [total] and [free] are the bytes of the phone storage. */
-/** [at]: when the oldest size in it was measured (ms since 1970). agentd keeps the sizes until a fresh scan. */
-data class StorageDir(val path: String, val parent: String?, val entries: List<StorageEntry>, val done: Boolean, val total: Long, val free: Long, val error: String?, val at: Long = 0)
-data class CacheItem(val path: String, val label: String, val project: String?, val bytes: Long)
-data class Caches(val items: List<CacheItem>, val done: Boolean, val at: Long = 0)
-
-/** A Hugging Face repo with GGUF files, from a search. */
-data class HfModel(val repo: String, val downloads: Long, val likes: Long)
-data class HfFile(val name: String, val size: Long)
-/** The GGUF files of one repo, smallest first. [ram] is the memory of the phone in bytes. */
-data class HfFiles(val repo: String, val files: List<HfFile>, val ram: Long)
-
-/** The pi harness for cloud providers: [installed], a running install ([installing], [line]) and the provider keys. */
-data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
-data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
-
-/** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
-data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?)
-
-/** The state of the "update everything" run. */
-/** The update of the Linux system and the agents: [step] of [steps] done, and the last lines of its output. */
-data class SystemUpdate(
-    val running: Boolean = false, val line: String = "", val error: String? = null,
-    val step: Int = 0, val steps: Int = 0, val log: List<String> = emptyList(),
-)
-
-/** A git host account (GitHub or GitLab). [user] is the signed-in name, or null. [state]: idle, waiting (for the code at [url]), working, installing. */
-data class Account(
-    val id: String, val name: String, val host: String, val installed: Boolean, val user: String?,
-    val state: String, val code: String?, val url: String?, val error: String?,
-)
-
-/** A Claude Code account: [harness] is "claude" for the main one and "claude_<id>" for the others. */
-data class ClaudeAccount(val id: String, val harness: String, val name: String, val signedIn: Boolean)
 
 /** One earlier chat that can be resumed. [modified] is epoch milliseconds. */
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
@@ -198,10 +146,10 @@ data class Queued(val id: String, val text: String)
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
 internal const val PENDING = "pending-"
-private var liveSeq = 0
 
-/** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
-data class LocalStats(val running: Boolean, val promptTps: Double = 0.0, val genTps: Double = 0.0, val busy: Boolean = false, val rssMb: Int = 0)
+/** The time that a chat, usage or working message of a session switch waits for the answer of agentd to the attach. */
+private const val SETTLE_MS = 1500L
+private var liveSeq = 0
 
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
@@ -282,21 +230,13 @@ class Agentd(private val url: String) {
     val foundRepos = MutableStateFlow<List<String>?>(null)
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
-    val accounts = MutableStateFlow<List<Account>>(emptyList())
-    /** The Claude Code accounts. The first is the main one. */
-    val claudeAccounts = MutableStateFlow<List<ClaudeAccount>>(emptyList())
-    val agents = MutableStateFlow<List<Agent>>(emptyList())
-    val system = MutableStateFlow(SystemUpdate())
-    val dir = MutableStateFlow<DirListing?>(null)
-    val file = MutableStateFlow<FileView?>(null)
     val harness = MutableStateFlow(listOf("claude", "opencode", "local", "shell"))
     /** The attached session as agentd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 64) // Room for many uploads of one pick at once.
 
-    /** The OpenCode sign-in step, and the accounts OpenCode lists (null until asked). */
-    val ocAuth = MutableStateFlow<OcAuth?>(null)
-    val ocAccounts = MutableStateFlow<List<String>?>(null)
+    /** The OpenCode sign-in and the accounts OpenCode lists. */
+    val ocAuth = OpenCodeAuthClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
     /** The text of a prompt that a Stop gave back to the chat box. The screen takes it and clears it. */
     val takenBack = MutableStateFlow<String?>(null)
@@ -320,23 +260,23 @@ class Agentd(private val url: String) {
     /** Images by source. An entry exists once the UI asks for the image. */
     val images = mutableStateMapOf<String, Pic>()
 
-    /** The Local AI models by id, in the order agentd sends them. */
-    val local = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
-
     /** The storage screen: the scanned folder and the build caches. */
-    val storage = MutableStateFlow<StorageDir?>(null)
-    val caches = MutableStateFlow<Caches?>(null)
+    val storage = StorageClient(this)
+
+    /** The agents and the update of the Linux system. */
+    val agentSetup = AgentSetupClient(this)
+
+    /** The git accounts and the Claude Code accounts. */
+    val accountSetup = AccountSetupClient(this)
+
+    /** The Local AI models, their live stats and the pi providers. */
+    val localAi = LocalAiClient(this)
+
+    /** The file browser. */
+    val files = FilesClient(this)
 
     /** The Hugging Face search: results, the files of one repo, and the last error. */
-    val hfResults = MutableStateFlow<List<HfModel>?>(null)
-    val hfFiles = MutableStateFlow<HfFiles?>(null)
-    val hfError = MutableStateFlow<String?>(null)
-
-    /** The state of the pi harness; null until agentd answers. */
-    val pi = MutableStateFlow<PiProviders?>(null)
-
-    /** The live stats by Local AI model id. */
-    val localStats = MutableStateFlow<Map<String, LocalStats>>(emptyMap())
+    val hf = HuggingFaceClient(this)
 
     /** Model lists by harness name. */
     val models = MutableStateFlow<Map<String, Models>>(emptyMap())
@@ -417,8 +357,7 @@ class Agentd(private val url: String) {
             override fun onOpen(webSocket: WebSocket, response: Response) = main.post {
                 connected.value = true
                 send("list")
-                send("local-status")
-                send("pi-status")
+                localAi.refresh()
             }.let {}
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -459,8 +398,23 @@ class Agentd(private val url: String) {
         if (!closed) main.postDelayed({ if (!closed) connect() }, 2000)
     }.let {}
 
+    /**
+     * After [attach], messages of the session before can still be on the way. A chat, usage or working message waits until agentd
+     * answers the attach (its queue message names the session), or until [SETTLE_MS] pass, so a lost answer never blanks the chat.
+     */
+    private var settling: String? = null
+    private var settleUntil = 0L
+
     private fun handle(m: JSONObject) {
-        when (m.optString("t")) {
+        val type = m.optString("t")
+        if (settling != null && (type == "chat" || type == "usage" || type == "working")) {
+            if (System.currentTimeMillis() < settleUntil) return
+            settling = null
+        }
+        if (storage.handle(type, m) || hf.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
+            accountSetup.handle(type, m) || localAi.handle(type, m) || files.handle(type, m)
+        ) return
+        when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
             "sessions" -> {
                 sessionsKnown.value = true
@@ -489,35 +443,6 @@ class Agentd(private val url: String) {
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"))
                 }
             }
-            "system" -> system.value = SystemUpdate(
-                m.getBoolean("running"), m.optString("line"), m.text("error"), m.optInt("step"), m.optInt("steps"),
-                m.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
-            )
-            "agents" -> {
-                val list = m.getJSONArray("list")
-                agents.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"))
-                }
-            }
-            "accounts" -> {
-                val list = m.getJSONArray("list")
-                accounts.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    Account(
-                        o.getString("id"), o.getString("name"), o.getString("host"), o.getBoolean("installed"), o.text("user"),
-                        o.getString("state"), o.text("code"), o.text("url"), o.text("error"),
-                    )
-                }
-            }
-            "claude-accounts" -> {
-                val list = m.getJSONArray("list")
-                claudeAccounts.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    ClaudeAccount(o.getString("id"), o.getString("harness"), o.getString("name"), o.getBoolean("signedIn"))
-                }
-                ClaudeAccountNames.byHarness = claudeAccounts.value.associate { it.harness to it.name }
-            }
             "history" -> {
                 val list = m.getJSONArray("list")
                 history.value = (0 until list.length()).map {
@@ -525,19 +450,6 @@ class Agentd(private val url: String) {
                     HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"))
                 }
             }
-            "dir" -> {
-                val list = m.getJSONArray("entries")
-                dir.value = DirListing(
-                    m.getString("path"), m.text("parent"),
-                    (0 until list.length()).map {
-                        val o = list.getJSONObject(it)
-                        FileEntry(o.getString("name"), o.getBoolean("dir"), o.getLong("size"))
-                    },
-                )
-            }
-            "file" -> file.value = FileView(
-                m.getString("path"), m.getLong("size"), m.getBoolean("binary"), m.optBoolean("truncated"), m.getString("text"),
-            )
             "repos" -> {
                 val list = m.getJSONArray("list")
                 repos.value = (0 until list.length()).map {
@@ -555,6 +467,7 @@ class Agentd(private val url: String) {
             }
             "taken-back" -> takenBack.value = m.getString("text")
             "queue" -> {
+                if (m.optString("session") == settling) settling = null
                 val list = m.getJSONArray("list")
                 queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text")) } }
             }
@@ -585,56 +498,6 @@ class Agentd(private val url: String) {
                     } ?: usage.value?.cache, // A status line with no cache data keeps the last clock: the bar must not vanish.
                 )
             }
-            "local" -> {
-                local.value += m.getString("model") to LocalAi(
-                    m.getString("name"), m.getString("size"), m.getString("state"), m.optString("line"), m.optBoolean("custom"),
-                )
-                if (m.getString("state") == "ready") send("models", "harness" to "local")
-            }
-            "local-gone" -> { local.value -= m.getString("model"); send("models", "harness" to "local") }
-            "hf-results" -> {
-                val l = m.getJSONArray("models")
-                hfError.value = null
-                hfResults.value = (0 until l.length()).map { i -> l.getJSONObject(i).let { HfModel(it.getString("repo"), it.optLong("downloads"), it.optLong("likes")) } }
-            }
-            "hf-files" -> {
-                val l = m.getJSONArray("files")
-                hfError.value = null
-                hfFiles.value = HfFiles(m.getString("repo"), (0 until l.length()).map { i -> l.getJSONObject(i).let { HfFile(it.getString("name"), it.optLong("size")) } }, m.optLong("ram"))
-            }
-            "storage" -> {
-                val l = m.getJSONArray("entries")
-                storage.value = StorageDir(
-                    m.getString("path"), m.optString("parent").takeIf { m.has("parent") && !m.isNull("parent") && it.isNotEmpty() },
-                    (0 until l.length()).map { i -> l.getJSONObject(i).let { StorageEntry(it.getString("name"), it.getString("path"), it.optLong("bytes"), it.optBoolean("dir")) } },
-                    m.optBoolean("done"), m.optLong("total"), m.optLong("free"), m.optString("error").ifEmpty { null }, m.optLong("at"),
-                )
-            }
-            "storage-caches" -> {
-                val l = m.getJSONArray("items")
-                caches.value = Caches(
-                    (0 until l.length()).map { i -> l.getJSONObject(i).let { CacheItem(it.getString("path"), it.getString("label"), it.optString("project").ifEmpty { null }, it.optLong("bytes")) } },
-                    m.optBoolean("done"), m.optLong("at"),
-                )
-            }
-            "storage-deleted" -> {
-                val p = m.getString("path")
-                caches.value = caches.value?.let { c -> c.copy(items = c.items.filterNot { it.path == p }) }
-                storage.value = storage.value?.let { d -> d.copy(entries = d.entries.filterNot { it.path == p }) }
-            }
-            "hf-added" -> { hfFiles.value = null; hfResults.value = null }
-            "hf-error" -> hfError.value = m.getString("text")
-            "pi-providers" -> {
-                val l = m.getJSONArray("list")
-                pi.value = PiProviders(
-                    m.getBoolean("installed"), m.getBoolean("installing"), m.optString("line"),
-                    (0 until l.length()).map { l.getJSONObject(it).let { o -> PiProvider(o.getString("id"), o.getString("name"), o.getBoolean("hasKey")) } },
-                )
-                if (m.getBoolean("installed")) send("models", "harness" to "pi")
-            }
-            "local-stats" -> localStats.value += m.getString("model") to LocalStats(
-                m.getBoolean("running"), m.optDouble("promptTps"), m.optDouble("genTps"), m.optInt("busy") > 0, m.optInt("rssMb"),
-            )
             "scrollbar" -> scrollbar.value = Scrollbar(m.optBoolean("mode"), m.optInt("pos"), m.optInt("hist"), m.optInt("rows"))
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "limits" -> limits.value += m.optString("harness").ifEmpty { "claude" } to (m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit))
@@ -654,12 +517,6 @@ class Agentd(private val url: String) {
                     list.getJSONObject(it).let { o -> Command(o.getString("name"), o.optString("description")) }
                 }
             }
-            "ocauth-state" -> ocAuth.value = OcAuth(
-                m.getString("kind"), m.text("title"),
-                m.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
-                m.optInt("selected"), m.optBoolean("secret"), m.text("url"), m.text("code"), m.text("hint"), m.text("text"),
-            )
-            "ocauth-list" -> ocAccounts.value = m.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getString(it) } }
             "branches" -> branchInfo.value = BranchInfo(
                 m.getString("path"), m.getString("current"), m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } }, m.getBoolean("dirty"),
             )
@@ -768,6 +625,11 @@ class Agentd(private val url: String) {
     val wanted = MutableStateFlow<String?>(null)
 
     fun attach(name: String) {
+        // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
+        if (wanted.value != name) {
+            chat.value = emptyList(); usage.value = null; working.value = null
+            settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
+        }
         wanted.value = name
     }
 

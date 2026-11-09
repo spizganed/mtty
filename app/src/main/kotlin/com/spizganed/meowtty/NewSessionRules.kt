@@ -1,0 +1,33 @@
+package com.spizganed.meowtty
+
+// The rules of the New session screen, with no Compose in them: what a model needs, where it runs, how much effort it takes.
+// Tests: NewSessionRulesTest.
+
+/** True for a Claude model id or a Claude Code alias: only these take an effort level. */
+internal fun takesEffort(model: String?) = model == null || model.startsWith("claude") || model in listOf("opus", "sonnet", "haiku", "fable")
+
+/** The group caption of a model in the New session list: where the model runs. */
+internal fun sourceLabel(harness: String, m: Model) = when (harness) {
+    "claude" -> "Claude"
+    "openrouter" -> "OpenRouter (free models)"
+    "pi" -> "Cloud providers"
+    "local" -> "On this phone"
+    "codex" -> "Codex"
+    else -> m.group.ifEmpty { harnessLabel(harness) }
+}
+
+/** The harness that agentd starts: the chip names the agent, the model says which source runs it. */
+internal fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
+    val sources = when (chip) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
+    val found = sources.filter { h -> models[h]?.list.orEmpty().any { it.id == model } }
+    // A model id can live in more than one harness (Claude Code lists the Go ids too): take the one with a login.
+    return found.firstOrNull { models[it]?.ready == true } ?: found.firstOrNull() ?: chip
+}
+
+/** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
+internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
+    "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
+    "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
+    "pi", "opencode" -> models[harness]?.efforts.orEmpty()
+    else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
+}

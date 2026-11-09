@@ -17,7 +17,15 @@ import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, PROMPT_FOOT, SELECTOR, SPINNER, backgroundShells, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { HEADLESS_NOTE, createHarnesses } from './harness.js';
+import { createStorage } from './storage.js';
+import { createTail } from './transcript.js';
+import { claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage } from './usage.js';
+import { labelsIn, stepCount, updateScript } from './system-update.js';
+import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
+import { createSessionStores } from './sessionstate.js';
+import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -65,6 +73,8 @@ async function readTextFile(path, session) {
 const STATUS = join(HOME, '.cache', 'meowtty', 'status'); // status line JSON of each Claude Code window
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
+// The Maps of per-session state come from one place, so a session that ends is forgotten in one call.
+const sessionStores = createSessionStores();
 const clients = new Set(); // reply functions of the open connections
 
 // The services CLI talks to the app through this connection: a request goes to the app, and its answer comes back.
@@ -150,16 +160,14 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   return rank(a) - rank(b);
 });
 
-const isPi = harness => /omp\.sh/.test(HARNESS[harness] || '');
-const isClaude = harness => /\bclaude\b/.test(HARNESS[harness] || '');
-// Chat only (headless): Claude Code runs `claude -p`, Codex and OpenCode run through codex-bridge.mjs and opencode-bridge.mjs. All speak the same stream to agentd.
-const headlessCapable = harness => isClaude(harness) || harness === 'codex' || harness === 'opencode';
+// What each harness can do: harness.js. The chat-only bridges are codex-bridge.mjs and opencode-bridge.mjs; all speak the same stream to agentd.
+const { isPi, isClaude, headlessCapable, hasChat } = createHarnesses(() => HARNESS);
 
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
-const ocState = new Map();
-const ocResume = new Map(); // session.opencode -> the OpenCode chat id that the window resumed
-const cxResume = new Map(); // session -> the Codex chat id that the window resumed
+const ocState = sessionStores.store();
+const ocResume = sessionStores.store(); // session.opencode -> the OpenCode chat id that the window resumed
+const cxResume = sessionStores.store(); // session -> the Codex chat id that the window resumed
 
 function ocUsage(send, st, session, mdl, foot, info) {
   const c = ocChosen.get(session);
@@ -404,16 +412,10 @@ function userShell(shell, withPath = true, exec = false) {
 }
 
 // `shell` picks fish or bash for the shell harness (default fish).
-function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd, headless, sessionId } = {}) {
+const harnessCommand = (harness, opts = {}) => adapterOf(harness).command(harness, opts);
+// The command of a Claude Code window (also for accounts and OpenRouter).
+function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd, headless, sessionId } = {}) {
   const cmd = HARNESS[harness];
-  // A shell command from harness.json stays as the user wrote it.
-  if (harness === 'shell') return cmd === 'shell' ? userShell(shell) : cmd;
-  if (harness === 'opencode') return headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume);
-  if (harness === 'codex') return headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume);
-  if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
-  if (harness === 'local' && model) return localCommand(model);
-  if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
-  if (!isClaude(harness)) return cmd;
   claudeOnboard(harness, cwd || HOME);
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   // Also the default mode of settings.json can be bypassPermissions: then a window with no mode flag exits at once.
@@ -529,10 +531,6 @@ function tmuxInput(input, ...args) {
 // While Claude Code works, its screen has a spinner line such as "✢ Thinking… (4s · ↓ 253 tokens".
 // The title is no signal: it keeps ✳ while busy.
 
-// The permission mode line at the foot of the Claude Code screen, such as "⏵⏵ auto mode on".
-const MODES = { 'manual mode': 'manual', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
-const MODE_LINE = /(?:⏵⏵|⏸)\s+(manual mode|accept edits|plan mode|auto mode|bypass permissions) on/;
-
 async function screen(session) {
   try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
 }
@@ -542,20 +540,11 @@ async function screenHistory(session) {
   try { return await tmux('capture-pane', '-p', '-S', '-40', '-t', session); } catch { return ''; }
 }
 
-// The Codex screen of an empty chat is a picture of dots, braille characters like a spinner. Codex says "Working (3s" while it works.
-const CODEX_WORKING = /Working\.\.\.|Working \(\d+[ms]/;
-
-function screenState(text, window) {
-  const mode = text.match(MODE_LINE)?.[1];
-  return {
-    busy: (window === 'codex' ? CODEX_WORKING : SPINNER).test(text), prompt: parsePrompt(text) || opencodeNews(text), mode: mode ? MODES[mode] : null,
-    shells: isClaude(window) ? backgroundShells(text) : 0, // the background shells that the footer of Claude Code counts
-  };
-}
+const screenState = (text, window) => screenStateOf(text, window, isClaude(window));
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
 // When each window began, in ms: the Codex reader skips the rollouts of earlier windows.
-const createdAt = new Map();
+const createdAt = sessionStores.store();
 
 /**
  * The Claude Code sign-in: the OAuth link and, once it waits for it, the code prompt. The link is long and the
@@ -681,24 +670,6 @@ async function headlessOf(session) {
     return headlessCapable(win) ? headlessFor(statusFile(session, win)) && headlessSync(headlessFor(statusFile(session, win))) : null;
   } catch { return null; }
 }
-const prettyModel = id => id.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
-// The context of the last request as the status line gives it.
-function headlessContext(st) {
-  const u = st.lastUsage, size = st.modelUsage?.[st.model]?.contextWindow;
-  if (!u || !size) return null;
-  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
-}
-
-// The prompt cache of a chat-only session: it lives from the last reply on, 1 h if that reply wrote to the 1 h cache, else 5 min.
-function headlessCache(st) {
-  const u = st.lastUsage;
-  if (!u || !st.lastUsageAt || !((u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0))) return null;
-  const ttl = u.cache_creation?.ephemeral_1h_input_tokens > 0 ? '1h' : '5m';
-  const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  return { ttl, expiresAt: st.lastUsageAt + (ttl === '1h' ? 3600 : 300), hitRatio: null, coldTokens: used };
-}
-
 // A permission request that the hook bridge (hook.mjs) holds for the app. Claude Code gives the whole request, so the card needs no screen parsing.
 function pendingPermission(sf, text) {
   const hl = headlessFor(sf);
@@ -716,7 +687,7 @@ function pendingPermission(sf, text) {
     let alive = true;
     try { process.kill(req.pid, 0); } catch { alive = false; }
     // The dialog is gone from the screen: the user answered in the terminal and no later event came yet. The first seconds give the dialog time to show.
-    const gone = Date.now() - req.at > 3000 && !PROMPT_FOOT.test(text);
+    const gone = dialogGone(req.at, Date.now(), text);
     if (!alive || gone) { try { writeFileSync(`${base}.answer`, '{}'); } catch {} continue; }
     if (!best || req.at < best.at) best = { ...req, base };
   }
@@ -725,13 +696,12 @@ function pendingPermission(sf, text) {
 
 // Claude Code waits for something that has no card in the app (a dialog of an MCP server, a picker, a screen of a new version).
 // The Notification hook says so, or a dialog footer ("Esc to cancel") sits at the bottom of the screen. The app then offers the terminal.
-const WAIT_FOOT = /\besc to (cancel|close|clear|exit|go back|dismiss)\b|\benter to (confirm|select)\b/i; // the footers of the dialogs of Claude Code (2.1.319)
 function waitingOther(sf, text) {
-  const foot = text.split('\n').map(l => l.trim()).filter(Boolean).slice(-3).some(l => WAIT_FOOT.test(l));
+  const foot = hasDialogFoot(text);
   let n = null;
   try { n = JSON.parse(readFileSync(`${sf}.notify`, 'utf8')); } catch {}
   // The user answered in the terminal and no later event came yet. The first seconds give the dialog time to show.
-  if (n && !foot && Date.now() - n.at > 3000) { rmSync(`${sf}.notify`, { force: true }); n = null; }
+  if (notifyStale(n, foot, Date.now())) { rmSync(`${sf}.notify`, { force: true }); n = null; }
   const asked = n && /^(permission_prompt|elicitation_dialog)$/.test(n.type);
   if (!foot && !asked) return null;
   return { type: n?.type || 'dialog', message: n?.message || 'A dialog is open in the terminal.' };
@@ -841,7 +811,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
-  if (headless && !headlessCapable(harness)) throw new Error('Only Claude Code, Codex and OpenCode have a chat-only mode');
+  if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
   const sessionId = headless ? resume || randomUUID() : undefined;
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
@@ -1032,7 +1002,7 @@ function withOpenCodeChats(list, limit = 60) {
 async function switchInterface(session, to) {
   if (!['chat', 'terminal'].includes(to)) throw new Error(`unknown interface: ${to}`);
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  if (!headlessCapable(win)) throw new Error('Only Claude Code, Codex and OpenCode have a chat-only mode');
+  if (!headlessCapable(win)) throw new Error(HEADLESS_NOTE);
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const hl = headlessFor(sf);
@@ -1083,10 +1053,10 @@ async function selectWindow(session, harness, opts) {
 }
 
 // The messages the user sent while the agent worked, for each session. They go in when the turn ends.
-const queues = new Map();
+const queues = sessionStores.store();
 let queueSeq = 0;
 const queueOf = session => queues.get(session) || [];
-const lastSent = new Map(); // session -> the text of its newest prompt, for a Stop that gives it back
+const lastSent = sessionStores.store(); // session -> the text of its newest prompt, for a Stop that gives it back
 
 // Only the connection that shows the session gets its queue: another session's queue is not its news.
 function tellQueue(session) {
@@ -1146,17 +1116,8 @@ async function busyNow(session) {
   } catch { return false; }
 }
 
-// Claude Code sometimes clears its screen and draws it again. A capture in that moment shows no spinner, although
-// the turn runs on. So a window counts as busy until no capture has shown the spinner for BUSY_HOLD_MS.
-// Was: one capture with no spinner ended the turn, and the queue went into the running turn.
-// The session poll runs every 1.5 s: 2.5 s takes 2 polls with no spinner.
-const BUSY_HOLD_MS = 2500;
-const busyAt = new Map(); // session -> the time of the newest capture with the spinner
-function steadyBusy(session, raw) {
-  const now = Date.now();
-  if (raw) { busyAt.set(session, now); return true; }
-  return now - (busyAt.get(session) ?? 0) < BUSY_HOLD_MS;
-}
+const busyHold = createBusyHold();
+const steadyBusy = (session, raw) => busyHold.steady(session, raw);
 
 // The slash commands of a chat-only Codex window: the bridge runs them (codex-bridge.mjs, `slash` control request).
 async function tryCodexSlash(session, hl, text) {
@@ -1222,7 +1183,7 @@ async function sendWithFiles(session, text, files) {
     lastSent.set(session, text);
     return;
   }
-  const native = isClaude(win) || win === 'codex' || win === 'opencode';
+  const native = headlessCapable(win);
   const mentions = [];
   for (const f of files) {
     const abs = resolve(cwd, String(f));
@@ -1637,7 +1598,6 @@ function claudeOnboard(harness, cwd) {
 }
 
 const MAX_HISTORY = 400; // items sent on a reset
-const TAIL_BYTES = 3 * 1024 * 1024;
 
 // Models of Claude Code: the list that Claude Code itself shows in /model. Claude Code keeps it for each account in
 // <config>/cache/model-catalog/<org>-<id>-cc.json: the main models, then older ones ("overflow"). A model the account
@@ -1826,38 +1786,17 @@ async function systemUpdate() {
   sysUpdate = { line: 'Starting', step: 0, steps: 0 };
   tellSystem();
   const have = (await agentList()).filter(a => a.installed).map(a => a.id);
-  // Each step prints its label first: the label moves the progress one step.
-  const labels = new Set();
-  const step = (label, cmd) => { labels.add(label); return `echo "${label}"\n${cmd} || FAILED="$FAILED ${label}"`; };
-  const parts = [
-    'export DEBIAN_FRONTEND=noninteractive PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"',
-    'if command -v pacman >/dev/null; then',
-    step('Updating the packages', 'pacman -Syu --noconfirm'),
-    'elif command -v dnf >/dev/null; then',
-    step('Updating the packages', 'dnf -y upgrade && dnf clean all'),
-    'elif command -v apk >/dev/null; then',
-    step('Updating the packages', 'apk update && apk upgrade'),
-    'else',
-    step('Updating the package list', 'apt-get update'),
-    step('Upgrading the packages', 'apt-get -y -o Dpkg::Options::=--force-confold full-upgrade'),
-    'apt-get clean',
-    'fi',
-    have.includes('claude') ? step('Updating Claude Code', 'claude update') : '',
-    have.includes('opencode') ? step('Updating OpenCode', OPENCODE_INSTALL) : '',
-    have.includes('pi') ? step('Updating Oh My Pi', OMP_INSTALL) : '',
-    have.includes('codex') ? step('Updating Codex', `${NPM} install -g @openai/codex@latest`) : '',
-    '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
-  ].filter(Boolean).join('\n');
+  const { script: parts, labels } = updateScript(have, { opencodeInstall: OPENCODE_INSTALL, ompInstall: OMP_INSTALL, npm: NPM });
   // pacman, dnf and apk have one step, apt two: count the steps of the package manager in use.
   const apt = await new Promise(r => execFile('sh', ['-c', 'command -v apt-get'], e => r(!e)));
-  sysUpdate.steps = labels.size - (apt ? 1 : 2);
+  sysUpdate.steps = stepCount(labels, apt);
   const p = spawn('sh', ['-c', parts], { env: { ...process.env, NO_COLOR: '1' } });
   let last = '';
   let timer = null;
   const read = d => {
     const lines = String(d).split(/[\r\n]+/).map(x => x.trimEnd()).filter(x => x.trim());
     if (!lines.length || !sysUpdate) return;
-    for (const l of lines) if (labels.has(l.trim())) sysUpdate.step++;
+    sysUpdate.step += labelsIn(labels, lines);
     sysLog = sysLog.concat(lines.map(l => l.slice(0, 200))).slice(-SYS_LOG_LINES);
     last = lines[lines.length - 1].trim();
     sysUpdate.line = last.slice(0, 120);
@@ -1951,8 +1890,8 @@ function opencodeHeadlessCommand(model, effort, resume) {
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
 const CODEX_LEVEL_LABEL = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
-const cxChosen = new Map(); // session -> the model and effort picked in the app, until a new turn reports its own
-const cxLast = new Map(); // session -> the usage of the window that the app last saw
+const cxChosen = sessionStores.store(); // session -> the model and effort picked in the app, until a new turn reports its own
+const cxLast = sessionStores.store(); // session -> the usage of the window that the app last saw
 const cxSleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** The numbered options under the last `title` on the screen. `on` marks the highlighted one. */
@@ -2386,36 +2325,16 @@ const localInstalls = new Map(); // model -> { line } of a running install
 // A `local` message: the model, with its name and size for the Settings row.
 const localMsg = (model, state, line) => ({ model, name: LOCAL_MODELS[model].name, size: LOCAL_MODELS[model].size, state, line, custom: !BUILTIN_LOCAL.has(model) });
 
-// Hugging Face: search GGUF models, list the GGUF files of one repo, add one file as a local model.
-const HF = 'https://huggingface.co';
-const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
-async function hfSearch(q) {
-  const url = `${HF}/api/models?search=${encodeURIComponent(q)}&filter=gguf&sort=downloads&direction=-1&limit=25`;
-  const list = await (await fetch(url, { signal: AbortSignal.timeout(15000) })).json();
-  return list.map(m => ({ repo: m.id, downloads: m.downloads || 0, likes: m.likes || 0 }));
-}
-async function hfFiles(repo) {
-  const res = await fetch(`${HF}/api/models/${repo}/tree/main?recursive=true`, { signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error(res.status === 404 ? 'No such model on Hugging Face.' : `Hugging Face answered ${res.status}.`);
-  // The vision projector (mmproj) is not a model of its own. A model split in parts (-00001-of-00003) is too big for a phone anyway.
-  return (await res.json())
-    .filter(e => e.type === 'file' && /\.gguf$/i.test(e.path) && !/mmproj/i.test(e.path) && !/-\d{5}-of-\d{5}/.test(e.path))
-    .map(e => ({ name: e.path, size: e.lfs?.size || e.size || 0 }))
-    .sort((a, b) => a.size - b.size);
-}
-// A link to a repo or to one file: https://huggingface.co/<owner>/<repo>[/resolve|blob/<rev>/<file>]. Also a bare "owner/repo".
-function hfParse(text) {
-  const t = text.trim().replace(/^hf\.co\//, `${HF}/`).replace(/\?.*$/, '');
-  const m = t.match(/^(?:https?:\/\/(?:www\.)?huggingface\.co\/)?([\w.-]+\/[\w.-]+)(?:\/(?:resolve|blob)\/[^/]+\/(.+\.gguf))?\/?$/i);
-  return m ? { repo: m[1], file: m[2] ? decodeURIComponent(m[2]) : null } : null;
-}
+// Hugging Face (huggingface.js): search GGUF models, list the GGUF files of one repo, add one file as a local model.
+const hf = createHuggingFace();
+const hfSearch = q => hf.search(q);
+const hfFiles = repo => hf.files(repo);
 function hfAdd(repo, file, size) {
-  const base = basename(file).replace(/\.gguf$/i, '');
-  const id = base.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'model';
+  const id = hfModelId(file);
   if (!LOCAL_MODELS[id]) {
     const used = new Set(Object.values(LOCAL_MODELS).map(m => m.port));
     let port = 8090; while (used.has(port)) port++;
-    const entry = { name: base, port, size: size ? gb(size) : '?', file: basename(file), url: `${HF}/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`, repo };
+    const entry = hfEntry(repo, file, size, port);
     const custom = readCustomLocal();
     custom[id] = entry;
     writeFileSync(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
@@ -2632,7 +2551,7 @@ const OC_GROUPS = { 'opencode-go': 'Go plan', opencode: 'OpenCode Zen' };
 // The effort levels of OpenCode are "variants". Not every model has them.
 const OC_VARIANTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ocModelNames = new Map(); // "provider/model" -> the name on the screen
-const ocChosen = new Map(); // session -> the model and effort picked in the app, until OpenCode reports its own
+const ocChosen = sessionStores.store(); // session -> the model and effort picked in the app, until OpenCode reports its own
 const ocSleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** Opens one of the OpenCode lists (`/models`, `/variants`) in the window and waits until its title shows. */
@@ -2709,35 +2628,24 @@ function claudeSignedIn(harness = 'claude') {
 }
 
 async function modelList(harness) {
-  if (harness === 'opencode') {
-    const ids = await ocModelIds();
-    if (ids) {
-      // Names and notes come from the public model list when it knows the model.
-      const known = new Map((await goModels()).filter(m => m.provider).map(m => [`${m.provider}/${m.id}`, m]));
-      const list = ids.map(id => {
-        const m = known.get(id);
-        const [provider, ...rest] = id.split('/');
-        ocModelNames.set(id, m?.name || rest.join('/'));
-        return { id, name: m?.name || rest.join('/'), group: m?.group === 'Free' ? 'Free' : (OC_GROUPS[provider] || provider), note: m?.note || '', usable: true, provider };
-      }).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Free' ? -1 : b.group === 'Free' ? 1 : a.group.localeCompare(b.group)));
-      return { list, efforts: ['default', ...OC_VARIANTS], ready: true, info: 'The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.' };
-    }
-    const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
-    return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
+  return adapterOf(harness).models(harness);
+}
+
+async function opencodeModelList() {
+  const ids = await ocModelIds();
+  if (ids) {
+    // Names and notes come from the public model list when it knows the model.
+    const known = new Map((await goModels()).filter(m => m.provider).map(m => [`${m.provider}/${m.id}`, m]));
+    const list = ids.map(id => {
+      const m = known.get(id);
+      const [provider, ...rest] = id.split('/');
+      ocModelNames.set(id, m?.name || rest.join('/'));
+      return { id, name: m?.name || rest.join('/'), group: m?.group === 'Free' ? 'Free' : (OC_GROUPS[provider] || provider), note: m?.note || '', usable: true, provider };
+    }).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Free' ? -1 : b.group === 'Free' ? 1 : a.group.localeCompare(b.group)));
+    return { list, efforts: ['default', ...OC_VARIANTS], ready: true, info: 'The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.' };
   }
-  if (harness === 'codex') {
-    return { list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' };
-  }
-  if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
-  if (harness === 'pi') {
-    const list = piInstalled() ? await piModels() : [];
-    return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
-  }
-  if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
-  if (isClaude(harness)) {
-    return { list: claudeModels(harness), efforts: EFFORTS, ready: claudeSignedIn(harness) };
-  }
-  return { list: [], efforts: [], ready: true };
+  const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
+  return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
 }
 
 // `/model` also saves the model as the default for new sessions, as in the terminal.
@@ -2753,7 +2661,8 @@ async function switchModel(session, model) {
 
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(send, images) {
-  let key = '', file, offset = 0, rest = '', statusMtime = 0, sentUsage;
+  let key = '', statusMtime = 0, sentUsage;
+  const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
@@ -2767,121 +2676,77 @@ function reader(send, images) {
     st.at = Date.now();
     // The spinner and the status live at the foot of the visible screen: the scrollback can hold an old one.
     const shown = await screen(session);
-    if (!screenState(shown, 'claude').busy) {
-      // A finished turn: the transcript has the answer, and the working row goes away.
-      if (st.sig !== 'null') { st.sig = 'null'; send({ t: 'working', working: null }); }
-      // A live copy that came after the transcript answer stays in the app: the answer again replaces it.
-      if (st.text !== null) { st.text = null; const last = answerItems.get(session); if (last) send({ t: 'chat', items: [last] }); }
-      return;
-    }
-    // The word of the spinner, the time of the turn and the tokens that came down.
-    const status = spinnerStatus(shown);
-    const sig = status ? `${status.verb}|${status.tokens}` : 'null';
-    if (sig !== st.sig) { st.sig = sig; send({ t: 'working', working: status }); }
-    const text = liveReply(await screenHistory(session));
-    // The transcript writes a text block when it ends: until then the screen shows the same text.
-    // The screen shows the Markdown as plain text (no "**", "#" or "`"): compare the letters and digits only.
-    const known = answers.has(session) ? replyCore(answers.get(session)) : '';
-    const core = replyCore(text || '');
-    if (!text || text === st.text || (known && core && (known.startsWith(core) || core.startsWith(known)))) return;
-    st.text = text;
-    send({ t: 'chat', items: [{ id: 'live', kind: 'text', text }] });
+    const busy = screenState(shown, 'claude').busy;
+    const status = busy ? spinnerStatus(shown) : null; // the word of the spinner, the time of the turn and the tokens that came down
+    const text = busy ? liveReply(await screenHistory(session)) : null;
+    for (const msg of liveStep(st, { busy, status, text, answer: answers.get(session), lastItem: answerItems.get(session) })) send(msg);
   }
-  return function check(session, harness, cwd) {
-    const pi = isPi(harness);
-    const oc = harness === 'opencode';
-    const cx = harness === 'codex';
-    if (!session || !(pi || isClaude(harness) || oc || cx)) {
-      if (key !== '-') { key = '-'; file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
-      return;
+  // The usage message is sent again only when it changed.
+  const sendUsage = usage => {
+    const sig = JSON.stringify(usage);
+    if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
+  };
+  // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
+  const windowKey = (session, harness) => `${session}.${harness}.${createdAt.get(session) || 0}`;
+  // For the windows that have no chat to show: the shell, or no session.
+  function clearChat() {
+    if (key !== '-') { key = '-'; tail.file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
+  }
+  // One function for each kind of window. They share the state above: the key, the file followed and the last usage sent.
+  function readOpenCode(session, harness, cwd) {
+    // A new OpenCode window shows no usage or model of the window before it.
+    const k = windowKey(session, harness);
+    if (key !== k) {
+      key = k;
+      for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
+      send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
     }
-    // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
-    const born = createdAt.get(session) || 0;
-    if (oc && !headlessFor(statusFile(session, harness))) {
-      // A new OpenCode window shows no usage or model of the window before it.
-      if (key !== `${session}.${harness}.${born}`) {
-        key = `${session}.${harness}.${born}`;
-        for (const [k, st] of ocState) if (k.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
-        send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
-      }
-      opencodeRead(send, session, cwd);
-      return;
+    opencodeRead(send, session, cwd);
+  }
+  function readCodex(session, cwd) {
+    const k = windowKey(session, 'codex');
+    if (k !== key) { key = k; tail.file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
+    const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
+    if (want) {
+      const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
+      if (shown.dropChosen) cxChosen.delete(session);
+      if (shown.usage) cxLast.set(session, shown.usage);
+      sendUsage(shown.usage);
     }
-    if (cx && !headlessFor(statusFile(session, harness))) {
-      const k2 = `${session}.codex.${born}`;
-      if (k2 !== key) { key = k2; file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
-      const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
-      if (want) {
-        let usage = codexUsage(want);
-        // The pill shows the name of the model ("Luna 6.0"), as every other harness reports it, not its id.
-        if (usage) usage = { ...usage, model: codexOwnModels().find(m => m.id === usage.modelId)?.name || usage.model };
-        // The model picked in the app shows until a new turn reports its own.
-        const c = cxChosen.get(session);
-        if (c && usage) {
-          const reported = `${usage.modelId}|${usage.effort}`;
-          c.base ??= reported;
-          if (reported !== c.base) cxChosen.delete(session);
-          else usage = {
-            ...usage,
-            ...(c.modelId ? { modelId: c.modelId, model: codexOwnModels().find(m => m.id === c.modelId)?.name || c.modelId } : {}),
-            effort: c.effort ?? usage.effort,
-          };
-        }
-        const sig = JSON.stringify(usage);
-        if (usage) cxLast.set(session, usage);
-        if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
-      }
-      return follow(session, want, codexItems);
+    return follow(session, want, codexItems);
+  }
+  function readPi(session, sf) {
+    piBridge(`${sf}.pisock`);
+    sendUsage(piShownUsage(piUsage.get(`${sf}.pisock`), piCost.get(`${sf}.pisock`)));
+    const pending = piLivePending.get(`${sf}.pisock`);
+    const thinking = piThinkPending.get(`${sf}.pisock`);
+    if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
+    if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
+    const piFile = newestPiSession(`${sf}.pi`);
+    return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
+  }
+  // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
+  function readHeadless(session, harness, cwd, sf, hl) {
+    const st = headlessSync(hl).parser.state;
+    sendUsage(headlessUsage(st));
+    const { working: w, sig: wsig } = headlessWorking(st, Date.now());
+    if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
+    // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
+    // The stream adds the text that grows now.
+    const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
+    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
+    const liveSig = `${st.live.length}|${st.think.length}`;
+    if (liveSig !== hlLive) {
+      hlLive = liveSig;
+      if (st.think) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: st.think }] });
+      if (st.live) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: st.live }] });
     }
-    const k = `${session}.${harness}.${born}`;
-    if (k !== key) {
-      key = k; file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
-      live.clear(); // the new session sends its own spinner, even when the word is the same
-      send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
-    }
-
+    return r;
+  }
+  // Claude Code in a terminal window: the status line JSON gives usage and the transcript path, the screen gives the live text.
+  function readClaude(session, harness, cwd, sf) {
     let status = null;
-    const sf = statusFile(session, harness);
-    if (pi) {
-      piBridge(`${sf}.pisock`);
-      const base = piUsage.get(`${sf}.pisock`);
-      const spent = piCost.get(`${sf}.pisock`);
-      const usage = base && spent ? { ...base, cost: spent.cost, tokens: spent.tokens } : base;
-      const sig = JSON.stringify(usage);
-      if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
-      const pending = piLivePending.get(`${sf}.pisock`);
-      const thinking = piThinkPending.get(`${sf}.pisock`);
-      if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
-      if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
-      const piFile = newestPiSession(`${sf}.pi`);
-      return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
-    }
-    const hl = headlessFor(sf);
-    if (hl) {
-      // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
-      const st = headlessSync(hl).parser.state;
-      const usage = st.model ? {
-        fiveHour: st.limits?.fiveHour || null, sevenDay: st.limits?.sevenDay || null, context: headlessContext(st), model: prettyModel(st.model), modelId: st.model, effort: st.effort || null, cache: headlessCache(st),
-        windows: (st.limits?.extra || []).map(x => ({ label: x.label, used_percentage: x.used_percentage, resets_at: x.resets_at })),
-      } : null;
-      const sig = JSON.stringify(usage);
-      if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
-      const w = st.busy ? { verb: 'Working', elapsedMs: Date.now() - (st.since || Date.now()), tokens: st.tokens || null } : null;
-      const wsig = w ? `${Math.floor(w.elapsedMs / 1000)}|${w.tokens}` : 'null';
-      if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
-      // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
-      // The stream adds the text that grows now.
-      const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
-      const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
-      const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
-      const liveSig = `${st.live.length}|${st.think.length}`;
-      if (liveSig !== hlLive) {
-        hlLive = liveSig;
-        if (st.think) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: st.think }] });
-        if (st.live) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: st.live }] });
-      }
-      return r;
-    }
     let hasStatus = false;
     try {
       const m = statSync(sf).mtimeMs;
@@ -2892,39 +2757,45 @@ function reader(send, images) {
     if (status?.transcript_path) statusTranscript = status.transcript_path;
     // A new window has an empty status file: it has no transcript yet. The newest transcript of the folder is an old chat.
     else if (hasStatus && statusTranscript === undefined) statusTranscript = null;
-    if (status?.model) {
-      send({ t: 'usage', usage: {
-        fiveHour: status.rate_limits?.five_hour || null,
-        sevenDay: status.rate_limits?.seven_day || null,
-        context: status.context_window || null,
-        model: status.model?.display_name || null,
-        modelId: status.model?.id || null,
-        effort: status.model?.id?.startsWith('claude-') ? status.effort?.level || null : null, // other models ignore it
-        // The warm cache of Claude Code: it holds the context cheap until expires_at (s since 1970). The usage sheet shows the clock.
-        cache: status.prompt_cache?.expires_at ? { ttl: status.prompt_cache.ttl, expiresAt: status.prompt_cache.expires_at, hitRatio: status.prompt_cache.hit_ratio ?? null, coldTokens: status.prompt_cache.recache_tokens_if_cold ?? null } : null,
-      } });
-    }
+    if (status?.model) send({ t: 'usage', usage: claudeStatusUsage(status) });
 
     liveClaude(session);
     return follow(session, statusTranscript !== undefined
       ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
-      : (file && existsSync(file) ? file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
+      : (tail.file && existsSync(tail.file) ? tail.file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
+  }
+
+  return function check(session, harness, cwd) {
+    if (!session || !hasChat(harness)) return clearChat();
+    const sf = statusFile(session, harness);
+    const hl = headlessFor(sf);
+    if (harness === 'opencode' && !hl) return readOpenCode(session, harness, cwd);
+    if (harness === 'codex' && !hl) return readCodex(session, cwd);
+    const k = windowKey(session, harness);
+    if (k !== key) {
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
+      live.clear(); // the new session sends its own spinner, even when the word is the same
+      send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
+    }
+    if (isPi(harness)) return readPi(session, sf);
+    if (hl) return readHeadless(session, harness, cwd, sf, hl);
+    return readClaude(session, harness, cwd, sf);
   };
 
   // Sends the new items of [want], or all of them after a change of file.
-  function follow(session, want, parse, tail = false) {
+  function follow(session, want, parse, fromEnd = false) {
     // The transcript of the window is gone for a moment, or its status write lost the path: keep the chat.
-    if (want === null && file) return;
-    if (want !== file) {
-      file = want; offset = 0; rest = '';
+    if (want === null && tail.file) return;
+    if (want !== tail.file) {
+      tail.switchTo(want);
       answers.delete(session); answerItems.delete(session);
-      const items = file ? readNew(parse, tail) : [];
+      const items = tail.file ? tail.read(parse, fromEnd) : [];
       remember(session, items);
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
       return;
     }
-    if (!file) return;
-    const items = readNew(parse);
+    if (!tail.file) return;
+    const items = tail.read(parse);
     if (!items.length) return;
     remember(session, items);
     send({ t: 'chat', items });
@@ -2934,25 +2805,6 @@ function reader(send, images) {
   function remember(session, items) {
     const item = items.filter(i => i.kind === 'text' && i.id !== 'live').pop();
     if (item) { answers.set(session, item.text); answerItems.set(session, item); }
-  }
-
-  // Reads the bytes after offset. A part line waits for the next check.
-  function readNew(parse, tail = false) {
-    let size;
-    try { size = statSync(file).size; } catch { return []; }
-    if (size < offset) { offset = 0; rest = ''; }
-    if (size === offset) return [];
-    // A new window of a big chat shows the end of it: read the last 3 MB only and drop the part line at the cut.
-    const cut = tail && offset === 0 && size > TAIL_BYTES;
-    if (cut) offset = size - TAIL_BYTES;
-    const fd = openSync(file, 'r');
-    const buf = Buffer.alloc(size - offset);
-    try { readSync(fd, buf, 0, buf.length, offset); } finally { closeSync(fd); }
-    offset = size;
-    const lines = (rest + buf.toString('utf8')).split('\n');
-    if (cut) lines.shift();
-    rest = lines.pop();
-    return lines.flatMap(parse);
   }
 }
 
@@ -3017,12 +2869,9 @@ function bridgeCommands(own, fromAgent) {
   return out;
 }
 const BUILTIN_NAMES = new Set(BUILTIN.map(c => c.name));
-function commands(cwd, harness, headless = false, fromAgent = null) {
-  if (harness === 'codex' && headless) return bridgeCommands(CODEX_SLASH, fromAgent);
-  if (harness === 'opencode' && headless) return bridgeCommands(OPENCODE_SLASH, fromAgent);
-  if (isPi(harness)) return PI_COMMANDS;
-  if (harness === 'opencode') return OPENCODE_COMMANDS;
-  if (harness === 'shell' || harness === 'codex') return [];
+const commands = (cwd, harness, headless = false, fromAgent = null) => adapterOf(harness).slash(cwd, harness, headless, fromAgent);
+// The slash commands of a Claude Code window: the probe, the skills and the command files.
+function claudeSlashCommands(cwd, harness) {
   const configDir = CONFIG_DIR(harness);
   const key = `${configDir}\n${cwd || ''}`;
   probeClaudeCommands(key, configDir, cwd);
@@ -3040,6 +2889,66 @@ function commands(cwd, harness, headless = false, fromAgent = null) {
   const probed = claudeCommandCache.get(key)?.names;
   const names = probed ? [...new Set([...probed, ...[...known.keys()].filter(n => !BUILTIN_NAMES.has(n))])] : [...known.keys()];
   return names.map(name => ({ name, description: known.get(name) || '' }));
+}
+
+// One adapter for each kind of agent (harness.js says which kinds exist). A call site asks the adapter, not the harness name:
+// command(harness, options) is the shell command of the window, models(harness) the model list of the app,
+// slash(cwd, harness, headless, fromAgent) the slash hints. A new agent adds one entry here.
+const NO_MODELS = { list: [], efforts: [], ready: true };
+const piAdapter = {
+  command: (h, { model, effort, resume }) => (model || resume ? piCommand(model, effort, !!resume) : HARNESS[h]),
+  models: async () => {
+    const list = piInstalled() ? await piModels() : [];
+    return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
+  },
+  slash: () => PI_COMMANDS,
+};
+const claudeAdapter = {
+  command: claudeHarnessCommand,
+  models: async h => ({ list: claudeModels(h), efforts: EFFORTS, ready: claudeSignedIn(h) }),
+  slash: claudeSlashCommands,
+};
+const ADAPTERS = {
+  shell: {
+    // A shell command from harness.json stays as the user wrote it.
+    command: (h, { shell }) => (HARNESS[h] === 'shell' ? userShell(shell) : HARNESS[h]),
+    models: async () => NO_MODELS,
+    slash: () => [],
+  },
+  opencode: {
+    command: (h, { model, effort, resume, headless }) => (headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume)),
+    models: opencodeModelList,
+    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(OPENCODE_SLASH, fromAgent) : OPENCODE_COMMANDS),
+  },
+  codex: {
+    command: (h, { mode, model, effort, resume, headless }) => (headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume)),
+    models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
+    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
+  },
+  openrouter: {
+    command: claudeHarnessCommand,
+    models: async () => ({ list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' }),
+    slash: claudeSlashCommands,
+  },
+  pi: piAdapter,
+  local: {
+    command: (h, { model, resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return model ? localCommand(model) : HARNESS[h]; },
+    models: async () => ({ list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 }),
+    slash: () => PI_COMMANDS,
+  },
+  // A harness from harness.json that is none of the above: it runs as the user wrote it and cannot resume.
+  custom: {
+    command: (h, { resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return HARNESS[h]; },
+    models: async () => NO_MODELS,
+    slash: () => [],
+  },
+};
+/** The adapter of a harness: by name for the known ones, then by command (Claude Code accounts, an Oh My Pi command). */
+function adapterOf(harness) {
+  if (Object.hasOwn(ADAPTERS, harness)) return ADAPTERS[harness];
+  if (isClaude(harness)) return claudeAdapter;
+  if (isPi(harness)) return { ...ADAPTERS.custom, slash: piAdapter.slash }; // an Oh My Pi command under another name
+  return ADAPTERS.custom;
 }
 
 // Claude Code names its own slash commands (built-ins, skills, plugins) in the first message of `claude -p --output-format stream-json`.
@@ -3161,6 +3070,7 @@ async function setMode(session, mode) {
 // "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
 function watchSessions() {
   const last = new Map(); // session name -> { events, prompt, busy }
+  const missing = new Map(); // session name -> polls in a row with no such session
   let shape = null;
   // The first look runs at once: a session that starts before the first timer tick is a change too.
   sessions().then(all => { if (shape === null) shape = all.map(s => `${s.name}:${s.window}`).sort().join(','); }, () => {});
@@ -3170,6 +3080,14 @@ function watchSessions() {
     const now = all.map(s => `${s.name}:${s.window}`).sort().join(',');
     if (shape !== null && now !== shape && clients.size) for (const reply of clients) reply({ t: 'sessions', list: all, harness: harnessList() });
     shape = now;
+    // A session that is gone for 3 polls in a row has ended: forget its state. One empty list (a tmux error) must not clear it.
+    const names = new Set(all.map(s => s.name));
+    if (all.length) for (const name of [...last.keys()]) {
+      if (names.has(name)) { missing.delete(name); continue; }
+      const n = (missing.get(name) || 0) + 1;
+      if (n < 3) { missing.set(name, n); continue; }
+      missing.delete(name); last.delete(name); sessionStores.forget(name); busyHold.forget(name);
+    }
     for (const s of all) {
       const was = last.get(s.name) || { events: -1, prompt: '', busy: false };
       let events = 0;
@@ -3239,133 +3157,8 @@ function run(cmd, args, opts = {}) {
   });
 }
 
-// Storage: the size of folders, the build caches, and deletes. du is slow under proot (90 s for the home folder),
-// so a scan sends each folder as soon as it has its size. The sizes stay in a file until a scan asks for fresh ones
-// ("Scan again"): the page opens on the last scan at once.
-const DU_FILE = join(HOME, '.cache', 'meowtty', 'du.json');
-const duCache = new Map((() => { try { return Object.entries(JSON.parse(readFileSync(DU_FILE, 'utf8'))); } catch { return []; } })()); // path -> { at, bytes }
-let duSave = null;
-function saveDu() {
-  clearTimeout(duSave);
-  duSave = setTimeout(() => {
-    try { mkdirSync(dirname(DU_FILE), { recursive: true }); writeFileSync(DU_FILE, JSON.stringify(Object.fromEntries(duCache))); } catch {}
-  }, 2000);
-}
-function duBytes(p, fresh) {
-  const hit = duCache.get(p);
-  if (hit && !fresh) return Promise.resolve(hit.bytes);
-  return new Promise(res => execFile(...fast('du', ['-x', '-s', '-k', p]), { maxBuffer: 1024 * 1024, timeout: 900000 }, (err, out) => {
-    // du exits with 1 when it cannot read a folder, but its total is still right for the rest.
-    const kb = Number(String(out || '').split('\t')[0]);
-    const bytes = Number.isFinite(kb) ? kb * 1024 : 0;
-    duCache.set(p, { at: Date.now(), bytes });
-    saveDu();
-    res(bytes);
-  }));
-}
-// The time of the oldest size in a list: the page says how old the scan is.
-const oldestAt = paths => paths.reduce((m, p) => Math.min(m, duCache.get(p)?.at || Date.now()), Date.now());
-async function diskFree() {
-  try {
-    const line = (await run('df', ['-k', '-P', HOME])).trim().split('\n').pop().split(/\s+/);
-    return { total: Number(line[1]) * 1024, free: Number(line[3]) * 1024 };
-  } catch { return { total: 0, free: 0 }; }
-}
-// The children of one folder with their sizes. [send] gets the growing list; [live] says if the app still wants it.
-async function storageScan(path, send, live, fresh) {
-  const dir = resolve(path || HOME);
-  let list = [];
-  try { list = readdirSync(dir, { withFileTypes: true }); } catch (e) { send({ path: dir, entries: [], done: true, error: e.message }); return; }
-  const entries = [];
-  const parent = dir === '/' ? null : dirname(dir);
-  const disk = await diskFree();
-  const push = done => send({ path: dir, parent, entries: [...entries].sort((a, b) => b.bytes - a.bytes), done, ...disk, at: oldestAt(entries.filter(e => e.dir).map(e => e.path)) });
-  for (const e of list) {
-    const p = join(dir, e.name);
-    if (!e.isDirectory()) { try { entries.push({ name: e.name, path: p, bytes: lstatSync(p).size, dir: false }); } catch {} }
-  }
-  push(false);
-  const dirs = list.filter(e => e.isDirectory() && !(dir === '/' && ['proc', 'sys', 'dev'].includes(e.name)));
-  // Two at a time: more does not go faster on the phone.
-  let i = 0;
-  const worker = async () => {
-    while (i < dirs.length && live()) {
-      const e = dirs[i++];
-      const p = join(dir, e.name);
-      const bytes = await duBytes(p, fresh);
-      // The app left this folder while du ran: its result must not replace the folder that shows now.
-      if (!live()) return;
-      entries.push({ name: e.name, path: p, bytes, dir: true });
-      push(false);
-    }
-  };
-  await Promise.all([worker(), worker()]);
-  if (live()) push(true);
-}
-// Build caches: global ones at known places, and the build folders of the projects. Each can go: a build makes it again.
-const GLOBAL_CACHES = [
-  ['.gradle/caches', 'Gradle cache'], ['.gradle/wrapper/dists', 'Gradle versions'], ['.m2/repository', 'Maven repository'],
-  ['.npm/_cacache', 'npm cache'], ['.cache/yarn', 'Yarn cache'], ['.bun/install/cache', 'Bun cache'], ['.local/share/pnpm/store', 'pnpm store'],
-  ['.cache/pip', 'pip cache'], ['.cache/uv', 'uv cache'], ['.cache/go-build', 'Go build cache'], ['go/pkg/mod', 'Go modules'],
-  ['.cargo/registry', 'Cargo registry'], ['.cargo/git', 'Cargo git sources'], ['.ccache', 'ccache'], ['.cache/ccache', 'ccache'],
-  ['.android/cache', 'Android cache'], ['.konan', 'Kotlin/Native'], ['.cache/node-gyp', 'node-gyp headers'], ['.cache/ms-playwright', 'Playwright browsers'],
-];
-const PROJECT_CACHE = {
-  node_modules: () => 'node_modules',
-  target: d => existsSync(join(d, 'Cargo.toml')) ? 'Rust build (target)' : existsSync(join(d, 'pom.xml')) ? 'Maven build (target)' : null,
-  build: d => ['build.gradle', 'build.gradle.kts', 'CMakeLists.txt', 'settings.gradle', 'settings.gradle.kts'].some(f => existsSync(join(d, f))) ? 'Build output' : null,
-  '.gradle': () => 'Gradle project cache',
-  '.kotlin': () => 'Kotlin compiler cache',
-  __pycache__: () => 'Python bytecode',
-  '.next': () => 'Next.js build',
-  '.dart_tool': () => 'Dart tool cache',
-  '.cxx': () => 'Android NDK build',
-};
-async function storageCaches(send, live, fresh) {
-  const items = [];
-  const push = done => send({ items: [...items].sort((a, b) => b.bytes - a.bytes), done, at: oldestAt(items.map(f => f.path)) });
-  const found = [];
-  for (const [rel, label] of GLOBAL_CACHES) { const p = join(HOME, rel); if (existsSync(p)) found.push({ path: p, label }); }
-  if (existsSync('/var/cache/apt/archives')) found.push({ path: '/var/cache/apt/archives', label: 'apt downloads' });
-  // The project folders, five levels down. A cache folder is not searched inside.
-  const names = Object.keys(PROJECT_CACHE);
-  try {
-    const expr = names.flatMap((n, i) => (i ? ['-o'] : []).concat(['-name', n]));
-    const out = await run('find', [join(HOME, 'projects'), '-maxdepth', '6', '-type', 'd', '(', ...expr, ')', '-prune', '-print'], { timeout: 120000 }).catch(e => '');
-    for (const p of out.split('\n').filter(Boolean)) {
-      const label = PROJECT_CACHE[basename(p)]?.(dirname(p));
-      if (label) found.push({ path: p, label, project: relative(join(HOME, 'projects'), dirname(p)) });
-    }
-  } catch {}
-  push(false);
-  let i = 0;
-  const worker = async () => {
-    while (i < found.length && live()) {
-      const f = found[i++];
-      const bytes = await duBytes(f.path, fresh);
-      if (!live()) return;
-      if (bytes > 0) items.push({ ...f, bytes });
-      push(false);
-    }
-  };
-  await Promise.all([worker(), worker()]);
-  if (live()) push(true);
-}
-// Deletes a file or folder. A few folders must never go, whatever the app asks.
-const KEEP = () => [HOME, join(HOME, 'projects'), join(HOME, '.config'), join(HOME, '.local'), join(HOME, '.local', 'share'), join(HOME, '.cache'), CONF, '/'];
-function storageDelete(path) {
-  const p = resolve(String(path || ''));
-  const allowed = p.startsWith(HOME + '/') || p.startsWith('/var/cache/apt/') || p === '/var/cache/apt/archives' || p.startsWith('/tmp/');
-  if (!allowed || KEEP().includes(p)) throw new Error(`MeowTTY does not delete ${p}.`);
-  const bytes = duCache.get(p)?.bytes || 0;
-  if (p === '/var/cache/apt/archives') {
-    for (const f of readdirSync(p)) if (f.endsWith('.deb')) rmSync(join(p, f), { force: true });
-  } else rmSync(p, { recursive: true, force: true });
-  // Every cached size above this path is wrong now.
-  for (const k of [...duCache.keys()]) if (p === k || p.startsWith(k + '/') || k.startsWith(p + '/')) duCache.delete(k);
-  saveDu();
-  return bytes;
-}
+// Storage (the size of folders, build caches, deletes): storage.js.
+const { storageScan, storageCaches, storageDelete } = createStorage({ home: HOME, conf: CONF, fast, run });
 
 // A model server runs only while a window uses it. Two empty checks in a row stop it: the server starts before its window does.
 const idleLocal = new Map();

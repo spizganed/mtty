@@ -1,0 +1,68 @@
+// Run: node --test agentd/transcript.test.js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createTail } from './transcript.js';
+
+const parse = line => (line.trim() ? [line] : []);
+const setup = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tail-test-'));
+  return { dir, file: join(dir, 'chat.jsonl'), done: () => rmSync(dir, { recursive: true, force: true }) };
+};
+
+test('read returns the new whole lines and keeps a part line for the next read', () => {
+  const t = setup();
+  const tail = createTail();
+  writeFileSync(t.file, 'a\nb\npart');
+  tail.switchTo(t.file);
+  assert.deepEqual(tail.read(parse), ['a', 'b']);
+  assert.deepEqual(tail.read(parse), []);
+  appendFileSync(t.file, 'ial\nc\n');
+  assert.deepEqual(tail.read(parse), ['partial', 'c']);
+  t.done();
+});
+
+test('a file that got smaller is read again from the start', () => {
+  const t = setup();
+  const tail = createTail();
+  writeFileSync(t.file, 'one\ntwo\nthree\n');
+  tail.switchTo(t.file);
+  tail.read(parse);
+  writeFileSync(t.file, 'x\n');
+  assert.deepEqual(tail.read(parse), ['x']);
+  t.done();
+});
+
+test('with tail, a big file is read from near its end and the part line at the cut is dropped', () => {
+  const t = setup();
+  const tail = createTail(20);
+  writeFileSync(t.file, 'aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc\ndddddddddd\n'); // 44 bytes
+  tail.switchTo(t.file);
+  const items = tail.read(parse, true);
+  assert.deepEqual(items, ['dddddddddd']); // the cut falls inside the c line: that part line is dropped
+  t.done();
+});
+
+test('without tail, the whole file is read', () => {
+  const t = setup();
+  const tail = createTail(20);
+  writeFileSync(t.file, 'aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc\n');
+  tail.switchTo(t.file);
+  assert.equal(tail.read(parse).length, 3);
+  t.done();
+});
+
+test('a missing file gives no items, and switchTo starts another file from its top', () => {
+  const t = setup();
+  const tail = createTail();
+  tail.switchTo(join(t.dir, 'none.jsonl'));
+  assert.deepEqual(tail.read(parse), []);
+  writeFileSync(t.file, 'k\n');
+  tail.switchTo(t.file);
+  assert.deepEqual(tail.read(parse), ['k']);
+  tail.file = undefined; // a new key: the file is chosen again, the offset stays until switchTo
+  assert.equal(tail.file, undefined);
+  t.done();
+});

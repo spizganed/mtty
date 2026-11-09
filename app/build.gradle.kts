@@ -15,6 +15,8 @@ val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "H
 android {
     // No lint in a release build: it took about a minute on the phone. Run `gradlew lint` on its own.
     lint { checkReleaseBuilds = false }
+    // Unit tests run on the JVM: an Android call such as Os.chmod (TarExtract) does nothing there instead of throwing.
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "com.spizganed.meowtty"
     compileSdk = 37
 

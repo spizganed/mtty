@@ -337,9 +337,9 @@ fun SettingsScreen(
     fun back() { forward = false; page = from; from = null }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
-    val accounts by agentd.accounts.collectAsState()
-    val claudeAccounts by agentd.claudeAccounts.collectAsState()
-    val agents by agentd.agents.collectAsState()
+    val accounts by agentd.accountSetup.accounts.collectAsState()
+    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
+    val agents by agentd.agentSetup.agents.collectAsState()
     LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents"); agentd.send("claude-accounts") }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
     // Each page starts at its top. A page slides in from the right; Back slides it out.
@@ -643,8 +643,6 @@ private fun AboutTile(brand: String?, icon: ImageVector?, label: String, modifie
     }
 }
 
-/** True for a Claude model id or a Claude Code alias: only these take an effort level. */
-private fun takesEffort(model: String?) = model == null || model.startsWith("claude") || model in listOf("opus", "sonnet", "haiku", "fable")
 
 /** The pi harness for cloud providers: install pi once, then set a key for each provider. The key stays on the phone, in the pi settings. */
 @Composable
@@ -722,7 +720,7 @@ private fun LocalAiSettings(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${local[id]?.name ?: id}?") },
             text = { Text(if (local[id]?.custom == true) "The model file is deleted and the model leaves the list." else "The model file is deleted. You can install it again.") },
-            confirmButton = { TextButton({ agentd.send("local-remove", "model" to id); removing = null }) { Text("Remove") } },
+            confirmButton = { TextButton({ agentd.localAi.remove(id); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
@@ -786,26 +784,26 @@ private fun LocalAiSettings(
 @Composable
 private fun HuggingFaceSearch(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
-    val results by agentd.hfResults.collectAsState()
-    val files by agentd.hfFiles.collectAsState()
-    val error by agentd.hfError.collectAsState()
+    val results by agentd.hf.results.collectAsState()
+    val files by agentd.hf.files.collectAsState()
+    val error by agentd.hf.error.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(results, files, error) { searching = false }
-    DisposableEffect(Unit) { onDispose { agentd.hfResults.value = null; agentd.hfFiles.value = null; agentd.hfError.value = null } }
+    DisposableEffect(Unit) { onDispose { agentd.hf.clear() } }
     SectionTitle("Add from Hugging Face")
     OutlinedTextField(
         query, { query = it }, Modifier.fillMaxWidth(),
         placeholder = { Text("Search, or paste a link") }, singleLine = true,
         trailingIcon = {
             if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else IconButton({ if (query.isNotBlank()) { searching = true; agentd.hfFiles.value = null; agentd.send("hf-search", "q" to query.trim()) } }) {
+            else IconButton({ if (query.isNotBlank()) { searching = true; agentd.hf.search(query) } }) {
                 Icon(Icons.Rounded.Search, "Search")
             }
         },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
-            if (query.isNotBlank()) { searching = true; agentd.hfFiles.value = null; agentd.send("hf-search", "q" to query.trim()) }
+            if (query.isNotBlank()) { searching = true; agentd.hf.search(query) }
         }),
     )
     error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
@@ -813,7 +811,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
     if (f != null) {
         Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text(f.repo, Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            TextButton({ agentd.hfFiles.value = null }) { Text("Back") }
+            TextButton({ agentd.hf.closeFiles() }) { Text("Back") }
         }
         if (f.files.isEmpty()) Text("This repo has no GGUF file.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
         Text("A Q4 file is the usual pick: small and still good.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
@@ -821,7 +819,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
             val big = f.ram > 0 && file.size > f.ram / 2
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
-                    .clickable { agentd.send("hf-add", "repo" to f.repo, "file" to file.name, "size" to file.size) }.padding(horizontal = 14.dp),
+                    .clickable { agentd.hf.add(f.repo, file.name, file.size) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -840,7 +838,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
         list.forEach { r ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
-                    .clickable { searching = true; agentd.send("hf-files", "repo" to r.repo) }.padding(horizontal = 14.dp),
+                    .clickable { searching = true; agentd.hf.listFiles(r.repo) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val brand = brandOfModel(r.repo)
@@ -887,32 +885,30 @@ fun NewSessionScreen(
     LaunchedEffect(Unit) { agentd.send("agents"); agentd.send("claude-accounts") }
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
-    val agents by agentd.agents.collectAsState()
+    val agents by agentd.agentSetup.agents.collectAsState()
     // A shell is not an agent: the drawer and the empty screen have their own Shell button.
     val chips = listOf("claude", "opencode", "pi", "codex").filter { c ->
         // A chip shows only for an agent that is installed. Before agentd answers, all show.
         val installed = agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
         installed && c in harnesses
     }
-    var harness by remember { mutableStateOf(launch.lastHarness ?: "claude") }
+    // The choice of agent, account, model and effort lives in one holder (see AgentChoice); these names read and write it.
+    val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
+    var harness by choice::harness
     // The Claude Code account of a "claude" session: the harness "claude" is the main one. The last choice stays.
-    val claudeAccounts by agentd.claudeAccounts.collectAsState()
-    var account by remember { mutableStateOf(launch.lastAccount ?: "claude") }
+    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
+    var account by choice::account
     LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == account }) account = "claude" }
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
-    var model by remember { mutableStateOf(launch.lastModel) }
-    // The source of the picked model: the same id can belong to two harnesses, and the tap says which one.
-    var modelSource by remember { mutableStateOf(launch.lastSource) }
-    var effort by remember { mutableStateOf(launch.lastEffort) }
+    var model by choice::model
+    var modelSource by choice::modelSource
+    var effort by choice::effort
     // A chip tap loads the default of that agent, when it has one. The first pass keeps the choices of the last session.
     var firstChip by remember { mutableStateOf(true) }
     LaunchedEffect(harness) {
         if (firstChip) { firstChip = false; return@LaunchedEffect }
         launch.agentDefault(harness)?.let { model = it.model; modelSource = it.source; effort = it.effort }
     }
-    var query by remember { mutableStateOf("") }
-    var creating by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
     var trash by remember { mutableStateOf<Project?>(null) }
     var cloning by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -962,224 +958,12 @@ fun NewSessionScreen(
 
     ScreenFrame("New chat", onBack, icon = Icons.Rounded.Add) {
         Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Workspace", Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm),
-                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-                )
-                IconButton({ creating = !creating }) { Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary) }
-            }
-            AnimatedVisibility(creating) {
-                Column(Modifier.padding(bottom = Space.sm)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("New project name") }, singleLine = true)
-                        Spacer(Modifier.width(Space.sm))
-                        Button({
-                            agentd.send("project-new", "name" to name)
-                            name = ""
-                            creating = false
-                        }, enabled = name.isNotEmpty()) { Text("Create") }
-                    }
-                    TextButton({
-                        creating = false
-                        cloning = true
-                    }) { Text("Clone from GitHub") }
-                    TextButton({ finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") }) { Text("Find repos") }
-                }
-            }
-            if (projects.isEmpty()) {
-                Text("No workspaces yet. Tap + to make one, find repos, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
-            // The picked folder is one row. A tap opens the list of all folders.
-            var folderOpen by remember { mutableStateOf(false) }
-            val pickedProject = projects.firstOrNull { it.path == project }
-            val otherOn = project != null && project != "/" && pickedProject == null
-            FolderRow(
-                when { project == "/" -> Icons.Rounded.Dns; otherOn -> Icons.Rounded.FolderOpen; else -> Icons.Rounded.Folder },
-                when { project == "/" -> "Linux system"; pickedProject != null -> pickedProject.name; project != null -> project!!.substringAfterLast('/').ifEmpty { "/" }; else -> "Pick a workspace" },
-                when {
-                    project == "/" -> "The whole system, from /"
-                    pickedProject != null -> when { pickedProject.branch == null -> "folder, no git"; pickedProject.changed == 0 -> pickedProject.branch; else -> "${pickedProject.branch} · ${pickedProject.changed} changed" }
-                    project != null -> project!!
-                    else -> "Tap to choose"
-                },
-                on = false, arrow = folderOpen,
-            ) { folderOpen = !folderOpen }
-            AnimatedVisibility(folderOpen, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-                val folderScroll = rememberScrollState()
-                Column(Modifier.padding(top = Space.sm).heightIn(max = 320.dp).fadeEdges(folderScroll, false).verticalScroll(folderScroll), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    projects.forEach { p ->
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).background(MaterialTheme.colorScheme.surface)
-                                .clickable { project = p.path; folderOpen = false }.padding(start = Space.lg),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
-                                Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    when { p.branch == null -> "folder, no git"; p.changed == 0 -> p.branch; else -> "${p.branch} · ${p.changed} changed" },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
-                                )
-                            }
-                            if (p.path == project) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
-                            if (p.saved) IconButton({ agentd.send("workspace-remove", "path" to p.path) }) { Icon(Icons.Rounded.Close, "Remove ${p.name} from the list", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            else IconButton({ trash = p }) { Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
-                    }
-                    // Not only projects: the whole Linux system, so an agent can set up or repair it, and any other folder.
-                    FolderRow(Icons.Rounded.Dns, "Linux system", "The whole system, from /", project == "/", compact = true) { project = "/"; folderOpen = false }
-                    FolderRow(Icons.Rounded.FolderOpen, "Other folder", "Any folder of the Linux system", otherOn, compact = true) {
-                        project = otherPath.ifBlank { "/root" }
-                        if (otherPath.isBlank()) otherPath = "/root"
-                        folderOpen = false
-                    }
-                }
-            }
-            AnimatedVisibility(otherOn) {
-                OutlinedTextField(
-                    otherPath, { otherPath = it.trim(); if (it.isNotBlank()) project = it.trim() },
-                    Modifier.fillMaxWidth().padding(top = Space.xs), label = { Text("Folder path") }, singleLine = true, shape = Corners.large,
-                )
-                TextButton({ agentd.send("workspace-add", "path" to otherPath) }, enabled = otherPath.startsWith("/")) { Text("Save as a workspace") }
-            }
-            // The branch. A pick other than the checked-out one changes the folder at Start.
-            if (branches != null && branches.list.size > 1) {
-                SectionTitle("Branch")
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Chip(branchPick ?: branches.current, true) { branchOpen = true }
-                }
-                val other = branchPick != null && branchPick != branches.current
-                if (other) Text(
-                    if (project in busyPaths) "Another chat uses this workspace. A worktree gives this chat its own folder."
-                    else if (branches.dirty) "This workspace has changes. Start asks what to do." else "Start switches the workspace to this branch.",
-                    Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-                )
-            }
-
-            SectionTitle("Agent")
-            // The chips come first, so they stay put when the hint under them changes length.
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                chips.forEach { h ->
-                    Chip(harnessLabel(h), h == harness, brandOfHarness(h)) {
-                        harness = h
-                        model = null
-                        modelSource = null
-                        effort = null
-                    }
-                }
-            }
-            Text(harnessHint(harness), Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-
-            if (harness == "claude" && claudeAccounts.size > 1) {
-                SectionTitle("Account")
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    claudeAccounts.forEach { a -> Chip(if (a.signedIn) a.name else "${a.name} · sign in", a.harness == account) { account = a.harness } }
-                }
-            }
-
-            if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
-                // Pi starts without a model: it lists no model until a provider has a key or a Local AI model is installed.
-                Text("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI. Oh My Pi also has /login.", Modifier.padding(top = Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
-            if (harness != "shell") {
-                // Claude Code also runs the OpenRouter models, and pi also runs the models on this phone.
-                val sources = when (harness) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
-                // The same id can sit in two sources (Claude Haiku 5.5 is a Claude model and an OpenCode Go model).
-                // Both show, each under its own source, so a tap says which harness serves it.
-                val picks = sources.flatMap { h ->
-                    models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it }
-                }
-                // Codex has its own default model, so it shows the effort even with no OpenCode Go model.
-                if (picks.isNotEmpty() || harness == "codex") {
-                  if (picks.isNotEmpty()) {
-                    SectionTitle("Model")
-                    var open by remember { mutableStateOf(false) }
-                    // One row is the picked one: the source of the tap, else the first source that has the model.
-                    val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == modelSource }
-                        ?: picks.firstOrNull { it.second.id == model })?.first
-                    val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
-                    // The picked model is one row. A tap opens the list of all models.
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
-                            .clickable { open = !open }.padding(horizontal = Space.lg),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val pickedBrand = picked?.let { brandOfModel(it.id + " " + it.name) }
-                        if (hasBrandIcon(pickedBrand)) {
-                            BrandIcon(pickedBrand!!, MaterialTheme.colorScheme.onSurface, 18.dp)
-                            Spacer(Modifier.width(Space.md))
-                        }
-                        Text(picked?.name ?: "Default", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "model-arrow")
-                        Icon(Icons.Rounded.KeyboardArrowDown, if (open) "Hide the models" else "Show the models", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-                        Column(Modifier.padding(top = Space.sm)) {
-                            // A long list (pi lists every OpenRouter model) gets a search box. The picked model stays in the list.
-                            if (picks.size > 10) {
-                                OutlinedTextField(
-                                    query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true,
-                                    shape = Corners.large,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedBorderColor = Color.Transparent,
-                                    ),
-                                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
-                                )
-                                Spacer(Modifier.height(Space.sm))
-                            }
-                            val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
-                            if (found.isEmpty()) Text("No model matches.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val listScroll = rememberScrollState()
-                            Column(Modifier.heightIn(max = 360.dp).fadeEdges(listScroll, false).verticalScroll(listScroll)) {
-                                ModelRow("Default", null, model == null) { model = null; modelSource = null; open = false }
-                                val bySource = found.groupBy { (h, m) -> sourceLabel(h, m) }
-                                bySource.entries.forEach { (label, rows) ->
-                                    if (bySource.size > 1) Row(Modifier.padding(top = Space.md, bottom = Space.xs, start = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                                        val brand = rows.firstOrNull()?.first?.let { brandOfHarness(it) }
-                                        if (hasBrandIcon(brand)) {
-                                            BrandIcon(brand!!, MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
-                                            Spacer(Modifier.width(6.dp))
-                                        }
-                                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                                    }
-                                    rows.forEach { (h, m) ->
-                                        val on = m.id == model && h == pickedSource
-                                        ModelRow(m.name, brandOfModel(m.id + " " + m.name), on) { model = m.id; modelSource = h; open = false }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                  }
-                    // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
-                    val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
-                    val levels = effortsFor(owner, model, models)
-                    if (levels.isNotEmpty()) {
-                        SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")
-                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            Chip("Default", effort == null) { effort = null }
-                            levels.forEach { e -> Chip(e, e == effort) { effort = e } }
-                        }
-                    }
-                }
-            }
-            model?.let { m ->
-                val changes by launch.defaultsChanged.collectAsState()
-                val saved = remember(harness, changes) { launch.agentDefault(harness) }
-                val isDefault = saved != null && saved.model == m && saved.source == modelSource && saved.effort == effort
-                TextButton({ launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(m, modelSource, effort)); }, Modifier.padding(top = Space.sm)) {
-                    Text(if (isDefault) "Default of ${harnessLabel(harness)}: remove" else "Make this the default of ${harnessLabel(harness)}")
-                }
-            }
-            if (harness == "claude") {
-                // The mode of the new window. The app keeps the last pick for the next session.
-                SectionTitle("Permission mode")
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    PERMISSION_MODES.forEach { (id, label) -> Chip(label, mode == id) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } }
-                }
-                Text(PERMISSION_HELP[mode].orEmpty(), Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
+            WorkspaceSection(
+                agentd, projects, project, { project = it }, otherPath, { otherPath = it }, branches, branchPick, { branchOpen = true }, busyPaths,
+                onTrash = { trash = it }, onClone = { cloning = true },
+                onFind = { finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") },
+            )
+            AgentSection(choice, chips, claudeAccounts, models, hidden, launch)
             Spacer(Modifier.height(Space.xl))
         }
         Button(
@@ -1269,7 +1053,7 @@ fun NewSessionScreen(
 
 /** One model in the open list. The brand slot stays empty when the maker has no mark, so the names line up. */
 @Composable
-private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> Unit) {
+internal fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = Space.xxs).heightIn(min = 48.dp).clip(Corners.medium)
             .background(MaterialTheme.colorScheme.surface)
@@ -1285,7 +1069,7 @@ private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> U
 
 /** A start folder that is not a project: the Linux system, or a folder by its path. */
 @Composable
-private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boolean, arrow: Boolean? = null, compact: Boolean = false, onClick: () -> Unit) {
+internal fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boolean, arrow: Boolean? = null, compact: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp).clip(if (compact) Corners.medium else Corners.large).background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick).padding(horizontal = Space.lg),
@@ -1305,23 +1089,7 @@ private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boo
     }
 }
 
-/** The group caption of a model in the New session list: where the model runs. */
-private fun sourceLabel(harness: String, m: Model) = when (harness) {
-    "claude" -> "Claude"
-    "openrouter" -> "OpenRouter (free models)"
-    "pi" -> "Cloud providers"
-    "local" -> "On this phone"
-    "codex" -> "Codex"
-    else -> m.group.ifEmpty { harnessLabel(harness) }
-}
 
-/** The harness that agentd starts: the chip names the agent, the model says which source runs it. */
-private fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
-    val sources = when (chip) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
-    val found = sources.filter { h -> models[h]?.list.orEmpty().any { it.id == model } }
-    // A model id can live in more than one harness (Claude Code lists the Go ids too): take the one with a login.
-    return found.firstOrNull { models[it]?.ready == true } ?: found.firstOrNull() ?: chip
-}
 
 /** One box for the OpenRouter key. It unlocks the free OpenRouter models in Claude Code and the OpenRouter provider in pi. */
 @Composable
@@ -1359,13 +1127,6 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
     }
 }
 
-/** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
-private fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
-    "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
-    "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
-    "pi", "opencode" -> models[harness]?.efforts.orEmpty()
-    else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
-}
 
 /** Fades the edge of a scroll area that has more content behind it, so no row ends in a hard cut. */
 internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, horizontal: Boolean, fade: androidx.compose.ui.unit.Dp = 24.dp): Modifier = this

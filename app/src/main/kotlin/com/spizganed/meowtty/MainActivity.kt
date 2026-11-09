@@ -418,9 +418,9 @@ private fun Main(
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
-    val agentList by agentd.agents.collectAsState()
+    val agentList by agentd.agentSetup.agents.collectAsState()
     val recentChats by agentd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
-    val accounts by agentd.accounts.collectAsState()
+    val accounts by agentd.accountSetup.accounts.collectAsState()
     LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents"); agentd.send("history") } }
     // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing.
     val screens = androidx.compose.animation.core.updateTransition(screen, label = "screen")
@@ -573,11 +573,7 @@ private fun Main(
         }
     }
 
-    usage?.let { u ->
-        if (usageOpen) UsageSheet(
-            u, agentd.localStats.collectAsState().value,
-        ) { usageOpen = false }
-    }
+    if (usageOpen && wanted != null) UsageSheet(usage ?: Usage.EMPTY, agentd.localAi.stats.collectAsState().value) { usageOpen = false }
     run {
         // The list can be old: a harness that was installed or signed in since the start adds its models now.
         LaunchedEffect(modelOpen, current?.window) {
@@ -634,14 +630,14 @@ private fun Main(
                 order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
                 hidden,
                 hiddenModels::toggle,
-                local = agentd.local.collectAsState().value,
-                onLocalInstall = { agentd.send("local-install", "model" to it) },
-                pi = agentd.pi.collectAsState().value,
-                onPiInstall = { agentd.send("pi-install") },
-                onPiKey = { provider, key -> agentd.send("pi-key", "provider" to provider, "key" to key) },
-                onOpenRouterKey = { agentd.send("openrouter-key", "key" to it) },
-                localStats = agentd.localStats.collectAsState().value,
-                onPollLocalStats = { agentd.send("local-stats") },
+                local = agentd.localAi.models.collectAsState().value,
+                onLocalInstall = { agentd.localAi.install(it) },
+                pi = agentd.localAi.pi.collectAsState().value,
+                onPiInstall = { agentd.localAi.installPi() },
+                onPiKey = { provider, key -> agentd.localAi.setPiKey(provider, key) },
+                onOpenRouterKey = { agentd.localAi.setOpenRouterKey(it) },
+                localStats = agentd.localAi.stats.collectAsState().value,
+                onPollLocalStats = { agentd.localAi.pollStats() },
                 onAbout = { screen = Screen.About },
                 onServices = { screen = Screen.Services },
                 onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
@@ -747,7 +743,8 @@ private fun TopBar(
                 }
             }
         }
-        if (usage?.fiveHour != null || usage?.context != null) UsageRing(usage, onUsage)
+        // The ring stays while a session is open: with no usage yet it shows 0, so it does not blink on a switch.
+        if (harness != null) UsageRing(usage ?: Usage.EMPTY, onUsage)
     }
 }
 
@@ -1122,11 +1119,11 @@ private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit)
     val name = path.substringAfterLast('/')
     val ext = path.substringAfterLast('.', "").lowercase()
     val image = ext in IMAGE_EXT
-    val file by agentd.file.collectAsState()
+    val file by agentd.files.file.collectAsState()
     // The text of this file only. A file that the Files screen read before must not show here.
     LaunchedEffect(path) {
         if (!image) {
-            agentd.file.value = null
+            agentd.files.file.value = null
             agentd.send("cat", "path" to path)
         }
     }

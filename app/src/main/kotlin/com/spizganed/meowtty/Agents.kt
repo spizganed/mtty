@@ -44,8 +44,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val system by agentd.system.collectAsState()
-    LaunchedEffect(Unit) { agentd.send("system") }
+    val system by agentd.agentSetup.system.collectAsState()
+    LaunchedEffect(Unit) { agentd.agentSetup.refreshSystem() }
     var removing by remember { mutableStateOf<Agent?>(null) }
     Spacer(Modifier.height(Space.sm))
     SystemUpdateCard(agentd, system)
@@ -68,7 +68,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
                         Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
                         IconButton({ removing = a }) { Icon(Icons.Rounded.Delete, "Remove ${a.name}", tint = muted) }
                     }
-                    else -> Button({ agentd.send("agent-install", "id" to a.id) }) { Text("Install") }
+                    else -> Button({ agentd.agentSetup.install(a.id) }) { Text("Install") }
                 }
             }
             Text(a.about.substringBefore(". ").trimEnd('.') + ".", color = muted, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -84,7 +84,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name}?") },
             text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-            confirmButton = { TextButton({ agentd.send("agent-remove", "id" to a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton({ agentd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
@@ -105,7 +105,7 @@ private fun SystemUpdateCard(agentd: Agentd, system: SystemUpdate) {
                 Text("The Linux system and every agent", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
             }
             if (system.running) WorkingSpinner()
-            else Button({ showLog = true; agentd.send("system-update") }) { Text("Update all") }
+            else Button({ showLog = true; agentd.agentSetup.updateAll() }) { Text("Update all") }
         }
         androidx.compose.animation.AnimatedVisibility(system.running) {
             Column(Modifier.padding(top = Space.md)) {
@@ -175,7 +175,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         Spacer(Modifier.height(Space.md))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
             if (a.busy != null) WorkingSpinner()
-            else Button({ agentd.send("agent-install", "id" to a.id) }) { Text(if (a.installed) "Update" else "Install") }
+            else Button({ agentd.agentSetup.install(a.id) }) { Text(if (a.installed) "Update" else "Install") }
             if (a.busy != null) Text((if (a.busy == "install") "Installing: " else "Removing: ") + a.line, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         a.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
@@ -204,7 +204,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         onDismissRequest = { removing = false },
         title = { Text("Remove ${a.name}?") },
         text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-        confirmButton = { TextButton({ agentd.send("agent-remove", "id" to a.id); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
+        confirmButton = { TextButton({ agentd.agentSetup.remove(a.id); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
         dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
     )
 }

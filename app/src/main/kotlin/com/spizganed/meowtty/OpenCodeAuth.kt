@@ -71,26 +71,25 @@ private fun copy(view: android.view.View, label: String, text: String) {
  */
 @Composable
 fun OpenCodeAccounts(agentd: Agentd) {
-    val step by agentd.ocAuth.collectAsState()
-    val accounts by agentd.ocAccounts.collectAsState()
+    val step by agentd.ocAuth.step.collectAsState()
+    val accounts by agentd.ocAuth.accounts.collectAsState()
     var target by rememberSaveable { mutableStateOf<String?>(null) }
     var other by rememberSaveable { mutableStateOf("") }
     var signOut by rememberSaveable { mutableStateOf(false) }
     fun start(name: String, out: Boolean = false) {
-        agentd.ocAuth.value = null
-        agentd.send("oc-auth-start", "target" to name, "action" to if (out) "logout" else "login")
+        agentd.ocAuth.start(name, out)
         signOut = out
         target = name
     }
-    LaunchedEffect(Unit) { agentd.send("oc-auth-list") }
+    LaunchedEffect(Unit) { agentd.ocAuth.listAccounts() }
     // While a sign-in shows, ask for its step every second: the page of the browser sign-in finishes by itself.
     LaunchedEffect(target) {
         while (target != null) {
-            agentd.send("oc-auth-state")
+            agentd.ocAuth.refresh()
             delay(1000)
         }
     }
-    LaunchedEffect(step?.kind) { if (step?.kind == "done") agentd.send("oc-auth-list") }
+    LaunchedEffect(step?.kind) { if (step?.kind == "done") agentd.ocAuth.listAccounts() }
 
     // The Settings page scrolls: this column does not.
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -99,9 +98,9 @@ fun OpenCodeAccounts(agentd: Agentd) {
         if (current != null) {
             SignInCard(
                 current, step, SERVICES.firstOrNull { it.name == current }?.keyPage,
-                onChoose = { agentd.send("oc-auth-choose", "index" to it) },
-                onText = { agentd.send("oc-auth-text", "text" to it) },
-                onCancel = { agentd.send("oc-auth-cancel"); target = null },
+                onChoose = { agentd.ocAuth.choose(it) },
+                onText = { agentd.ocAuth.enterText(it) },
+                onCancel = { agentd.ocAuth.cancel(); target = null },
                 onAgain = { start(current, signOut) },
                 signOut = signOut,
             )

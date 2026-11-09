@@ -230,6 +230,8 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     // A reset with no items can come for a moment: a status write, a transcript that is not written yet. The rows
     // stay for 600 ms, so the chat does not blink to the mark and back.
     var shown by remember { mutableStateOf(items) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(600); settled = true }
     // Keys of the rows that pop in. A row leaves the set when its pop ends. The first load and a bulk load add none.
     val pops = remember { mutableSetOf<String>() }
     LaunchedEffect(items) {
@@ -271,6 +273,8 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     androidx.compose.animation.Crossfade(shown.isEmpty(), animationSpec = tween(Motion.SCREEN), label = "chat-empty") { empty ->
     if (empty) {
         if (!ready) { StartingUp(); return@Crossfade }
+        // A chat that loads shows nothing for a moment, not "No messages yet".
+        if (!settled) return@Crossfade
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No messages yet. Write one below.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (busy) {
@@ -1268,7 +1272,8 @@ internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): L
     u.fiveHour?.let { add(UsageBar("5h", "5 hours", it.percent, "resets in ${left(it.resetsAt)}")) }
     u.sevenDay?.let { add(UsageBar("7d", "7 days", it.percent, "resets in ${left(it.resetsAt)}")) }
     u.windows.forEach { add(UsageBar("w:${it.label}", it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}")) }
-    u.context?.let { add(UsageBar("context", "Context", it.percent, "${tokens(it.used)} of ${tokens(it.size)}")) }
+    // No context yet: the ring shows 0 of 0.
+    add(UsageBar("context", "Context", u.context?.percent ?: 0f, "${tokens(u.context?.used ?: 0)} of ${tokens(u.context?.size ?: 0)}"))
     u.cache?.let { c ->
         val remaining = (c.expiresAt - now).coerceAtLeast(0)
         val warm = remaining > 0
