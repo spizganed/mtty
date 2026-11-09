@@ -3,6 +3,15 @@ package com.spizganed.meowtty
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
+/** A git host account (GitHub or GitLab). [user] is the signed-in name, or null. [state]: idle, waiting (for the code at [url]), working, installing. */
+data class Account(
+    val id: String, val name: String, val host: String, val installed: Boolean, val user: String?,
+    val state: String, val code: String?, val url: String?, val error: String?,
+)
+
+/** A Claude Code account: [harness] is "claude" for the main one and "claude_<id>" for the others. */
+data class ClaudeAccount(val id: String, val harness: String, val name: String, val signedIn: Boolean)
+
 /**
  * The git accounts (GitHub, GitLab) and the Claude Code accounts. The screens call these functions. agentd answers with
  * "accounts" and "claude-accounts", which [handle] reads.

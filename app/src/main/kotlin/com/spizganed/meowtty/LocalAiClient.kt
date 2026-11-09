@@ -7,6 +7,16 @@ import org.json.JSONObject
  * Local AI: the models that run on this phone, their live stats, and the pi harness with its providers. The screens call
  * these functions. agentd answers with "local", "local-gone", "local-stats" and "pi-providers", which [handle] reads.
  */
+data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
+
+/** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
+data class LocalStats(val running: Boolean, val promptTps: Double = 0.0, val genTps: Double = 0.0, val busy: Boolean = false, val rssMb: Int = 0)
+
+/** The pi harness for cloud providers: [installed], a running install ([installing], [line]) and the provider keys. */
+data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
+
+data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
+
 class LocalAiClient(private val agentd: Agentd) {
     /** The models by id, in the order agentd sends them. */
     val models = MutableStateFlow<Map<String, LocalAi>>(emptyMap())

@@ -3,6 +3,15 @@ package com.spizganed.meowtty
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
+/** One row of a folder listing in the Files screen. */
+data class FileEntry(val name: String, val dir: Boolean, val size: Long)
+
+/** A folder as agentd lists it. [parent] is null at the root. */
+data class DirListing(val path: String, val parent: String?, val entries: List<FileEntry>)
+
+/** A text file for the viewer. [text] is empty for a binary file; [truncated] means agentd cut it at 256 KB. */
+data class FileView(val path: String, val size: Long, val binary: Boolean, val truncated: Boolean, val text: String)
+
 /**
  * The file browser: the listing of a folder and the view of a file. The screen asks with [list];
  * agentd answers with "dir" and "file", which [handle] reads.

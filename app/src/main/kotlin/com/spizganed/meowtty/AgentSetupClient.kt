@@ -3,6 +3,16 @@ package com.spizganed.meowtty
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
+/** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
+data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?)
+
+/** The state of the "update everything" run. */
+/** The update of the Linux system and the agents: [step] of [steps] done, and the last lines of its output. */
+data class SystemUpdate(
+    val running: Boolean = false, val line: String = "", val error: String? = null,
+    val step: Int = 0, val steps: Int = 0, val log: List<String> = emptyList(),
+)
+
 /**
  * The agents (installed or not) and the update of the Linux system. The screens call these functions. agentd answers with
  * "agents" and "system", which [handle] reads.

@@ -41,7 +41,6 @@ data class Session(
 /** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
 data class Waiting(val type: String, val message: String)
 
-
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
 data class Login(
     val url: String?, val code: Boolean, val title: String? = null, val hint: String? = null, val shown: String? = null, val key: Boolean = false, val back: Boolean = false,
@@ -61,15 +60,6 @@ data class Project(val name: String, val path: String, val branch: String?, val 
 
 /** The branches of the workspace at [path]: [current] is checked out, [dirty] means uncommitted changes. */
 data class BranchInfo(val path: String, val current: String, val list: List<String>, val dirty: Boolean)
-
-/** One row of a folder listing in the Files screen. */
-data class FileEntry(val name: String, val dir: Boolean, val size: Long)
-
-/** A folder as agentd lists it. [parent] is null at the root. */
-data class DirListing(val path: String, val parent: String?, val entries: List<FileEntry>)
-
-/** A text file for the viewer. [text] is empty for a binary file; [truncated] means agentd cut it at 256 KB. */
-data class FileView(val path: String, val size: Long, val binary: Boolean, val truncated: Boolean, val text: String)
 
 data class Repo(val name: String, val private: Boolean, val description: String)
 
@@ -142,33 +132,6 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 /** The scroll state of a tmux pane. [pos] counts lines up from the bottom; [hist] is the lines above the screen. */
 data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int = 0, val rows: Int = 0)
 
-data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
-
-
-
-/** The pi harness for cloud providers: [installed], a running install ([installing], [line]) and the provider keys. */
-data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
-data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
-
-/** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
-data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?)
-
-/** The state of the "update everything" run. */
-/** The update of the Linux system and the agents: [step] of [steps] done, and the last lines of its output. */
-data class SystemUpdate(
-    val running: Boolean = false, val line: String = "", val error: String? = null,
-    val step: Int = 0, val steps: Int = 0, val log: List<String> = emptyList(),
-)
-
-/** A git host account (GitHub or GitLab). [user] is the signed-in name, or null. [state]: idle, waiting (for the code at [url]), working, installing. */
-data class Account(
-    val id: String, val name: String, val host: String, val installed: Boolean, val user: String?,
-    val state: String, val code: String?, val url: String?, val error: String?,
-)
-
-/** A Claude Code account: [harness] is "claude" for the main one and "claude_<id>" for the others. */
-data class ClaudeAccount(val id: String, val harness: String, val name: String, val signedIn: Boolean)
-
 /** One earlier chat that can be resumed. [modified] is epoch milliseconds. */
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
 
@@ -187,9 +150,6 @@ internal const val PENDING = "pending-"
 /** The time that a chat, usage or working message of a session switch waits for the answer of agentd to the attach. */
 private const val SETTLE_MS = 1500L
 private var liveSeq = 0
-
-/** The live stats of one Local AI model. The speeds are averages in tokens a second since the server started. */
-data class LocalStats(val running: Boolean, val promptTps: Double = 0.0, val genTps: Double = 0.0, val busy: Boolean = false, val rssMb: Int = 0)
 
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
@@ -299,7 +259,6 @@ class Agentd(private val url: String) {
     val shells = MutableStateFlow<List<String>>(emptyList())
     /** Images by source. An entry exists once the UI asks for the image. */
     val images = mutableStateMapOf<String, Pic>()
-
 
     /** The storage screen: the scanned folder and the build caches. */
     val storage = StorageClient(this)

@@ -29,7 +29,7 @@ Largest files first.
   `KeysRow`/`KeysTray`, `Composer`, the attachment preview, `RepoSheet`.
 - `Userland.kt`: install, start and stop of the Linux system (distro image, proot or fastroot, agentd start, the Syncthing port).
 - `Desktop.kt`: the desktop screen (landscape) and its input. `DesktopFb.kt` (VNC or mapped-screen link), `DesktopGl.kt`, `DesktopAudio.kt`.
-- `Agentd.kt`: the WebSocket client. The data classes of the protocol (`Session`, `Usage`, `ChatItem`, `Model`, ...) and class `Agentd`
+- `Agentd.kt`: the WebSocket client. The shared data classes of the protocol (`Session`, `Usage`, `ChatItem`, `Model`, ...; each feature client holds its own) and class `Agentd`
   with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before, and `settling` ignores late messages of that session until agentd answers.
 - `Picker.kt`: `ModelSheet`, `ModelPill`, `ModeButton`, `LaunchPrefs` (last choices), `HiddenModels`, `SlashHints`, `PromptCard`, `WaitingCard`, `LoginCard`.
 - `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: background programs from `services.toml`.
@@ -57,7 +57,7 @@ Largest files first.
   5. Chat from transcripts: `chatHistory`, `chatItems`, `piItems`, `newestTranscript`, `newestCodexSession`.
   6. Accounts and models: `claudeAccountAdd`, `claudeModels`, `goModels`, `codexOptions`, `opencodeCommand`, `modelList`, `switchModel`.
   7. Local AI and installs: `hfSearch`, `localStats`, `installLocal`, `installPi`.
-  8. `reader` (one for each connection): reads transcripts and status files and sends `chat`, `usage` and `working` messages.
+  8. `reader` (one for each connection): a dispatcher and one function for each kind of window (`readClaude`, `readHeadless`, `readCodex`, `readOpenCode`, `readPi`); it sends `chat`, `usage` and `working` messages.
   9. Commands and answers: `commands`, `answer`, `setMode`, `watchSessions`, `planLimits`.
   10. Projects: `projects`, `watchProjects`, `gitState`. (Storage moved to `storage.js`.)
   11. `paneScreen`, `paneCommands`, then `serve` (WebSocket server, the `handlers` object, the two tick timers of a connection).
