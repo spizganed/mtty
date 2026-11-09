@@ -14,6 +14,10 @@ class GhosttyTerminal(
     private val historyRows: Int = 2000,
     private val host: TerminalHost = object : TerminalHost {},
 ) : TermCore {
+    init {
+        check(GhosttyNative.available) { "libmeowtty-vt.so did not load" }
+    }
+
     private var titleChanged = false
 
     private val callbacks = object : GhosttyNative.Callbacks {
@@ -23,6 +27,7 @@ class GhosttyTerminal(
         override fun clipboard(data: ByteArray) = host.clipboard(String(data, Charsets.UTF_8))
     }
 
+    // The library loads when `available` is first read. Without this check the first terminal fails with UnsatisfiedLinkError.
     private var handle = GhosttyNative.nCreate(columns, rows, maxOf(historyRows, 0).toLong(), callbacks).also {
         check(it != 0L) { "libghostty-vt did not start" }
         GhosttyNative.nSetDefaults(it, Palette.DEFAULTS)
