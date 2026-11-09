@@ -164,6 +164,12 @@ const REACT_NOTES = `
 Quick reactions
 - If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: 👍] or another single emoji, or with one short sentence. The app shows it as a mark on the message.
 - Never use a reaction for a question, a task or a request for an opinion.`;
+/** One line in ~/.config/meowtty/errors.log (Settings shows the count of the last day). */
+function logError(what, e) {
+  try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} ${what}: ${String(e?.message || e).split('\n')[0].slice(0, 300)}\n`); } catch {}
+}
+process.on('uncaughtException', e => { logError('uncaught exception', e); console.error(e); process.exit(1); });
+process.on('unhandledRejection', e => logError('unhandled rejection', e));
 const reactionsOn = () => existsSync(join(CONF, 'reactions'));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
@@ -3801,7 +3807,7 @@ function serve(key, checkLimits) {
       }
       const h = handlers[m.t];
       if (!h) return reply({ t: 'error', id: m.id, error: `unknown message: ${m.t}` });
-      try { await h(m); } catch (e) { reply({ t: 'error', id: m.id, error: e.message }); }
+      try { await h(m); } catch (e) { logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
     });
     ws.on('close', () => { clients.delete(reply); clearInterval(tick); clearInterval(chatTick); detach(); });
   });

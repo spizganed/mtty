@@ -566,6 +566,16 @@ class Userland(private val context: Context) {
             if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
         }
 
+    /** The lines of `errors.log` of agentd (a line starts with an ISO time), newest last. */
+    fun errorLines(): List<String> = installed.value?.let { File(root(it), "root/.config/meowtty/errors.log") }
+        ?.takeIf { it.exists() }?.readLines()?.filter { it.length > 24 && it[4] == '-' }.orEmpty()
+
+    /** The lines of the last [hours] hours. */
+    fun recentErrors(hours: Int = 24): List<String> {
+        val from = System.currentTimeMillis() - hours * 3_600_000L
+        return errorLines().filter { runCatching { java.time.Instant.parse(it.substringBefore(' ')).toEpochMilli() >= from }.getOrDefault(false) }
+    }
+
     /** The user choice (on by default; the file `fastroot-off` means off). The Linux systems page sets it; sessions start again after a change. */
     var fastrootChosen: Boolean
         get() = !File(files, "fastroot-off").exists()

@@ -329,6 +329,15 @@ fun SettingsScreen(
     onBack: () -> Unit,
     listScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
 ) {
+    val errorsContext = androidx.compose.ui.platform.LocalContext.current
+    val errors = remember { (errorsContext.applicationContext as App).userland.recentErrors() }
+    var showErrors by remember { mutableStateOf(false) }
+    if (showErrors) AlertDialog(
+        onDismissRequest = { showErrors = false },
+        title = { Text("Errors of agentd") },
+        text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, fontSize = TextSize.caption, fontFamily = FontFamily.Monospace) },
+        confirmButton = { TextButton({ showErrors = false }) { Text("Close") } },
+    )
     var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == startPage } }) }
     // A page opened from another page (an agent's accounts from Agents) goes back to that page.
     var from by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -373,6 +382,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Dns, "Servers", "", onServices)
                         SettingsRow(Icons.Rounded.Storage, "Storage", "") { onStorage() }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "") { page = SettingsPage.Backup }
+                        SettingsRow(Icons.Rounded.Build, "Errors", if (errors.isEmpty()) "None in the last day" else "${errors.size} in the last day") { showErrors = true }
                         SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "") { page = SettingsPage.Desktop }
                         SettingsRow(Icons.Rounded.Build, "Developer tools", "") { page = SettingsPage.Tools }
                     }
