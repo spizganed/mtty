@@ -378,13 +378,6 @@ abstract class CoreTest {
         assertEquals("hello world", host.clip)
     }
 
-    @Test fun parseColors() {
-        assertEquals(0xFFFF0000.toInt(), Terminal.parseColor("rgb:f/0/0"))
-        assertEquals(0xFF102030.toInt(), Terminal.parseColor("#102030"))
-        assertEquals(0xFF102030.toInt(), Terminal.parseColor("rgb:1010/2020/3030"))
-        assertEquals(null, Terminal.parseColor("red"))
-        assertEquals(null, Terminal.parseColor("#12345"))
-    }
 
     @Test fun osc8Hyperlinks() {
         val t = term(20, 2).put("a\u001b]8;;https://x.dev/1\u0007link\u001b]8;;\u0007b\u001b]8;id=7;https://x.dev/1\u001b\\c")

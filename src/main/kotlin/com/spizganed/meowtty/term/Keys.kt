@@ -167,7 +167,7 @@ object Keys {
             // Enter, Tab and Backspace stay legacy unless they have mods, an event type, or all keys are escapes.
             Key.ENTER, Key.TAB, Key.BACKSPACE -> {
                 val code = when (key) { Key.ENTER -> 13; Key.TAB -> 9; else -> 127 }
-                if (!all && tail.isEmpty()) key(LEGACY, key, 0) else if (!all && action == KeyAction.RELEASE) null else u(code)
+                if (!all && tail.isEmpty()) key(DefaultModes, key, 0) else if (!all && action == KeyAction.RELEASE) null else u(code)
             }
             else -> u(57399 + key.ordinal - Key.KP_0.ordinal) // The keypad keys: Unicode private use codes.
         }
@@ -189,7 +189,41 @@ object Keys {
     }
 
     /** A terminal in its first state: for the legacy forms inside the Kitty encoder. */
-    private val LEGACY = Terminal(2, 1)
+    /** A terminal in its default modes, with no screen: the legacy encoding of Enter, Tab and Backspace. */
+    private object DefaultModes : TermCore {
+        override val columns = 2
+        override val rows = 1
+        override val isAlt = false
+        override val cursorX = 0
+        override val cursorY = 0
+        override val cursorVisible = true
+        override val cursorShape = 0
+        override val cursorBlink = false
+        override val reverseVideo = false
+        override val syncOutput = false
+        override val newlineMode = false
+        override val cursorKeysApp = false
+        override val keypadApp = false
+        override val bracketedPaste = false
+        override val focusEvents = false
+        override val mouseMode = 0
+        override val mouseSgr = false
+        override val keyboardFlags = 0
+        override val title: String? = null
+        override val workingDirectory: String? = null
+        override val palette: Palette get() = error("no screen")
+        override var cellWidth = 0
+        override var cellHeight = 0
+        override val scrolledRows = 0L
+        override val historySize = 0
+        override fun row(i: Int): Row = error("no screen")
+        override fun hyperlink(id: Int): String? = null
+        override fun feed(data: ByteArray, offset: Int, length: Int) {}
+        override fun resize(newColumns: Int, newRows: Int) {}
+        override fun text(startRow: Int, startCol: Int, endRow: Int, endCol: Int) = ""
+        override fun screenText() = ""
+        override fun paste(text: String) {}
+    }
 
     // ---- Mouse ----
 

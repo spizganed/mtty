@@ -29,7 +29,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
- * Draws a [Terminal] and turns touch, keys and the soft keyboard into input for it.
+ * Draws a [TermCore] and turns touch, keys and the soft keyboard into input for it.
  * The app side (sizes, links, the clipboard, the keyboard) goes through the [Client].
  */
 @SuppressLint("ViewConstructor")
@@ -42,7 +42,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         /** Bytes for the program. */
         fun write(text: String)
 
-        /** A tap on the cell (row as in [Terminal.row]). */
+        /** A tap on the cell (row as in [TermCore.row]). */
         fun onTap(column: Int, row: Int)
 
         /** A long press on the cell. Return true if the client used it; else the view selects the word. */

@@ -15,7 +15,7 @@ class Row(columns: Int) {
     var extra: Array<String?>? = null
         private set
 
-    /** The OSC 8 hyperlink id of each cell (see [Terminal.hyperlink]), 0 for none. Null while no cell has one. */
+    /** The OSC 8 hyperlink id of each cell (see [TermCore.hyperlink]), 0 for none. Null while no cell has one. */
     var link: IntArray? = null
         private set
 

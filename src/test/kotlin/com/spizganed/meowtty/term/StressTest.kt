@@ -7,13 +7,13 @@ import org.junit.Before
 import org.junit.Test
 import java.util.Random
 
-/** Random input, random resizes and big output on both cores. A crash, a hang or a wrong row count fails the test. */
+/** Random input, random resizes and big output on the core. A crash, a hang or a wrong row count fails the test. */
 class StressTest {
     @Before fun library() = assumeTrue("libmeowtty-vt-host.so is missing", GhosttyTerminal.available)
 
     private val noHost = object : TerminalHost {}
 
-    private fun cores(c: Int, r: Int, h: Int): List<TermCore> = listOf(Terminal(c, r, h, noHost), GhosttyTerminal(c, r, h, noHost))
+    private fun cores(c: Int, r: Int, h: Int): List<TermCore> = listOf(GhosttyTerminal(c, r, h, noHost))
 
     private fun touchAll(t: TermCore) {
         for (y in 0 until t.rows) t.row(y).toString()
@@ -34,7 +34,7 @@ class StressTest {
         for (seed in 1..40) {
             val rnd = Random(seed.toLong())
             val ts = cores(20 + rnd.nextInt(60), 5 + rnd.nextInt(30), 50)
-            val cols = ts[1].columns; val rows = ts[1].rows
+            val cols = ts[0].columns; val rows = ts[0].rows
             for (step in 0 until 400) {
                 val sb = StringBuilder()
                 repeat(1 + rnd.nextInt(8)) {
@@ -57,22 +57,6 @@ class StressTest {
         var p = 0
         while (p < data.size) { val n = minOf(1 + rnd.nextInt(700), data.size - p); t.feed(data, p, n); p += n; if (rnd.nextInt(20) == 0) touchAll(t) }
         touchAll(t)
-    }
-
-    @Test fun bothCoresAgreeOnPlainOutput() {
-        val rnd = Random(3)
-        val ts = cores(40, 10, 2000)
-        val sb = StringBuilder()
-        for (i in 0 until 3000) { sb.append("line $i "); repeat(rnd.nextInt(60)) { sb.append(('a' + rnd.nextInt(26))) }; sb.append("\r\n") }
-        val b = sb.toString().toByteArray()
-        for (t in ts) t.feed(b)
-        assertEquals(ts[0].screenText(), ts[1].screenText())
-        assertEquals(ts[0].scrolledRows, ts[1].scrolledRows)
-        for (i in 1..50) assertEquals("history $i", ts[0].row(-i).toString().trimEnd(), ts[1].row(-i).toString().trimEnd())
-        for (t in ts) t.resize(25, 15)
-        // After a reflow the cores differ in where the cursor row and the top wrapped row sit: compare the last text rows.
-        fun tail(t: TermCore) = t.screenText().lines().filter { it.isNotBlank() }.takeLast(8)
-        assertEquals(tail(ts[0]), tail(ts[1]))
     }
 
     @Test fun manyTerminals() {

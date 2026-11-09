@@ -6,13 +6,20 @@ import com.spizganed.meowtty.term.Keys.CTRL
 import com.spizganed.meowtty.term.Keys.MouseAction
 import com.spizganed.meowtty.term.Keys.SHIFT
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 
 class KeysTest {
     private val written = StringBuilder()
-    private val t = Terminal(80, 24, 10, object : TerminalHost {
-        override fun write(text: String) { written.append(text) }
-    })
+    private lateinit var t: GhosttyTerminal
+
+    @Before fun core() {
+        assumeTrue("libmeowtty-vt-host.so is missing", GhosttyTerminal.available)
+        t = GhosttyTerminal(80, 24, 10, object : TerminalHost {
+            override fun write(text: String) { written.append(text) }
+        })
+    }
 
     private fun put(s: String) = t.feed(s.toByteArray())
 

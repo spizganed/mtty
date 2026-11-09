@@ -1,8 +1,22 @@
 package com.spizganed.meowtty.term
 
+/** What the terminal sends back to the app. All functions have empty defaults. */
+interface TerminalHost {
+    /** Bytes for the program: replies to queries. */
+    fun write(text: String) {}
+    fun title(title: String?) {}
+    fun bell() {}
+
+    /** OSC 52: the program puts text on the clipboard. */
+    fun clipboard(text: String) {}
+
+    /** OSC 4, 10, 11, 12, 104 or 110 to 112 changed the palette. */
+    fun colorsChanged() {}
+}
+
 /**
  * What [TermView], [Keys] and the app need from a terminal core: the screen, the history, the cursor, the modes
- * and the way in for bytes. [Terminal] is the core of this module. [GhosttyTerminal] runs on libghostty-vt.
+ * and the way in for bytes. [GhosttyTerminal] is the one core: it runs on libghostty-vt.
  * Call all functions on one thread.
  */
 interface TermCore {
@@ -52,7 +66,7 @@ interface TermCore {
     fun feed(data: ByteArray, offset: Int = 0, length: Int = data.size - offset)
     fun resize(newColumns: Int, newRows: Int)
 
-    /** The text from (startRow, startCol) to (endRow, endCol), both ends included, with the rules of [Terminal.text]. */
+    /** The text from (startRow, startCol) to (endRow, endCol), both ends included, with the rules of [textBetween]. */
     fun text(startRow: Int, startCol: Int, endRow: Int, endCol: Int): String
     fun screenText(): String
 
