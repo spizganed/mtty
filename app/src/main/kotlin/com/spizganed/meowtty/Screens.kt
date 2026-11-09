@@ -1256,6 +1256,38 @@ private fun BackupSettings() {
         ) { Text(if (canWrite) "Back up everything" else "Pick a folder and back up") }
     }
 
+    // The small backup: settings, agent files, chats and unpushed work, as a plain file. It uses the folder of the backup above.
+    var small by remember { mutableStateOf(SmallBackup.mode(context)) }
+    var lastSmall by remember { mutableStateOf(SmallBackup.last(context)) }
+    fun smallNow() = run("Writing the small backup…") {
+        val err = SmallBackup.run(context)
+        lastSmall = SmallBackup.last(context)
+        if (err != null) error(err)
+        status = "Small backup saved."
+    }
+    SettingsCard(Modifier.padding(top = Space.lg)) {
+        Text("Small backup", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "A plain file with settings, agent files, chats and unpushed work of your repos. No logins and no keys: the encrypted backup holds those. " +
+                "Automatic backs up every night while the phone charges and keeps the newest ${SmallBackup.KEEP}.",
+            color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            SmallBackup.Mode.entries.forEach { m ->
+                Chip(if (m == SmallBackup.Mode.Auto) "Automatic" else m.name, small == m) { small = m; SmallBackup.setMode(context, m) }
+            }
+        }
+        if (lastSmall > 0) Text(
+            "Last: " + java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(lastSmall), java.time.ZoneId.systemDefault()).toString().take(16).replace('T', ' '),
+            color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.sm),
+        )
+        OutlinedButton(
+            { smallNow() },
+            Modifier.fillMaxWidth().padding(top = Space.md).heightIn(min = 48.dp),
+            enabled = !busy && canWrite && distro != null && small != SmallBackup.Mode.Off,
+        ) { Text(if (canWrite) "Back up now" else "Pick a folder above first") }
+    }
+
     SettingsCard(Modifier.padding(top = Space.lg)) {
         Text("Restore", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
