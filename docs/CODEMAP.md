@@ -11,7 +11,7 @@ Line numbers are not listed, because they go stale.
 - **What agentd sends as usage**: `server.js`, `reader` (Claude status line), `headlessContext`, `headlessCache`, `codexUsage` and `piUsage`.
 - **The top bar, the drawer, the key tray, the composer**: `MainActivity.kt`, `TopBar`, `SessionDrawer`, `KeysTray`, `Composer`.
 - **Switch between chat and terminal, the scroll place of a chat**: `Session.kt`, `SessionPane`.
-- **New session screen** (folders, branch, agent, model): `Screens.kt`, `NewSessionScreen`, `FolderRow`, `ModelRow`.
+- **New session screen** (folders, branch, agent, model): `Screens.kt`, `NewSessionScreen`, `FolderRow`, `ModelRow`. Its rules (effort, model source) are in `NewSessionRules.kt`, with tests.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, and one `...Settings` function for each page.
 - **Model sheet, permission mode, slash hints, prompt and login cards**: `Picker.kt`.
 - **A new message between agentd and the app**: `server.js`, the `handlers` object in `serve` (app to agentd), `send({ t: ... })` calls (agentd to app), and the `when` in `Agentd.kt` (the app side). Document it in `PROTOCOL.md`.
@@ -30,7 +30,7 @@ Largest files first.
 - `Userland.kt`: install, start and stop of the Linux system (distro image, proot or fastroot, agentd start, the Syncthing port).
 - `Desktop.kt`: the desktop screen (landscape) and its input. `DesktopFb.kt` (VNC or mapped-screen link), `DesktopGl.kt`, `DesktopAudio.kt`.
 - `Agentd.kt`: the WebSocket client. The data classes of the protocol (`Session`, `Usage`, `ChatItem`, `Model`, ...) and class `Agentd`
-  with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before.
+  with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before, and `settling` ignores late messages of that session until agentd answers.
 - `Picker.kt`: `ModelSheet`, `ModelPill`, `ModeButton`, `LaunchPrefs` (last choices), `HiddenModels`, `SlashHints`, `PromptCard`, `WaitingCard`, `LoginCard`.
 - `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: background programs from `services.toml`.
 - `Keys.kt`, `Shortcuts.kt`: the extra keys of the terminal and the drawer shortcuts.
@@ -45,7 +45,7 @@ Largest files first.
 
 ## agentd (`agentd/`)
 
-- `server.js` (about 3900 lines): everything that runs in the Linux system. It is one file, in this order (search the function names):
+- `server.js` (about 3750 lines): everything that runs in the Linux system. It is one file, in this order (search the function names):
   1. Files and set-up: `listDir`, `readTextFile`, `ensure...` (git, npm, shell, tools), `harnessCommand`.
   2. tmux and screen: `tmux`, `tmuxInput`, `screen`, `screenState`, `loginState`.
   3. Chat-only (headless) sessions: `headlessFor`, `headlessSync`, `headlessContext`, `headlessCache`.
@@ -55,8 +55,11 @@ Largest files first.
   7. Local AI and installs: `hfSearch`, `localStats`, `installLocal`, `installPi`.
   8. `reader` (one for each connection): reads transcripts and status files and sends `chat`, `usage` and `working` messages.
   9. Commands and answers: `commands`, `answer`, `setMode`, `watchSessions`, `planLimits`.
-  10. Storage and projects: `storageScan`, `storageCaches`, `projects`, `watchProjects`, `gitState`.
+  10. Projects: `projects`, `watchProjects`, `gitState`. (Storage moved to `storage.js`.)
   11. `paneScreen`, `paneCommands`, then `serve` (WebSocket server, the `handlers` object, the two tick timers of a connection).
+- `livestate.js`: the rules for the live state of a window (busy hold, screen state, dialog rules). Pure, with a clock parameter. Tests: `livestate.test.js`.
+- `harness.js`: what each agent can do (Claude Code, pi, chat-only, chat source). Tests: `harness.test.js`.
+- `storage.js`: the storage page (folder sizes, build caches, delete). Tests: `storage.test.js`.
 - `parsers.js`: pure parsers (status line, Codex and Pi usage, transcript lines). Tests in `parsers.test.js`.
 - `headless.js`: the stream of a chat-only Claude process. `codex-bridge.mjs`, `opencode-bridge.mjs`, `pi-bridge.ts`: the bridges for the other agents.
 - `local-commands.js`, `skills.mjs`, `permission.js`, `hook.mjs`: slash commands, skills as hints, permission hook.
