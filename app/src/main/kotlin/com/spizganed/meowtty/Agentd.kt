@@ -153,11 +153,6 @@ data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int 
 data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
 
 
-/** A Hugging Face repo with GGUF files, from a search. */
-data class HfModel(val repo: String, val downloads: Long, val likes: Long)
-data class HfFile(val name: String, val size: Long)
-/** The GGUF files of one repo, smallest first. [ram] is the memory of the phone in bytes. */
-data class HfFiles(val repo: String, val files: List<HfFile>, val ram: Long)
 
 /** The pi harness for cloud providers: [installed], a running install ([installing], [line]) and the provider keys. */
 data class PiProviders(val installed: Boolean, val installing: Boolean, val line: String, val list: List<PiProvider>)
@@ -328,9 +323,7 @@ class Agentd(private val url: String) {
     val storage = StorageClient(this)
 
     /** The Hugging Face search: results, the files of one repo, and the last error. */
-    val hfResults = MutableStateFlow<List<HfModel>?>(null)
-    val hfFiles = MutableStateFlow<HfFiles?>(null)
-    val hfError = MutableStateFlow<String?>(null)
+    val hf = HuggingFaceClient(this)
 
     /** The state of the pi harness; null until agentd answers. */
     val pi = MutableStateFlow<PiProviders?>(null)
@@ -472,7 +465,7 @@ class Agentd(private val url: String) {
             if (System.currentTimeMillis() < settleUntil) return
             settling = null
         }
-        if (storage.handle(type, m)) return
+        if (storage.handle(type, m) || hf.handle(type, m)) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
             "sessions" -> {
@@ -606,18 +599,6 @@ class Agentd(private val url: String) {
                 if (m.getString("state") == "ready") send("models", "harness" to "local")
             }
             "local-gone" -> { local.value -= m.getString("model"); send("models", "harness" to "local") }
-            "hf-results" -> {
-                val l = m.getJSONArray("models")
-                hfError.value = null
-                hfResults.value = (0 until l.length()).map { i -> l.getJSONObject(i).let { HfModel(it.getString("repo"), it.optLong("downloads"), it.optLong("likes")) } }
-            }
-            "hf-files" -> {
-                val l = m.getJSONArray("files")
-                hfError.value = null
-                hfFiles.value = HfFiles(m.getString("repo"), (0 until l.length()).map { i -> l.getJSONObject(i).let { HfFile(it.getString("name"), it.optLong("size")) } }, m.optLong("ram"))
-            }
-            "hf-added" -> { hfFiles.value = null; hfResults.value = null }
-            "hf-error" -> hfError.value = m.getString("text")
             "pi-providers" -> {
                 val l = m.getJSONArray("list")
                 pi.value = PiProviders(

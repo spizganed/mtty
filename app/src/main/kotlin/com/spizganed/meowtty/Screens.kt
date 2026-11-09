@@ -784,26 +784,26 @@ private fun LocalAiSettings(
 @Composable
 private fun HuggingFaceSearch(agentd: Agentd) {
     val cs = MaterialTheme.colorScheme
-    val results by agentd.hfResults.collectAsState()
-    val files by agentd.hfFiles.collectAsState()
-    val error by agentd.hfError.collectAsState()
+    val results by agentd.hf.results.collectAsState()
+    val files by agentd.hf.files.collectAsState()
+    val error by agentd.hf.error.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(results, files, error) { searching = false }
-    DisposableEffect(Unit) { onDispose { agentd.hfResults.value = null; agentd.hfFiles.value = null; agentd.hfError.value = null } }
+    DisposableEffect(Unit) { onDispose { agentd.hf.clear() } }
     SectionTitle("Add from Hugging Face")
     OutlinedTextField(
         query, { query = it }, Modifier.fillMaxWidth(),
         placeholder = { Text("Search, or paste a link") }, singleLine = true,
         trailingIcon = {
             if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else IconButton({ if (query.isNotBlank()) { searching = true; agentd.hfFiles.value = null; agentd.send("hf-search", "q" to query.trim()) } }) {
+            else IconButton({ if (query.isNotBlank()) { searching = true; agentd.hf.search(query) } }) {
                 Icon(Icons.Rounded.Search, "Search")
             }
         },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
-            if (query.isNotBlank()) { searching = true; agentd.hfFiles.value = null; agentd.send("hf-search", "q" to query.trim()) }
+            if (query.isNotBlank()) { searching = true; agentd.hf.search(query) }
         }),
     )
     error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
@@ -811,7 +811,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
     if (f != null) {
         Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text(f.repo, Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            TextButton({ agentd.hfFiles.value = null }) { Text("Back") }
+            TextButton({ agentd.hf.closeFiles() }) { Text("Back") }
         }
         if (f.files.isEmpty()) Text("This repo has no GGUF file.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
         Text("A Q4 file is the usual pick: small and still good.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
@@ -819,7 +819,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
             val big = f.ram > 0 && file.size > f.ram / 2
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
-                    .clickable { agentd.send("hf-add", "repo" to f.repo, "file" to file.name, "size" to file.size) }.padding(horizontal = 14.dp),
+                    .clickable { agentd.hf.add(f.repo, file.name, file.size) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -838,7 +838,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
         list.forEach { r ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
-                    .clickable { searching = true; agentd.send("hf-files", "repo" to r.repo) }.padding(horizontal = 14.dp),
+                    .clickable { searching = true; agentd.hf.listFiles(r.repo) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val brand = brandOfModel(r.repo)
