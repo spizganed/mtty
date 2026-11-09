@@ -530,9 +530,6 @@ class Agentd(private val url: String) {
         }
     }
 
-    /** A string field, or null when it is missing, JSON null or blank. */
-    private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
-
     private fun limit(o: JSONObject) = Limit(o.optDouble("used_percentage", 0.0).toFloat(), o.optLong("resets_at"))
 
     /** Adds one item. A tool result goes into its tool card. */
@@ -677,3 +674,6 @@ class Agentd(private val url: String) {
         ws?.send(data.toByteString())
     }
 }
+
+/** A string field, or null when it is missing, JSON null or blank. */
+internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }

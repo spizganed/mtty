@@ -1272,8 +1272,8 @@ internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): L
     u.fiveHour?.let { add(UsageBar("5h", "5 hours", it.percent, "resets in ${left(it.resetsAt)}")) }
     u.sevenDay?.let { add(UsageBar("7d", "7 days", it.percent, "resets in ${left(it.resetsAt)}")) }
     u.windows.forEach { add(UsageBar("w:${it.label}", it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}")) }
-    // No context yet: the ring shows 0 of 0.
-    add(UsageBar("context", "Context", u.context?.percent ?: 0f, "${tokens(u.context?.used ?: 0)} of ${tokens(u.context?.size ?: 0)}"))
+    // No usage yet: the ring shows 0 of 0. A usage with no context (OpenCode) has no context bar.
+    if (u.context != null || u.model == null) add(UsageBar("context", "Context", u.context?.percent ?: 0f, "${tokens(u.context?.used ?: 0)} of ${tokens(u.context?.size ?: 0)}"))
     u.cache?.let { c ->
         val remaining = (c.expiresAt - now).coerceAtLeast(0)
         val warm = remaining > 0

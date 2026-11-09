@@ -23,6 +23,14 @@ test('headlessContext: the model key can differ from the init model, the only en
   assert.equal(headlessContext({ ...st, modelUsage: null }), null);
 });
 
+test('headlessContext: several models and no exact key, only a key that starts like the model counts', () => {
+  const lastUsage = { input_tokens: 50 };
+  const two = { model: 'claude-opus-5-5', lastUsage, modelUsage: { 'claude-haiku-5-5': { contextWindow: 200 }, 'claude-opus-5-5[1m]': { contextWindow: 1000 } } };
+  assert.equal(headlessContext(two).context_window_size, 1000);
+  const none = { ...two, model: 'claude-sonnet-5-5' };
+  assert.equal(headlessContext(none), null);
+});
+
 test('headlessCache: 5 min, or 1 h when the reply wrote the 1 h cache; none with no cache tokens', () => {
   const base = { lastUsageAt: 1000, lastUsage: { input_tokens: 5, cache_read_input_tokens: 10 } };
   assert.deepEqual(headlessCache(base), { ttl: '5m', expiresAt: 1300, hitRatio: null, coldTokens: 15 });

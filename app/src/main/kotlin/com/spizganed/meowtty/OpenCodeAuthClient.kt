@@ -48,6 +48,4 @@ class OpenCodeAuthClient(private val agentd: Agentd) {
         }
         return true
     }
-
-    private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
 }

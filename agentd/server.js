@@ -194,7 +194,8 @@ function ocUsage(send, st, session, mdl, foot, info) {
   if (sig !== sent.get(send)) { sent.set(send, sig); send({ t: 'usage', usage }); }
 }
 
-async function opencodeRead(send, session, cwd) {
+// `current` tells if the reader still shows this window: a slow read that ends after a switch must send nothing.
+async function opencodeRead(send, session, cwd, current = () => true) {
   const key = `${session}.opencode`;
   // A new window with the name of a closed one has its own chat: its start time is part of the state key.
   const stKey = `${key}.${createdAt.get(session) || 0}`;
@@ -224,14 +225,21 @@ async function opencodeRead(send, session, cwd) {
     }
     // The export runs every 2 s: send the chat to this link only when it changed.
     const sendChat = items => {
+      if (!current()) return;
       const sig = JSON.stringify(items);
       if (st.chat.get(send) === sig) return;
       st.chat.set(send, sig);
       send({ t: 'chat', reset: true, items, available: true });
     };
-    if (!st.sessionId) { sendChat([]); ocUsage(send, st, session, null, ocFooterModel(await screen(session), ocModelNames)); return; }
+    if (!st.sessionId) {
+      sendChat([]);
+      const foot = ocFooterModel(await screen(session), ocModelNames);
+      if (current()) ocUsage(send, st, session, null, foot);
+      return;
+    }
     const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
     const data = JSON.parse(out);
+    if (!current()) return;
     sendChat(opencodeItems(data).slice(-MAX_HISTORY));
     ocUsage(send, st, session, data.info?.model, undefined, data.info);
   } catch (e) {
@@ -513,16 +521,23 @@ function token() {
   return t;
 }
 
+// tmux matches a target name by prefix when no exact name exists: "-t foo" can reach the session "foo-2".
+// "=" makes the match exact. A bare session name becomes "=name:" (the active window and pane).
+function exactTargets(args) {
+  return args.map((a, i) => args[i - 1] === '-t' && typeof a === 'string' && !a.startsWith('=')
+    ? `=${a.includes(':') ? a : `${a}:`}` : a);
+}
+
 function tmux(...args) {
   return new Promise((resolve, reject) => {
-    execFile('tmux', ['-L', SOCK, ...args], (err, out, errOut) =>
+    execFile('tmux', ['-L', SOCK, ...exactTargets(args)], (err, out, errOut) =>
       err ? reject(new Error(errOut.trim() || err.message)) : resolve(out));
   });
 }
 
 function tmuxInput(input, ...args) {
   return new Promise((resolve, reject) => {
-    const p = execFile('tmux', ['-L', SOCK, ...args], (err, _o, errOut) =>
+    const p = execFile('tmux', ['-L', SOCK, ...exactTargets(args)], (err, _o, errOut) =>
       err ? reject(new Error(errOut.trim() || err.message)) : resolve());
     p.stdin.end(input);
   });
@@ -817,15 +832,16 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
+  missingPolls.delete(id); // a poll that missed this name before now must not forget the state written below
   if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
   if (harness === 'opencode') { if (resume) ocResume.set(`${id}.opencode`, resume); else ocResume.delete(`${id}.opencode`); }
   if (resume) {
     // The project may have a session already: the resumed chat gets a window in it.
-    const have = await tmux('has-session', '-t', id).then(() => true, () => false);
+    const have = await tmux('has-session', '-t', `=${id}`).then(() => true, () => false);
     if (have) {
-      const names = (await tmux('list-windows', '-t', id, '-F', '#{window_name}')).split('\n');
+      const names = (await tmux('list-windows', '-t', `=${id}`, '-F', '#{window_name}')).split('\n');
       if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
-      await tmux('new-window', '-t', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
+      await tmux('new-window', '-t', `=${id}:`, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
       if (isClaude(harness) && !headless) settleClaude(id);
       return id;
     }
@@ -1043,11 +1059,11 @@ async function switchInterface(session, to) {
 }
 
 async function selectWindow(session, harness, opts) {
-  const names = (await tmux('list-windows', '-t', session, '-F', '#{window_name}')).split('\n');
+  const names = (await tmux('list-windows', '-t', `=${session}`, '-F', '#{window_name}')).split('\n');
   if (!names.includes(harness)) {
     if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
-    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir }), opts.shell));
+    await tmux('new-window', '-t', `=${session}:`, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir }), opts.shell));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
 }
@@ -2701,7 +2717,7 @@ function reader(send, images) {
       for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
       send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
     }
-    opencodeRead(send, session, cwd);
+    opencodeRead(send, session, cwd, () => key === k);
   }
   function readCodex(session, cwd) {
     const k = windowKey(session, 'codex');
@@ -2765,7 +2781,7 @@ function reader(send, images) {
       : (tail.file && existsSync(tail.file) ? tail.file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
   }
 
-  return function check(session, harness, cwd) {
+  function check(session, harness, cwd) {
     if (!session || !hasChat(harness)) return clearChat();
     const sf = statusFile(session, harness);
     const hl = headlessFor(sf);
@@ -2780,7 +2796,9 @@ function reader(send, images) {
     if (isPi(harness)) return readPi(session, sf);
     if (hl) return readHeadless(session, harness, cwd, sf, hl);
     return readClaude(session, harness, cwd, sf);
-  };
+  }
+  // After a new attach: the app dropped its chat, so the next read sends everything again.
+  check.forget = () => { key = ''; };
 
   // Sends the new items of [want], or all of them after a change of file.
   function follow(session, want, parse, fromEnd = false) {
@@ -2800,6 +2818,8 @@ function reader(send, images) {
     remember(session, items);
     send({ t: 'chat', items });
   }
+
+  return check;
 
   // The last reply of the transcript, so the screen copy of it is not sent as new text.
   function remember(session, items) {
@@ -2925,16 +2945,20 @@ const ADAPTERS = {
     models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
   },
+  // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {
-    command: claudeHarnessCommand,
+    command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),
     models: async () => ({ list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' }),
-    slash: claudeSlashCommands,
+    slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
   },
   pi: piAdapter,
   local: {
-    command: (h, { model, resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return model ? localCommand(model) : HARNESS[h]; },
+    command: (h, opts) => {
+      if (opts.model) { if (opts.resume && !isClaude(h)) throw new Error('This harness cannot resume a chat yet'); return localCommand(opts.model); }
+      return isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts);
+    },
     models: async () => ({ list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 }),
-    slash: () => PI_COMMANDS,
+    slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
   },
   // A harness from harness.json that is none of the above: it runs as the user wrote it and cannot resume.
   custom: {
@@ -3066,11 +3090,14 @@ async function setMode(session, mode) {
     : `The session has no ${mode} mode`);
 }
 
+// session name -> polls in a row with no such session. newSession clears the count of its name.
+const missingPolls = new Map();
+
 // Alerts for the app notifications: a session that finished its work, or one that waits for an answer.
 // "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
 function watchSessions() {
+  const missing = missingPolls;
   const last = new Map(); // session name -> { events, prompt, busy }
-  const missing = new Map(); // session name -> polls in a row with no such session
   let shape = null;
   // The first look runs at once: a session that starts before the first timer tick is a change too.
   sessions().then(all => { if (shape === null) shape = all.map(s => `${s.name}:${s.window}`).sort().join(','); }, () => {});
@@ -3080,9 +3107,9 @@ function watchSessions() {
     const now = all.map(s => `${s.name}:${s.window}`).sort().join(',');
     if (shape !== null && now !== shape && clients.size) for (const reply of clients) reply({ t: 'sessions', list: all, harness: harnessList() });
     shape = now;
-    // A session that is gone for 3 polls in a row has ended: forget its state. One empty list (a tmux error) must not clear it.
+    // A session that is gone for 3 polls in a row has ended: forget its state. This holds when the last session ended too.
     const names = new Set(all.map(s => s.name));
-    if (all.length) for (const name of [...last.keys()]) {
+    for (const name of [...last.keys()]) {
       if (names.has(name)) { missing.delete(name); continue; }
       const n = (missing.get(name) || 0) + 1;
       if (n < 3) { missing.set(name, n); continue; }
@@ -3358,13 +3385,15 @@ function serve(key, checkLimits) {
       new: async m => reply({ t: 'created', session: await newSession(m) }),
       attach: async m => {
         detach();
+        // The app drops its chat and usage on a switch: the reader sends them again, even when it still follows this window.
+        if (m.session !== session) readChat.forget();
         session = m.session;
         if (session) { if (!sessionReply.has(session)) sessionReply.set(session, new Set()); sessionReply.get(session).add(reply); }
         lastStatus = '';
         window = null;
         // The messages that wait from an earlier look at this session.
         if (session) reply({ t: 'queue', session, list: queueOf(session) });
-        term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', session], {
+        term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', `=${session}`], {
           name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env,
         });
         const t = term;
@@ -3609,7 +3638,7 @@ function serve(key, checkLimits) {
         reply({ t: 'models', harness: 'opencode', ...(await modelList('opencode')) });
       },
       // A session that already exited gets the same answer: the app drops the row in both cases.
-      kill: async m => { await tmux('kill-session', '-t', m.session).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
+      kill: async m => { await tmux('kill-session', '-t', `=${m.session}`).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
     };
 
     ws.on('message', async (raw, isBinary) => {

@@ -4,10 +4,21 @@
 /** "claude-opus-4-1-20250805" shows as "Opus 4.1". */
 export const prettyModel = id => id.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
 
+function contextWindowOf(st) {
+  const all = st.modelUsage || {};
+  if (all[st.model]) return all[st.model];
+  const keys = Object.keys(all);
+  if (keys.length === 1) return all[keys[0]];
+  const base = String(st.model || '').replace(/\[.*\]$/, '');
+  const hit = keys.filter(k => base && (k.startsWith(base) || base.startsWith(k.replace(/\[.*\]$/, ''))));
+  return hit.length === 1 ? all[hit[0]] : null;
+}
+
 /** The context of the last request, from a chat-only (headless) state [st]. */
 export function headlessContext(st) {
-  // The key of modelUsage can differ from the init model (a date or a [1m] suffix): fall back to the only entry.
-  const u = st.lastUsage, size = (st.modelUsage?.[st.model] || Object.values(st.modelUsage || {})[0])?.contextWindow;
+  // The key of modelUsage can differ from the init model (a date or a [1m] suffix): fall back to the only entry,
+  // or to the one key that starts like the model. With several models and no match, the size is unknown.
+  const u = st.lastUsage, size = contextWindowOf(st)?.contextWindow;
   if (!u || !size) return null;
   const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
