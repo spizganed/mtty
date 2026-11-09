@@ -131,7 +131,7 @@ import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
 /** The screens over the main one. [depth]: how far from the main screen, so a change knows if it goes in or back. */
-enum class Screen(val depth: Int) { Main(0), Settings(1), NewSession(1), Files(1), History(1), About(2), Keys(2), Guides(2), Services(2) }
+enum class Screen(val depth: Int) { Main(0), Glass(1), Settings(1), NewSession(1), Files(1), History(1), About(2), Keys(2), Guides(2), Services(2) }
 
 @Composable
 private fun ScreenBar(title: String, icon: ImageVector?, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
@@ -324,6 +324,7 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onServices: () -> Unit,
     onStorage: () -> Unit,
+    onGlass: () -> Unit = {},
     onKeys: () -> Unit,
     onGuides: () -> Unit,
     onBack: () -> Unit,
@@ -391,7 +392,7 @@ fun SettingsScreen(
                         SettingsRow(null, "About MeowTTY", "", onAbout)
                     }
                 }
-                SettingsPage.Appearance -> { AppearancePanel(); Spacer(Modifier.height(Space.md)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
+                SettingsPage.Appearance -> { AppearancePanel(onGlass); Spacer(Modifier.height(Space.md)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()

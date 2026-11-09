@@ -641,6 +641,11 @@ private fun Main(
         Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().backPreview(screenBack, s).blockTouches()) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
+            Screen.Glass -> GlassShell(
+                agentd, onBack = { screen = Screen.Settings }, onOpenSession = { agentd.attach(it); screen = Screen.Main },
+                onNew = { screen = Screen.NewSession }, onHistory = { screen = Screen.History },
+                onFiles = { filesTarget = null; screen = Screen.Files }, onSettings = { screen = Screen.Settings },
+            )
             Screen.Settings -> SettingsScreen(
                 agentd = agentd,
                 startPage = settingsStart,
@@ -660,6 +665,7 @@ private fun Main(
                 onAbout = { screen = Screen.About },
                 onServices = { screen = Screen.Services },
                 onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
+                onGlass = { screen = Screen.Glass },
                 onKeys = { screen = Screen.Keys },
                 onGuides = { screen = Screen.Guides },
                 onBack = { screen = Screen.Main },

@@ -1,0 +1,264 @@
+package com.spizganed.meowtty
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * The Glass style, a second look of the app built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. It shares no layout with the
+ * Classic style: only the data (sessions, history) and the brand marks. Values that Apple gives are marked "Apple"; the rest is ours
+ * and says so. This file is a preview: the glass here is a translucent fill with a light edge. A real blur of the content behind
+ * needs more work (see the plan in docs/LIQUID-GLASS.md, Part B).
+ */
+object GlassTokens {
+    /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
+    val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
+    val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+    val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal)
+    val subhead = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
+    val footnote = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal)
+    val caption1 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
+
+    /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
+    val hit: Dp = 44.dp
+
+    /** Ours: Apple gives no spacing values on these pages. One scale, used everywhere in Glass. */
+    val margin: Dp = 16.dp
+    val gap: Dp = 12.dp
+    val rowHeight: Dp = 56.dp
+    val groupRadius: Dp = 20.dp
+
+    /** Ours: the colors. The content layer is solid. The glass layer is translucent over it. */
+    val dark = Palette(
+        content = Color(0xFF000000), group = Color(0xFF1C1C1E), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
+        separator = Color(0x54545458), glass = Color(0x33FFFFFF), glassEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A),
+    )
+    val light = Palette(
+        content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), label = Color(0xFF000000), secondary = Color(0x993C3C43),
+        separator = Color(0x4A3C3C43), glass = Color(0x99FFFFFF), glassEdge = Color(0xCCFFFFFF), accent = Color(0xFFC77700),
+    )
+
+    class Palette(
+        val content: Color, val group: Color, val label: Color, val secondary: Color, val separator: Color,
+        val glass: Color, val glassEdge: Color, val accent: Color,
+    )
+}
+
+@Composable
+private fun palette() = if (MaterialTheme.colorScheme.background.red + MaterialTheme.colorScheme.background.green + MaterialTheme.colorScheme.background.blue < 1.5f) GlassTokens.dark else GlassTokens.light
+
+/**
+ * A glass element: a translucent fill, a thin light edge (brighter at the top left, as light on a curved edge) and a soft shadow.
+ * Apple: glass is for the functional layer only (bars, controls, sheets), never for content. Use it on few elements.
+ * [pressed] makes the fill a little stronger: the glass reacts to touch (Apple: interactive glass).
+ */
+@Composable
+fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
+    val p = palette()
+    val fill = p.glass.copy(alpha = (p.glass.alpha + if (pressed) 0.12f else 0f).coerceAtMost(1f))
+    return this
+        .shadow(8.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+        .clip(shape)
+        .background(fill)
+        .border(BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))), shape)
+}
+
+/** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
+@Composable
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    Box(
+        modifier.size(GlassTokens.hit).glass(CircleShape, pressed)
+            .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = palette().label) }
+}
+
+/** One tab of the floating tab bar. */
+data class GlassTab(val id: String, val label: String, val icon: ImageVector)
+
+/**
+ * The floating tab bar (Apple, HIG Tab bars): it floats above the content at the bottom, moves between top-level sections, shows a
+ * label and a symbol for every tab, and never hides a tab. The selected tab is tinted. The search sits apart at the trailing end.
+ */
+@Composable
+fun GlassTabBar(tabs: List<GlassTab>, selected: String, onSelect: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+    val p = palette()
+    Row(
+        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            tabs.forEach { t ->
+                val on = t.id == selected
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50))
+                        .background(if (on) p.label.copy(alpha = 0.12f) else Color.Transparent)
+                        .clickable(role = Role.Tab) { onSelect(t.id) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(t.icon, null, Modifier.size(24.dp), tint = if (on) p.accent else p.label)
+                    Text(t.label, style = GlassTokens.caption1, color = if (on) p.accent else p.label, maxLines = 1)
+                }
+            }
+        }
+        GlassIconButton(Icons.Rounded.Search, "Search", onSearch, Modifier.size(56.dp))
+    }
+}
+
+/** What a row of the Chats list shows. */
+private fun statusOf(s: Session): String = when {
+    s.prompt != null || s.waiting != null -> "Waiting for you"
+    s.busy -> "Working"
+    else -> "Ready"
+}
+
+private fun agentName(window: String) = when (window) {
+    "claude" -> "Claude Code"; "codex" -> "Codex"; "opencode" -> "OpenCode"; "pi" -> "Oh My Pi"
+    "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "shell" -> "Shell"; else -> window
+}
+
+/**
+ * The Glass preview. Layout from Apple: a large title that scrolls into a small one, a content layer of one grouped list on a solid
+ * ground, a scroll edge fade under the floating glass bars, and a floating tab bar. Tabs other than Chats open the Classic screens.
+ */
+@Composable
+fun GlassShell(
+    agentd: Agentd, onBack: () -> Unit, onOpenSession: (String) -> Unit, onNew: () -> Unit,
+    onHistory: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit,
+) {
+    val p = palette()
+    val sessions by agentd.sessions.collectAsState()
+    val list = rememberLazyListState()
+    val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
+    var tab by remember { mutableStateOf("chats") }
+    val tabs = remember {
+        listOf(
+            GlassTab("chats", "Chats", Icons.Rounded.Forum), GlassTab("history", "History", Icons.Rounded.Schedule),
+            GlassTab("files", "Files", Icons.Rounded.Storage), GlassTab("settings", "Settings", Icons.Rounded.Settings),
+        )
+    }
+    Box(Modifier.fillMaxSize().background(p.content)) {
+        // The content layer: solid, no glass. It runs under both bars (Apple: extend content under bars).
+        LazyColumn(
+            Modifier.fillMaxSize(), list,
+            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = 96.dp, bottom = 120.dp),
+        ) {
+            item {
+                Text("Chats", Modifier.padding(top = GlassTokens.gap, bottom = GlassTokens.margin), style = GlassTokens.largeTitle, color = p.label)
+            }
+            if (sessions.isEmpty()) item {
+                Text("No chat is open. Tap + to start one.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(vertical = GlassTokens.margin))
+            }
+            itemsIndexed(sessions, key = { _, s -> s.name }) { i, s ->
+                val shape = when {
+                    sessions.size == 1 -> RoundedCornerShape(GlassTokens.groupRadius)
+                    i == 0 -> RoundedCornerShape(topStart = GlassTokens.groupRadius, topEnd = GlassTokens.groupRadius)
+                    i == sessions.lastIndex -> RoundedCornerShape(bottomStart = GlassTokens.groupRadius, bottomEnd = GlassTokens.groupRadius)
+                    else -> RoundedCornerShape(0.dp)
+                }
+                Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable { onOpenSession(s.name) }
+                            .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.accent, 24.dp); Spacer(Modifier.width(GlassTokens.gap)) }
+                        Column(Modifier.weight(1f)) {
+                            Text(s.title.ifBlank { s.name }, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${agentName(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(statusOf(s), style = GlassTokens.footnote, color = if (statusOf(s) == "Waiting for you") p.accent else p.secondary)
+                    }
+                    if (i != sessions.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
+                }
+            }
+        }
+        // The scroll edge effect: content fades under the bars, so the glass stays legible. Apple: instead of a solid color under controls.
+        Box(Modifier.fillMaxWidth().height(120.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content, p.content.copy(alpha = 0f)))))
+        Box(Modifier.fillMaxWidth().height(140.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content))))
+        // The top bar: glass buttons only, no bar background (Apple: reduce backgrounds). The title shrinks into the bar when it scrolls.
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassIconButton(Icons.Rounded.Build, "Back to the Classic style", onBack)
+            Text(
+                "Chats", Modifier.weight(1f).alpha(if (collapsed) 1f else 0f).padding(horizontal = GlassTokens.gap),
+                style = GlassTokens.headline, color = p.label, maxLines = 1,
+            )
+            GlassIconButton(Icons.Rounded.Add, "New chat", onNew)
+        }
+        GlassTabBar(
+            tabs, tab,
+            onSelect = { id -> tab = id; when (id) { "history" -> onHistory(); "files" -> onFiles(); "settings" -> onSettings() } },
+            onSearch = {}, modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}

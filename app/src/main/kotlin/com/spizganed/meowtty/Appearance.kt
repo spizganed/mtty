@@ -58,9 +58,15 @@ private fun parseHex(s: String): Int? = s.removePrefix("#").takeIf { it.length =
 
 /** Settings, Appearance: the theme, the accent colour and the chat. Each block is its own card. The default comes first. */
 @Composable
-fun AppearancePanel() {
+fun AppearancePanel(onGlass: () -> Unit = {}) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Spacer(Modifier.height(Space.sm))
+    SettingsCard {
+        CardTitle("Glass style (preview)")
+        Text("A second look, built from the Apple guidelines with its own layout. Only the Chats screen exists so far.", color = muted, fontSize = TextSize.small)
+        androidx.compose.material3.OutlinedButton(onGlass, Modifier.padding(top = Space.sm)) { Text("Open the Glass preview") }
+    }
+    Spacer(Modifier.height(Space.md))
     SettingsCard {
         CardTitle("Theme")
         val scroll = rememberScrollState()
