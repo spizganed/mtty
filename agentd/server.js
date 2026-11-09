@@ -456,7 +456,9 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   writeFileSync(file, JSON.stringify(headless ? { hooks: { Stop: hooks.Stop } } : { statusLine, hooks }));
   const prompt = join(CONF, 'claude-prompt.md');
   writeFileSync(prompt, PROMPT);
-  const line = `${sandbox}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
+  // A chat-only run names itself, as T3 Code does (t3code PR 28410): the entrypoint is `meowtty`, not the SDK default `sdk-cli`.
+  const entry = headless ? 'CLAUDE_CODE_ENTRYPOINT=meowtty ' : '';
+  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
   if (!headless) return line;
   // Headless: JSON lines in through a pipe, JSON lines out to a file. agentd writes the pipe and follows the file (see `headlessFor`).
   // A new chat names its session id, so the app can resume it later in the terminal.

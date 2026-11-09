@@ -238,6 +238,7 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
         Icon(Icons.Rounded.Forum, null, Modifier.padding(end = Space.md), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(end = Space.md)) {
             Text("Chat only", color = MaterialTheme.colorScheme.onSurface)
+            Text("Claude Code runs without its terminal screen. On a subscription, Anthropic counts this use faster against the 5-hour limit.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
         Switch(on, null)
     }
