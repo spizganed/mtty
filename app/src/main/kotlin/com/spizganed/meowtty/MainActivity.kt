@@ -412,7 +412,21 @@ private fun Main(
             ?: Fonts.faces(appContext, TermFont.System)!!
         term.view.setFaces(faces.regular, faces.bold)
     }
-    var screen by remember { mutableStateOf(Screen.Main) }
+    // After the first install: New chat, once. Claude is the default agent there.
+    val screenPrefs = remember { appContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
+    var screen by remember {
+        val first = screenPrefs.getBoolean("openNewChat", false)
+        if (first) screenPrefs.edit().putBoolean("openNewChat", false).apply()
+        mutableStateOf(if (first) Screen.NewSession else Screen.Main)
+    }
+    // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
+    var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
+    if (killedNotice) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { killedNotice = false },
+        title = { Text("Android stopped MeowTTY") },
+        text = { Text("The phone ran low on memory and ended the app. Your chats are saved. Open a chat from History to go on. Close other apps to avoid this.") },
+        confirmButton = { androidx.compose.material3.TextButton({ killedNotice = false }) { Text("OK") } },
+    )
     var desktopOpen by remember { mutableStateOf(false) }
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
