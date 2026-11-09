@@ -421,7 +421,7 @@ private fun Main(
     val agentList by agentd.agentSetup.agents.collectAsState()
     val recentChats by agentd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
     val accounts by agentd.accountSetup.accounts.collectAsState()
-    LaunchedEffect(connected) { if (connected) { agentd.send("accounts"); agentd.send("agents"); agentd.send("history") } }
+    LaunchedEffect(connected) { if (connected) { agentd.accountSetup.refresh(); agentd.agentSetup.refreshAgents(); agentd.send("history") } }
     // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing.
     val screens = androidx.compose.animation.core.updateTransition(screen, label = "screen")
     val covered = screens.currentState != Screen.Main && screens.targetState != Screen.Main
@@ -454,7 +454,11 @@ private fun Main(
         // A new session reaches the list a moment after it starts: look again before it counts as gone.
         kotlinx.coroutines.delay(1500)
         val now = agentd.sessions.value
-        if (agentd.wanted.value == wanted && now.none { it.name == wanted }) agentd.wanted.value = now.firstOrNull()?.name
+        if (agentd.wanted.value == wanted && now.none { it.name == wanted }) {
+            // attach() drops the chat and usage of the ended session, as on every other switch.
+            val next = now.firstOrNull()?.name
+            if (next != null) agentd.attach(next) else agentd.wanted.value = null
+        }
     }
     LaunchedEffect(sessions, connected) {
         if (connected && wanted == null && sessions.isNotEmpty()) agentd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
@@ -743,8 +747,9 @@ private fun TopBar(
                 }
             }
         }
-        // The ring stays while a session is open: with no usage yet it shows 0, so it does not blink on a switch.
-        if (harness != null) UsageRing(usage ?: Usage.EMPTY, onUsage)
+        // The ring stays while a chat window is open: with no usage yet it shows 0, so it does not blink on a switch.
+        // A shell window has no chat and no usage: no ring.
+        if (harness != null && (canChat || headless || usage != null)) UsageRing(usage ?: Usage.EMPTY, onUsage)
     }
 }
 

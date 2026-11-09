@@ -120,7 +120,7 @@ class BubbleActivity : ComponentActivity() {
                                 )
                             }
                             // The same ring as the app: the use of the plan and of the context.
-                            UsageRing(usage ?: Usage.EMPTY) { usageOpen = true }
+                            if (chatAvailable || current?.headless == true || usage != null) UsageRing(usage ?: Usage.EMPTY) { usageOpen = true }
                         }
                         SessionPane(
                             agentd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = { modelOpen = true },

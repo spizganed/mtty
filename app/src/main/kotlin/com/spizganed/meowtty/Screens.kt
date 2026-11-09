@@ -340,7 +340,7 @@ fun SettingsScreen(
     val accounts by agentd.accountSetup.accounts.collectAsState()
     val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
     val agents by agentd.agentSetup.agents.collectAsState()
-    LaunchedEffect(Unit) { agentd.send("accounts"); agentd.send("agents"); agentd.send("claude-accounts") }
+    LaunchedEffect(Unit) { agentd.accountSetup.refresh(); agentd.agentSetup.refreshAgents(); agentd.accountSetup.refreshClaude() }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
     // Each page starts at its top. A page slides in from the right; Back slides it out.
     androidx.compose.animation.AnimatedContent(
@@ -882,7 +882,7 @@ fun NewSessionScreen(
     val projects by agentd.projects.collectAsState()
     val models by agentd.models.collectAsState()
     // The screen opens with the choices of the last session.
-    LaunchedEffect(Unit) { agentd.send("agents"); agentd.send("claude-accounts") }
+    LaunchedEffect(Unit) { agentd.agentSetup.refreshAgents(); agentd.accountSetup.refreshClaude() }
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
     val agents by agentd.agentSetup.agents.collectAsState()

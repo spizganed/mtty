@@ -33,6 +33,8 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
 - **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, a shell). Each one runs as a tmux window. agentd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
+  `exactTargets()` in `server.js` makes every `-t` target an exact name (`=name:`). Was: a bare name. tmux matches a bare
+  name by prefix, so a second `kill-session -t foo` killed `foo-2`.
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the agentd link.
 - **CLI tools** for agents in the Linux system: `meowtty-svc`, `meowtty-run`, `meowtty-api` and `meowtty-screen`
   (`agentd/*.mjs`). Each one opens a WebSocket to agentd. agentd passes `meowtty-svc`, `meowtty-run` and `meowtty-api`
