@@ -144,11 +144,12 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
 /** What the sign-in of an agent needs, for an agent that has no accounts page of its own. */
 private fun signInHint(id: String) = when (id) {
     "codex" -> "Sign in from a shell session: run codex login. Or set an OpenAI API key in the environment."
+    "antigravity" -> "Use Sign in above, or a Google Gemini key in Oh My Pi accounts."
     else -> "This agent has no account page. Sign in from a shell session."
 }
 
 /** The command that prints the version of an agent. The folders of its program are on the PATH. */
-private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencode/bin:\$PATH; $id --version 2>&1 | head -1"
+private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencode/bin:\$PATH; ${if (id == "antigravity") "agy" else id} --version 2>&1 | head -1"
 
 /**
  * The page of one agent: its version, an update, its accounts, the models, and the removal. [onAccounts] is null when
@@ -183,6 +184,10 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(top = Space.sm)) }
         a.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }
+    if (a.installed && a.id == "antigravity") {
+        Spacer(Modifier.height(Space.md))
+        AntigravityCard(agentd, launch)
+    }
     if (a.installed) {
         Spacer(Modifier.height(Space.md))
         Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
@@ -210,4 +215,38 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         confirmButton = { TextButton({ agentd.agentSetup.remove(a.id); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
         dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
     )
+}
+
+/**
+ * Antigravity: the sign-in and the quotas. Sign in opens agy in a terminal chat: choose "Google OAuth" (browser) or a Google Cloud project there.
+ * A Gemini key of Oh My Pi needs no sign-in. Check usage runs /usage in a hidden window (agy shows quotas only there): up to a minute.
+ */
+@Composable
+private fun AntigravityCard(agentd: Agentd, launch: LaunchPrefs) {
+    val cs = MaterialTheme.colorScheme
+    val usage by agentd.agentSetup.agyUsage.collectAsState()
+    val loading by agentd.agentSetup.agyLoading.collectAsState()
+    Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
+        Text("Sign in and usage", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+        Text("Sign in with a Google account in a terminal chat, or add a Google Gemini key in Oh My Pi accounts.", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+        Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton({ agentd.send("new", "harness" to "antigravity", *launch.fields()) }) { Text("Sign in") }
+            if (loading) WorkingSpinner() else Button({ agentd.agentSetup.checkAgyUsage() }) { Text("Check usage") }
+        }
+        usage?.let { u ->
+            u.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
+            if (u.account.isNotBlank()) Text(u.account, Modifier.padding(top = Space.sm), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+            u.groups.forEach { g ->
+                Text(g.name, Modifier.padding(top = Space.md), color = cs.onSurface, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold)
+                g.limits.forEach { l ->
+                    Row(Modifier.fillMaxWidth().padding(top = Space.xs)) {
+                        Text(l.label, Modifier.weight(1f), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+                        Text(l.pct?.let { "%.1f %% left".format(it) } ?: "", color = cs.onSurface, fontSize = TextSize.small)
+                    }
+                    l.pct?.let { androidx.compose.material3.LinearProgressIndicator(progress = { (it / 100.0).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 2.dp)) }
+                    if (l.note.isNotBlank()) Text(l.note, color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+                }
+            }
+        }
+    }
 }

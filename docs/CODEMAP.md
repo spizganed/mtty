@@ -71,7 +71,7 @@ Largest files first.
 - `system-update.js`: the script of the system update. `adapters` (command, models, slash hints for each agent) are in `server.js`, `ADAPTERS` and `adapterOf`.
 - `storage.js`: the storage page (folder sizes, build caches, delete). Tests: `storage.test.js`.
 - `parsers.js`: pure parsers (status line, Codex and Pi usage, transcript lines). Tests in `parsers.test.js`.
-- `headless.js`: the stream of a chat-only Claude process. `codex-bridge.mjs`, `opencode-bridge.mjs`, `pi-bridge.ts`: the bridges for the other agents.
+- `headless.js`: the stream of a chat-only Claude process. `codex-bridge.mjs`, `opencode-bridge.mjs`, `acp-bridge.mjs` (Antigravity), `pi-bridge.ts`: the bridges for the other agents.
 - `local-commands.js`, `skills.mjs`, `permission.js`, `hook.mjs`: slash commands, skills as hints, permission hook.
 - `workspaces.js`, `screen.js`: the workspace list and the screen as data.
 - `meowtty-svc.mjs`, `meowtty-run.mjs`, `meowtty-screen.mjs`, `meowtty-api.mjs`: the command line tools.

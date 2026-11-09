@@ -320,7 +320,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val chatOnly = MutableStateFlow(prefs.getBoolean(CHAT_ONLY, true))
 
     /** A resumed or new chat of this harness starts chat only: Claude Code, Codex and OpenCode, when the setting is on. */
-    fun headlessFor(harness: String) = chatOnly.value && (harness.startsWith("claude") || harness == "codex" || harness == "opencode")
+    fun headlessFor(harness: String) = chatOnly.value && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity")
 
     fun setChatOnly(on: Boolean) {
         chatOnly.value = on

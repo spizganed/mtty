@@ -16,8 +16,9 @@ import { permissionCard } from './permission.js';
 import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js';
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
+import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
@@ -629,6 +630,37 @@ async function ocAuthStart(action, target) {
   await tmux('new-session', '-d', '-s', OC_AUTH, '-n', 'ocauth', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c', cmd);
 }
 
+// Antigravity usage: agy shows its quotas only in the /usage panel. A hidden window runs agy, sends /usage and reads the panel.
+const AGY_USAGE = '_agyusage';
+let agyUsageBusy = false;
+async function agyUsage() {
+  if (agyUsageBusy) return { ok: false, error: 'A check is running' };
+  agyUsageBusy = true;
+  try {
+    await tmux('kill-session', '-t', AGY_USAGE).catch(() => {});
+    const cwd = join(CONF, 'agy-usage'); // an empty folder: agy asks once to trust it
+    mkdirSync(cwd, { recursive: true });
+    await tmux('new-session', '-d', '-s', AGY_USAGE, '-n', 'agyusage', '-x', '100', '-y', '60', '-c', cwd, 'sh', '-c', `sh "${join(CONF, 'agy.sh')}"`);
+    const read = () => tmux('capture-pane', '-p', '-J', '-t', AGY_USAGE).catch(() => '');
+    const wait = async (test, secs) => { for (let i = 0; i < secs * 2; i++) { const t = await read(); if (test(t)) return t; await new Promise(r => setTimeout(r, 500)); } return null; };
+    let first = await wait(t => /for shortcuts|Select login method|not signed in|trust the contents/i.test(t), 40);
+    if (first !== null && /trust the contents/i.test(first)) {
+      await tmux('send-keys', '-t', AGY_USAGE, 'Enter');
+      first = await wait(t => /for shortcuts|Select login method|not signed in/i.test(t), 30);
+    }
+    if (first === null) return { ok: false, error: 'agy did not start' };
+    if (/not signed in|Select login method/i.test(first)) return { ok: false, error: 'Sign in first' };
+    await tmux('send-keys', '-t', AGY_USAGE, '/usage', 'Enter');
+    const panel = await wait(t => /Remaining/.test(t) && /Account:/.test(t), 30);
+    if (panel === null) return { ok: false, error: 'No usage panel' };
+    const state = agyQuotaState(panel);
+    return state.groups.length ? { ok: true, ...state } : { ok: false, error: 'Could not read the panel' };
+  } finally {
+    await tmux('kill-session', '-t', AGY_USAGE).catch(() => {});
+    agyUsageBusy = false;
+  }
+}
+
 /**
  * The state of the hidden window as one card: a choice, a text box (secret for a key), a link with a code, a result.
  * The joined capture (-J) gives a long link whole.
@@ -767,7 +799,7 @@ async function sessions() {
     const state = screenState(hl ? '' : text, window);
     state.busy = hl ? headlessSync(hl).parser.state.busy : steadyBusy(name, state.busy);
     if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
-    const perm = isClaude(window) ? pendingPermission(sf, text) : null;
+    const perm = isClaude(window) || hl ? pendingPermission(sf, text) : null;
     if (perm) state.prompt = perm.prompt;
     const login = await loginState(name, text);
     const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
@@ -1149,7 +1181,7 @@ async function tryCodexSlash(session, hl, text) {
   const m = text.trim().match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
   if (!m) return false;
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : null;
+  const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : win === 'antigravity' ? AGY_SLASH : null;
   if (!own || !own.some(c => c.name === m[1].toLowerCase())) return false;
   headlessWrite(hl, controlRequest(`slash-${Date.now()}`, { subtype: 'slash', command: m[1].toLowerCase(), args: (m[2] || '').trim() }));
   return true;
@@ -1921,6 +1953,18 @@ function codexHeadlessCommand(model, effort, mode, resume) {
     model && `MEOWTTY_CODEX_MODEL=${model}`, effort && `MEOWTTY_CODEX_EFFORT=${effort}`, resume && `MEOWTTY_CODEX_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+}
+
+// Chat only for Antigravity: acp-bridge.mjs runs `agy acp` (the Google key of Oh My Pi is used as in the terminal, see agy.sh) and talks to agentd like `claude -p` does.
+// The chat is a Claude-format transcript that the bridge writes to AGY_CHAT/<session id>.jsonl.
+const AGY_CHAT = join(HOME, '.local', 'share', 'meowtty', 'agy-chat');
+function antigravityHeadlessCommand(model, mode) {
+  if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
+  if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${AGY_CHAT}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass'].filter(Boolean).join(' ');
+  const f = '"$MEOWTTY_STATUS"';
+  // The folder is trusted by the user when the chat starts: ACP has no trust question.
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/omp.env" ] && . "$HOME/.config/meowtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to agentd like `claude -p` does (pipe in, file out).
@@ -2795,7 +2839,7 @@ function reader(send, images) {
     // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
     // The stream adds the text that grows now.
     const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
-    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : harness === 'antigravity' ? join(AGY_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
     const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
     const liveSig = `${st.live.length}|${st.think.length}`;
     if (liveSig !== hlLive) {
@@ -2997,9 +3041,12 @@ const ADAPTERS = {
     slash: () => [],
   },
   antigravity: {
-    command: (h, { resume }) => { if (resume) throw new Error('Antigravity cannot resume a chat from here yet'); return HARNESS[h]; },
+    command: (h, { resume, headless, model, mode }) => {
+      if (resume) throw new Error('Antigravity cannot resume a chat from here yet');
+      return headless ? antigravityHeadlessCommand(model, mode) : HARNESS[h];
+    },
     models: async () => NO_MODELS,
-    slash: () => [],
+    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
   },
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {
@@ -3091,7 +3138,7 @@ async function image(src, images, session) {
 async function answer(session, index, answers, typed) {
   const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const text = await screen(session);
-  const perm = isClaude(window) ? pendingPermission(statusFile(session, window), text) : null;
+  const perm = isClaude(window) || (headlessCapable(window) && headlessFor(statusFile(session, window))) ? pendingPermission(statusFile(session, window), text) : null;
   if (perm?.headless) {
     let out;
     if (perm.tool === 'AskUserQuestion') {
@@ -3603,6 +3650,7 @@ function serve(key, checkLimits) {
       system: () => reply(systemState()),
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
+      'agy-usage': async () => reply({ t: 'agy-usage', ...(await agyUsage()) }),
       'oc-auth-start': async m => { await ocAuthStart(m.action || 'login', m.target || ''); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'ocauth-state', ...(await ocAuthRead()) }); },
       'oc-auth-state': async () => {
         const st = await ocAuthRead();

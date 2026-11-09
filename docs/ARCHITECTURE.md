@@ -100,7 +100,7 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
   its own proot and its own terminal, and no Termux code.
 - **fastroot is the engine, proot the fallback.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches
   the system call sites instead (5 to 90 times faster on file work). It is on by default. Settings, Linux systems,
-  "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If agentd dies at start under fastroot, `fastrootFailed` makes proot run everything until the app restarts. Was: a call with extra binds used proot.
+  "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If agentd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts.
 - **agentd inside the Linux system.** The agents, tmux and their files are there. One small server reads transcripts
   and screens where they are, and the app only draws. A second client (`pt`) uses the same protocol.
 - **tmux for every session.** It lives on when the app closes or the link drops. The user can open the real terminal of any chat.
@@ -142,10 +142,10 @@ The chat is the transcript file of Claude Code, which agentd follows; the stream
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 
 **Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into
+**Chat only for Antigravity.** The same shape; `acp-bridge.mjs` runs `agy acp`. A permission request becomes a `can_use_tool` card, as in every chat-only window.
 the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
 `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
-Was: Codex had only its terminal screen and the rollout file. Is: the bridge too, when `headless: true`.
 
 **Chat only for OpenCode.** The same shape with `opencode-bridge.mjs`. It starts `opencode serve` on a free port (basic auth, a random password), follows `GET /api/event`
 (server-sent events) and sends `POST /api/session/<id>/prompt`. Text, reasoning and tool events become the stream of `claude -p` and a transcript in

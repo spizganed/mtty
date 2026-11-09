@@ -389,3 +389,13 @@ test('queuedNotice: a system message becomes one line', () => {
   assert.equal(queuedNotice({ type: 'queued_command', commandMode: 'prompt', prompt: [{ type: 'text', text: 'hi' }] }), ''); // a human prompt is a bubble, not a notice
   assert.equal(queuedNotice({ type: 'other' }), '');
 });
+
+test('agyQuotaState reads the groups of the /usage panel', async () => {
+  const { agyQuotaState } = await import('./parsers.js');
+  const text = `└ Models & Quota\n\n  Account: a@b.c\n\nGEMINI MODELS\n  Models within this group: Gemini Flash, Gemini Pro\n\n  Weekly Limit Remaining\n    [███████████████████] 99.79%\n    Refreshes in 167h 58m\n\nCLAUDE AND GPT MODELS\n  Weekly Limit Remaining\n    [███████████████████] 100.0%\n    Quota available\n`;
+  const s = agyQuotaState(text);
+  assert.equal(s.account, 'a@b.c');
+  assert.deepEqual(s.groups.map(g => g.name), ['GEMINI MODELS', 'CLAUDE AND GPT MODELS']);
+  assert.deepEqual(s.groups[0].limits, [{ label: 'Weekly Limit', pct: 99.79, note: 'Refreshes in 167h 58m' }]);
+  assert.equal(s.groups[1].limits[0].pct, 100);
+});

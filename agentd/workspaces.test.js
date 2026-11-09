@@ -54,3 +54,11 @@ test('findRepos lists repos that are not known', async () => {
   assert.ok(found.includes(d));
   assert.ok(!(await findRepos(home, [d])).includes(d));
 });
+
+test('branchInfo works in a repo with no commit', async () => {
+  const { mkdtempSync } = await import('node:fs'); const { execFileSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'wsempty-')); execFileSync('git', ['init', '-q', '-b', 'main', dir]);
+  const { branchInfo } = await import('./workspaces.js');
+  assert.deepEqual(await branchInfo(dir), { current: 'main', list: [], dirty: false });
+});

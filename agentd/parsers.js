@@ -504,3 +504,27 @@ export function queuedNotice(attachment) {
   const who = a.origin?.kind && a.origin.kind !== 'human' ? a.origin.kind : (a.commandMode && a.commandMode !== 'prompt' ? a.commandMode : '');
   return text && who ? `${who}: ${text.length > 120 ? `${text.slice(0, 117)}...` : text}` : '';
 }
+
+/**
+ * The /usage panel of Antigravity ("Models & Quota"), as text. A group header is an upper case line ("GEMINI MODELS"). Each limit has
+ * a label ending in "Remaining", a bar with the percent, and a note ("Refreshes in 167h 58m", "Quota available").
+ * Returns { account, groups: [{ name, limits: [{ label, pct, note }] }] }.
+ */
+export function agyQuotaState(text) {
+  const lines = String(text || '').split('\n').map(l => l.replace(/\s+$/, ''));
+  const account = lines.map(l => l.match(/Account:\s*(\S+)/)).find(Boolean)?.[1] || '';
+  const groups = [];
+  let group = null, limit = null;
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (/^[A-Z][A-Z0-9 &]{3,}$/.test(l)) { group = { name: l, limits: [] }; groups.push(group); limit = null; continue; }
+    if (!group) continue;
+    const label = l.match(/^(.*?)\s*Remaining$/);
+    if (label) { limit = { label: label[1], pct: null, note: '' }; group.limits.push(limit); continue; }
+    if (!limit) continue;
+    const bar = l.match(/[█▓▒░]\s*([\d.]+)\s*%?/) || l.match(/\]\s*([\d.]+)\s*%?/);
+    if (bar && limit.pct === null) { limit.pct = Number(bar[1]); continue; }
+    if (limit.pct !== null && !limit.note && l) { limit.note = l; limit = null; }
+  }
+  return { account, groups };
+}

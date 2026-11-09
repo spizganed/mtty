@@ -31,7 +31,13 @@ Third-party sources describe a free plan with weekly limits. Google gives no exa
   An MCP bridge for third-party agents is not. Third-party ACP clients get Gemini models only.
 - Safe route for MeowTTY: the user signs in to the official binary, or uses a Google AI Studio key. MeowTTY never touches the OAuth token. Ask Google before a public release.
 
-## Plan
+## Chat only (built 2026-11-10)
 
-One `agent/acp-bridge.mjs`, as `codex-bridge.mjs` is for Codex: it speaks ACP to `agy acp` (or `hermes acp`) and the Claude stream to agentd. Test it with a fake ACP agent first.
-Hermes gets no chat view for now (the user, 2026-11-09). The bridge keeps the agent name in a setting, so Hermes can join later.
+`agentd/acp-bridge.mjs` runs `agy acp` and speaks the Claude stream to agentd, as `codex-bridge.mjs` does for Codex (`antigravityHeadlessCommand`, transcript in `~/.local/share/meowtty/agy-chat`).
+- ACP facts seen on `agy` 1.5.3: `session/new` returns `models.availableModels`; the model id carries the thinking level (`gemini-3.8-flash-low`). A tool call is `tool_call`, then `tool_call_update`; `kind` is execute, edit or read.
+- `session/request_permission` (options `allow` and `deny`) becomes a `can_use_tool` card. Bypass mode allows all. Tests: `agentd/acp-bridge.test.js` with `fixtures/fake-acp.mjs`. Live test in the Dev app: a command ran after the app allowed it.
+- Not built: resume (`session/load` exists), a model list in the app, images (the bridge sends them, not seen), Hermes (same bridge, another command).
+
+## Usage
+
+`agy` shows quotas only in its `/usage` panel (a weekly limit for each model group; Gemini and Claude/GPT). agentd runs it in a hidden window (`agyUsage`, message `agy-usage`) and the Antigravity page of Settings, Agents shows the result. Sign in there opens a terminal chat.
