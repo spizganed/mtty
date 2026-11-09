@@ -1,6 +1,6 @@
 # Antigravity CLI (agy): notes for the chat view
 
-Source: the official docs at antigravity.google/docs/cli (headless, ACP), read on 2026-11-09. Not run yet: `agy` crashes on fastroot (`tools/fastroot/docs/GAPS.md`).
+Source: the official docs at antigravity.google/docs/cli (headless, ACP), read on 2026-11-09. `agy` 1.5.3 runs on fastroot since 2026-11-09 (it crashed before: `tools/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
 
 ## Two ways to drive it
 
@@ -24,7 +24,6 @@ Third-party sources describe a free plan with weekly limits. Google gives no exa
 
 ## Open questions
 
-- Does `agy` run on fastroot? It crashes at start. Fix fastroot first, or test the binary on the proot engine of the Dev app.
 - Is it allowed to start `agy` from another app and use the user's sign-in? A forum thread asks this (discuss.ai.google.dev, 2026-09-15). No answer was read. The user signs in to the official binary, and MeowTTY never touches the token.
 
 ## Plan
