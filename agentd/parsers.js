@@ -473,3 +473,18 @@ export function backgroundShells(text) {
   const m = foot.match(/·\s*(\d+)\s+(?:background\s+)?(?:shells?|tasks?)\b/);
   return m ? Number(m[1]) : 0;
 }
+
+/**
+ * The text of a message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment.
+ * The prompt is a string, or a list of content blocks (newer versions, with no `origin`). A command of the system
+ * (a task notification, a hook) has an `origin` that is not "human": it is no bubble. Returns '' for those.
+ */
+export function queuedPrompt(attachment) {
+  const a = attachment;
+  if (a?.type !== 'queued_command') return '';
+  if (a.origin && a.origin.kind !== 'human') return '';
+  if (a.commandMode && a.commandMode !== 'prompt' && !a.origin) return '';
+  const p = a.prompt;
+  const text = typeof p === 'string' ? p : Array.isArray(p) ? p.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n') : '';
+  return text.trim() ? text : '';
+}

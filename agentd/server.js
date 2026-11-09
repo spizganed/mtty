@@ -17,7 +17,7 @@ import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { ART, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
@@ -1304,9 +1304,8 @@ function chatItems(line, images) {
   try { e = JSON.parse(line); } catch { return []; }
   // A message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment, not as a user line.
   const a = e.type === 'attachment' && !e.isSidechain ? e.attachment : null;
-  if (a?.type === 'queued_command' && a.origin?.kind === 'human' && typeof a.prompt === 'string' && a.prompt.trim()) {
-    return [{ id: e.uuid, kind: 'user', text: a.prompt, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
-  }
+  const queued = queuedPrompt(a);
+  if (queued) return [{ id: e.uuid, kind: 'user', text: queued, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
   if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
