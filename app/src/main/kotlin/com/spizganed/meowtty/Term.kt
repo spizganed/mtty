@@ -40,9 +40,17 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
     private val held = java.io.ByteArrayOutputStream()
     private var name: String? = null
     private var attached: String? = null
-    private var textSize = sp(context, 13f)
+    private val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
     private val minSize = sp(context, 8f)
     private val maxSize = sp(context, 28f)
+    /** The last zoom stays for every session and every start of the app, until the user pinches again. */
+    private var textSize = prefs.getInt("term_text_size", sp(context, 13f)).coerceIn(minSize, maxSize)
+
+    /** True when a pinch must not change the zoom. The chip in the terminal sets it ([zoomStamp] shows the chip). */
+    val zoomLocked = MutableStateFlow(prefs.getBoolean("term_zoom_locked", false))
+    /** The time of the last pinch (also a pinch that the lock ignored): the chip shows for a few seconds after it. */
+    val zoomStamp = MutableStateFlow(0L)
+    fun lockZoom(on: Boolean) { zoomLocked.value = on; prefs.edit().putBoolean("term_zoom_locked", on).apply(); zoomStamp.value = System.currentTimeMillis() }
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
 
     private val host = object : TerminalHost {
@@ -141,11 +149,16 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
 
     override fun write(text: String) = agentd.keys(text.toByteArray())
 
-    override fun zoomSize(scale: Float) = (textSize * scale).toInt().coerceIn(minSize, maxSize)
+    override fun zoomSize(scale: Float): Int {
+        zoomStamp.value = System.currentTimeMillis()
+        return if (zoomLocked.value) textSize else (textSize * scale).toInt().coerceIn(minSize, maxSize)
+    }
 
     override fun zoomTo(px: Int) {
+        if (zoomLocked.value) return
         textSize = px.coerceIn(minSize, maxSize)
         view.setTextSize(textSize)
+        prefs.edit().putInt("term_text_size", textSize).apply()
     }
 
     override fun onTap(column: Int, row: Int) {
