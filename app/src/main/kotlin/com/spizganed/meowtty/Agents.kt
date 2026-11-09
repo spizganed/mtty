@@ -132,11 +132,13 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
     val term = remember { LogTerm(context) }
     androidx.compose.runtime.DisposableEffect(term) { onDispose { term.close() } }
     androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
-    androidx.compose.ui.viewinterop.AndroidView(
-        { term.view },
-        modifier.fillMaxWidth().height(180.dp).clip(Corners.large)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Corners.large),
-    )
+    // The padding keeps the first and last column away from the rounded corners; the ground is the terminal ground.
+    androidx.compose.foundation.layout.Box(
+        modifier.fillMaxWidth().height(180.dp).clip(Corners.large).background(LocalAppColors.current.terminal)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Corners.large).padding(Space.sm),
+    ) {
+        androidx.compose.ui.viewinterop.AndroidView({ term.view }, Modifier.fillMaxSize())
+    }
 }
 
 /** What the sign-in of an agent needs, for an agent that has no accounts page of its own. */
