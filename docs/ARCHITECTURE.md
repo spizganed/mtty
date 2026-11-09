@@ -23,7 +23,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   sessions as a chat or a terminal. `App.kt` owns the agentd link and the userland, so both live on in the background.
   `LinkService.kt` is the foreground service (wakelock) that keeps the process alive.
 - **Userland** (`Userland.kt`). It downloads a distro image (Ubuntu 26.04 by default, also Debian 13, Fedora 45,
-  Alpine 3.24: hidden), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
+  hidden: Arch), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
   The unpack keeps the file modes and the non-root owners of the tarball (`Owners.kt`), and marks the system (var/lib/fastroot/modes-kept):
   fastroot then checks the rights of fake users (`FR_DAC=1`).
   Every program in it runs under proot (`libproot.so`) or fastroot (`libfastroot-launch.so`), see "Why" below.
