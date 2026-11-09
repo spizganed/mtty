@@ -409,16 +409,10 @@ function userShell(shell, withPath = true, exec = false) {
 }
 
 // `shell` picks fish or bash for the shell harness (default fish).
-function harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd, headless, sessionId } = {}) {
+const harnessCommand = (harness, opts = {}) => adapterOf(harness).command(harness, opts);
+// The command of a Claude Code window (also for accounts and OpenRouter).
+function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd, headless, sessionId } = {}) {
   const cmd = HARNESS[harness];
-  // A shell command from harness.json stays as the user wrote it.
-  if (harness === 'shell') return cmd === 'shell' ? userShell(shell) : cmd;
-  if (harness === 'opencode') return headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume);
-  if (harness === 'codex') return headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume);
-  if (resume && harness !== 'pi' && !isClaude(harness)) throw new Error('This harness cannot resume a chat yet');
-  if (harness === 'local' && model) return localCommand(model);
-  if (harness === 'pi' && (model || resume)) return piCommand(model, effort, !!resume);
-  if (!isClaude(harness)) return cmd;
   claudeOnboard(harness, cwd || HOME);
   // Claude Code refuses bypass permissions as root, and proot makes agentd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   // Also the default mode of settings.json can be bypassPermissions: then a window with no mode flag exits at once.
@@ -2672,35 +2666,24 @@ function claudeSignedIn(harness = 'claude') {
 }
 
 async function modelList(harness) {
-  if (harness === 'opencode') {
-    const ids = await ocModelIds();
-    if (ids) {
-      // Names and notes come from the public model list when it knows the model.
-      const known = new Map((await goModels()).filter(m => m.provider).map(m => [`${m.provider}/${m.id}`, m]));
-      const list = ids.map(id => {
-        const m = known.get(id);
-        const [provider, ...rest] = id.split('/');
-        ocModelNames.set(id, m?.name || rest.join('/'));
-        return { id, name: m?.name || rest.join('/'), group: m?.group === 'Free' ? 'Free' : (OC_GROUPS[provider] || provider), note: m?.note || '', usable: true, provider };
-      }).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Free' ? -1 : b.group === 'Free' ? 1 : a.group.localeCompare(b.group)));
-      return { list, efforts: ['default', ...OC_VARIANTS], ready: true, info: 'The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.' };
-    }
-    const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
-    return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
+  return adapterOf(harness).models(harness);
+}
+
+async function opencodeModelList() {
+  const ids = await ocModelIds();
+  if (ids) {
+    // Names and notes come from the public model list when it knows the model.
+    const known = new Map((await goModels()).filter(m => m.provider).map(m => [`${m.provider}/${m.id}`, m]));
+    const list = ids.map(id => {
+      const m = known.get(id);
+      const [provider, ...rest] = id.split('/');
+      ocModelNames.set(id, m?.name || rest.join('/'));
+      return { id, name: m?.name || rest.join('/'), group: m?.group === 'Free' ? 'Free' : (OC_GROUPS[provider] || provider), note: m?.note || '', usable: true, provider };
+    }).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Free' ? -1 : b.group === 'Free' ? 1 : a.group.localeCompare(b.group)));
+    return { list, efforts: ['default', ...OC_VARIANTS], ready: true, info: 'The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.' };
   }
-  if (harness === 'codex') {
-    return { list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' };
-  }
-  if (harness === 'openrouter') return { list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' };
-  if (harness === 'pi') {
-    const list = piInstalled() ? await piModels() : [];
-    return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
-  }
-  if (harness === 'local') return { list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 };
-  if (isClaude(harness)) {
-    return { list: claudeModels(harness), efforts: EFFORTS, ready: claudeSignedIn(harness) };
-  }
-  return { list: [], efforts: [], ready: true };
+  const list = (await goModels()).filter(m => m.provider).map(m => ({ ...m, id: `${m.provider}/${m.id}`, usable: true }));
+  return { list, efforts: OC_EFFORTS, ready: goReady(), info: OPENCODE_INFO };
 }
 
 // `/model` also saves the model as the default for new sessions, as in the terminal.
@@ -2965,12 +2948,9 @@ function bridgeCommands(own, fromAgent) {
   return out;
 }
 const BUILTIN_NAMES = new Set(BUILTIN.map(c => c.name));
-function commands(cwd, harness, headless = false, fromAgent = null) {
-  if (harness === 'codex' && headless) return bridgeCommands(CODEX_SLASH, fromAgent);
-  if (harness === 'opencode' && headless) return bridgeCommands(OPENCODE_SLASH, fromAgent);
-  if (isPi(harness)) return PI_COMMANDS;
-  if (harness === 'opencode') return OPENCODE_COMMANDS;
-  if (harness === 'shell' || harness === 'codex') return [];
+const commands = (cwd, harness, headless = false, fromAgent = null) => adapterOf(harness).slash(cwd, harness, headless, fromAgent);
+// The slash commands of a Claude Code window: the probe, the skills and the command files.
+function claudeSlashCommands(cwd, harness) {
   const configDir = CONFIG_DIR(harness);
   const key = `${configDir}\n${cwd || ''}`;
   probeClaudeCommands(key, configDir, cwd);
@@ -2988,6 +2968,66 @@ function commands(cwd, harness, headless = false, fromAgent = null) {
   const probed = claudeCommandCache.get(key)?.names;
   const names = probed ? [...new Set([...probed, ...[...known.keys()].filter(n => !BUILTIN_NAMES.has(n))])] : [...known.keys()];
   return names.map(name => ({ name, description: known.get(name) || '' }));
+}
+
+// One adapter for each kind of agent (harness.js says which kinds exist). A call site asks the adapter, not the harness name:
+// command(harness, options) is the shell command of the window, models(harness) the model list of the app,
+// slash(cwd, harness, headless, fromAgent) the slash hints. A new agent adds one entry here.
+const NO_MODELS = { list: [], efforts: [], ready: true };
+const piAdapter = {
+  command: (h, { model, effort, resume }) => (model || resume ? piCommand(model, effort, !!resume) : HARNESS[h]),
+  models: async () => {
+    const list = piInstalled() ? await piModels() : [];
+    return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
+  },
+  slash: () => PI_COMMANDS,
+};
+const claudeAdapter = {
+  command: claudeHarnessCommand,
+  models: async h => ({ list: claudeModels(h), efforts: EFFORTS, ready: claudeSignedIn(h) }),
+  slash: claudeSlashCommands,
+};
+const ADAPTERS = {
+  shell: {
+    // A shell command from harness.json stays as the user wrote it.
+    command: (h, { shell }) => (HARNESS[h] === 'shell' ? userShell(shell) : HARNESS[h]),
+    models: async () => NO_MODELS,
+    slash: () => [],
+  },
+  opencode: {
+    command: (h, { model, effort, resume, headless }) => (headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume)),
+    models: opencodeModelList,
+    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(OPENCODE_SLASH, fromAgent) : OPENCODE_COMMANDS),
+  },
+  codex: {
+    command: (h, { mode, model, effort, resume, headless }) => (headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume)),
+    models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
+    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
+  },
+  openrouter: {
+    command: claudeHarnessCommand,
+    models: async () => ({ list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' }),
+    slash: claudeSlashCommands,
+  },
+  pi: piAdapter,
+  local: {
+    command: (h, { model, resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return model ? localCommand(model) : HARNESS[h]; },
+    models: async () => ({ list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 }),
+    slash: () => PI_COMMANDS,
+  },
+  // A harness from harness.json that is none of the above: it runs as the user wrote it and cannot resume.
+  custom: {
+    command: (h, { resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return HARNESS[h]; },
+    models: async () => NO_MODELS,
+    slash: () => [],
+  },
+};
+/** The adapter of a harness: by name for the known ones, then by command (Claude Code accounts, an Oh My Pi command). */
+function adapterOf(harness) {
+  if (Object.hasOwn(ADAPTERS, harness)) return ADAPTERS[harness];
+  if (isClaude(harness)) return claudeAdapter;
+  if (isPi(harness)) return { ...ADAPTERS.custom, slash: piAdapter.slash }; // an Oh My Pi command under another name
+  return ADAPTERS.custom;
 }
 
 // Claude Code names its own slash commands (built-ins, skills, plugins) in the first message of `claude -p --output-format stream-json`.
