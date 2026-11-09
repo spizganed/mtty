@@ -20,6 +20,7 @@ import { controlRequest, permissionAnswer, streamParser, userMessage } from './h
 import { ART, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, replyCore, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
+import { createSessionStores } from './sessionstate.js';
 import { createBusyHold, dialogGone, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 const require = createRequire(import.meta.url);
@@ -68,6 +69,8 @@ async function readTextFile(path, session) {
 const STATUS = join(HOME, '.cache', 'meowtty', 'status'); // status line JSON of each Claude Code window
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
+// The Maps of per-session state come from one place, so a session that ends is forgotten in one call.
+const sessionStores = createSessionStores();
 const clients = new Set(); // reply functions of the open connections
 
 // The services CLI talks to the app through this connection: a request goes to the app, and its answer comes back.
@@ -158,9 +161,9 @@ const { isPi, isClaude, headlessCapable, hasChat } = createHarnesses(() => HARNE
 
 // agentd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
-const ocState = new Map();
-const ocResume = new Map(); // session.opencode -> the OpenCode chat id that the window resumed
-const cxResume = new Map(); // session -> the Codex chat id that the window resumed
+const ocState = sessionStores.store();
+const ocResume = sessionStores.store(); // session.opencode -> the OpenCode chat id that the window resumed
+const cxResume = sessionStores.store(); // session -> the Codex chat id that the window resumed
 
 function ocUsage(send, st, session, mdl, foot, info) {
   const c = ocChosen.get(session);
@@ -543,7 +546,7 @@ const screenState = (text, window) => screenStateOf(text, window, isClaude(windo
 
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
 // When each window began, in ms: the Codex reader skips the rollouts of earlier windows.
-const createdAt = new Map();
+const createdAt = sessionStores.store();
 
 /**
  * The Claude Code sign-in: the OAuth link and, once it waits for it, the code prompt. The link is long and the
@@ -1071,10 +1074,10 @@ async function selectWindow(session, harness, opts) {
 }
 
 // The messages the user sent while the agent worked, for each session. They go in when the turn ends.
-const queues = new Map();
+const queues = sessionStores.store();
 let queueSeq = 0;
 const queueOf = session => queues.get(session) || [];
-const lastSent = new Map(); // session -> the text of its newest prompt, for a Stop that gives it back
+const lastSent = sessionStores.store(); // session -> the text of its newest prompt, for a Stop that gives it back
 
 // Only the connection that shows the session gets its queue: another session's queue is not its news.
 function tellQueue(session) {
@@ -1930,8 +1933,8 @@ function opencodeHeadlessCommand(model, effort, resume) {
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
 const CODEX_LEVEL_LABEL = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
-const cxChosen = new Map(); // session -> the model and effort picked in the app, until a new turn reports its own
-const cxLast = new Map(); // session -> the usage of the window that the app last saw
+const cxChosen = sessionStores.store(); // session -> the model and effort picked in the app, until a new turn reports its own
+const cxLast = sessionStores.store(); // session -> the usage of the window that the app last saw
 const cxSleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** The numbered options under the last `title` on the screen. `on` marks the highlighted one. */
@@ -2611,7 +2614,7 @@ const OC_GROUPS = { 'opencode-go': 'Go plan', opencode: 'OpenCode Zen' };
 // The effort levels of OpenCode are "variants". Not every model has them.
 const OC_VARIANTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ocModelNames = new Map(); // "provider/model" -> the name on the screen
-const ocChosen = new Map(); // session -> the model and effort picked in the app, until OpenCode reports its own
+const ocChosen = sessionStores.store(); // session -> the model and effort picked in the app, until OpenCode reports its own
 const ocSleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** Opens one of the OpenCode lists (`/models`, `/variants`) in the window and waits until its title shows. */
@@ -3140,6 +3143,7 @@ async function setMode(session, mode) {
 // "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
 function watchSessions() {
   const last = new Map(); // session name -> { events, prompt, busy }
+  const missing = new Map(); // session name -> polls in a row with no such session
   let shape = null;
   // The first look runs at once: a session that starts before the first timer tick is a change too.
   sessions().then(all => { if (shape === null) shape = all.map(s => `${s.name}:${s.window}`).sort().join(','); }, () => {});
@@ -3149,6 +3153,14 @@ function watchSessions() {
     const now = all.map(s => `${s.name}:${s.window}`).sort().join(',');
     if (shape !== null && now !== shape && clients.size) for (const reply of clients) reply({ t: 'sessions', list: all, harness: harnessList() });
     shape = now;
+    // A session that is gone for 3 polls in a row has ended: forget its state. One empty list (a tmux error) must not clear it.
+    const names = new Set(all.map(s => s.name));
+    if (all.length) for (const name of [...last.keys()]) {
+      if (names.has(name)) { missing.delete(name); continue; }
+      const n = (missing.get(name) || 0) + 1;
+      if (n < 3) { missing.set(name, n); continue; }
+      missing.delete(name); last.delete(name); sessionStores.forget(name); busyHold.forget(name);
+    }
     for (const s of all) {
       const was = last.get(s.name) || { events: -1, prompt: '', busy: false };
       let events = 0;
