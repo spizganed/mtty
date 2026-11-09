@@ -266,7 +266,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
     Notifications("Notifications and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
-    Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows),
+    Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Oh My Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
@@ -374,6 +374,7 @@ fun SettingsScreen(
                         SettingsRow(Icons.Rounded.Storage, "Storage", "") { onStorage() }
                         SettingsRow(Icons.Rounded.Save, "Backup and restore", "") { page = SettingsPage.Backup }
                         SettingsRow(Icons.Rounded.DesktopWindows, "Desktop", "") { page = SettingsPage.Desktop }
+                        SettingsRow(Icons.Rounded.Build, "Developer tools", "") { page = SettingsPage.Tools }
                     }
                     SettingsGroup("Help") {
                         SettingsRow(Icons.Rounded.Checklist, "Setup guide", "") { page = SettingsPage.Guide }
@@ -521,6 +522,7 @@ fun SettingsScreen(
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Desktop -> DesktopSettings()
+                SettingsPage.Tools -> ToolsSettings()
                 SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
             }
         }
