@@ -2,7 +2,7 @@
 
 One list of the chat features, and the state of each harness. Goal: Codex, OpenCode and Oh My Pi reach the level of Claude Code, and stay there.
 
-Hermes (`hermes`, Nous Research) runs in the terminal only: install and remove in Settings, Agents; no chat view, no model list, no resume. Installer: `hermes-agent.nousresearch.com/install.sh` (linux-arm64 is supported). Use an API key or a provider, not a Claude subscription.
+Antigravity (`agy`, Google) and Hermes (`hermes`, Nous Research) run in the terminal only: install and remove in Settings, Agents; no chat view, no model list, no resume. Installer: `hermes-agent.nousresearch.com/install.sh` (linux-arm64 is supported). Use an API key or a provider, not a Claude subscription.
 
 Harnesses: Claude Code (`claude`; the OpenRouter and Go proxy variants are Claude Code too), Codex, OpenCode, Oh My Pi (`omp`, in the code `pi`).
 The shell and the local model have no chat view.

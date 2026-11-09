@@ -113,6 +113,7 @@ fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?:
     "opencode" -> "OpenCode"
     "pi" -> "Oh My Pi"
     "hermes" -> "Hermes"
+    "antigravity" -> "Antigravity"
     "shell" -> "Shell"
     else -> "The agent"
 }

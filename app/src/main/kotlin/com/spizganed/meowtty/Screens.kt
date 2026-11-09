@@ -887,7 +887,7 @@ fun NewSessionScreen(
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
     val agents by agentd.agentSetup.agents.collectAsState()
     // A shell is not an agent: the drawer and the empty screen have their own Shell button.
-    val chips = listOf("claude", "opencode", "pi", "codex", "hermes").filter { c ->
+    val chips = listOf("claude", "opencode", "pi", "codex", "hermes", "antigravity").filter { c ->
         // A chip shows only for an agent that is installed. Before agentd answers, all show.
         val installed = agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
         installed && c in harnesses

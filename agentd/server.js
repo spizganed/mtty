@@ -108,6 +108,7 @@ const HARNESS = {
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
   hermes: 'hermes', // Hermes Agent (Nous Research): terminal only, no chat view yet
+  antigravity: 'agy', // Google Antigravity CLI: terminal only
   ...readJson(join(CONF, 'harness.json')),
 };
 
@@ -155,7 +156,7 @@ Other agents
 const PROMPT = ENV_NOTES;
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex', 'hermes'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex', 'hermes', 'antigravity'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -1758,6 +1759,12 @@ const AGENTS = {
     // The program goes. Its settings and memory in ~/.hermes stay.
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },
+  antigravity: {
+    name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Terminal only. Sign in with a Google account in the terminal.",
+    check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
+    install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    remove: 'rm -f "$HOME/.local/bin/agy"',
+  },
 };
 const agentJob = {}; // id -> { what: 'install' | 'remove', line }
 const agentError = {}; // id -> the last error line
@@ -2952,6 +2959,11 @@ const ADAPTERS = {
   // Hermes runs in the terminal only. It has no transcript reader, no model list and no resume yet.
   hermes: {
     command: (h, { resume }) => { if (resume) throw new Error('Hermes cannot resume a chat from here yet'); return HARNESS[h]; },
+    models: async () => NO_MODELS,
+    slash: () => [],
+  },
+  antigravity: {
+    command: (h, { resume }) => { if (resume) throw new Error('Antigravity cannot resume a chat from here yet'); return HARNESS[h]; },
     models: async () => NO_MODELS,
     slash: () => [],
   },
