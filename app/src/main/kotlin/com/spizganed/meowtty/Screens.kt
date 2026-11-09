@@ -909,8 +909,6 @@ fun NewSessionScreen(
         launch.agentDefault(harness)?.let { model = it.model; modelSource = it.source; effort = it.effort }
     }
     var query by remember { mutableStateOf("") }
-    var creating by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
     var trash by remember { mutableStateOf<Project?>(null) }
     var cloning by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -960,100 +958,11 @@ fun NewSessionScreen(
 
     ScreenFrame("New chat", onBack, icon = Icons.Rounded.Add) {
         Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Workspace", Modifier.weight(1f).padding(top = Space.sm, bottom = Space.sm),
-                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-                )
-                IconButton({ creating = !creating }) { Icon(Icons.Rounded.Add, "New project", tint = MaterialTheme.colorScheme.primary) }
-            }
-            AnimatedVisibility(creating) {
-                Column(Modifier.padding(bottom = Space.sm)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("New project name") }, singleLine = true)
-                        Spacer(Modifier.width(Space.sm))
-                        Button({
-                            agentd.send("project-new", "name" to name)
-                            name = ""
-                            creating = false
-                        }, enabled = name.isNotEmpty()) { Text("Create") }
-                    }
-                    TextButton({
-                        creating = false
-                        cloning = true
-                    }) { Text("Clone from GitHub") }
-                    TextButton({ finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") }) { Text("Find repos") }
-                }
-            }
-            if (projects.isEmpty()) {
-                Text("No workspaces yet. Tap + to make one, find repos, or start in the Linux system.", Modifier.padding(vertical = Space.md), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
-            // The picked folder is one row. The list of all folders starts open; a pick closes it, a tap on the row opens it again.
-            var folderOpen by remember { mutableStateOf(true) }
-            val pickedProject = projects.firstOrNull { it.path == project }
-            val otherOn = project != null && project != "/" && pickedProject == null
-            FolderRow(
-                when { project == "/" -> Icons.Rounded.Dns; otherOn -> Icons.Rounded.FolderOpen; else -> Icons.Rounded.Folder },
-                when { project == "/" -> "Linux system"; pickedProject != null -> pickedProject.name; project != null -> project!!.substringAfterLast('/').ifEmpty { "/" }; else -> "Pick a workspace" },
-                when {
-                    project == "/" -> "The whole system, from /"
-                    pickedProject != null -> when { pickedProject.branch == null -> "folder, no git"; pickedProject.changed == 0 -> pickedProject.branch; else -> "${pickedProject.branch} · ${pickedProject.changed} changed" }
-                    project != null -> project!!
-                    else -> "Tap to choose"
-                },
-                on = false, arrow = folderOpen,
-            ) { folderOpen = !folderOpen }
-            AnimatedVisibility(folderOpen, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)), exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
-                val folderScroll = rememberScrollState()
-                Column(Modifier.padding(top = Space.sm).heightIn(max = 320.dp).fadeEdges(folderScroll, false).verticalScroll(folderScroll), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    projects.forEach { p ->
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).background(MaterialTheme.colorScheme.surface)
-                                .clickable { project = p.path; folderOpen = false }.padding(start = Space.lg),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
-                                Text(p.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    when { p.branch == null -> "folder, no git"; p.changed == 0 -> p.branch; else -> "${p.branch} · ${p.changed} changed" },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
-                                )
-                            }
-                            if (p.path == project) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
-                            if (p.saved) IconButton({ agentd.send("workspace-remove", "path" to p.path) }) { Icon(Icons.Rounded.Close, "Remove ${p.name} from the list", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            else IconButton({ trash = p }) { Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
-                    }
-                    // Not only projects: the whole Linux system, so an agent can set up or repair it, and any other folder.
-                    FolderRow(Icons.Rounded.Dns, "Linux system", "The whole system, from /", project == "/", compact = true) { project = "/"; folderOpen = false }
-                    FolderRow(Icons.Rounded.FolderOpen, "Other folder", "Any folder of the Linux system", otherOn, compact = true) {
-                        project = otherPath.ifBlank { "/root" }
-                        if (otherPath.isBlank()) otherPath = "/root"
-                        folderOpen = false
-                    }
-                }
-            }
-            AnimatedVisibility(otherOn) {
-                OutlinedTextField(
-                    otherPath, { otherPath = it.trim(); if (it.isNotBlank()) project = it.trim() },
-                    Modifier.fillMaxWidth().padding(top = Space.xs), label = { Text("Folder path") }, singleLine = true, shape = Corners.large,
-                )
-                TextButton({ agentd.send("workspace-add", "path" to otherPath) }, enabled = otherPath.startsWith("/")) { Text("Save as a workspace") }
-            }
-            // The branch. A pick other than the checked-out one changes the folder at Start.
-            if (branches != null && branches.list.size > 1) {
-                SectionTitle("Branch")
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Chip(branchPick ?: branches.current, true) { branchOpen = true }
-                }
-                val other = branchPick != null && branchPick != branches.current
-                if (other) Text(
-                    if (project in busyPaths) "Another chat uses this workspace. A worktree gives this chat its own folder."
-                    else if (branches.dirty) "This workspace has changes. Start asks what to do." else "Start switches the workspace to this branch.",
-                    Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-                )
-            }
-
+            WorkspaceSection(
+                agentd, projects, project, { project = it }, otherPath, { otherPath = it }, branches, branchPick, { branchOpen = true }, busyPaths,
+                onTrash = { trash = it }, onClone = { cloning = true },
+                onFind = { finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") },
+            )
             SectionTitle("Agent")
             // The chips come first, so they stay put when the hint under them changes length.
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -1283,7 +1192,7 @@ private fun ModelRow(name: String, brand: String?, on: Boolean, onClick: () -> U
 
 /** A start folder that is not a project: the Linux system, or a folder by its path. */
 @Composable
-private fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boolean, arrow: Boolean? = null, compact: Boolean = false, onClick: () -> Unit) {
+internal fun FolderRow(icon: ImageVector, title: String, summary: String, on: Boolean, arrow: Boolean? = null, compact: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp).clip(if (compact) Corners.medium else Corners.large).background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick).padding(horizontal = Space.lg),
