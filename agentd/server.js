@@ -513,16 +513,23 @@ function token() {
   return t;
 }
 
+// tmux matches a target name by prefix when no exact name exists: "-t foo" can reach the session "foo-2".
+// "=" makes the match exact. A bare session name becomes "=name:" (the active window and pane).
+function exactTargets(args) {
+  return args.map((a, i) => args[i - 1] === '-t' && typeof a === 'string' && !a.startsWith('=')
+    ? `=${a.includes(':') ? a : `${a}:`}` : a);
+}
+
 function tmux(...args) {
   return new Promise((resolve, reject) => {
-    execFile('tmux', ['-L', SOCK, ...args], (err, out, errOut) =>
+    execFile('tmux', ['-L', SOCK, ...exactTargets(args)], (err, out, errOut) =>
       err ? reject(new Error(errOut.trim() || err.message)) : resolve(out));
   });
 }
 
 function tmuxInput(input, ...args) {
   return new Promise((resolve, reject) => {
-    const p = execFile('tmux', ['-L', SOCK, ...args], (err, _o, errOut) =>
+    const p = execFile('tmux', ['-L', SOCK, ...exactTargets(args)], (err, _o, errOut) =>
       err ? reject(new Error(errOut.trim() || err.message)) : resolve());
     p.stdin.end(input);
   });
@@ -821,11 +828,11 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   if (harness === 'opencode') { if (resume) ocResume.set(`${id}.opencode`, resume); else ocResume.delete(`${id}.opencode`); }
   if (resume) {
     // The project may have a session already: the resumed chat gets a window in it.
-    const have = await tmux('has-session', '-t', id).then(() => true, () => false);
+    const have = await tmux('has-session', '-t', `=${id}`).then(() => true, () => false);
     if (have) {
-      const names = (await tmux('list-windows', '-t', id, '-F', '#{window_name}')).split('\n');
+      const names = (await tmux('list-windows', '-t', `=${id}`, '-F', '#{window_name}')).split('\n');
       if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
-      await tmux('new-window', '-t', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
+      await tmux('new-window', '-t', `=${id}:`, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
       if (isClaude(harness) && !headless) settleClaude(id);
       return id;
     }
@@ -1043,11 +1050,11 @@ async function switchInterface(session, to) {
 }
 
 async function selectWindow(session, harness, opts) {
-  const names = (await tmux('list-windows', '-t', session, '-F', '#{window_name}')).split('\n');
+  const names = (await tmux('list-windows', '-t', `=${session}`, '-F', '#{window_name}')).split('\n');
   if (!names.includes(harness)) {
     if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
-    await tmux('new-window', '-t', session, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir }), opts.shell));
+    await tmux('new-window', '-t', `=${session}:`, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir }), opts.shell));
   }
   await tmux('select-window', '-t', `${session}:${harness}`);
 }
@@ -3364,7 +3371,7 @@ function serve(key, checkLimits) {
         window = null;
         // The messages that wait from an earlier look at this session.
         if (session) reply({ t: 'queue', session, list: queueOf(session) });
-        term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', session], {
+        term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', `=${session}`], {
           name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env,
         });
         const t = term;
@@ -3609,7 +3616,7 @@ function serve(key, checkLimits) {
         reply({ t: 'models', harness: 'opencode', ...(await modelList('opencode')) });
       },
       // A session that already exited gets the same answer: the app drops the row in both cases.
-      kill: async m => { await tmux('kill-session', '-t', m.session).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
+      kill: async m => { await tmux('kill-session', '-t', `=${m.session}`).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
     };
 
     ws.on('message', async (raw, isBinary) => {
