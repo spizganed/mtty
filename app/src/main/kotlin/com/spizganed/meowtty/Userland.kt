@@ -22,19 +22,17 @@ const val TS_SOCKS = BuildConfig.TS_SOCKS_PORT
 private const val SYNC_VERSION = "2.1.7"
 
 /** The package manager of a distro. */
-enum class Pm(val cmd: String) { Apt("apt"), Pacman("pacman"), Dnf("dnf"), Apk("apk") }
 
 /**
  * A distro the app can install. [size] is the download in MB. Each image comes from the distro itself (docs/DISTROS.md).
  * [listed]: false for a distro that the app no longer offers; an installed one still shows, so the user can use or remove it.
  * Do not rename an entry: the name is the folder and the saved choice of an existing install.
  */
-enum class Distro(val label: String, val line: String, val size: Int, val pm: Pm, val listed: Boolean = true) {
-    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35, Pm.Apt),
-    Debian("Debian 13", "Stable and slow to change.", 50, Pm.Apt),
-    Fedora("Fedora 45", "New packages, a new release each 6 months.", 68, Pm.Dnf),
-    Alpine("Alpine 3.24", "Very small and fast (musl, not glibc). Some programs do not run.", 4, Pm.Apk, listed = false),
-    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201, Pm.Pacman, listed = false),
+enum class Distro(val label: String, val line: String, val size: Int, val listed: Boolean = true) {
+    Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35),
+    Debian("Debian 13", "Stable and slow to change.", 50),
+    Fedora("Fedora 45", "New packages, a new release each 6 months.", 68),
+    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201, listed = false),
     ;
 
     /** The key of its mark in Brands.kt. */
@@ -85,7 +83,7 @@ class Userland(private val context: Context) {
     private val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
 
     /** The installed distro, or null before the install ends. */
-    val installed = MutableStateFlow(prefs.getString("distro", null)?.let { Distro.valueOf(it) })
+    val installed = MutableStateFlow(prefs.getString("distro", null)?.let { n -> Distro.entries.firstOrNull { it.name == n } })
 
     val steps = MutableStateFlow<List<Step>>(emptyList())
     val running = MutableStateFlow(false)
@@ -330,15 +328,6 @@ class Userland(private val context: Context) {
             }
             // The official Docker image of Fedora (made by the Fedora project): one layer.
             Distro.Fedora -> dockerLayer("library/fedora", "45", d, i)
-            // The official minirootfs. The sha256 comes from the release list of the same branch.
-            Distro.Alpine -> {
-                val base = "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64"
-                val yaml = URL("$base/latest-releases.yaml").readText()
-                val entry = yaml.split("\n-").firstOrNull { "flavor: alpine-minirootfs" in it } ?: error("No Alpine minirootfs found")
-                fun field(k: String) = Regex("""\b$k: (\S+)""").find(entry)?.groupValues?.get(1) ?: error("No $k in the Alpine release list")
-                val f = fetch("$base/${field("file")}", tarball(d), i)
-                if (sha256(f) != field("sha256")) { f.delete(); error("The Alpine download is damaged. Try again.") }
-            }
             Distro.Ubuntu -> {
                 val base = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release"
                 val name = "ubuntu-base-26.04.1-base-arm64.tar.gz"
@@ -500,8 +489,7 @@ class Userland(private val context: Context) {
                 }
             }
         }
-        // Alpine has busybox, no bash: its setup installs bash.
-        if (!File(root, "usr/bin/bash").exists() && !File(root, "bin/busybox").exists()) error("The unpack failed. Free some space, then try again.")
+        if (!File(root, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
         // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
         File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
         File(files, "shm").apply { mkdirs(); setWritable(true, false) }
@@ -567,7 +555,7 @@ class Userland(private val context: Context) {
         get() = !File(files, "fastroot-off").exists()
         set(v) { val f = File(files, "fastroot-off"); if (v) f.delete() else f.createNewFile() }
 
-    /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. Null: no glibc (Alpine). */
+    /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. */
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
 
@@ -675,8 +663,7 @@ class Userland(private val context: Context) {
 
     /** Runs [script] with bash inside [d]. The last output line is the step detail. */
     private fun shell(i: Int, d: Distro, script: String) {
-        // Before the setup of Alpine there is no bash: its setup script is plain sh.
-        val sh = if (File(root(d), "bin/bash").exists() || File(root(d), "usr/bin/bash").exists()) "/bin/bash" else "/bin/sh"
+        val sh = "/bin/bash"
         val p = prootEnv(ProcessBuilder(proot(d, sh, "-c", "set -e\n$script"))).redirectErrorStream(true).start()
         val tail = ArrayDeque<String>()
         p.inputStream.bufferedReader().forEachLine { line ->
@@ -715,7 +702,6 @@ class Userland(private val context: Context) {
             grep -q '^install_weak_deps' /etc/dnf/dnf.conf || echo 'install_weak_deps=False' >> /etc/dnf/dnf.conf
             dnf -y makecache
         """.trimIndent()
-        Distro.Alpine -> "apk update && apk add bash"
         Distro.Ubuntu, Distro.Debian -> "apt-get update"
     }
 
@@ -727,7 +713,6 @@ class Userland(private val context: Context) {
         Distro.Ubuntu, Distro.Debian -> "python3 python3-venv python3-pip ripgrep fd-find jq unzip zip xz-utils file wget openssh-client rsync sqlite3 psmisc lsof iproute2 iputils-ping bind9-dnsutils nano patch bc htop"
         Distro.Arch -> "python python-pip ripgrep fd jq unzip zip xz file wget openssh rsync sqlite psmisc lsof iproute2 iputils bind nano patch bc htop"
         Distro.Fedora -> "python3 python3-pip ripgrep fd-find jq unzip zip xz file wget openssh-clients rsync sqlite psmisc lsof iproute iputils bind-utils nano patch bc htop"
-        Distro.Alpine -> "python3 py3-pip ripgrep fd jq unzip zip xz file wget openssh-client rsync sqlite psmisc lsof iproute2 iputils bind-tools nano patch bc htop"
     }
 
     private fun agentTools(d: Distro, install: String) =
@@ -745,12 +730,6 @@ class Userland(private val context: Context) {
             dnf -y install bash fish tmux nodejs npm git curl ca-certificates procps-ng gh glab man-db man-pages less tree sl fastfetch
             ${agentTools(d, "dnf -y install")}
             dnf clean all
-        """.trimIndent()
-        // musl: gcompat and libstdc++ load the glibc build of node-pty in agentd. Claude Code needs libgcc, libstdc++ and ripgrep.
-        Distro.Alpine -> """
-            apk upgrade
-            apk add bash fish tmux nodejs npm git curl ca-certificates procps github-cli glab mandoc man-pages less tree fastfetch gcompat libstdc++ libgcc ripgrep shadow tar findutils coreutils
-            ${agentTools(d, "apk add")}
         """.trimIndent()
         // Debian and Ubuntu: skip docs, info files and non-English locales (dpkg excludes them for this and later installs), then clean the cache.
         // Man pages stay. The Ubuntu image skips them in its own excludes file: that one goes.

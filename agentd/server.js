@@ -257,31 +257,31 @@ const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermis
 
 // `mode` is the permission mode for the new window. `bypass` puts bypass permissions in the Shift+Tab cycle.
 // Programs every system needs. A system made before a program joined the list has some missing: install them in the
-// background at each start. Each entry: the command to look for, then the package for apt, pacman, dnf and apk
-// ('' when that distro has none; busybox gives some commands on Alpine).
+// background at each start. Each entry: the command to look for, then the package for apt, pacman and dnf
+// ('' when that distro has none).
 // adb and python3 are there for whiskerADB (pp), which agents use to test Android apps.
 const TOOLS = [
-  ['fish', 'fish', 'fish', 'fish', 'fish'], ['man', 'man-db', 'man-db man-pages', 'man-db man-pages', 'mandoc man-pages'],
-  ['tree', 'tree', 'tree', 'tree', 'tree'], ['sl', 'sl', 'sl', 'sl', ''],
-  ['adb', 'adb', 'android-tools', 'android-tools', 'android-tools'], ['python3', 'python3 python3-pil', 'python python-pillow', 'python3 python3-pillow', 'python3 py3-pillow'],
-  ['rg', 'ripgrep', 'ripgrep', 'ripgrep', 'ripgrep'], ['jq', 'jq', 'jq', 'jq', 'jq'], ['unzip', 'unzip', 'unzip', 'unzip', 'unzip'], ['nano', 'nano', 'nano', 'nano', 'nano'],
-  ['zip', 'zip', 'zip', 'zip', 'zip'], ['htop', 'htop', 'htop', 'htop', 'htop'], ['rsync', 'rsync', 'rsync', 'rsync', 'rsync'],
-  ['ssh', 'openssh-client', 'openssh', 'openssh-clients', 'openssh-client'], ['file', 'file', 'file', 'file', 'file'],
+  ['fish', 'fish', 'fish', 'fish'], ['man', 'man-db', 'man-db man-pages', 'man-db man-pages'],
+  ['tree', 'tree', 'tree', 'tree'], ['sl', 'sl', 'sl', 'sl'],
+  ['adb', 'adb', 'android-tools', 'android-tools'], ['python3', 'python3 python3-pil', 'python python-pillow', 'python3 python3-pillow'],
+  ['rg', 'ripgrep', 'ripgrep', 'ripgrep'], ['jq', 'jq', 'jq', 'jq'], ['unzip', 'unzip', 'unzip', 'unzip'], ['nano', 'nano', 'nano', 'nano'],
+  ['zip', 'zip', 'zip', 'zip'], ['htop', 'htop', 'htop', 'htop'], ['rsync', 'rsync', 'rsync', 'rsync'],
+  ['ssh', 'openssh-client', 'openssh', 'openssh-clients'], ['file', 'file', 'file', 'file'],
   // Network basics. The container images leave them out (a container usually cannot send ping packets; this app can).
-  ['ping', 'iputils-ping', 'iputils', 'iputils', 'iputils'], ['ip', 'iproute2', 'iproute2', 'iproute', 'iproute2'],
-  ['dig', 'bind9-dnsutils', 'bind', 'bind-utils', 'bind-tools'], ['nc', 'netcat-openbsd', 'openbsd-netcat', 'nmap-ncat', 'netcat-openbsd'],
-  ['traceroute', 'traceroute', 'traceroute', 'traceroute', ''], ['wget', 'wget', 'wget', 'wget', ''],
+  ['ping', 'iputils-ping', 'iputils', 'iputils'], ['ip', 'iproute2', 'iproute2', 'iproute'],
+  ['dig', 'bind9-dnsutils', 'bind', 'bind-utils'], ['nc', 'netcat-openbsd', 'openbsd-netcat', 'nmap-ncat'],
+  ['traceroute', 'traceroute', 'traceroute', 'traceroute'], ['wget', 'wget', 'wget', 'wget'],
   // What a normal distro ships and the container images leave out. A name with a slash is a file to test for.
-  ['ps', 'procps', 'procps-ng', 'procps-ng', 'procps'], ['killall', 'psmisc', 'psmisc', 'psmisc', 'psmisc'], ['less', 'less', 'less', 'less', 'less'],
-  ['vim', 'vim', 'vim', 'vim-enhanced', 'vim'], ['sudo', 'sudo', 'sudo', 'sudo', 'sudo'], ['lsof', 'lsof', 'lsof', 'lsof', 'lsof'],
-  ['hostname', 'hostname', 'inetutils', 'hostname', ''],
-  ['xz', 'xz-utils', 'xz', 'xz', 'xz'], ['bzip2', 'bzip2', 'bzip2', 'bzip2', 'bzip2'], ['zstd', 'zstd', 'zstd', 'zstd', 'zstd'], ['7z', '7zip', '7zip', '7zip', '7zip'],
-  ['gpg', 'gnupg', 'gnupg', 'gnupg2', 'gnupg'], ['openssl', 'openssl', 'openssl', 'openssl', 'openssl'], ['sqlite3', 'sqlite3', 'sqlite', 'sqlite', 'sqlite'], ['bc', 'bc', 'bc', 'bc', 'bc'],
+  ['ps', 'procps', 'procps-ng', 'procps-ng'], ['killall', 'psmisc', 'psmisc', 'psmisc'], ['less', 'less', 'less', 'less'],
+  ['vim', 'vim', 'vim', 'vim-enhanced'], ['sudo', 'sudo', 'sudo', 'sudo'], ['lsof', 'lsof', 'lsof', 'lsof'],
+  ['hostname', 'hostname', 'inetutils', 'hostname'],
+  ['xz', 'xz-utils', 'xz', 'xz'], ['bzip2', 'bzip2', 'bzip2', 'bzip2'], ['zstd', 'zstd', 'zstd', 'zstd'], ['7z', '7zip', '7zip', '7zip'],
+  ['gpg', 'gnupg', 'gnupg', 'gnupg2'], ['openssl', 'openssl', 'openssl', 'openssl'], ['sqlite3', 'sqlite3', 'sqlite', 'sqlite'], ['bc', 'bc', 'bc', 'bc'],
   // A C and C++ compiler: npm and pip build native modules with it.
-  ['gcc', 'build-essential', 'gcc', 'gcc gcc-c++', 'build-base'], ['pkg-config', 'pkg-config', 'pkgconf', 'pkgconf', 'pkgconf'],
-  ['make', 'make', 'make', 'make', 'make'], ['pip3', 'python3-pip python3-venv', 'python-pip', 'python3-pip', 'py3-pip'],
-  ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata', 'tzdata', 'tzdata'],
-  ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion', 'bash-completion', 'bash-completion'],
+  ['gcc', 'build-essential', 'gcc', 'gcc gcc-c++'], ['pkg-config', 'pkg-config', 'pkgconf', 'pkgconf'],
+  ['make', 'make', 'make', 'make'], ['pip3', 'python3-pip python3-venv', 'python-pip', 'python3-pip'],
+  ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata', 'tzdata'],
+  ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion', 'bash-completion'],
 ];
 const WHISKER_URL = 'https://github.com/spizganed/whiskerADB';
 // git creates objects with link(). proot turns each hard link into a symlink and hidden .l2s.* files, which break
@@ -355,8 +355,8 @@ function ensureTools() {
   const probe = ([cmd]) => (cmd === 'sl' ? '[ -x /usr/games/sl ] || command -v sl >/dev/null'
     : cmd.startsWith('/') ? `[ -e ${cmd} ]` : `command -v ${cmd} >/dev/null`);
   const script = `
-    apt=""; pac=""; dnf=""; apk=""
-    ${TOOLS.map(t => `${probe(t)} || { apt="$apt ${t[1]}"; pac="$pac ${t[2]}"; dnf="$dnf ${t[3]}"; apk="$apk ${t[4]}"; }`).join('\n    ')}
+    apt=""; pac=""; dnf=""
+    ${TOOLS.map(t => `${probe(t)} || { apt="$apt ${t[1]}"; pac="$pac ${t[2]}"; dnf="$dnf ${t[3]}"; }`).join('\n    ')}
     if [ -n "$apt$pac" ]; then
       # One missing name fails the whole list: then each package goes alone.
       if command -v apt-get >/dev/null; then
@@ -365,8 +365,6 @@ function ensureTools() {
         apt-get -y install --no-install-recommends $apt || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done
       elif command -v dnf >/dev/null; then
         dnf -y install $dnf || for p in $dnf; do dnf -y install $p || true; done
-      elif command -v apk >/dev/null; then
-        [ -n "$(echo $apk)" ] && { apk add $apk || for p in $apk; do apk add $p || true; done; }
       else
         pacman -Sy --noconfirm --needed $pac || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
       fi
@@ -1813,7 +1811,7 @@ async function systemUpdate() {
   tellSystem();
   const have = (await agentList()).filter(a => a.installed).map(a => a.id);
   const { script: parts, labels } = updateScript(have, { opencodeInstall: OPENCODE_INSTALL, ompInstall: OMP_INSTALL, npm: NPM });
-  // pacman, dnf and apk have one step, apt two: count the steps of the package manager in use.
+  // pacman and dnf have one step, apt two: count the steps of the package manager in use.
   const apt = await new Promise(r => execFile('sh', ['-c', 'command -v apt-get'], e => r(!e)));
   sysUpdate.steps = stepCount(labels, apt);
   const p = spawn('sh', ['-c', parts], { env: { ...process.env, NO_COLOR: '1' } });
@@ -2095,7 +2093,6 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   echo "First start: building llama.cpp. This takes several minutes."
   if command -v apt-get >/dev/null; then apt-get -y install --no-install-recommends cmake g++ make git
   elif command -v dnf >/dev/null; then dnf -y install cmake gcc-c++ make git
-  elif command -v apk >/dev/null; then apk add cmake build-base git
   else pacman -S --noconfirm --needed cmake gcc make git; fi
   [ -d "$D/llama.cpp" ] || git clone --depth 1 https://github.com/ggml-org/llama.cpp "$D/llama.cpp"
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
@@ -2103,8 +2100,6 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
 fi
 if [ ! -x "$HOME/.local/bin/omp" ]; then
   echo "Installing Oh My Pi."
-  # The musl build of omp needs these libraries (Alpine).
-  if command -v apk >/dev/null; then apk add libstdc++ libgcc >/dev/null; fi
   curl -fsSL https://omp.sh/install | sh -s -- --binary >"$D/omp.log" 2>&1 || {
     echo "Oh My Pi install failed: $(tail -2 "$D/omp.log" | tr '\\n' ' ')"
     exit 1
@@ -2338,7 +2333,6 @@ async function installGitCli() {
   tellAccounts();
   const script = `if command -v pacman >/dev/null; then pacman -S --noconfirm --needed github-cli glab
     elif command -v dnf >/dev/null; then dnf -y install gh glab
-    elif command -v apk >/dev/null; then apk add github-cli glab
     else apt-get update && apt-get -y install --no-install-recommends gh glab; fi`;
   const r = await capture('sh', ['-c', script]);
   for (const st of Object.values(acct)) Object.assign(st, { state: 'idle', error: r.code === 0 ? null : (r.text.split('\n').pop() || 'Install failed') });

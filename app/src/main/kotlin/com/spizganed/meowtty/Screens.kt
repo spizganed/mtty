@@ -267,7 +267,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Notifications("Notifications and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows),
-    Packages("Packages and tools", Icons.Rounded.Build), Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
+    Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Oh My Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
@@ -531,7 +531,6 @@ fun SettingsScreen(
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Desktop -> DesktopSettings()
-                SettingsPage.Packages -> PackagesSettings()
                 SettingsPage.Shortcuts -> ShortcutsSettings(launch.shortcuts)
             }
         }

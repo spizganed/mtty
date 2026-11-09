@@ -7,7 +7,7 @@ const installs = { opencodeInstall: 'oc-install', ompInstall: 'omp-install', npm
 
 test('the script updates the packages for every package manager and adds a step for each installed agent', () => {
   const { script, labels } = updateScript(['claude', 'codex'], installs);
-  for (const pm of ['pacman -Syu', 'dnf -y upgrade', 'apk update', 'apt-get update', 'full-upgrade']) assert.ok(script.includes(pm), pm);
+  for (const pm of ['pacman -Syu', 'dnf -y upgrade', 'apt-get update', 'full-upgrade']) assert.ok(script.includes(pm), pm);
   assert.ok(script.includes('claude update'));
   assert.ok(script.includes('/n/npm install -g @openai/codex@latest'));
   assert.ok(!script.includes('oc-install') && !script.includes('omp-install'));

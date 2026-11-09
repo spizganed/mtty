@@ -12,14 +12,12 @@ case "$ID:${VERSION_CODENAME:-$VERSION_ID}" in
   debian:trixie) pkg=debian_trixie ;;
   ubuntu:noble|ubuntu:questing|ubuntu:resolute) pkg=ubuntu_$VERSION_CODENAME ;;
   fedora:43|fedora:44) pkg=fedora_$VERSION_ID ;;
-  alpine:3.24*) pkg=alpine_3.24 ;;
   *) echo "No GPU build for $ID ${VERSION_CODENAME:-$VERSION_ID}: the desktop uses the CPU."; return 0 ;;
 esac
 # The distro Mesa first: it brings the libraries that the new Mesa needs. Then the new files go over it.
 case "$ID" in
   debian|ubuntu) apt-get -y install --no-install-recommends libegl-mesa0 libgbm1 libgl1-mesa-dri libglx-mesa0 mesa-libgallium mesa-vulkan-drivers libvulkan1 || true ;;
   fedora) dnf -y install mesa-dri-drivers mesa-vulkan-drivers mesa-libEGL mesa-libGL mesa-libgbm vulkan-loader || true ;;
-  alpine) apk add mesa-dri-gallium mesa-egl mesa-gl mesa-gbm mesa-vulkan-freedreno vulkan-loader || true ;;
 esac
 file=mesa-for-android-container_${MESA_TAG#mesa-}_${pkg}_arm64.tar.gz
 if curl -fL --retry 3 -o "/tmp/$file" "https://github.com/lfdevs/mesa-for-android-container/releases/download/$MESA_TAG/$file" && tar xzf "/tmp/$file" -C /; then
