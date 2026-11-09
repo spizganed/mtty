@@ -137,7 +137,7 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().height(180.dp).clip(Corners.large).background(LocalAppColors.current.terminal)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Corners.large).padding(Space.sm),
     ) {
-        androidx.compose.ui.viewinterop.AndroidView({ term.view }, Modifier.fillMaxSize())
+        androidx.compose.ui.viewinterop.AndroidView({ term.view }, Modifier.fillMaxWidth().height(180.dp - Space.lg))
     }
 }
 
