@@ -100,8 +100,8 @@ object GlassTokens {
 
     /** Ours: the colors. The content layer is solid. The glass layer is translucent over it. */
     val dark = Palette(
-        content = Color(0xFF000000), group = Color(0xFF1C1C1E), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
-        separator = Color(0x54545458), glass = Color(0x33FFFFFF), glassEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A),
+        content = Color(0xFF000000), group = Color(0xFF0A0A0C), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
+        separator = Color(0x26FFFFFF), glass = Color(0x14FFFFFF), glassEdge = Color(0x4DFFFFFF), accent = Color(0xFFFF9F0A),
     )
     val light = Palette(
         content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), label = Color(0xFF000000), secondary = Color(0x993C3C43),
@@ -138,7 +138,7 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     return (if (haze != null) base.hazeEffect(haze) {
         blurRadius = 32.dp
         backgroundColor = p.content
-        tints = listOf(HazeTint(p.glass.copy(alpha = 0.24f + press)))
+        tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha + 0.04f + press)))
         noiseFactor = 0.03f
     } else base.background(fill))
         .border(BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))), shape)
@@ -175,7 +175,7 @@ fun GlassTabBar(tabs: List<GlassTab>, selected: String, onSelect: (String) -> Un
                 val on = t.id == selected
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50))
-                        .background(if (on) p.label.copy(alpha = 0.16f) else Color.Transparent)
+                        .background(if (on) p.label.copy(alpha = 0.12f) else Color.Transparent)
                         .clickable(role = Role.Tab) { onSelect(t.id) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
