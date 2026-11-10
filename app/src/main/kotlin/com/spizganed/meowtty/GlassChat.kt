@@ -453,8 +453,12 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
                 // Was: `colorScheme.copy()` inline, and the chat list flashed. Is: one scheme while the theme and accent stay.
                 val base = MaterialTheme.colorScheme
                 val scheme = remember(base, p.accentText) { base.copy(primary = p.accentText) }
+                // MaterialTheme sets the selection colours from `primary`: keep the neutral selection of the app theme.
+                val selection = androidx.compose.foundation.text.selection.LocalTextSelectionColors.current
                 MaterialTheme(colorScheme = scheme) {
-                    SelectionContainer { Markdown(item.text, live = item.id == "live", selectable = false) }
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) {
+                        SelectionContainer { Markdown(item.text, live = item.id == "live", selectable = false) }
+                    }
                 }
             }
             // The copy button and the time, under a finished reply (as in Classic).

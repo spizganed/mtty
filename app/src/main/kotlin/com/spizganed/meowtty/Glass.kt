@@ -195,7 +195,10 @@ val LocalGlassStyle = compositionLocalOf { false }
 fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable () -> Unit) {
     if (!on) { content(); return }
     val p = glassPaletteOf()
-    val cs = MaterialTheme.colorScheme.copy(
+    // Remember the scheme: ColorScheme compares by identity, so a new copy on each recomposition redraws every reader below.
+    // Was: a new copy each time, and the Glass chat list flashed at each tool call. Is: one scheme while the base, palette and accent stay.
+    val base = MaterialTheme.colorScheme
+    val cs = remember(base, p, keepAccent) { base.copy(
         background = p.content, onBackground = p.label, surface = p.group, onSurface = p.label, onSurfaceVariant = p.secondary,
         surfaceVariant = p.group, surfaceContainerLowest = p.group, surfaceContainerLow = p.group, surfaceContainer = p.group,
         surfaceContainerHigh = p.group, surfaceContainerHighest = p.group,
@@ -203,7 +206,7 @@ fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable ()
         // [keepAccent]: the terminal screen (Classic layout) keeps the accent of the app on its buttons, links and ring.
         primary = if (keepAccent) p.accent else p.label, onPrimary = if (keepAccent) Color.Black else p.content, secondaryContainer = p.label.copy(alpha = 0.16f), onSecondaryContainer = p.label,
         outline = p.separator, outlineVariant = p.separator,
-    )
+    ) }
     val t = MaterialTheme.typography
     val type = t.copy(
         bodyLarge = GlassTokens.body, bodyMedium = GlassTokens.subhead, bodySmall = GlassTokens.footnote,

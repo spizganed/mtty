@@ -1124,8 +1124,8 @@ private const val FILE_SCHEME = "meowtty-file:"
 @Composable
 private fun inline(text: String): AnnotatedString {
     val code = MaterialTheme.colorScheme.primary
-    val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
-    return remember(text) {
+    return remember(text, code) {
+        val link = TextLinkStyles(SpanStyle(color = code))
         buildAnnotatedString {
             var at = 0
             // Plain text: a path in it is a link to the file.
