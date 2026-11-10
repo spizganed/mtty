@@ -21,6 +21,8 @@ Proof:
 
 Test set (Dev system): a local headscale on 127.0.0.1:38080 as the control server, so tailscaled signs in with no browser. 2 hangs in 24 restarts of tailscaled 1.104.4.
 
+Under fastroot (the default engine) fastroot fakes NETLINK_ROUTE itself (`tools/fastroot/README.md`). The fixes below apply to proot systems.
+
 ## Fix in the app
 
 - Tailscale: a watchdog in the service command (`Userland.tailscaledCommand`). Every 20 s it runs `tailscale status --json`. After 2 checks with no answer, it ends tailscaled. Services starts it again (restart = true). Tested: a stopped tailscaled ends after 26 s, and no process stays.

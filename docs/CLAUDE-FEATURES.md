@@ -40,7 +40,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 
 ## Open
 
-- Chat only is built (Settings, Appearance: "Chat only", on by default). It needs a switch to the terminal inside one session (`claude --resume <id>` in the other mode) and rate limits in the usage sheet.
+- Chat only is built (Settings, Appearance: "Chat only", on by default). The `interface` message switches one window to the terminal and back, with the same session id. Plan limits come from `rate_limit_event`.
 - The `Notification` types are `permission_prompt`, `idle_prompt`, `auth_success` and `elicitation_dialog`. Only the first and the last set `waiting`.
 
 ## Chat only for Codex

@@ -6,7 +6,7 @@ This file describes the parts of MeowTTY, how they connect, and why. The termina
 ## The parts
 
 ```
-Android app (Kotlin, Compose)                      Linux system (files/<distro>/, under proot or fastroot)
+Android app (Kotlin, Compose)                      Linux system (files/<distro>/, run by fastroot)
 ┌──────────────────────────────┐                   ┌──────────────────────────────────────────────┐
 │ MainActivity, Screens, Chat  │                   │ agentd (node server.js)                      │
 │ Session, Term (term module)  │  WebSocket        │  ├─ tmux -L <sock>: one session per chat      │
@@ -26,12 +26,12 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   hidden: Arch), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
   The unpack keeps the file modes and the non-root owners of the tarball (`Owners.kt`), and marks the system (var/lib/fastroot/modes-kept):
   fastroot then checks the rights of fake users (`FR_DAC=1`).
-  Every program in it runs under proot (`libproot.so`) or fastroot (`libfastroot-launch.so`), see "Why" below.
+  Every program in it runs under fastroot (`libfastroot-launch.so`). proot (`libproot.so`) is only the fallback, see "Why" below.
   The phone storage (`/sdcard`, `/storage`) is bound only when the file `phone-storage` exists (Settings, Permissions).
 - **agentd** (`agentd/server.js`, Node). It runs inside the Linux system and listens on `127.0.0.1`: port 18766 in
   the Dev app, 8765 in the release app (`BuildConfig.AGENTD_PORT`). The token is in `~/.config/meowtty/token`.
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
-- **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, a shell). Each one runs as a tmux window. agentd
+- **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, Antigravity, Hermes, a shell). Each one runs as a tmux window. agentd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
   `exactTargets()` makes every `-t` target exact (`=name:`). Was: a bare name (tmux matched `foo` to `foo-2`).
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the agentd link.
@@ -49,8 +49,8 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
 1. `App.kt` starts `LinkService`. If no distro is installed, `Setup.kt` shows the install screen.
 2. `Userland.startAgentd()` reads `assets/agentd.tar` and hashes it with the files of the overlay
    `~/.config/meowtty/agentd`. When the hash changed, it stops the old agentd and waits until the port is free.
-3. It unpacks the tar to `/opt/meowtty/agentd`, copies the overlay on top, and runs `node server.js` under proot or
-   fastroot. The log goes to `files/agentd.log`.
+3. It unpacks the tar to `/opt/meowtty/agentd`, copies the overlay on top, and runs `node server.js` under fastroot
+   (proot only as the fallback). The log goes to `files/agentd.log`.
 4. It waits up to 15 s for the port and the token file. Then `Agentd.kt` connects with OkHttp. A dropped link connects
    again after 2 s.
 5. At its start, agentd installs the `meowtty-svc` and `meowtty-module` commands. `setup()` sets the tmux server options
@@ -82,7 +82,7 @@ In the app, `Agentd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them. 
 in a row show as one card. A thinking card ends that run and shows open.
 
 **The terminal.** The app sends `attach` with the size. agentd spawns `tmux attach` in a node-pty and sends its output
-as binary frames. Keys go back as binary frames. `Term.kt` feeds the bytes to `Terminal` from the `term` module.
+as binary frames. Keys go back as binary frames. `Term.kt` feeds the bytes to the `TermCore` of the `term` module (`GhosttyTerminal`).
 
 **meowtty-api.** The CLI sends `{t:'api', cmd, text}` to agentd. agentd gives it to the app links with a request number; the
 main link runs `ApiCommand.run` and answers once; agentd sends `api-res` to the CLI (12 s time out). A bubble link stays silent.
@@ -96,11 +96,11 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
 
 ## Why it is built this way
 
-- **No root, no kernel module.** proot runs a normal Linux system as an app. Was: Termux as the host. Is: the app has
-  its own proot and its own terminal, and no Termux code.
+- **No root, no kernel module.** fastroot runs a normal Linux system as an app. Was: Termux as the host. Is: the app has
+  its own fastroot and its own terminal, and no Termux code.
 - **fastroot is the engine, proot the fallback.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches
-  the system call sites instead (5 to 90 times faster on file work). It is on by default. Settings, Linux systems,
-  "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If agentd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts.
+  the system call sites instead (about 15 to 90 times faster on file work, benchmark of 2026-11-07). It is on by default. Settings, Linux systems,
+  "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If agentd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts. The app is built so that proot can go when fastroot covers every case: no feature needs it.
 - **agentd inside the Linux system.** The agents, tmux and their files are there. One small server reads transcripts
   and screens where they are, and the app only draws. A second client (`pt`) uses the same protocol.
 - **tmux for every session.** It lives on when the app closes or the link drops. The user can open the real terminal of any chat.
@@ -141,7 +141,9 @@ last request and the plan limits (`rate_limit_event`). Sessions, kill, alerts an
 The chat is the transcript file of Claude Code, which agentd follows; the stream adds the text that grows now. `interface` (`switchInterface`) swaps the window between
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 
-**Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into
+**Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
+`~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
+control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
 **Chat only for Antigravity.** The same shape; `acp-bridge.mjs` runs `agy acp`. A permission request becomes a `can_use_tool` card.
 **Glass style.** A second look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. `GlassShell` is the home: five pages in a `HorizontalPager`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
@@ -150,9 +152,6 @@ gives them the Glass palette, type and shapes, and `LocalGlassStyle` makes `Scre
 Each shared page branches to a Glass layout built from the kit in `GlassKit.kt` (page, grouped list, rows); the logic stays shared. A shell, and the
 terminal of a chat, open the Classic session screen in `GlassTheme`, with no drawer. A bubble in Glass shows `GlassChat`.
 Was: Glass tabs opened the Classic screens. Is: Glass pages, and the shared screens in Glass layouts.
-the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
-`~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
-control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
 
 **Chat only for OpenCode.** The same shape with `opencode-bridge.mjs`. It starts `opencode serve` on a free port (basic auth, a random password), follows `GET /api/event`
 (server-sent events) and sends `POST /api/session/<id>/prompt`. Text, reasoning and tool events become the stream of `claude -p` and a transcript in

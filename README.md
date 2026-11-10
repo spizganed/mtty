@@ -22,13 +22,13 @@ Android is built on the Linux kernel. What it lacks is the normal Linux programs
 MeowTTY adds them:
 
 - **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Ubuntu, Debian or Fedora) into the app. You get `apt` or `pacman`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
-- **proot.** A small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone. It does not need an unlocked bootloader. An option, fastroot, does the same job with no tracing and is many times faster on file work.
+- **fastroot.** Our own small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone and no unlocked bootloader. It patches the system calls instead of tracing them, so it is many times faster on file work. **proot** is only the fallback for the few systems fastroot cannot run yet. The app is built so proot can go in the future.
 - **agentd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
 
-**Speed.** proot stops each file call of the Linux system, which is slow on many files. The option "Fast files (fastroot)" in Settings, Linux systems
-does the same job with no tracing. First measurements on the phone (preliminary; the table with the method is in
-[tools/fastroot/README.md](tools/fastroot/README.md)): `find` over the whole system 95x faster, `du` 77x, `tree` 21x, `rg` 17x, git operations 3 to 8x,
-package installs 2 to 5x. Compilers gain little (1.0x to 1.4x), and starting many small programs is not faster yet.
+**Speed.** proot stops each file call of the Linux system, which is slow on many files. fastroot (on by default; Settings, Linux systems, "Fast files")
+does the same job with no tracing. Benchmark on the phone (one clean run, 2026-11-07; the table with the method is in
+[tools/fastroot/README.md](tools/fastroot/README.md)): `find` 86x faster than proot, `du` 67x, `tree` 21x, `rg` 15x, git operations 4 to 8x,
+package installs 3 to 6x. Compilers gain little (1.0x to 1.5x), and starting many small programs is not much faster yet.
 
 Because the system is real, **any agent that runs on Linux ARM64 runs here**. The agent can install what it needs, write a program, run it and check the result. It can drive the phone itself over ADB: build an Android app, install it on the phone and test it by tapping.
 
@@ -50,7 +50,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - A usage ring and sheet: your Claude plan limits, the Codex limits, the cost of an OpenCode or pi chat, and the context window.
 
 **Agents and models**
-- Claude Code, OpenCode, pi, Codex and a plain shell. A new app installs none: you choose your agents and install or remove them in Settings.
+- Claude Code, OpenCode, pi (Oh My Pi), Codex, Antigravity, Hermes and a plain shell. A new app installs none: you choose your agents and install or remove them in Settings.
 - One button updates the Linux system and every installed agent.
 - Models from Anthropic, OpenRouter (free models too), DeepSeek, OpenAI, Google and more through pi.
 - Optional small models that run **on the phone**, with no internet.
@@ -66,7 +66,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - A session list with search, folding groups and swipe to close.
 
 **Terminal**
-- The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more. It is MeowTTY's own terminal, written from the xterm and DEC specs: 24-bit color, all underline styles, links (OSC 8), box drawing drawn as lines, reflow on resize, the Kitty keyboard protocol, mouse, pinch to zoom, and a position bar at the edge while you scroll back.
+- The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more. It is MeowTTY's own terminal: the view and the keys are our code, and the VT core is libghostty-vt. It has 24-bit color, all underline styles, links (OSC 8), box drawing drawn as lines, reflow on resize, the Kitty keyboard protocol, mouse, pinch to zoom, and a position bar at the edge while you scroll back.
 - **Agents read the screen:** `meowtty-screen <session>` prints a session's screen, `meowtty-screen last` the output and exit code of the last command of a shell (`--json` for styles).
 - **fish or bash:** your own terminal windows use fish by default (suggestions as you type, colors). Agents always run their commands in bash. Pick bash in Settings if you prefer it. In a fish window, `bash` starts bash.
 - **Agents test Android apps with [whiskerADB](https://github.com/spizganed/whiskerADB) (`pp`):** MeowTTY installs it. An agent reads the screen as text, taps by label, takes screenshots and checks touch targets. With `pp display hidden` it works on a second screen with no window, so you keep the phone. Ask your agent to test an app with `pp`.
@@ -102,11 +102,11 @@ The agent has a normal shell, so it can do what you would do on a PC.
 
 ## Limits
 
-Be aware of what proot cannot do:
+Be aware of what the Linux system cannot do:
 
 - No root, no systemd, no Docker, no kernel modules.
 - Programs built only for x86 PCs do not run.
-- File-heavy work is slower than on a PC. A `git status` took 3.2 s in proot against 0.14 s native in one test.
+- File-heavy work is slower than on a PC. Under fastroot, `git status` took 240 ms in one benchmark run; under proot it took 1.2 s.
 - Phones have little memory. Big local models need other apps closed.
 
 ## What is tested
@@ -135,7 +135,9 @@ Read [docs/PLAN.md](docs/PLAN.md) for the design, [docs/PROTOCOL.md](docs/PROTOC
 You need JDK 21 and the Android SDK.
 
 ```sh
-sh tools/fetch-proot.sh                # proot into app/src/main/jniLibs
+git submodule update --init            # tools/fastroot and term
+sh tools/fetch-proot.sh                # proot (the fallback) into app/src/main/jniLibs
+make -C tools/fastroot install-app     # fastroot libraries into app/src/main/jniLibs
 sh setup/pack-agentd.sh                # packs agentd into the app assets
 sh gradlew assembleRelease             # APK: app/build/outputs/apk/release/
 ```

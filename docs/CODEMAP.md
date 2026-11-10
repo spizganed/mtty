@@ -39,7 +39,7 @@ Largest files first.
 - `StorageClient.kt`: the storage screen's flows, messages and decode (the first feature client taken out of `Agentd.kt`). `Storage.kt` is the screen.
 - `Keys.kt`, `Shortcuts.kt`: the extra keys of the terminal and the drawer shortcuts.
 - `Files.kt`, `FilesOps.kt`: the file browser and its actions.
-- `Setup.kt`, `Distros.kt`, `Packages.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, Linux systems page, package search, image unpack and check.
+- `Setup.kt`, `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, Linux systems page, package search, image unpack and check.
 - `Sync.kt`, `Backup.kt`, `Storage.kt`: Syncthing REST client, backup and restore, the storage page.
 - `SmallBackup.kt`: the plain small backup (script runs in the Linux system, the app copies the file to the backup folder). `LinkService.kt` checks every 30 min if the nightly run is due. `LowMemory.kt`: the low-memory exit notice.
 - `App.kt`, `LinkService.kt`, `BootReceiver.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, boot, bubble window, alert buttons.
@@ -48,9 +48,15 @@ Largest files first.
 - `Accounts.kt`, `ClaudeAccounts.kt`, `OpenCodeAuth.kt`, `Agents.kt`, `History.kt`, `Guides.kt`: accounts and sign-in, agents page, chat history, guides.
 - `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `meowtty-api`, `meowtty-run`, the Scripts widget, voice input.
 
+- `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the Chats screen). Own layout; shares only data.
+- `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, tool capsules, permission card, composer).
+- `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large) and `GlassNewChat` (agent chips, folder rows, Start chat).
+- `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`: the History and Tools tabs and the usage screen of the Glass style. Storage and Settings are the shared screens in `GlassTheme`.
+- `GlassKit.kt`: the Glass page kit (`GlassPage`, `GlassGroup`, `GlassRow`, `GlassToggleRow`, `GlassActionRow`, `GlassButton`). `GlassStorage.kt`: Storage in Glass. Shared screens branch on `LocalGlassStyle`.
+
 ## agentd (`agentd/`)
 
-- `server.js` (about 3750 lines): everything that runs in the Linux system. It is one file, in this order (search the function names):
+- `server.js`: everything that runs in the Linux system. It is one file, in this order (search the function names):
   1. Files and set-up: `listDir`, `readTextFile`, `ensure...` (git, npm, shell, tools), `harnessCommand`.
   2. tmux and screen: `tmux`, `tmuxInput`, `screen`, `screenState`, `loginState`.
   3. Chat-only (headless) sessions: `headlessFor`, `headlessSync`, `headlessContext`, `headlessCache`.
@@ -88,8 +94,3 @@ Largest files first.
 
 Update this file in the same commit when a file is added, removed or split, or when a big file gets a new section.
 
-- `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the Chats screen). Own layout; shares only data.
-- `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, tool capsules, permission card, composer).
-- `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large) and `GlassNewChat` (agent chips, folder rows, Start chat).
-- `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`: the History and Tools tabs and the usage screen of the Glass style. Storage and Settings are the shared screens in `GlassTheme`.
-- `GlassKit.kt`: the Glass page kit (`GlassPage`, `GlassGroup`, `GlassRow`, `GlassToggleRow`, `GlassActionRow`, `GlassButton`). `GlassStorage.kt`: Storage in Glass. Shared screens branch on `LocalGlassStyle`.

@@ -18,7 +18,7 @@ Headless has no permission requests: an action that needs approval is soft-denie
 Cached credentials from one interactive `agy` run, or `agy acp --login`. Without them: error -32000 "Authentication required". The auth methods are `oauth-personal`
 (Google account), `oauth-business` and `gemini-api-key`. Key route (official docs, read 2026-11-09): set `modelProvider` to `gemini` in `~/.gemini/antigravity-cli/settings.json`
 and export `GEMINI_API_KEY`. `agy` skips the sign-in screen. It does not read `.env` files or `GOOGLE_API_KEY`. If the key is unset while `modelProvider` is `gemini`, `agy` does not start.
-The UI has no field for it yet: the Antigravity card only says "sign in in the terminal" (`agentd/server.js`, `HARNESSES_INFO.antigravity`).
+agentd writes `agy.sh` (`agentd/server.js`, `antigravity` in the harness list): it runs `agy` with the Google Gemini key of the Oh My Pi accounts, if any, else the Google sign-in.
 
 ## Free tier
 

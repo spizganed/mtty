@@ -2,7 +2,7 @@
 
 One list of the chat features, and the state of each harness. Goal: Codex, OpenCode and Oh My Pi reach the level of Claude Code, and stay there.
 
-Antigravity (`agy`, Google) and Hermes (`hermes`, Nous Research) run in the terminal only: install and remove in Settings, Agents; no chat view, no model list, no resume. Installer: `hermes-agent.nousresearch.com/install.sh` (linux-arm64 is supported). Use an API key or a provider, not a Claude subscription.
+Hermes (`hermes`, Nous Research) runs in the terminal only: no chat view, no model list, no resume. Installer: `hermes-agent.nousresearch.com/install.sh` (linux-arm64 is supported). Use an API key or a provider, not a Claude subscription. Antigravity (`agy`, Google) has a chat view since 2026-11-10 (`acp-bridge.mjs`), with no resume and no model list. Install and remove both in Settings, Agents.
 
 Harnesses: Claude Code (`claude`; the OpenRouter and Go proxy variants are Claude Code too), Codex, OpenCode, Oh My Pi (`omp`, in the code `pi`).
 The shell and the local model have no chat view.
@@ -33,11 +33,11 @@ The source for each state is in the last column. Change a state only with a test
 | Thinking cards | works | code (reasoning) | missing (the export has `reasoning`; `opencodeItems` drops it) | ? | the `*Items` functions |
 | Approval card | works | parser only (`parsePrompt`) | ? | ? | `STATUS.md`: Codex runs with `-a on-request` |
 | Model picker | works | code (`codexSwitch`) | code (`ocSwitchModel`) | code (`piModels`) | `modelList`, `switchModel` |
-| Effort picker | works | code (`codexSwitch`) | code (`ocSwitchEffort`) | code | `setEffort` branch near line 3244 |
+| Effort picker | works | code (`codexSwitch`) | code (`ocSwitchEffort`) | code | `effort` message in `server.js` |
 | Usage | works | code (`codexUsage`) | code (`ocUsage`) | code (`piUsage`) | the reader in `server.js` |
 | Resume from History | works | code (`cxResume`) | code (`ocResume`) | code (`piCommand` resume) | `harnessCommand`, `newSession` |
 | Sign-in card | works | code (`codexLogin`) | code (`opencode auth`) | ? | `server.js` |
-| Slash commands list | works | missing (empty list) | code (`OPENCODE_COMMANDS`) | code (`PI_COMMANDS`) | `commandList` near line 2575 |
+| Slash commands list | works | missing (empty list) | code (`OPENCODE_COMMANDS`) | code (`PI_COMMANDS`) | `commands()` in `server.js` |
 | Known bug | none open | a new window shows a dot picture that eats the first message until Esc | a new window can show an older chat; the chat read is slow after a fresh start | ? | `STATUS.md` |
 
 ## Rules

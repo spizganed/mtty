@@ -23,7 +23,7 @@ the CPU on while a service runs.
 
 ## The file
 
-`~/.config/meowtty/services.toml` inside the Debian userland.
+`~/.config/meowtty/services.toml` inside the Linux system.
 
 ```toml
 [service.report]
@@ -46,11 +46,11 @@ Rules:
 - A command that contains `0.0.0.0` gets a warning: it listens on every address. Use `127.0.0.1`.
 
 The app starts the entries with `autostart = true` when it opens. A service with `restart = true` starts again
-2 seconds after it stops. A service that the user switches off stays off.
+2 seconds after a crash. Each quick crash doubles the wait. Five quick crashes in a row stop it. A service that the user switches off stays off.
 
 How a service starts and stops:
 - Start, stop and restart of one service run one after the other (one queue for each service). A quick off and on cannot start a second copy.
-- The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (and the id in the proot command line). Stop sends SIGKILL to all of them and waits up to 5 s until none is left.
+- The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (`Userland.servicePids`). Stop sends SIGKILL to all of them and waits up to 5 s until none is left.
   Was: stop killed only proot; the program inside it lived on as an orphan, and each restart added a copy. Is: the program goes too.
 - Start first ends any copy that still runs, also one of an earlier app process.
 - Syncthing and Tailscale are features of the app, not entries of `services.toml`. They use the same start and stop (ids `syncthing` and `tailscale`, see `features()` in `Services.kt`), and the Servers screen lists them. Was: their own Settings pages. Is: a row in Servers; the old setup page opens from the row menu (Set up). `meowtty-svc` still knows them.
@@ -94,7 +94,7 @@ The Dev app and the release app have their own Linux systems, so the same port n
 
 - **Scripts widget** ("Scripts" in the widget list of the home screen): one row for each plain file in `~/.shortcuts` of the Linux
   system in use (the folder of Termux:Widget). A tap runs `bash ~/.shortcuts/<name>` in the background. A notification says "NAME finished"
-  or "NAME failed (exit N)", with the last output line. The list refreshes at each app start and every 30 minutes.
+  or "NAME failed (exit N)", with the last output line. The list refreshes when the widget updates.
   Hidden files and names with a quote or a slash do not run. The widget needs Android 12 or later.
 - **Start at phone boot** (Servers and services, the switch at the top): `BootReceiver` starts the app service after a restart of the phone.
   The services with "Start with the app" then come up. It is off by default.

@@ -68,10 +68,7 @@ Plan of the user (2026-11-09): Liquid Glass is a second style of the app. Built 
 
 **Rules we take from Part A.** Rules 1, 2, 5 and 6 above. Concentric corners (one radius token from the container radius minus the padding). Scroll edge effect under the top bar and the chat input. A half-sheet that gets opaque at full height. Title-style section headers. An icon plus an accessibility label for every toolbar action.
 
-**Test first (the user wants this before more work).**
-1. Style switch in Settings, Appearance: "Classic" (default) and "Glass". A token set for each. Nothing else changes.
-2. Glass for 2 screens: New chat and the drawer. Compare on the Dev app on the hidden display: legibility (`pp texts`, a screenshot in light and dark), speed (frame time while a chat streams), and battery heat after 10 minutes.
-3. Decide with the result. If blur costs too much, keep the flat fallback as the Glass style (translucent surfaces and the concentric shapes only).
+**Was (the test plan of 2026-11-09):** a style switch, then Glass for 2 screens, then a decision on the blur from the result. Is: the switch is built (Settings, Appearance, Style; Classic is the default), and every screen has a Glass layout (2026-11-10).
 
 **Decided (2026-11-10).** The system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (version 2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode. The blur works (seen on the tab bar, the title and the composer in the Dev app).
 

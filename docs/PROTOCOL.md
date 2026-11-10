@@ -1,6 +1,6 @@
 # agentd protocol
 
-The app connects to `ws://127.0.0.1:8765/?token=<token>`. The token is in `~/.config/meowtty/token`.
+The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the Dev app uses port 18766). The token is in `~/.config/meowtty/token`.
 A wrong token closes the socket with code 4001.
 
 Binary frames carry terminal bytes. From agentd: the output of `tmux attach`. To agentd: keys for that terminal.
@@ -12,6 +12,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | --- | --- | --- |
 | `list` | | Replies `sessions` |
 | `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell` (`fish` or `bash`), `model`, `effort`, `headless` (all optional) | Starts a tmux session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the program of the shell harness; `model` and `effort` go to Claude Code as flags |
+| `follow` | `session` | Like `attach`, with no terminal stream and no tmux client. Glass bubbles use it |
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
@@ -82,9 +83,9 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `cloned` | `name` |
 | `limits` | `fiveHour`, `sevenDay`: `{ used_percentage, resets_at }`. Every 30 s while an app is connected, and at once on connect |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
-| `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window ("Cascading… 1m 44s · ↓ 5.9k tokens"), read from the visible screen every 600 ms. `elapsedMs` is the time of the turn at the moment of the message; the app counts it on. Null when the window stops working |
+| `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window, read from the visible screen every 600 ms. `elapsedMs` is the time of the turn at the moment of the message; the app counts it on. Null when the window stops working |
 | `queue` | `session`; `list`: `{ id, text, claude? }`, the messages that wait for the turn to end (`claude`: they wait in Claude Code's own queue). Sent when it changes, and on `attach` |
-| `taken-back` | `session`, `text`: the prompt that a Stop gave back to the input box of Claude Code. The app moves the text from its bubble to its chat box |
+| `taken-back` | `session`, `text`: the prompt that a Stop gave back to the input box of Claude Code. |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON. Codex: limits from the rollout `rate_limits` (a window of 300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other is in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
@@ -106,7 +107,7 @@ A chat item is one of:
 - `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
 - `{ id, kind: 'image', src }`: an image the user sent
 
-agentd reads the Claude Code transcript JSONL of the attached window every 400 ms and sends only the new items.
+agentd reads the Claude Code transcript JSONL of the attached window every 200 ms and sends only the new items.
 `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.
 The status line limits change only when a reply comes back. `limits` comes from `https://api.anthropic.com/api/oauth/usage` (the endpoint of Claude Code's `/usage`), with the Claude login in `~/.claude/.credentials.json`, so it also shows use from other devices. The app prefers `limits`.
 
@@ -123,7 +124,7 @@ The status JSON gives the transcript path. A window from before agentd set this 
 
 ## Harnesses
 
-`local` lists the installed models: LFM3 1.7B (`lfm3`, port 8081, CPU on the fast cores) and LFM2.5 1.2B (`lfm2.5`, port 8082). All models run on the CPU: the Linux system has no GPU access. Each runs pi (`@earendil-works/pi-coding-agent`) on a llama.cpp server on the phone. The first install builds llama.cpp, installs pi and downloads the model (0.7 to 1 GB). pi writes no Claude transcript: agentd reads the pi session files for the chat view.
+`local` lists the Local AI models: the table `LOCAL_MODELS` in `server.js` (for example `lfm3` on port 8081). All models run on the CPU: the Linux system has no GPU access. Each runs on a llama.cpp server on the phone, with its own port. The first install builds llama.cpp, installs Oh My Pi (`omp`) and downloads the model (0.7 to 5.1 GB). agentd reads the omp session files for the chat view.
 `claude`, `opencode`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: it has its own login and chats, and shares `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
 agentd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.

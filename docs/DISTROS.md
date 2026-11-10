@@ -15,13 +15,13 @@ Alpine was removed on 2026-11-09 (musl, too many gaps). Arch Linux is not in the
 ## Why these
 
 - The reference was the list of proot-distro (Termux). It has about 20 distros. Most are close relatives of these four (Rocky, Alma, Oracle: like Fedora; Manjaro, Artix: like Arch; Pardus, deepin: like Debian).
-- Each one has a small official arm64 image with a check, and a package manager that runs under proot.
+- Each one has a small official arm64 image with a check, and a package manager that runs under fastroot.
 - Debian: the same apt as Ubuntu, slower releases. Fedora: newer packages, and the RPM world.
 
 ## Notes per system
 
-- Fedora: the image skips docs (`tsflags=nodocs`). The setup takes that line out, so man pages install. It sets `install_weak_deps=False`. dnf runs under proot: 119 packages installed with no error in the test.
-- The desktop: Plasma on Debian and Ubuntu, XFCE on all (recipes in `assets/desktops/xfce/install.sh`). The Android builds module needs apt.
+- Fedora: the image skips docs (`tsflags=nodocs`). The setup takes that line out, so man pages install. It sets `install_weak_deps=False`. dnf ran under proot in the test: 119 packages installed with no error.
+- The desktop: Plasma on Debian and Ubuntu, XFCE on all (recipes in `app/src/main/assets/desktops/xfce/install.sh`). The Android builds module needs apt.
 
 ## Not done
 
