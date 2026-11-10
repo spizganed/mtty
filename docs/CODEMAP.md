@@ -89,3 +89,4 @@ Largest files first.
 Update this file in the same commit when a file is added, removed or split, or when a big file gets a new section.
 
 - `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the Chats screen). Own layout; shares only data.
+- `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, tool capsules, permission card, composer).

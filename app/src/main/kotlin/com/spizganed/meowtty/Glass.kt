@@ -100,8 +100,8 @@ object GlassTokens {
 
     /** Ours: the colors. The content layer is solid. The glass layer is translucent over it. */
     val dark = Palette(
-        content = Color(0xFF000000), group = Color(0xFF0A0A0C), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
-        separator = Color(0x26FFFFFF), glass = Color(0x14FFFFFF), glassEdge = Color(0x4DFFFFFF), accent = Color(0xFFFF9F0A),
+        content = Color(0xFF000000), group = Color(0xFF000000), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
+        separator = Color(0x26FFFFFF), glass = Color(0x00FFFFFF), glassEdge = Color(0x80FFFFFF), accent = Color(0xFFFF9F0A),
     )
     val light = Palette(
         content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), label = Color(0xFF000000), secondary = Color(0x993C3C43),
@@ -118,7 +118,7 @@ object GlassTokens {
 val LocalGlassHaze = compositionLocalOf<HazeState?> { null }
 
 @Composable
-private fun palette() = if (MaterialTheme.colorScheme.background.red + MaterialTheme.colorScheme.background.green + MaterialTheme.colorScheme.background.blue < 1.5f) GlassTokens.dark else GlassTokens.light
+internal fun glassPaletteOf() = if (MaterialTheme.colorScheme.background.red + MaterialTheme.colorScheme.background.green + MaterialTheme.colorScheme.background.blue < 1.5f) GlassTokens.dark else GlassTokens.light
 
 /**
  * A glass element: a translucent fill, a thin light edge (brighter at the top left, as light on a curved edge) and a soft shadow.
@@ -127,7 +127,7 @@ private fun palette() = if (MaterialTheme.colorScheme.background.red + MaterialT
  */
 @Composable
 fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
-    val p = palette()
+    val p = glassPaletteOf()
     val haze = LocalGlassHaze.current
     val press = if (pressed) 0.12f else 0f
     // With a blur source the fill is a light tint over the blurred content (the glass shows what is behind it); without, a flat fill.
@@ -138,8 +138,8 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     return (if (haze != null) base.hazeEffect(haze) {
         blurRadius = 32.dp
         backgroundColor = p.content
-        tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha + 0.04f + press)))
-        noiseFactor = 0.03f
+        tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha + press)))
+        noiseFactor = 0f
     } else base.background(fill))
         .border(BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))), shape)
 }
@@ -150,10 +150,10 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     Box(
-        modifier.size(GlassTokens.hit).glass(CircleShape, pressed).then(if (prominent) Modifier.background(palette().accent.copy(alpha = 0.85f)) else Modifier)
+        modifier.size(GlassTokens.hit).glass(CircleShape, pressed).then(if (prominent) Modifier.background(glassPaletteOf().accent.copy(alpha = 0.85f)) else Modifier)
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(22.dp), tint = if (prominent) Color.Black else palette().label) }
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = if (prominent) Color.Black else glassPaletteOf().label) }
 }
 
 /** One tab of the floating tab bar. */
@@ -165,7 +165,7 @@ data class GlassTab(val id: String, val label: String, val icon: ImageVector)
  */
 @Composable
 fun GlassTabBar(tabs: List<GlassTab>, selected: String, onSelect: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
-    val p = palette()
+    val p = glassPaletteOf()
     Row(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -206,15 +206,16 @@ private fun agentName(window: String) = when (window) {
  */
 @Composable
 fun GlassShell(
-    agentd: Agentd, onBack: () -> Unit, onOpenSession: (String) -> Unit, onNew: () -> Unit,
+    agentd: Agentd, onBack: () -> Unit, onNew: () -> Unit,
     onHistory: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit,
 ) {
-    val p = palette()
+    val p = glassPaletteOf()
     val sessions by agentd.sessions.collectAsState()
     val list = rememberLazyListState()
     val hazeState = remember { HazeState() }
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
     var tab by remember { mutableStateOf("chats") }
+    var chatOf by remember { mutableStateOf<String?>(null) }
     val tabs = remember {
         listOf(
             GlassTab("chats", "Chats", Icons.Rounded.Forum), GlassTab("history", "History", Icons.Rounded.Schedule),
@@ -222,6 +223,7 @@ fun GlassShell(
         )
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides hazeState) {
+    chatOf?.let { name -> GlassChat(agentd, name, onBack = { chatOf = null }); return@CompositionLocalProvider }
     Box(Modifier.fillMaxSize().background(p.content)) {
         // The content layer: solid, no glass. It runs under both bars (Apple: extend content under bars).
         LazyColumn(
@@ -243,7 +245,7 @@ fun GlassShell(
                 }
                 Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable { onOpenSession(s.name) }
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable { agentd.attach(s.name); chatOf = s.name }
                             .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
