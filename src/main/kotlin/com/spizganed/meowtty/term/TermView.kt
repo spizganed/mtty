@@ -185,6 +185,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     // ---- Cursor blink ----
 
+    /** True: the cursor blinks also when the program asks for a steady one (fish and tmux do), so it is easy to see. */
+    var alwaysBlink = true
+
     /** False while the blinking cursor is in its off phase. */
     private var blinkOn = true
     private val blink = object : Runnable {
@@ -202,7 +205,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         val t = terminal ?: return
         // Reduced motion (animations off in the system settings): no blink.
         val animations = android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        if (t.cursorBlink && t.cursorVisible && hasFocus() && isAttachedToWindow && animations) postDelayed(blink, BLINK_MS)
+        if ((t.cursorBlink || alwaysBlink) && t.cursorVisible && hasFocus() && isAttachedToWindow && animations) postDelayed(blink, BLINK_MS)
     }
 
     /** Back from the background: draw every row again (the cached drawings may be gone). */

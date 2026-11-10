@@ -6,7 +6,7 @@ It is an Android library (Gradle module `:term`, package `com.spizganed.meowtty.
 ## The parts
 
 ```
-program bytes ─▶ Parser ──ParserHandler──▶ Terminal ──▶ Row[] + History ──▶ TermView (draws)
+program bytes ─▶ GhosttyTerminal (libghostty-vt, JNI) ──▶ Row[] + History ──▶ TermView (draws)
                                               │                                │
                                               └─ TerminalHost (replies, OSC 52, └─ Client (size, links,
                                                  title, bell) to the app           clipboard, keyboard)
@@ -29,10 +29,10 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─�
   the MeowTTY repo (Unicode `EastAsianWidth`).
 - `Glyphs.kt`, `BoxTable.kt`: box drawing, block elements and Powerline separators drawn as shapes. `BoxTable.kt` comes
   from `tools/gen-box.py`.
-- `Keys.kt`: keys, text and mouse events to bytes, from the modes of the `Terminal`.
+- `Keys.kt`: keys, text and mouse events to bytes, from the modes of the core.
 - `OneLine.kt`: "Copy as one line". It joins lines that a program wrapped. A line that starts with `!` or `$ ` keeps
   its line break.
-- `TermView.kt`: the Android view. It draws the `Terminal` and turns touch, keys and the soft keyboard into input.
+- `TermView.kt`: the Android view. It draws the core and turns touch, keys and the soft keyboard into input.
   The app side goes through `TermView.Client`.
 
 ## Main flow
@@ -51,11 +51,10 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─�
 - **Generated tables.** The width and box tables come from the Unicode data, so a new Unicode version is one script run.
 - **No app code.** The module has no link to agentd, so its tests run on the JVM (`sh gradlew :term:testDebugUnitTest`).
 
-## Why two cores
+## The tests and the shim
 
-Was: only our own `Terminal`. Is: a `TermCore` interface with two cores, until the libghostty core has run on the real screen long enough.
-`CoreTest` runs the same tests on both (`TerminalTest`, `GhosttyTerminalTest`); the JVM tests load the host build of the shim
-(`tools/libghostty/build.sh host`, a property `meowtty.vt.host`) and skip when it is missing. `StressTest` feeds random input, random
-resizes and floods to both. Differences that remain: libghostty has only the URI of an OSC 8 link, so two links with the same URI and a
-different `id=` share a link id; after a resize to fewer columns the cursor row and the top wrapped row can sit differently.
+Was: two cores (our Kotlin `Terminal` and libghostty) behind `TermCore`. Is: one core, `GhosttyTerminal`. The `TermCore` interface stays.
+`CoreTest` runs on `GhosttyTerminal`. The JVM tests load the host build of the shim (`tools/libghostty/build.sh host`,
+a property `meowtty.vt.host`) and skip when it is missing. `StressTest` feeds random input and random resizes.
 The shim feeds a write in pieces of about 48 rows of scroll, so that its anchor row stays in the history and the scroll count stays exact.
+Known difference: libghostty keeps only the URI of an OSC 8 link, so two links with the same URI and a different `id=` share a link id.
