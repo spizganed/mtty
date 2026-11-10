@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Schedule
@@ -52,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -181,6 +184,9 @@ data class GlassTab(val id: String, val label: String, val icon: ImageVector)
 @Composable
 fun GlassTabBar(tabs: List<GlassTab>, selected: String, onSelect: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
     val p = glassPaletteOf()
+    // Apple's tab bars keep their label size from growing without end: the bar scales up to 1.2 times. Larger text goes to the content.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.2f))) {
     Row(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -195,11 +201,12 @@ fun GlassTabBar(tabs: List<GlassTab>, selected: String, onSelect: (String) -> Un
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(t.icon, null, Modifier.size(24.dp), tint = androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (on) 1f else 0.7f), GlassMotion.fade(), label = "tabIcon").value)
-                    Text(t.label, style = GlassTokens.caption1, color = p.label.copy(alpha = if (on) 1f else 0.7f), maxLines = 1)
+                    Text(t.label, style = GlassTokens.caption1, color = p.label.copy(alpha = if (on) 1f else 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         GlassIconButton(Icons.Rounded.Search, "Search", onSearch, Modifier.size(56.dp))
+    }
     }
 }
 
@@ -221,7 +228,7 @@ private fun agentName(window: String) = when (window) {
  */
 @Composable
 fun GlassShell(
-    agentd: Agentd, launch: LaunchPrefs, onBack: () -> Unit, onClassic: (String) -> Unit,
+    agentd: Agentd, launch: LaunchPrefs, onBack: () -> Unit, onClassic: (String) -> Unit, onDesktop: () -> Unit,
     onHistory: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit,
 ) {
     val p = glassPaletteOf()
@@ -231,6 +238,11 @@ fun GlassShell(
     var sheet by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     var files by remember { mutableStateOf(false) }
+    var tools by remember { mutableStateOf(false) }
+    // The system Back key closes the top Glass screen first (a sheet closes itself, see GlassSheet).
+    androidx.activity.compose.BackHandler(enabled = chatOf != null || history || files || tools) {
+        when { chatOf != null -> chatOf = null; history -> history = false; tools -> tools = false; files -> files = false }
+    }
     // After "Start" the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(sessions, before) {
@@ -244,13 +256,14 @@ fun GlassShell(
         Box(Modifier.fillMaxSize().background(p.content)) {
             // A chat opens as a push: it slides in from the right, the list moves a quarter to the left (the same curve as the Classic screens).
             androidx.compose.animation.AnimatedContent(
-                chatOf ?: if (history) "#history" else if (files) "#files" else null, Modifier.fillMaxSize(),
+                chatOf ?: if (history) "#history" else if (files) "#files" else if (tools) "#tools" else null, Modifier.fillMaxSize(),
                 transitionSpec = { Motion.page(forward = targetState != null) }, label = "glassPush",
             ) { name ->
                 when (name) {
-                    null -> GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory = { history = true }, onFiles = { files = true }, onSettings)
+                    null -> GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory = { history = true }, onFiles = { files = true }, onTools = { tools = true }, onSettings)
                     "#history" -> GlassHistory(agentd, launch, onBack = { history = false }) { before = sessions.map { it.name }.toSet(); history = false }
                     "#files" -> GlassFiles(agentd, onBack = { files = false })
+                    "#tools" -> GlassTools(agentd, onBack = { tools = false }, onDesktop = onDesktop)
                     else -> GlassChat(agentd, name, onBack = { chatOf = null }, onClassic = { onClassic(name) })
                 }
             }
@@ -265,7 +278,7 @@ fun GlassShell(
 @Composable
 fun GlassChatList(
     agentd: Agentd, onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
-    onHistory: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit,
+    onHistory: () -> Unit, onFiles: () -> Unit, onTools: () -> Unit, onSettings: () -> Unit,
 ) {
     val p = glassPaletteOf()
     val sessions by agentd.sessions.collectAsState()
@@ -273,10 +286,17 @@ fun GlassChatList(
     val hazeState = LocalGlassHaze.current ?: remember { HazeState() }
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
     var tab by remember { mutableStateOf("chats") }
+    var searching by remember { mutableStateOf(false) }
+    var menuOf by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    val shown = remember(sessions, query) {
+        sessions.filter { query.isBlank() || listOf(it.title, it.name, it.path, it.window).any { f -> f.contains(query, ignoreCase = true) } }
+            .sortedBy { if (it.prompt != null || it.waiting != null) 0 else 1 } // the chats that wait for you come first
+    }
     val tabs = remember {
         listOf(
             GlassTab("chats", "Chats", Icons.Rounded.Forum), GlassTab("history", "History", Icons.Rounded.Schedule),
-            GlassTab("files", "Files", Icons.Rounded.Storage), GlassTab("settings", "Settings", Icons.Rounded.Settings),
+            GlassTab("files", "Files", Icons.Rounded.Storage), GlassTab("tools", "Tools", Icons.Rounded.Extension), GlassTab("settings", "Settings", Icons.Rounded.Settings),
         )
     }
     Box(Modifier.fillMaxSize().background(p.content)) {
@@ -288,20 +308,35 @@ fun GlassChatList(
             item {
                 Text("Chats", Modifier.padding(top = GlassTokens.gap, bottom = GlassTokens.margin), style = GlassTokens.largeTitle, color = p.label)
             }
-            if (sessions.isEmpty()) item {
-                Text("No chat is open. Tap + to start one.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(vertical = GlassTokens.margin))
+            if (searching) item(key = "search") {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                Row(Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text("Search chats", style = GlassTokens.body, color = p.secondary)
+                        androidx.compose.foundation.text.BasicTextField(
+                            query, { query = it }, Modifier.fillMaxWidth().androidxFocus(focus), singleLine = true,
+                            textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+                        )
+                    }
+                }
             }
-            itemsIndexed(sessions, key = { _, s -> s.name }) { i, s ->
+            if (shown.isEmpty()) item {
+                Text(if (sessions.isEmpty()) "No chat is open. Tap + to start one." else "No chat matches.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(vertical = GlassTokens.margin))
+            }
+            itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
                 val shape = when {
-                    sessions.size == 1 -> RoundedCornerShape(GlassTokens.groupRadius)
+                    shown.size == 1 -> RoundedCornerShape(GlassTokens.groupRadius)
                     i == 0 -> RoundedCornerShape(topStart = GlassTokens.groupRadius, topEnd = GlassTokens.groupRadius)
-                    i == sessions.lastIndex -> RoundedCornerShape(bottomStart = GlassTokens.groupRadius, bottomEnd = GlassTokens.groupRadius)
+                    i == shown.lastIndex -> RoundedCornerShape(bottomStart = GlassTokens.groupRadius, bottomEnd = GlassTokens.groupRadius)
                     else -> RoundedCornerShape(0.dp)
                 }
                 Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable { onOpen(s.name) }
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = { onOpen(s.name) }, onLongClick = { menuOf = s.name })
                             .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -312,7 +347,13 @@ fun GlassChatList(
                         }
                         Text(statusOf(s), style = GlassTokens.footnote, color = if (statusOf(s) == "Waiting for you") p.accent else p.secondary)
                     }
-                    if (i != sessions.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
+                    if (i != shown.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
+                }
+                // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
+                androidx.compose.material3.DropdownMenu(menuOf == s.name, { menuOf = null }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Close chat", color = Color(0xFFFF453A)) }, onClick = { menuOf = null; agentd.kill(s.name) },
+                    )
                 }
                 }
             }
@@ -334,8 +375,10 @@ fun GlassChatList(
         }
         GlassTabBar(
             tabs, tab,
-            onSelect = { id -> tab = id; when (id) { "history" -> onHistory(); "files" -> onFiles(); "settings" -> onSettings() } },
-            onSearch = {}, modifier = Modifier.align(Alignment.BottomCenter),
+            onSelect = { id -> tab = id; when (id) { "history" -> onHistory(); "files" -> onFiles(); "tools" -> onTools(); "settings" -> onSettings() } },
+            onSearch = { searching = !searching; if (!searching) query = "" }, modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
+
+private fun Modifier.androidxFocus(r: androidx.compose.ui.focus.FocusRequester) = this.then(Modifier.focusRequester(r))

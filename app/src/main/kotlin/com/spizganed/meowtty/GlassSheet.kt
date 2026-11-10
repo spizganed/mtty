@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expanded: Boolean) -> Unit) {
     var expanded by remember(visible) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = visible, onBack = onDismiss)
     val screen = LocalConfiguration.current.screenHeightDp.dp
     val height by animateDpAsState(if (expanded) screen * 0.9f else screen * 0.58f, GlassMotion.settle(), label = "detent")
     val opaque by animateFloatAsState(if (expanded) 0.82f else 0.30f, GlassMotion.fade(Motion.SCREEN), label = "opaque")

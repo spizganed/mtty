@@ -16,6 +16,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
@@ -60,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.contentDescription
@@ -82,6 +94,27 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
     val list = rememberLazyListState()
     val haze = LocalGlassHaze.current
     var draft by remember { mutableStateOf("") }
+    val queued by agentd.queue.collectAsState()
+    val commands by agentd.commands.collectAsState()
+    val usage by agentd.usage.collectAsState()
+    val models by agentd.models.collectAsState()
+    var modelOpen by remember { mutableStateOf(false) }
+    val attachments = remember { mutableStateListOf<String>() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(session?.name, session?.window) {
+        agentd.send("commands")
+        session?.window?.let { agentd.send("models", "harness" to it) }
+    }
+    LaunchedEffect(agentd) { agentd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
+    // The picker takes many files: each becomes an attachment chip. agentd pastes an image as an image.
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        for (uri in uris) {
+            val file = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
+            agentd.send("upload", "name" to file, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
+    }
     val tail = items.lastOrNull()
     val tailLength = when (tail) { is ChatItem.Reply -> tail.text.length; is ChatItem.Thinking -> tail.text.length; else -> 0 }
     LaunchedEffect(items.size, tailLength) { if (items.isNotEmpty()) list.scrollToItem(items.lastIndex) }
@@ -105,14 +138,14 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             GlassIconButton(Icons.Rounded.ArrowBack, "Back to the chats", onBack)
-            Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
+            Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button) { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                 Text((session?.title?.ifBlank { null } ?: name), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val state = when { session?.prompt != null -> "Waiting for you"; working != null || session?.busy == true -> "Working"; else -> "Ready" }
                 val pulse = if (state == "Working" && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse").animateFloat(
                     1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulseValue",
                 ).value else 1f
                 Text(
-                    state, Modifier.alpha(pulse),
+                    listOfNotNull(state, usage?.model, usage?.effort).joinToString(" · "), Modifier.alpha(pulse),
                     style = GlassTokens.caption1, color = if (state == "Waiting for you") p.accent else p.secondary,
                 )
             }
@@ -124,6 +157,17 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
                 .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
+            // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
+            AnimatedVisibility(session?.waiting != null && session.prompt == null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
+                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This needs the terminal", style = GlassTokens.headline, color = p.label)
+                    Text(session?.waiting?.message.orEmpty(), style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f)).clickable(role = Role.Button, onClick = onClassic),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Open the terminal", style = GlassTokens.headline, color = Color.Black) }
+                }
+            }
             // The card keeps its last content while it slides out.
             var lastPrompt by remember { mutableStateOf<Prompt?>(null) }
             if (session?.prompt != null) lastPrompt = session.prompt
@@ -132,7 +176,54 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
                 enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, agentd) } }
+            // Messages that wait while the agent works: a tap takes one back to the box (as in Classic).
+            queued.forEach { q ->
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).clickable(role = Role.Button) {
+                        agentd.send("unqueue", "id" to q.id); draft = if (draft.isBlank()) q.text else "$draft\n${q.text}"
+                    }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("Queued", style = GlassTokens.caption1, color = p.accent)
+                    Text(q.text, style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+                }
+            }
+            // Attachments: one chip each; the cross removes it.
+            if (attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                attachments.toList().forEach { path ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).clickable { attachments.remove(path) }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(path.substringAfterLast('/'), style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+                        Icon(Icons.Rounded.Close, "Remove the attachment", Modifier.size(14.dp), tint = p.secondary)
+                    }
+                }
+            }
+            // Slash commands: the list narrows as you type.
+            val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) }.take(14) else emptyList()
+            AnimatedVisibility(matching.isNotEmpty(), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    matching.forEach { c ->
+                        Column(
+                            Modifier.clip(RoundedCornerShape(16.dp)).background(p.label.copy(alpha = 0.12f)).clickable { draft = "/${c.name} " }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+                        ) {
+                            Text("/${c.name}", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                            if (c.description.isNotBlank()) Text(c.description, style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+                        }
+                    }
+                }
+            }
+            // The suggestion of Claude Code for the next message: one tap fills the box.
+            val suggestion = session?.suggestion
+            AnimatedVisibility(draft.isEmpty() && !suggestion.isNullOrBlank() && !(working != null || session?.busy == true), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
+                Text(
+                    suggestion.orEmpty(), Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).clickable { draft = suggestion.orEmpty() }.padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+                    style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassIconButton(Icons.Rounded.AttachFile, "Attach a file", { pick.launch(arrayOf("*/*")) }, Modifier.size(48.dp))
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text("Message", style = GlassTokens.body, color = p.secondary)
                     BasicTextField(
@@ -143,16 +234,24 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
                 }
                 val busy = working != null || session?.busy == true
                 AnimatedVisibility(
-                    draft.isNotBlank() || busy,
+                    draft.isNotBlank() || attachments.isNotEmpty() || busy,
                     enter = scaleIn(GlassMotion.settle(), initialScale = 0.6f) + fadeIn(GlassMotion.fade()),
                     exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()),
                 ) {
                     // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
-                    if (draft.isBlank() && busy) GlassIconButton(Icons.Rounded.Stop, "Stop", { agentd.send("stop") }, Modifier.size(48.dp))
-                    else GlassIconButton(Icons.Rounded.ArrowUpward, "Send", { agentd.send("send", "text" to draft.trim()); draft = "" }, Modifier.size(48.dp), prominent = true)
+                    if (draft.isBlank() && attachments.isEmpty() && busy) GlassIconButton(Icons.Rounded.Stop, "Stop", { agentd.send("stop") }, Modifier.size(48.dp))
+                    else GlassIconButton(Icons.Rounded.ArrowUpward, "Send", {
+                        // As in Classic: a message for a working agent waits in the queue; otherwise the bubble shows at once.
+                        var n = 0
+                        val shown = (attachments.map { if (Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(it)) "[Image #${++n}]" else "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
+                        if (!busy && shown.isNotBlank()) agentd.echo(shown)
+                        agentd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
+                        draft = ""; attachments.clear()
+                    }, Modifier.size(48.dp), prominent = true)
                 }
             }
         }
+        GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ -> GlassModels(agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()]) { modelOpen = false } }
     }
 }
 
@@ -281,5 +380,46 @@ private fun GlassForm(prompt: Prompt, agentd: Agentd) {
                 },
             contentAlignment = Alignment.Center,
         ) { Text("Send", style = GlassTokens.headline, color = Color.Black) }
+    }
+}
+
+/** The model and the effort of the chat in a sheet: tap a model to use it. Same messages as the Classic model sheet. */
+@Composable
+private fun GlassModels(agentd: Agentd, window: String, usage: Usage?, models: Models?, onDone: () -> Unit) {
+    val p = glassPalette()
+    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin)) {
+        Text("Model", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (models == null) Text("Loading", style = GlassTokens.body, color = p.secondary)
+            models?.list?.filter { it.usable }?.forEach { m ->
+                val on = m.id == usage?.modelId
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clip(RoundedCornerShape(16.dp))
+                        .background(if (on) p.label.copy(alpha = 0.14f) else p.label.copy(alpha = 0.05f))
+                        .clickable(role = Role.RadioButton) { agentd.send("model", "model" to m.id); onDone() }.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.name, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (m.note.isNotBlank()) Text(m.note, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label)
+                }
+            }
+            val efforts = models?.efforts.orEmpty()
+            if (efforts.isNotEmpty()) {
+                Text("Effort", Modifier.padding(top = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    efforts.forEach { e ->
+                        val on = e == usage?.effort
+                        Text(
+                            e, Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(if (on) p.accent.copy(alpha = 0.9f) else p.label.copy(alpha = 0.10f))
+                                .clickable(role = Role.RadioButton) { agentd.send("effort", "level" to e) }.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+                            style = GlassTokens.subhead, color = if (on) Color.Black else p.label,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

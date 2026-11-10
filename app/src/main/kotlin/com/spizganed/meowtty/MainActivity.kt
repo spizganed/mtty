@@ -649,6 +649,7 @@ private fun Main(
             Screen.Glass -> GlassShell(
                 agentd, launch, onBack = { screenPrefs.edit().putString("app_style", "classic").apply(); glassStyle = false; screen = Screen.Main },
                 onClassic = { name -> agentd.attach(name); screen = Screen.Main },
+                onDesktop = { settingsStart = "Desktop"; screen = Screen.Settings },
                 onHistory = { screen = Screen.History },
                 onFiles = { filesTarget = null; screen = Screen.Files }, onSettings = { screen = Screen.Settings },
             )
