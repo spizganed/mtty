@@ -30,10 +30,29 @@ export function streamParser(chatItems) {
   const state = {
     busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
     live: '', think: '', limits: null, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
+    bg: new Set(), bgPending: new Set(), // the background shells that still run (see trackShells)
+  };
+  // Background shells (Bash with run_in_background). Claude Code counts them in its footer, which chat only has not: the stream says it.
+  // The tool result names the shell; a task notification (or a kill) ends it. A shell outlives the turn that started it.
+  const trackShells = (e, line) => {
+    const blocks = Array.isArray(e.message?.content) ? e.message.content : [];
+    for (const b of blocks) {
+      if (b.type === 'tool_use' && b.name === 'Bash' && b.input?.run_in_background === true) state.bgPending.add(b.id);
+      if (b.type === 'tool_use' && (b.name === 'KillShell' || b.name === 'TaskStop')) state.bg.delete(String(b.input?.shell_id || b.input?.task_id || ''));
+      if (b.type === 'tool_result' && state.bgPending.delete(b.tool_use_id)) {
+        const text = typeof b.content === 'string' ? b.content : JSON.stringify(b.content);
+        const id = text.match(/running in background with ID: (\w+)/)?.[1];
+        if (id) state.bg.add(id);
+      }
+    }
+    if (line.includes('<task-id>')) {
+      for (const m of line.matchAll(/<task-id>(\w+)<\/task-id>[\s\S]{0,400}?<status>(\w+)<\/status>/g)) if (m[2] !== 'running') state.bg.delete(m[1]);
+    }
   };
   const feed = line => {
     let e;
     try { e = JSON.parse(line); } catch { return { items: [] }; }
+    if (e.type !== 'stream_event') trackShells(e, line);
     switch (e.type) {
       case 'system':
         if (e.subtype === 'init') {

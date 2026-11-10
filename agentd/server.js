@@ -808,6 +808,7 @@ async function sessions() {
     const state = screenState(hl ? '' : text, window);
     state.busy = hl ? headlessSync(hl).parser.state.busy : steadyBusy(name, state.busy);
     if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
+    if (hl) state.shells = hl.parser.state.bg.size; // chat only has no footer to count the background shells
     const perm = isClaude(window) || hl ? pendingPermission(sf, text) : null;
     if (perm) state.prompt = perm.prompt;
     const login = await loginState(name, text);
@@ -3560,7 +3561,9 @@ function serve(key, checkLimits) {
         const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
         const busy = await busyNow(s);
         const queued = { id: `q${++queueSeq}`, text: [...files.map(f => `@${f}`), text].filter(x => x.trim()).join(' ') };
-        if (!isClaude(win) && busy) {
+        // Chat only has no queue of Claude Code to edit: agentd holds the message, so the chip can take it back or drop it.
+        const headless = !!(await headlessOf(s));
+        if ((!isClaude(win) || headless) && busy) {
           queues.set(s, [...queueOf(s), queued]);
           tellQueue(s);
           return;

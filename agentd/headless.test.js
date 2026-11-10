@@ -67,3 +67,18 @@ test('headless: a rate limit event gives the plan limits as the status line does
   p.feed(line({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { window_43200: { utilization: 0.04, resetsAt: 9, label: '30 days' } } } }));
   assert.deepEqual(p.state.limits.extra, [{ label: '30 days', used_percentage: 4, resets_at: 9 }]);
 });
+
+test('headless: a background shell counts until its task notification or a kill', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'sleep 99', run_in_background: true } }] } }));
+  p.feed(line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Command running in background with ID: b1abc. Output is being written to: /tmp/x.output' }] } }));
+  assert.equal(p.state.bg.size, 1);
+  p.feed(line({ type: 'result', total_cost_usd: 0 }));
+  assert.equal(p.state.bg.size, 1); // a shell outlives its turn
+  p.feed(line({ type: 'user', message: { content: '<task-notification>\n<task-id>b1abc</task-id>\n<status>completed</status>\n</task-notification>' } }));
+  assert.equal(p.state.bg.size, 0);
+  p.feed(line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'x', run_in_background: true } }] } }));
+  p.feed(line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'Command running in background with ID: b2' }] } }));
+  p.feed(line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't3', name: 'KillShell', input: { shell_id: 'b2' } }] } }));
+  assert.equal(p.state.bg.size, 0);
+});
