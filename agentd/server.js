@@ -1791,9 +1791,7 @@ fi
 export PATH="${NODE_DIR}/node/bin:$PATH"`;
 // npm agents (pi, Codex) are normal global npm installs in one prefix, ~/.local (set in ~/.npmrc): `npm install -g`,
 // `pi update` and the update notices of the agents all work on the same copy. ~/.local/bin is in every PATH.
-const NPM_PREFIX = '$HOME/.local';
 const NPM_ROOT = join(HOME, '.local', 'lib', 'node_modules');
-const NPM_ROOT_SH = '$HOME/.local/lib/node_modules';
 const NPM = `PATH="${NODE_DIR}/node/bin:$PATH" npm`;
 // The old package name stays at 0.73.1 and is deprecated. The new one needs Node 22.19 or newer (NODE_SETUP gives it).
 const PI_OLD_PKG = '@mariozechner/pi-coding-agent';

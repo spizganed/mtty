@@ -60,12 +60,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 private enum class Page { Welcome, KeepAlive, Install }
@@ -317,8 +315,6 @@ internal fun ColumnScope.KeepAliveItems() {
 
 internal fun localNetworkAllowed(context: Context) =
     Build.VERSION.SDK_INT < 37 || context.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
-
-internal fun storageAllowed() = android.os.Environment.isExternalStorageManager()
 
 /**
  * Once after an update that added access: the special access pages (storage, installs) have no pop-up of their own,

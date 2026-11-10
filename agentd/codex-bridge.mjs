@@ -144,7 +144,6 @@ function main() {
     call('account/rateLimits/read', {}).then(r => r?.rateLimits && out(rateLimitEvent(r.rateLimits))).catch(() => {});
   };
 
-  const textOf = blocks => blocks.filter(b => b.type === 'text').map(b => b.text).join('\n');
   const inputOf = message => {
     const input = [];
     for (const b of message.content || []) {

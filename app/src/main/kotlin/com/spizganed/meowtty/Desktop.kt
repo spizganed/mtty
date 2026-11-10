@@ -67,7 +67,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -342,10 +341,6 @@ class RfbClient(private val port: Int) : DesktopLink {
         const val KEY_ESCAPE = 0xff1b
         const val KEY_CONTROL = 0xffe3
         const val KEY_ALT = 0xffe9
-        const val KEY_LEFT = 0xff51
-        const val KEY_UP = 0xff52
-        const val KEY_RIGHT = 0xff53
-        const val KEY_DOWN = 0xff54
     }
 }
 
