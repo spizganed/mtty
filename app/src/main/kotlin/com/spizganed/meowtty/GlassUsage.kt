@@ -11,17 +11,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,40 +78,52 @@ fun GlassUsage(usage: Usage?, chat: String) {
     val bars = usage?.let { UsageOrder.sort(usageBars(it, now), rememberUsageOrder()) }.orEmpty()
     GlassPage("Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · ")) {
         if (bars.isEmpty()) GlassNote("This harness reports no usage yet.")
-        GlassGroup(footer = "The first limit shows on the usage button. Tap a limit to show it there, or move it with the arrows.") {
+        // Hold a limit and drag it: the first one shows on the usage button (the same order as the Classic rings).
+        val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+        var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        var drag by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        GlassGroup(footer = "Hold a limit and drag it to move it. The first limit shows on the usage button.") {
             bars.forEachIndexed { i, b ->
                 row {
                     val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
                     val fill = if (high) MaterialTheme.colorScheme.error else p.label
-                    fun move(to: Int) {
-                        val keys = bars.map { it.key }.toMutableList()
-                        keys.add(to, keys.removeAt(i))
-                        UsageOrder.save(context, keys)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable(role = Role.Button, onClickLabel = "Show on the usage button") { if (i != 0) move(0) }
-                            .padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = GlassTokens.gap),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val lifted = dragKey == b.key
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
+                            .onGloballyPositioned { bounds[b.key] = it.boundsInRoot() }
+                            .zIndex(if (lifted) 1f else 0f)
+                            .graphicsLayer { if (lifted) { translationY = drag.y; scaleX = 1.03f; scaleY = 1.03f } }
+                            .background(if (lifted) p.separator else Color.Transparent)
+                            .pointerInput(b.key, bars.map { it.key }) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); dragKey = b.key; drag = androidx.compose.ui.geometry.Offset.Zero },
+                                    onDrag = { change, amount -> change.consume(); drag += amount },
+                                    onDragEnd = {
+                                        val from = bounds[b.key]
+                                        val target = from?.let { f -> bounds.entries.firstOrNull { it.key != b.key && it.key in bars.map { x -> x.key } && it.value.contains(f.center + drag) }?.key }
+                                        if (target != null) {
+                                            val keys = bars.map { it.key }.toMutableList()
+                                            keys.add(keys.indexOf(target), keys.removeAt(i))
+                                            UsageOrder.save(context, keys)
+                                        }
+                                        dragKey = null; drag = androidx.compose.ui.geometry.Offset.Zero
+                                    },
+                                    onDragCancel = { dragKey = null; drag = androidx.compose.ui.geometry.Offset.Zero },
+                                )
+                            }
+                            .semantics { contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()} %"}. Hold and drag to move." }
+                            .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(glassTitle(b.label) + if (i == 0) " · on the button" else "", style = GlassTokens.body, color = p.label)
-                                    Text(b.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
-                                }
-                                Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(glassTitle(b.label) + if (i == 0) " · on the button" else "", style = GlassTokens.body, color = p.label)
+                                Text(b.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
                             }
-                            Spacer(Modifier.height(8.dp))
-                            GlassBar(b.percent / 100f, color = fill)
+                            Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill)
                         }
-                        Column {
-                            Box(Modifier.size(32.dp).clickable(enabled = i > 0, role = Role.Button) { move(i - 1) }.semantics { contentDescription = "Move up" }, contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.KeyboardArrowUp, null, Modifier.size(22.dp), tint = if (i > 0) p.label else p.secondary.copy(alpha = 0.4f))
-                            }
-                            Box(Modifier.size(32.dp).clickable(enabled = i < bars.lastIndex, role = Role.Button) { move(i + 1) }.semantics { contentDescription = "Move down" }, contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(22.dp), tint = if (i < bars.lastIndex) p.label else p.secondary.copy(alpha = 0.4f))
-                            }
-                        }
+                        Spacer(Modifier.height(8.dp))
+                        GlassBar(b.percent / 100f, color = fill)
                     }
                 }
             }
