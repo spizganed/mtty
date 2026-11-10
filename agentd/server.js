@@ -28,6 +28,9 @@ import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js
 import { createSessionStores } from './sessionstate.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
+// The key that makes a view the latest tmux client (see the start of the tmux server). An unused function key code.
+const LATEST_KEY = '\x1b[9001~';
+
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
 
@@ -817,7 +820,10 @@ async function setup() {
   // The options apply to the whole tmux server; start it with a session that ends at once.
   await tmux('start-server', ';', 'set', '-g', 'status', 'off', ';', 'set', '-g', 'escape-time', '0', ';',
     'set', '-g', 'history-limit', '50000', ';', 'set', '-g', 'mouse', 'on', ';',
-    'set', '-g', 'default-terminal', 'tmux-256color', ';', 'set', '-g', 'focus-events', 'on', ';', 'set', '-g', 'extended-keys', 'on', ';', 'set', '-g', 'extended-keys-format', 'csi-u', ';', 'set', '-g', 'exit-empty', 'off').catch(() => {});
+    'set', '-g', 'default-terminal', 'tmux-256color', ';', 'set', '-g', 'focus-events', 'on', ';', 'set', '-g', 'extended-keys', 'on', ';', 'set', '-g', 'extended-keys-format', 'csi-u', ';', 'set', '-g', 'exit-empty', 'off', ';',
+    // A key of our own that does nothing: a view that sends it becomes the latest client, so the window takes its size
+    // (window-size latest). Without it, a view stayed at the size of a smaller one (a bubble) and tmux drew dots around it.
+    'set', '-g', 'user-keys[0]', LATEST_KEY, ';', 'bind', '-n', 'User0', 'refresh-client').catch(() => {});
   // The app's terminal does links (OSC 8), underline styles and colors, 24-bit color and synchronized output:
   // tmux sends them on only for an outer terminal with these features. -a adds to the defaults of tmux (cursor
   // style and color, titles); the check stops a second copy when agentd starts again on a running tmux server.
@@ -1038,7 +1044,7 @@ function chatHistory(limit = 60) {
       entry = { m: h.modified, e: head && { ...head, title: (h.text === claudeText && claudeTitle(h.file)) || head.title } };
     }
     index[key] = entry;
-    if (entry.e) list.push({ id: h.id, harness: h.harness, ...entry.e, modified: h.modified });
+    if (entry.e) list.push({ id: h.id, harness: h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });
   }
   try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeFileSync(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
   return list;
@@ -1046,6 +1052,24 @@ function chatHistory(limit = 60) {
 const HISTORY_INDEX = join(HOME, '.cache', 'meowtty', 'history-index.json');
 let historyIndexMem = null;
 const historyIndex = () => historyIndexMem || (historyIndexMem = readJson(HISTORY_INDEX));
+
+// The title of a session as the app shows it (the title of its window), kept by transcript id. History and Recent show it after the
+// session ended. Claude writes its own title into the chat file only sometimes; the first message is the last resort.
+const TITLES_FILE = join(HOME, '.cache', 'meowtty', 'session-titles.json');
+let titlesMem = null;
+const savedTitles = () => titlesMem || (titlesMem = readJson(TITLES_FILE) || {});
+const titleSeen = new Map(); // session name -> the last title looked at: the transcript lookup runs only when the title changes
+function rememberTitle(s) {
+  if (!isClaude(s.window)) return;
+  const title = (s.title || '').replace(/^[^\p{L}\p{N}]+\s*/u, '').trim();
+  if (!title || /^claude( code)?$/i.test(title) || titleSeen.get(s.name) === title) return;
+  titleSeen.set(s.name, title);
+  const file = newestTranscript(s.path, CONFIG_DIR(s.window));
+  if (!file) return;
+  const titles = savedTitles();
+  titles[basename(file, '.jsonl')] = title;
+  try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeFileSync(TITLES_FILE, JSON.stringify(titles)); } catch {}
+}
 
 // OpenCode keeps its chats in its own database. Read it directly: `opencode session list` starts a server and takes about 20 s
 // (it fails when another app holds the port 49374 of the OpenCode service).
@@ -1802,7 +1826,8 @@ const AGENTS = {
   hermes: {
     name: 'Hermes', about: 'The self-improving agent of Nous Research. Terminal only. Use an API key or a provider such as OpenRouter, not a Claude subscription.',
     check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
-    install: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive',
+    // A failed earlier install leaves a broken venv ("unable to read METADATA"): drop it, so the install builds a new one.
+    install: 'rm -rf "$HOME"/.hermes/installs/*/environments; curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive',
     // The program goes. Its settings and memory in ~/.hermes stay.
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },
@@ -3225,6 +3250,7 @@ function watchSessions() {
       missing.delete(name); last.delete(name); sessionStores.forget(name); busyHold.forget(name);
     }
     for (const s of all) {
+      try { rememberTitle(s); } catch {}
       const was = last.get(s.name) || { events: -1, prompt: '', busy: false };
       let events = 0;
       try { events = statSync(statusFile(s.name, s.window) + '.events').size; } catch {}
@@ -3475,41 +3501,50 @@ function serve(key, checkLimits) {
     checkLimits();
     const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.get(session)?.delete(reply); };
 
-    const tick = setInterval(async () => {
+    const statusTick = async () => {
       if (!session) return;
       const s = (await sessions()).find(x => x.name === session);
       window = s?.window || null;
       cwd = s?.path || null;
       const status = JSON.stringify(s || null);
       if (status !== lastStatus) { lastStatus = status; reply({ t: 'status', session: s || null }); }
-    }, 1000);
+    };
+    const tick = setInterval(statusTick, 1000);
 
     // The transcript changes fast while Claude works: check it more often than the session status.
     const images = new Map(); // image blocks of this connection's transcript, by id
     const readChat = reader(reply, images);
     const chatTick = setInterval(() => { if (session && window) readChat(session, window, cwd); }, 200);
 
+    const follow = m => {
+      detach();
+      // The app drops its chat and usage on a switch: the reader sends them again, even when it still follows this window.
+      if (m.session !== session) readChat.forget();
+      session = m.session;
+      if (session) { if (!sessionReply.has(session)) sessionReply.set(session, new Set()); sessionReply.get(session).add(reply); }
+      lastStatus = '';
+      window = null;
+      // The messages that wait from an earlier look at this session.
+      if (session) { reply({ t: 'queue', session, list: queueOf(session) }); statusTick().catch(() => {}); }
+    };
+
     const handlers = {
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
       new: async m => reply({ t: 'created', session: await newSession(m) }),
+      // A chat view follows a session with no terminal: the status, the chat and the usage, but no tmux client. So it never
+      // resizes the window. The first status comes at once, not after the next tick: the chat waits for it.
+      follow: async m => follow(m),
       attach: async m => {
-        detach();
-        // The app drops its chat and usage on a switch: the reader sends them again, even when it still follows this window.
-        if (m.session !== session) readChat.forget();
-        session = m.session;
-        if (session) { if (!sessionReply.has(session)) sessionReply.set(session, new Set()); sessionReply.get(session).add(reply); }
-        lastStatus = '';
-        window = null;
-        // The messages that wait from an earlier look at this session.
-        if (session) reply({ t: 'queue', session, list: queueOf(session) });
+        follow(m);
         term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', `=${session}`], {
           name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env,
         });
         const t = term;
+        setTimeout(() => { if (term === t) t.write(LATEST_KEY); }, 300);
         t.onData(d => ws.readyState === ws.OPEN && ws.send(Buffer.from(d, 'utf8'), { binary: true }));
         t.onExit(() => { if (term === t) { term = null; reply({ t: 'detached', session }); } });
       },
-      resize: m => term?.resize(m.cols, m.rows),
+      resize: m => { term?.resize(m.cols, m.rows); term?.write(LATEST_KEY); },
       window: m => selectWindow(m.session || session, m.harness, m),
       answer: m => answer(m.session || session, m.index, m.answers, m.text),
       interface: async m => { await switchInterface(m.session || session, m.to); reply({ t: 'interface', session: m.session || session, to: m.to }); },
@@ -3567,6 +3602,7 @@ function serve(key, checkLimits) {
       // A tap on the terminal: leave copy mode, so the keys go to the program again and the view is back at the bottom.
       'scroll-end': async m => {
         const s = m.session || session;
+        term?.write(LATEST_KEY); // a tap on the terminal: this view takes the window size again
         const mode = (await tmux('display', '-p', '-t', s, '#{pane_in_mode}').catch(() => '0')).trim();
         if (mode === '1') await tmux('send-keys', '-t', s, '-X', 'cancel').catch(() => {});
         reply(await paneScrollbar(s));
