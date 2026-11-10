@@ -6,3 +6,4 @@ local.properties
 app/src/main/jniLibs/
 app/src/main/assets/agentd.tar
 .kotlin/
+app/src/main/assets/modules/
