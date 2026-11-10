@@ -100,6 +100,11 @@ class BubbleActivity : ComponentActivity() {
                         GlassChat(agentd, session, onClassic = {
                             if (current?.headless == true) agentd.send("interface", "session" to session, "to" to "terminal")
                             terminalWanted = true
+                        }, onOpenApp = {
+                            startActivity(
+                                Intent(this@BubbleActivity, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                            )
                         })
                     }
                 } else

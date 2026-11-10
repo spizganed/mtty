@@ -154,6 +154,10 @@ object GlassMotion {
     @Composable
     fun <T> settle(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f)
+    /** A close: shorter than [settle], no overshoot, and it speeds up as it goes (an exit leaves fast). */
+    @Composable
+    fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.FastOutLinearInEasing)
 
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
     private const val PUSH_STIFFNESS = 300f

@@ -170,13 +170,13 @@ private fun levelColor(percent: Float) = when {
 
 
 /** The link that loads images for the chat. */
-private val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
+internal val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
 
 /** Opens the image viewer on one image source. */
 internal val LocalOpenImage =staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /** Every image source of the chat, in chat order, for the viewer. */
-private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
+internal fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
     when (item) {
         is ChatItem.Image -> listOf(item.src)
         is ChatItem.Tool -> item.images
@@ -1533,7 +1533,7 @@ internal fun tokens(n: Long) = when {
 
 /** Scales the text of the chat rows by the Chat text setting (Appearance). Sizes in dp stay: touch targets keep 48 dp. */
 @Composable
-private fun ChatTextScale(content: @Composable () -> Unit) {
+internal fun ChatTextScale(content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current
     val scale = AppTheme.chatText.scale
     // The terminal style sets every chat text in monospace.

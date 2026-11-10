@@ -1025,7 +1025,8 @@ internal fun Composer(
         AnimatedVisibility(attachments.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
-                    val name = path.substringAfterLast('/')
+                    // agentd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
+                    val name = path.substringAfterLast('/').replace(Regex("^[0-9a-f]{6}-"), "")
                     if (path.substringAfterLast('.', "").lowercase() in IMAGE_EXT) {
                         ImageTile(path, agentd, enabled = agentd != null, onOpen = { preview = path }, onRemove = { attachments.remove(path) })
                         return@forEach

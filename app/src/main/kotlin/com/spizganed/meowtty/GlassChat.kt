@@ -85,6 +85,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -97,7 +101,7 @@ import dev.chrisbanes.haze.hazeSource
  * The data and the Markdown renderer come from the Classic code; no layout does.
  */
 @Composable
-fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
+fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null) {
     val p = glassPalette()
     val items by agentd.chat.collectAsState()
     val sessions by agentd.sessions.collectAsState()
@@ -141,10 +145,21 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
         }
         out
     }
-    val rows = remember(items, runs) {
-        val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
-        items.filter { it.key !in hidden }
+    // Images sent one after another show in one row (as in Classic). The first image of a run holds the whole run.
+    val imageRuns = remember(items) {
+        val out = mutableMapOf<String, List<String>>()
+        var first: String? = null
+        for (item in items) {
+            if (item is ChatItem.Image) { val f = first ?: item.key.also { first = it }; out[f] = out[f].orEmpty() + item.src } else first = null
+        }
+        out
     }
+    val rows = remember(items, runs, imageRuns) {
+        val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
+        items.filter { it.key !in hidden && (it !is ChatItem.Image || it.key in imageRuns) }
+    }
+    // A tap on an image opens the viewer on every image of the chat (as in Classic).
+    var viewing by remember { mutableStateOf<String?>(null) }
     // The chat follows the end while it is pinned (as in Classic). A drag unpins it at once. A scroll of the user that rests at the
     // end pins it again. A send pins it. A scroll of the app does not change the flag.
     var pinned by remember { mutableStateOf(true) }
@@ -153,7 +168,30 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
         launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
         snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward } }
     }
-    LaunchedEffect(rows.size, tailLength, pinned) { if (pinned && rows.isNotEmpty()) list.scrollToItem(Int.MAX_VALUE) }
+    // Follow only when the list can scroll forward. A scroll of the user that rests at the end does not jump again (as in Classic).
+    // Was: an effect keyed on `pinned` jumped to the end on each release at the end, and the chat blinked.
+    LaunchedEffect(list) {
+        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollToItem(Int.MAX_VALUE) }
+    }
+    // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps (as in Classic).
+    // Was: every new row jumped to the end with no motion, and the chat seemed to reload.
+    var count by remember { mutableStateOf(rows.size) }
+    LaunchedEffect(rows.size) {
+        val added = rows.size - count
+        count = rows.size
+        if (pinned && added in 1..3) list.animateScrollToItem(rows.size)
+    }
+    // The bars float over the list. Their measured heights pad the list, so the first and last rows are not under them.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var topBar by remember { mutableStateOf(104.dp) }
+    var bottomBar by remember { mutableStateOf(168.dp) }
+    // The keyboard opens: the composer rises, and the list rises with it, so the message you answer stays in view.
+    var lastBottom by remember { mutableStateOf(bottomBar) }
+    LaunchedEffect(bottomBar) {
+        val grow = bottomBar - lastBottom
+        lastBottom = bottomBar
+        if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
+    }
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var usageOpen by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
@@ -162,20 +200,25 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
     val reducedMotion = Motion.reduced()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
     if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name) else
+    CompositionLocalProvider(LocalAgentd provides agentd, LocalOpenImage provides { viewing = it }) {
     Box(Modifier.fillMaxSize().background(p.content)) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }, list,
-            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = 104.dp, bottom = 168.dp),
+            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             items(rows, key = { it.key }) { item ->
                 // A tool call and a run of calls share this slot: the size glides and the content cross-fades, so a pill never jumps.
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade()).animateContentSize(GlassMotion.settle())) {
+                    // The Chat text setting (Appearance) scales the rows, as in Classic.
+                    ChatTextScale {
                     val run = runs[item.key]
                     val popped = item.id == items.lastOrNull()?.id
-                    if (item is ChatItem.Tool) androidx.compose.animation.Crossfade(run, animationSpec = GlassMotion.fade(), label = "toolRun") { r ->
+                    if (item is ChatItem.Image) GlassImageRow(imageRuns[item.key].orEmpty(), agentd)
+                    else if (item is ChatItem.Tool) androidx.compose.animation.Crossfade(run, animationSpec = GlassMotion.fade(), label = "toolRun") { r ->
                         if (r != null) GlassToolRun(r, p) else GlassChatItem(item, p, agentd, popped = popped)
                     } else GlassChatItem(item, p, agentd, popped = popped)
+                    }
                 }
             }
             // The agent works: a spinner and its word and time, below the last row. Without it only the tool calls show life.
@@ -194,7 +237,7 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         androidx.compose.animation.AnimatedVisibility(
-            !pinned && list.canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = 176.dp),
+            !pinned && list.canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + 8.dp),
             enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), 0.6f),
             exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.scaleOut(GlassMotion.fade(), 0.6f),
         ) {
@@ -205,31 +248,40 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
         // The top: back, then the title in a glass capsule. No bar background.
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+            Modifier.fillMaxWidth().onSizeChanged { topBar = with(density) { it.height.toDp() } }
+                .statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button) { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                 Text((session?.title?.ifBlank { null } ?: name), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // The agent mark, the model, and a spinner while the agent works. No blinking text. Only a question for you adds words.
+                // The effort shows always where the agent has efforts: "default effort" when none is set (the agent's own default).
+                val effortLabel = usage?.effort?.let { "$it effort" }
+                    ?: if (models[session?.window.orEmpty()]?.efforts.orEmpty().isNotEmpty()) "default effort" else null
+                // The agent mark and the model. The working row at the end of the chat shows that the agent works. Only a question for you adds words.
                 val waiting = session?.prompt != null
-                val busyNow = !waiting && (working != null || session?.busy == true)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     brandOfHarness(session?.window ?: "")?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
                     Text(
-                        listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), usage?.effort).joinToString(" · "),
+                        listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), effortLabel).joinToString(" · "),
                         Modifier.weight(1f, fill = false), style = GlassTokens.caption1, color = if (waiting) p.accent else p.secondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    androidx.compose.animation.AnimatedVisibility(busyNow, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { GlassSpinner(14.dp) }
                 }
             }
+            // A bubble: the cat opens the app on this chat (as the Classic bubble does).
+            if (onOpenApp != null) Box(
+                Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open MeowTTY", onClick = onOpenApp)
+                    .semantics { contentDescription = "Open MeowTTY" },
+                contentAlignment = Alignment.Center,
+            ) { LogoHead(20, p.accent) }
             GlassIconButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
             // The usage ring comes last, after the terminal button.
             GlassUsageButton(usage, onClick = { usageOpen = true })
         }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding()
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
+                .imePadding().navigationBarsPadding()
                 .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
@@ -267,11 +319,13 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
             // Attachments: one chip each; the cross removes it.
             if (attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
+                    if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, agentd, { viewing = path }) { attachments.remove(path) }; return@forEach }
                     Row(
                         Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).clickable { attachments.remove(path) }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(path.substringAfterLast('/'), style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+                        // agentd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
+                        Text(path.substringAfterLast('/').replace(UPLOAD_PREFIX, ""), style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
                         Icon(Icons.Rounded.Close, "Remove the attachment", Modifier.size(14.dp), tint = p.secondary)
                     }
                 }
@@ -330,7 +384,7 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
                                 if (stop) agentd.send("stop") else {
                                     // As in Classic: a message for a working agent waits in the queue; otherwise the bubble shows at once.
                                     // The early bubble shows no image: no tag. The picture shows in the transcript when it arrives.
-                                    val shown = (attachments.filterNot { Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(it) }.map { "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
+                                    val shown = (attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
                                     pinned = true
                                     if (shown.isNotBlank()) agentd.echo(shown)
                                     agentd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
@@ -343,6 +397,11 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
             }
         }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ -> GlassModels(agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode, onClose = { modelOpen = false; agentd.kill(name) }) { modelOpen = false } }
+    }
+    viewing?.let { src ->
+        val sources = (imageSources(items) + attachments.filter { GLASS_IMAGE.containsMatchIn(it) }).distinct()
+        ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null }
+    }
     }
     }
 }
@@ -362,7 +421,7 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
                 SelectionContainer {
                     Text(
                         text, Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp),
-                        style = GlassTokens.body, color = Color.Black,
+                        style = GlassTokens.subhead, color = Color.Black, // the size of a reply
                     )
                 }
             }
@@ -399,7 +458,7 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
         is ChatItem.Notice -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             Text(item.text, style = GlassTokens.subhead, color = p.secondary)
         }
-        is ChatItem.Image -> GlassImage(item.src, agentd)
+        is ChatItem.Image -> GlassImageRow(listOf(item.src), agentd)
     }
 }
 
@@ -454,23 +513,48 @@ private fun shownOptions(options: List<String>): List<Pair<Int, String>> =
     if (options.size <= 3) options.mapIndexed { i, l -> i to l } else listOf(0 to options[0], 1 to options[1], options.lastIndex to options.last())
 
 /** An image the user sent: right-aligned, rounded, at most 240 dp. It loads through agentd; a box holds its place while it loads. */
+/** The images of one message: one image up to 240 dp high, two or more as square thumbnails in a row at the right. A tap opens the viewer. */
 @Composable
-private fun GlassImage(src: String, agentd: Agentd) {
-    LaunchedEffect(src) { agentd.image(src) }
-    var viewing by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        when (val pic = agentd.images[src] ?: Pic.Loading) {
-            Pic.Loading -> Box(Modifier.size(200.dp, 160.dp).clip20().background(glassPalette().label.copy(alpha = 0.08f)))
-            is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = glassPalette().secondary)
-            is Pic.Ready -> androidx.compose.foundation.Image(
-                pic.bitmap, "Image you sent",
-                Modifier.heightIn(max = 240.dp).clip20().clickable(role = Role.Button, onClickLabel = "Open the image") { viewing = true },
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            )
+private fun GlassImageRow(srcs: List<String>, agentd: Agentd) {
+    val open = LocalOpenImage.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), reverseScrolling = true),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+    ) {
+        srcs.forEach { src ->
+            LaunchedEffect(src) { agentd.image(src) }
+            val thumb = srcs.size > 1
+            val box = if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)
+            when (val pic = agentd.images[src] ?: Pic.Loading) {
+                Pic.Loading -> Box(box.clip20().background(glassPalette().label.copy(alpha = 0.08f)))
+                is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = glassPalette().secondary)
+                is Pic.Ready -> androidx.compose.foundation.Image(
+                    pic.bitmap, "Image you sent",
+                    (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.heightIn(max = 240.dp)).clip20()
+                        .clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) },
+                    contentScale = if (thumb) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
+                )
+            }
         }
     }
-    // Full screen, as in Classic: the same viewer, with this one picture.
-    if (viewing) ImageViewer(listOf(src), 0) { viewing = false }
+}
+
+/** An image in the composer: a small square thumbnail. A tap opens it; the X removes it. */
+@Composable
+private fun GlassAttachedImage(path: String, agentd: Agentd, onOpen: () -> Unit, onRemove: () -> Unit) {
+    val p = glassPalette()
+    LaunchedEffect(path) { agentd.image(path) }
+    val pic = agentd.images[path]
+    Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(p.label.copy(alpha = 0.12f)).clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen)) {
+            if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(22.dp).clip(CircleShape).background(p.content)
+                .clickable(role = Role.Button, onClickLabel = "Remove the image", onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Close, "Remove the image", Modifier.size(12.dp), tint = p.label) }
+    }
 }
 
 /**
@@ -582,7 +666,7 @@ private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
     var open by remember(item.id) { mutableStateOf(false) }
     val error = MaterialTheme.colorScheme.error
     Column(
-        Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
+        Modifier.animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
             .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open }
             .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
@@ -615,13 +699,20 @@ private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
 /** Ours: the most text one argument or result shows in an open tool call. A longer text is cut. */
 private const val TOOL_TEXT_MAX = 4000
 
+/** The prefix that agentd puts before an uploaded file name (server.js, `upload`). */
+private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
+
+/** A file name that agentd pastes as an image. */
+private val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
+
 /** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */
 @Composable
 private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
     var open by remember(run.first().id) { mutableStateOf(false) }
     val names = run.map { it.name }.distinct().take(3).joinToString(", ")
     val fadeSpec = GlassMotion.fade<Float>()
-    Column(Modifier.animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // It opens with the settle spring and closes faster, with no overshoot.
+    Column(Modifier.animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
         Row(
             Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))

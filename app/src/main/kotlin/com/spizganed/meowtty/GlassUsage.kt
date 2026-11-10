@@ -18,19 +18,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** Ours: a limit at or above this percent shows in the error color. Color is not the only signal: the number shows too. */
+/** Ours: a limit at or above this percent shows in the error color. Color is not the only signal: the slice is near full too. */
 private const val GLASS_USAGE_HIGH = 90f
 
-/** The usage button of the Glass chat: a glass circle with a ring for the first limit (the order of the Classic rings). */
+/**
+ * The usage button of the Glass chat: a glass circle with a dot for the first limit (the order of the Classic rings).
+ * The circle fills like a clock: a slice from 12 o'clock, clockwise, inside a thin edge ring. 50 % fills half the circle.
+ * Was: an arc with the number in it. Is: a filled slice with no number; the Usage screen has the numbers.
+ */
 @Composable
 fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     val p = glassPaletteOf()
@@ -38,19 +39,19 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     val first = usage?.let { UsageOrder.sort(usageBars(it, now), rememberUsageOrder()).firstOrNull() }
     val percent = first?.percent ?: 0f
     val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
+    val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), GlassMotion.settle(), label = "usageFill")
     Box(
         Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Usage: ${first?.label ?: "none"} ${percent.toInt()} %" },
         contentAlignment = Alignment.Center,
     ) {
-        // The number sits in the ring: a bare arc reads as a spinner.
-        Text("${percent.toInt()}", style = GlassTokens.caption2, color = color, maxLines = 1)
-        Canvas(Modifier.size(32.dp)) {
-            val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
-            val inset = stroke.width / 2
-            val box = Size(size.width - stroke.width, size.height - stroke.width)
-            drawArc(p.separator, 0f, 360f, false, topLeft = Offset(inset, inset), size = box, style = stroke)
-            drawArc(color, -90f, 360f * (percent / 100f).coerceIn(0f, 1f), false, topLeft = Offset(inset, inset), size = box, style = stroke)
+        Canvas(Modifier.size(28.dp)) {
+            val edge = 1.5.dp.toPx()
+            val outer = size.minDimension / 2
+            drawCircle(p.separator, outer - edge / 2, style = Stroke(edge))
+            val r = outer - edge * 2
+            val corner = androidx.compose.ui.geometry.Offset(center.x - r, center.y - r)
+            if (fill > 0f) drawArc(color, -90f, 360f * fill, useCenter = true, topLeft = corner, size = androidx.compose.ui.geometry.Size(r * 2, r * 2))
         }
     }
 }
