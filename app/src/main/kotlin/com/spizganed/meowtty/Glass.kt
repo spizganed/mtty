@@ -230,22 +230,27 @@ fun GlassShell(
     var chatOf by remember { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
+    var files by remember { mutableStateOf(false) }
     // After "Start" the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(sessions, before) {
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { agentd.attach(it.name); chatOf = it.name; before = null }
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides hazeState) {
+    // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
+    val blurContext = androidx.compose.ui.platform.LocalContext.current
+    val blurOn = remember { blurContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE).getBoolean("glass_blur", true) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             // A chat opens as a push: it slides in from the right, the list moves a quarter to the left (the same curve as the Classic screens).
             androidx.compose.animation.AnimatedContent(
-                chatOf ?: if (history) "#history" else null, Modifier.fillMaxSize(),
+                chatOf ?: if (history) "#history" else if (files) "#files" else null, Modifier.fillMaxSize(),
                 transitionSpec = { Motion.page(forward = targetState != null) }, label = "glassPush",
             ) { name ->
                 when (name) {
-                    null -> GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory = { history = true }, onFiles, onSettings)
+                    null -> GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory = { history = true }, onFiles = { files = true }, onSettings)
                     "#history" -> GlassHistory(agentd, launch, onBack = { history = false }) { before = sessions.map { it.name }.toSet(); history = false }
+                    "#files" -> GlassFiles(agentd, onBack = { files = false })
                     else -> GlassChat(agentd, name, onBack = { chatOf = null })
                 }
             }

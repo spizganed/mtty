@@ -73,6 +73,8 @@ Plan of the user (2026-11-09): Liquid Glass becomes a second style of the app. I
 2. Glass for 2 screens: New chat and the drawer. Compare on the Dev app on the hidden display: legibility (`pp texts`, a screenshot in light and dark), speed (frame time while a chat streams), and battery heat after 10 minutes.
 3. Decide with the result. If blur costs too much, keep the flat fallback as the Glass style (translucent surfaces and the concentric shapes only).
 
-**Decided (2026-11-10).** The system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (version 2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode. The blur works (seen on the tab bar in the Dev app); strength and cost are not measured yet.
+**Decided (2026-11-10).** The system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (version 2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode. The blur works (seen on the tab bar, the title and the composer in the Dev app).
+
+**Speed (measured 2026-11-10, Dev app, `dumpsys gfxinfo`, hidden display, a chat of 70 list items).** Scrolling the chat: blur on has a median frame of 16 ms and GPU 10 ms; blur off has 12 ms and GPU 7 ms. So the blur costs about 3 ms of GPU for each frame. Streaming a long reply: the same either way (90th percentile 23 ms), so Markdown and layout cost more than the blur. Both are inside the 16.6 ms of a 60 Hz screen. Not measured: a 120 Hz screen (budget 8.3 ms) and heat. Settings, Appearance has the switch "Glass blur" (flat fill when off).
 
 **Ideas for the Classic style too.** The scroll edge effect under the bars, concentric corners, title-style headers, a color rule (accent on the background of the one primary action only), and a half sheet that gets opaque at full height.

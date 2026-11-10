@@ -205,7 +205,7 @@ private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(20.dp
 private fun PermissionCard(prompt: Prompt, agentd: Agentd) {
     val p = glassPalette()
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(prompt.question, style = GlassTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (prompt.question.isNotBlank()) Text(prompt.question, style = GlassTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (prompt.detail.isNotBlank()) Text(prompt.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
         if (prompt.kind == "form") GlassForm(prompt, agentd)
         else shownOptions(prompt.options).forEach { (i, label) ->

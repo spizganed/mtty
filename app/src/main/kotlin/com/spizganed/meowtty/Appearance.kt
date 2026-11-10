@@ -65,6 +65,9 @@ fun AppearancePanel(onGlass: () -> Unit = {}) {
         CardTitle("Glass style (preview)")
         Text("A second look, built from the Apple guidelines with its own layout. Only the Chats screen exists so far.", color = muted, fontSize = TextSize.small)
         androidx.compose.material3.OutlinedButton(onGlass, Modifier.padding(top = Space.sm)) { Text("Open the Glass preview") }
+        val blurPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)
+        var blur by remember { mutableStateOf(blurPrefs.getBoolean("glass_blur", true)) }
+        SwitchRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; blurPrefs.edit().putBoolean("glass_blur", it).apply() }
     }
     Spacer(Modifier.height(Space.md))
     SettingsCard {
