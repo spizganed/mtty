@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -90,7 +92,7 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             items(items, key = { it.key }) { item ->
-                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) { GlassChatItem(item, p, popped = item.id == items.lastOrNull()?.id) }
+                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) { GlassChatItem(item, p, agentd, popped = item.id == items.lastOrNull()?.id) }
             }
         }
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls).
@@ -157,7 +159,7 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
 internal fun glassPalette() = glassPaletteOf()
 
 @Composable
-private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, popped: Boolean = false) {
+private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd, popped: Boolean = false) {
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
         is ChatItem.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -180,7 +182,7 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, popped: Boolea
         }
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
         is ChatItem.Notice -> Text(item.text, Modifier.fillMaxWidth(), style = GlassTokens.footnote, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        is ChatItem.Image -> Text("Image", style = GlassTokens.footnote, color = p.secondary)
+        is ChatItem.Image -> GlassImage(item.src, agentd)
     }
 }
 
@@ -205,7 +207,7 @@ private fun PermissionCard(prompt: Prompt, agentd: Agentd) {
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(prompt.question, style = GlassTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (prompt.detail.isNotBlank()) Text(prompt.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        if (prompt.kind == "form") Text("This question has a form. Open the chat in the Classic style to answer.", style = GlassTokens.footnote, color = p.secondary)
+        if (prompt.kind == "form") GlassForm(prompt, agentd)
         else shownOptions(prompt.options).forEach { (i, label) ->
             Box(
                 Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
@@ -220,3 +222,62 @@ private fun PermissionCard(prompt: Prompt, agentd: Agentd) {
 /** At most 3 buttons (Apple: an alert has up to 3). With more choices, show the first, the second and the last: the last is the way to say no. */
 private fun shownOptions(options: List<String>): List<Pair<Int, String>> =
     if (options.size <= 3) options.mapIndexed { i, l -> i to l } else listOf(0 to options[0], 1 to options[1], options.lastIndex to options.last())
+
+/** An image the user sent: right-aligned, rounded, at most 240 dp. It loads through agentd; a box holds its place while it loads. */
+@Composable
+private fun GlassImage(src: String, agentd: Agentd) {
+    LaunchedEffect(src) { agentd.image(src) }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        when (val pic = agentd.images[src] ?: Pic.Loading) {
+            Pic.Loading -> Box(Modifier.size(200.dp, 160.dp).clip20().background(glassPalette().label.copy(alpha = 0.08f)))
+            is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = glassPalette().secondary)
+            is Pic.Ready -> androidx.compose.foundation.Image(pic.bitmap, "Image you sent", Modifier.heightIn(max = 240.dp).clip20(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        }
+    }
+}
+
+/**
+ * The questions of a form (Claude Code asks several things at once). Each question has its options as capsules; one pick, or many for a
+ * multi-select question. "Send" is prominent and needs an answer for every question. "Skip" closes the form with no answer.
+ */
+@Composable
+private fun GlassForm(prompt: Prompt, agentd: Agentd) {
+    val p = glassPalette()
+    var picks by remember(prompt.question) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    val ready = prompt.form.all { picks[it.question].orEmpty().isNotEmpty() }
+    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
+        prompt.form.forEach { q ->
+            Text(q.question, style = GlassTokens.headline, color = p.label)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                q.options.forEach { o ->
+                    val on = o.label in picks[q.question].orEmpty()
+                    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = 0.9f) else p.label.copy(alpha = 0.10f), GlassMotion.fade(), label = "formOption")
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(16.dp)).background(bg)
+                            .clickable(role = Role.Checkbox) {
+                                val now = picks[q.question].orEmpty()
+                                picks = picks + (q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label))
+                            }.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+                    ) {
+                        Text(o.label, style = GlassTokens.body, color = if (on) Color.Black else p.label)
+                        if (o.description.isNotBlank()) Text(o.description, style = GlassTokens.footnote, color = if (on) Color.Black.copy(alpha = 0.7f) else p.secondary)
+                    }
+                }
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
+                .clickable(role = Role.Button) { agentd.send("answer", "index" to -1) },
+            contentAlignment = Alignment.Center,
+        ) { Text("Skip", style = GlassTokens.headline, color = p.label) }
+        Box(
+            Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = if (ready) 0.9f else 0.35f))
+                .clickable(enabled = ready, role = Role.Button) {
+                    agentd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
+                },
+            contentAlignment = Alignment.Center,
+        ) { Text("Send", style = GlassTokens.headline, color = Color.Black) }
+    }
+}

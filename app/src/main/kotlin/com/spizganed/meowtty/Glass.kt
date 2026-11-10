@@ -229,6 +229,7 @@ fun GlassShell(
     val sessions by agentd.sessions.collectAsState()
     var chatOf by remember { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf(false) }
     // After "Start" the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(sessions, before) {
@@ -239,11 +240,14 @@ fun GlassShell(
         Box(Modifier.fillMaxSize().background(p.content)) {
             // A chat opens as a push: it slides in from the right, the list moves a quarter to the left (the same curve as the Classic screens).
             androidx.compose.animation.AnimatedContent(
-                chatOf, Modifier.fillMaxSize(),
+                chatOf ?: if (history) "#history" else null, Modifier.fillMaxSize(),
                 transitionSpec = { Motion.page(forward = targetState != null) }, label = "glassPush",
             ) { name ->
-                if (name != null) GlassChat(agentd, name, onBack = { chatOf = null })
-                else GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory, onFiles, onSettings)
+                when (name) {
+                    null -> GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory = { history = true }, onFiles, onSettings)
+                    "#history" -> GlassHistory(agentd, launch, onBack = { history = false }) { before = sessions.map { it.name }.toSet(); history = false }
+                    else -> GlassChat(agentd, name, onBack = { chatOf = null })
+                }
             }
             GlassSheet(sheet, onDismiss = { sheet = false }) { expanded ->
                 GlassNewChat(agentd, launch, expanded, onCancel = { sheet = false }) { before = sessions.map { it.name }.toSet(); sheet = false }

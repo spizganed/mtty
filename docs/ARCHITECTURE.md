@@ -33,7 +33,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
 - **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, a shell). Each one runs as a tmux window. agentd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
-  `exactTargets()` makes every `-t` target exact (`=name:`). Was: a bare name, which tmux matches by prefix (`foo` hit `foo-2`).
+  `exactTargets()` makes every `-t` target exact (`=name:`). Was: a bare name (tmux matched `foo` to `foo-2`).
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the agentd link.
 - **CLI tools** for agents in the Linux system: `meowtty-svc`, `meowtty-run`, `meowtty-api` and `meowtty-screen`
   (`agentd/*.mjs`). Each one opens a WebSocket to agentd. agentd passes `meowtty-svc`, `meowtty-run` and `meowtty-api`
@@ -142,7 +142,8 @@ The chat is the transcript file of Claude Code, which agentd follows; the stream
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 
 **Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into
-**Chat only for Antigravity.** The same shape; `acp-bridge.mjs` runs `agy acp`. A permission request becomes a `can_use_tool` card, as in every chat-only window.
+**Glass style.** A second look with its own layouts (`Glass*.kt`; rules in `docs/APPLE-HIG.md`). It shares only agentd data, Markdown and brand marks.
+**Chat only for Antigravity.** The same shape; `acp-bridge.mjs` runs `agy acp`. A permission request becomes a `can_use_tool` card.
 the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
 `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
@@ -154,7 +155,7 @@ A permission request (`permission.asked`) becomes a `can_use_tool` card (`once`,
 (`provider/model`, a variant for the effort). `/new`, `/model`, `/compact`, `/status` and `/help` run in the bridge. There is no way back to the terminal yet.
 The keys of the OpenCode accounts (`~/.config/meowtty/opencode.env`) are read before the bridge starts. Not checked: a permission request, images, resume of an old chat.
 
-**Terminal core.** `term` has one core behind `TermCore`: `GhosttyTerminal` (libghostty-vt through `tools/libghostty/shim.c`). Was: our Kotlin `Terminal` too, with a switch (`term_ghostty`). Is: removed 2026-11-09. The details are in `term/docs/ARCHITECTURE.md`.
+**Terminal core.** `term` has one core behind `TermCore`: `GhosttyTerminal` (libghostty-vt through `tools/libghostty/shim.c`). Was: a Kotlin `Terminal` too. Is: removed 2026-11-09 (`term/docs/ARCHITECTURE.md`).
 
 **Slash hints of the chat-only agents.** Claude Code names its commands in the init message. The Codex and OpenCode bridges do the same: the init message
 carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`agentd/skills.mjs`:
