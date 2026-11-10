@@ -543,7 +543,7 @@ class Userland(private val context: Context) {
     )
 
     /**
-     * fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md): no ptrace, 5 to 50 times faster than proot on many files. It is on unless the
+     * fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md): no ptrace, 15 to 90 times faster than proot on many files. It is on unless the
      * file `fastroot-off` is in the files folder (the user turned it off), the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
      */
     /**
@@ -959,7 +959,7 @@ class Userland(private val context: Context) {
      */
     /** The command of the Tailscale service: Services runs it, so it has one start, one stop and one log. */
     // --no-logs-no-support: no upload of logs to Tailscale (it fails in the app anyway). The local log stays on the page.
-    // The watchdog: tailscaled can hang for ever in a netlink read (docs/TAILSCALE.md: proot keeps its fake netlink sockets per
+    // The watchdog: tailscaled can hang for ever in a netlink read (docs/PROOT-NETLINK.md: proot keeps its fake netlink sockets per
     // thread, and Go moves to another thread). When `tailscale status` gives no answer 2 times in a row, the watchdog ends
     // tailscaled. The shell then exits, and Services starts the service again (restart = true).
     val tailscaledCommand get() = "mkdir -p $tsDir; tailscaled --tun=userspace-networking --no-logs-no-support --state=$tsDir/tailscaled.state " +

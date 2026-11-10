@@ -87,7 +87,9 @@ class BubbleActivity : ComponentActivity() {
                 // An error of the agent (for example "Wait until Claude Code has finished its answer") shows as in the app.
                 LaunchedEffect(Unit) { agentd.events.collect { e -> if (e is Event.Failed) snackbar.showSnackbar(e.error) } }
                 // The terminal view attaches the session once the link is up, and again after a reconnect.
-                LaunchedEffect(connected) { if (connected) term.show(session) }
+                // The chat follows the session at once ("follow": no terminal, so no wait for the view to get its size).
+                // A Glass bubble has no terminal view at all: without this it stayed empty.
+                LaunchedEffect(connected) { if (connected) { agentd.send("follow", "session" to session); term.show(session) } }
                 val terminal = terminalWanted || !chatAvailable
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
                 LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }

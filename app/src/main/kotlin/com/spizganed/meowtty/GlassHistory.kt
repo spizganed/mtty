@@ -49,15 +49,27 @@ fun GlassHistory(agentd: Agentd, onResume: (HistoryEntry) -> Unit) {
         ) {
             if (list == null) item { GlassNote("Loading") }
             else if (list.orEmpty().isEmpty()) item { GlassNote("No earlier chat yet.") }
-            val rows = list.orEmpty()
-            itemsIndexed(rows, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
-                Column(Modifier.fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
-                    GlassRow(
-                        e.title.ifBlank { "Chat" }, copy = false,
-                        detail = "${agentName(e.harness)} · ${e.cwd.substringAfterLast('/').ifEmpty { "root" }} · ${ago(e.modified)}",
-                        leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.accent, 24.dp) } },
-                    ) { onResume(e) }
-                    if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
+            // One group for each folder: the folder with the newest chat comes first, and the chats of a folder are newest first.
+            val groups = list.orEmpty().groupBy { it.cwd }.entries
+                .sortedByDescending { g -> g.value.maxOf { it.modified } }
+                .map { g -> g.key to g.value.sortedByDescending { it.modified } }
+            groups.forEach { (cwd, rows) ->
+                item(key = "g-$cwd") {
+                    Text(
+                        cwd.substringAfterLast('/').ifEmpty { "root" },
+                        Modifier.padding(start = GlassTokens.margin, top = GlassTokens.margin + GlassTokens.gap, bottom = 8.dp),
+                        style = GlassTokens.footnote, color = p.secondary,
+                    )
+                }
+                itemsIndexed(rows, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
+                    Column(Modifier.fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
+                        GlassRow(
+                            e.title.ifBlank { "Chat" }, copy = false,
+                            detail = "${agentName(e.harness)} · ${ago(e.modified)}",
+                            leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.accent, 24.dp) } },
+                        ) { onResume(e) }
+                        if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
+                    }
                 }
             }
         }

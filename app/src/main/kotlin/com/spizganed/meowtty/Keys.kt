@@ -417,6 +417,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val list by prefs.keys.collectAsState()
+    val cap = capColor(cs.surfaceVariant)
     var dragging by remember { mutableStateOf<KeyDef?>(null) }
     var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val shake = if (!Motion.reduced()) {
@@ -473,7 +474,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
                             },
                     ) {
                         Box(
-                            Modifier.fillMaxSize().clip(Corners.medium).background(cs.surfaceVariant)
+                            Modifier.fillMaxSize().clip(Corners.medium).background(cap)
                                 .clickable {
                                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                                     prefs.set(prefs.keys.value - k)
@@ -505,7 +506,7 @@ private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> U
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 row.forEach { name ->
                     val on = name in mods || name == base
-                    val fill by androidx.compose.animation.animateColorAsState(if (on) cs.primary else cs.surfaceVariant, androidx.compose.animation.core.tween(Motion.SMALL), label = "cap")
+                    val fill by androidx.compose.animation.animateColorAsState(if (on) cs.primary else capColor(cs.surfaceVariant), androidx.compose.animation.core.tween(Motion.SMALL), label = "cap")
                     // Wide keys (Space, Shift and the like) take more room, as on a real keyboard.
                     val wide = if (name == "space") 3f else if (name.length > 1 && !name.startsWith("f")) 1.5f else 1f
                     Box(

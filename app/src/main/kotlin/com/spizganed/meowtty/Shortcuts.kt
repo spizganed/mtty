@@ -225,7 +225,7 @@ fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> U
                         ),
                 ) {
                     Column(
-                        Modifier.fillMaxSize().clip(Corners.large).background(cs.surface)
+                        Modifier.fillMaxSize().clip(Corners.large).background(capColor(cs.surface))
                             .combinedClickable(
                                 onLongClick = if (editing) null else ({ view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); onEdit() }),
                                 onLongClickLabel = if (editing) null else "Edit the shortcuts",

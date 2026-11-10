@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
@@ -215,6 +216,13 @@ fun GlassTheme(on: Boolean, content: @Composable () -> Unit) {
 
 /** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
 val LocalGlassHaze = compositionLocalOf<HazeState?> { null }
+
+/**
+ * The fill of a key cap or a shortcut tile. Glass paints a tray and its caps in one colour, so a cap gets a wash of the label colour.
+ * Classic keeps [classic].
+ */
+@Composable
+internal fun capColor(classic: Color): Color = if (LocalGlassStyle.current) glassPaletteOf().label.copy(alpha = 0.14f) else classic
 
 @Composable
 internal fun glassPaletteOf(): GlassTokens.Palette {
@@ -405,7 +413,7 @@ fun GlassShell(
                         pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep, key = { GLASS_TABS[it].id },
                     ) { i ->
                         when (GLASS_TABS[i].id) {
-                            "chats" -> GlassChatList(agentd, searching, onNew = { sheet = true }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
+                            "chats" -> GlassChatList(agentd, searching, onNew = { sheet = true }, onShell = { before = sessions.map { it.name }.toSet(); agentd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
                             "history" -> GlassHistory(agentd, onResume = resume)
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
                             "tools" -> GlassTools(agentd, onDesktop = onDesktop)
@@ -436,7 +444,7 @@ fun GlassShell(
 
 /** The Chats page: a large title, the open chats, then the recent ones from History. */
 @Composable
-fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
+fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
     val p = glassPaletteOf()
     val sessions by agentd.sessions.collectAsState()
     val history by agentd.history.collectAsState()
@@ -459,10 +467,11 @@ fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onOpen:
         // The content layer: solid, no glass. It runs under both bars (Apple: extend content under bars).
         LazyColumn(
             Modifier.fillMaxSize().hazeSource(hazeState), list,
-            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = 96.dp, bottom = GlassTabBarHeight + 48.dp),
+            // The large title shares its row with the buttons (the bar below is fixed): no empty band above the list.
+            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 12.dp, bottom = GlassTabBarHeight + 48.dp),
         ) {
             item {
-                Text("Chats", Modifier.padding(top = GlassTokens.gap, bottom = GlassTokens.margin), style = GlassTokens.largeTitle, color = p.label)
+                Text("Chats", Modifier.padding(bottom = GlassTokens.margin), style = GlassTokens.largeTitle, color = p.label)
             }
             if (searching) item(key = "search") {
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -525,6 +534,9 @@ fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onOpen:
                 "Chats", Modifier.weight(1f).alpha(androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, GlassMotion.fade(), label = "title").value),
                 style = GlassTokens.headline, color = p.label, maxLines = 1,
             )
+            // A shell starts at once in the last folder, as the Shell button of Classic does. The + button opens the full choice.
+            GlassIconButton(Icons.Rounded.Terminal, "New shell", onShell)
+            Spacer(Modifier.width(8.dp))
             GlassIconButton(Icons.Rounded.Add, "New chat", onNew, prominent = true)
         }
     }

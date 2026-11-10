@@ -43,6 +43,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -87,7 +88,6 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
@@ -545,9 +545,6 @@ private fun Main(
                 settingsStart = "Shortcuts"
                 screen = Screen.Settings
                 scope.launch { drawer.snapTo(DrawerValue.Closed) }
-            }, bubbles = launch.bubbles.collectAsState().value, onBubble = { s ->
-                if (Build.VERSION.SDK_INT >= 30) Notify.openBubble(appContext, s.name, s.window, s.path)
-                scope.launch { drawer.close() }
             })
         },
     ) {
@@ -788,14 +785,22 @@ private fun TopBar(
                 Spacer(Modifier.width(Space.sm))
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(open.first, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.title)
-                    Text(
-                        if (!connected) "Not connected" else (if (busy) "Working · " else "Idle · ") + shortPath(path),
-                        color = if (connected) cs.onSurfaceVariant else cs.error, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = TextSize.caption, fontFamily = FontFamily.Monospace,
-                    )
+                    // As in Glass: the model, then the folder, and a spinner while the agent works. The ring around the mark shows the state too.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            if (!connected) "Not connected" else listOfNotNull(usage?.model ?: agentName(open.second), shortPath(path)).joinToString(" · "),
+                            Modifier.weight(1f, fill = false),
+                            color = if (connected) cs.onSurfaceVariant else cs.error, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = TextSize.caption, fontFamily = FontFamily.Monospace,
+                        )
+                        AnimatedVisibility(connected && busy, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) { WorkingSpinner(12) }
+                    }
                 }
             }
         }
+        // The ring stays while a chat window is open: with no usage yet it shows 0, so it does not blink on a switch.
+        // A shell window has no chat and no usage: no ring. The ring sits before the terminal and chat buttons.
+        if (harness != null && (canChat || headless || usage != null)) UsageRing(usage ?: Usage.EMPTY, onUsage)
         // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
         if (headless) IconButton(onTerminal) { Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = cs.primary) }
         if (canChat) {
@@ -806,9 +811,6 @@ private fun TopBar(
                 }
             }
         }
-        // The ring stays while a chat window is open: with no usage yet it shows 0, so it does not blink on a switch.
-        // A shell window has no chat and no usage: no ring.
-        if (harness != null && (canChat || headless || usage != null)) UsageRing(usage ?: Usage.EMPTY, onUsage)
     }
 }
 
@@ -931,8 +933,9 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, if (pressed) tween(Motion.PRESS) else Motion.pop(), label = "press")
+    val cap = capColor(cs.surfaceVariant)
     val fill by androidx.compose.animation.animateColorAsState(
-        when { latched -> cs.primary; pressed -> cs.primary.copy(alpha = 0.35f); else -> cs.surfaceVariant },
+        when { latched -> cs.primary; pressed -> cs.primary.copy(alpha = 0.35f); else -> cap },
         tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
     val ink = if (latched) cs.onPrimary else cs.onSurface
@@ -1032,6 +1035,10 @@ internal fun Composer(
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
                     val name = path.substringAfterLast('/')
+                    if (path.substringAfterLast('.', "").lowercase() in IMAGE_EXT) {
+                        ImageTile(path, agentd, enabled = agentd != null, onOpen = { preview = path }, onRemove = { attachments.remove(path) })
+                        return@forEach
+                    }
                     Row(
                         Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable(enabled = agentd != null) { preview = path }.padding(start = Space.md),
@@ -1180,16 +1187,44 @@ internal fun Composer(
 /** The extensions that agentd shows as an image. Every other file is text or a name only. */
 private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
 
-/** The icon of an attachment: a picture for an image, a sheet for every other file. */
+/** The icon of a file attachment: a sheet. Images get an [ImageTile] instead. */
 @Composable
 private fun AttachmentMark(path: String) {
-    val image = path.substringAfterLast('.', "").lowercase() in IMAGE_EXT
     Icon(
-        if (image) Icons.Rounded.Image else Icons.Rounded.Description,
+        Icons.Rounded.Description,
         null,
         Modifier.size(16.dp),
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/**
+ * A picture in the chat box: a small square thumbnail, next to the others. Tap opens it; the X removes it.
+ * Shows a plain tile until agentd sends the picture.
+ */
+@Composable
+private fun ImageTile(path: String, agentd: Agentd?, enabled: Boolean, onOpen: () -> Unit, onRemove: () -> Unit) {
+    if (agentd != null) LaunchedEffect(path) { agentd.image(path) }
+    val pic = agentd?.images?.get(path)
+    val name = path.substringAfterLast('/')
+    Box(Modifier.padding(top = Space.xs, end = Space.xs)) {
+        Box(
+            Modifier.size(56.dp).clip(Corners.small).background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(enabled = enabled, onClick = onOpen),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (pic is Pic.Ready) Image(pic.bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(Icons.Rounded.Image, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // The X sits on the top corner of the tile and stays inside the tile's row space.
+        IconButton(
+            onRemove,
+            Modifier.align(Alignment.TopEnd).offset(x = Space.xs, y = -Space.xs).size(20.dp)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+        ) {
+            Icon(Icons.Rounded.Close, "Remove $name", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurface)
+        }
+    }
 }
 
 /**
@@ -1297,8 +1332,6 @@ private fun SessionDrawer(
     shortcuts: ShortcutPrefs,
     onShortcut: (Shortcut) -> Unit,
     onEditShortcuts: () -> Unit,
-    bubbles: Boolean,
-    onBubble: (Session) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
@@ -1431,11 +1464,6 @@ private fun SessionDrawer(
                                 color = if (s.prompt != null || s.busy) cs.primary else cs.onSurfaceVariant, fontSize = TextSize.caption,
                                 fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                             )
-                        }
-                        // A session pops out as its own bubble over any app. The mark is the picture-in-picture one,
-                        // in the accent: a frame with a small filled frame in the corner.
-                        if (bubbles) IconButton({ onBubble(s) }) {
-                            Icon(Icons.Rounded.PictureInPicture, "Open ${s.name} as a bubble", tint = cs.primary)
                         }
                     }
                   }

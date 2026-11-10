@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -177,7 +179,7 @@ private fun levelColor(percent: Float) = when {
 private val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
 
 /** Opens the image viewer on one image source. */
-private val LocalOpenImage = staticCompositionLocalOf<(String) -> Unit> { {} }
+internal val LocalOpenImage =staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /** Every image source of the chat, in chat order, for the viewer. */
 private fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
@@ -315,17 +317,17 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
         items(shown, key = { it.key }) { item ->
             // A new row fades in and the rows around it settle into place. Rows of the first load do not animate.
             val pop = remember { item.key in pops }
-            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = Motion.settle()).popIn(pop && (item is ChatItem.User || item is ChatItem.Reply), item is ChatItem.User) { pops -= item.key }) {
+            // A new tool step fades in too, so a call that starts is seen.
+            Box(Modifier.animateItem(fadeInSpec = if (item is ChatItem.Tool) androidx.compose.animation.core.tween(Motion.SMALL) else null, fadeOutSpec = null, placementSpec = Motion.settle()).then(if (item is ChatItem.Tool) Modifier.animateContentSize(Motion.settle()) else Modifier).popIn(pop && (item is ChatItem.User || item is ChatItem.Reply), item is ChatItem.User) { pops -= item.key }) {
             ChatTextScale {
             when (item) {
                 is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
                 is ChatItem.Reply -> REACTION.matchEntire(item.text.trim())?.let { ReactionMark(it.groupValues[1].trim()) }
                     ?: Reply(item.text, item.ts, item.speed, live = item.id == "live")
                 is ChatItem.Image -> imageRuns[item.key]?.let { srcs -> ImageRow(srcs) }
-                is ChatItem.Tool -> when {
-                    item.key in inRun -> {}
-                    toolRuns[item.key] != null -> ToolGroup(toolRuns.getValue(item.key), busy, cwd)
-                    else -> ToolCard(item, running = busy && item.result == null, cwd = cwd)
+                // A call and a run of calls share one slot: the size glides and the content cross-fades, so the row never jumps.
+                is ChatItem.Tool -> if (item.key !in inRun) androidx.compose.animation.Crossfade(toolRuns[item.key], animationSpec = tween(Motion.SMALL), label = "toolRun") { run ->
+                    if (run != null) ToolGroup(run, busy, cwd) else ToolCard(item, running = busy && item.result == null, cwd = cwd)
                 }
                 is ChatItem.Failure -> FailureCard(item.text, item.ts)
                 is ChatItem.Notice -> NoticeLine(item.text, item.ts)
@@ -419,7 +421,7 @@ internal fun WorkingSpinner(size: Int = 18) {
  * and the tokens when they change; the app counts the time on from the moment of the message.
  */
 @Composable
-private fun workingLabel(working: Working?): String? {
+internal fun workingLabel(working: Working?): String? {
     if (working == null) return null
     var now by remember { mutableLongStateOf(working.at) }
     LaunchedEffect(working.at, working.elapsedMs) {
@@ -760,6 +762,20 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // A running call shows a breathing dot. It fades and shrinks away when the call ends. Reduce Motion: a steady dot.
+            androidx.compose.animation.AnimatedVisibility(
+                running,
+                enter = androidx.compose.animation.fadeIn(tween(Motion.SMALL)) + androidx.compose.animation.expandHorizontally(tween(Motion.SMALL)),
+                exit = androidx.compose.animation.fadeOut(tween(Motion.PRESS)) + androidx.compose.animation.shrinkHorizontally(tween(Motion.PRESS)),
+            ) {
+                val breathe = if (!Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolRun").animateFloat(
+                    1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "toolRunAlpha",
+                ).value else 1f
+                Box(
+                    Modifier.padding(end = Space.sm).size(6.dp).graphicsLayer { alpha = breathe }
+                        .clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                )
+            }
             Text(tool.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
             Spacer(Modifier.width(Space.sm))
             Text(
@@ -1200,7 +1216,7 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
  * Top right: Save (to Pictures/MeowTTY) and Close.
  */
 @Composable
-private fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) {
+internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) {
     val agentd = LocalAgentd.current ?: return
     val context = LocalView.current.context
     val pager = rememberPagerState(start) { sources.size }

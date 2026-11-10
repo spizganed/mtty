@@ -51,6 +51,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
@@ -136,7 +140,16 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
         val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
         items.filter { it.key !in hidden }
     }
-    LaunchedEffect(rows.size, tailLength) { if (rows.isNotEmpty()) list.scrollToItem(rows.lastIndex) }
+    // The chat follows the end while it is pinned (as in Classic). A drag unpins it at once. A scroll of the user that rests at the
+    // end pins it again. A send pins it. A scroll of the app does not change the flag.
+    var pinned by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        var dragged = false
+        launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
+        snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward } }
+    }
+    LaunchedEffect(rows.size, tailLength, pinned) { if (pinned && rows.isNotEmpty()) list.scrollToItem(Int.MAX_VALUE) }
+    val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var usageOpen by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
 
@@ -151,11 +164,36 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             items(rows, key = { it.key }) { item ->
-                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
+                // A tool call and a run of calls share this slot: the size glides and the content cross-fades, so a pill never jumps.
+                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade()).animateContentSize(GlassMotion.settle())) {
                     val run = runs[item.key]
-                    if (run != null) GlassToolRun(run, p) else GlassChatItem(item, p, agentd, popped = item.id == items.lastOrNull()?.id)
+                    val popped = item.id == items.lastOrNull()?.id
+                    if (item is ChatItem.Tool) androidx.compose.animation.Crossfade(run, animationSpec = GlassMotion.fade(), label = "toolRun") { r ->
+                        if (r != null) GlassToolRun(r, p) else GlassChatItem(item, p, agentd, popped = popped)
+                    } else GlassChatItem(item, p, agentd, popped = popped)
                 }
             }
+            // The agent works: a spinner and its word and time, below the last row. Without it only the tool calls show life.
+            item(key = "working") {
+                androidx.compose.animation.AnimatedVisibility(
+                    working != null || session?.busy == true,
+                    enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+                    exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
+                ) {
+                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkingSpinner(18)
+                        Text(workingLabel(working) ?: "Working…", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
+        androidx.compose.animation.AnimatedVisibility(
+            !pinned && list.canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = 176.dp),
+            enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), 0.6f),
+            exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.scaleOut(GlassMotion.fade(), 0.6f),
+        ) {
+            GlassIconButton(Icons.Rounded.ArrowDownward, "Back to the newest message", { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } })
         }
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls).
         Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
@@ -168,14 +206,18 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
             GlassUsageButton(usage, onClick = { usageOpen = true })
             Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button) { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                 Text((session?.title?.ifBlank { null } ?: name), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val state = when { session?.prompt != null -> "Waiting for you"; working != null || session?.busy == true -> "Working"; else -> "Ready" }
-                val pulse = if (state == "Working" && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse").animateFloat(
-                    1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulseValue",
-                ).value else 1f
-                Text(
-                    listOfNotNull(state, usage?.model, usage?.effort).joinToString(" · "), Modifier.alpha(pulse),
-                    style = GlassTokens.caption1, color = if (state == "Waiting for you") p.accent else p.secondary,
-                )
+                // The agent mark, the model, and a spinner while the agent works. No blinking text. Only a question for you adds words.
+                val waiting = session?.prompt != null
+                val busyNow = !waiting && (working != null || session?.busy == true)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    brandOfHarness(session?.window ?: "")?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
+                    Text(
+                        listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), usage?.effort).joinToString(" · "),
+                        Modifier.weight(1f, fill = false), style = GlassTokens.caption1, color = if (waiting) p.accent else p.secondary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    androidx.compose.animation.AnimatedVisibility(busyNow, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { GlassSpinner(14.dp) }
+                }
             }
             GlassIconButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
         }
@@ -250,9 +292,17 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
                     style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassIconButton(Icons.Rounded.AttachFile, "Attach a file", { pick.launch(arrayOf("*/*")) }, Modifier.size(48.dp))
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+            // One pill: the attach button inside at the left, the send or stop button inside at the right. The field gets the width.
+            val busy = working != null || session?.busy == true
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(4.dp),
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.AttachFile, null, Modifier.size(22.dp), tint = p.secondary) }
+                Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text("Message", style = GlassTokens.body, color = p.secondary)
                     BasicTextField(
                         draft, { draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
@@ -260,23 +310,29 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     )
                 }
-                val busy = working != null || session?.busy == true
                 AnimatedVisibility(
                     draft.isNotBlank() || attachments.isNotEmpty() || busy,
-                    enter = scaleIn(GlassMotion.settle(), initialScale = 0.6f) + fadeIn(GlassMotion.fade()),
-                    exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()),
+                    Modifier.align(Alignment.Bottom),
+                    enter = scaleIn(GlassMotion.settle(), initialScale = 0.6f) + fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
+                    exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.settle()),
                 ) {
                     // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
-                    if (draft.isBlank() && attachments.isEmpty() && busy) GlassIconButton(Icons.Rounded.Stop, "Stop", { agentd.send("stop") }, Modifier.size(48.dp))
-                    else GlassIconButton(Icons.Rounded.ArrowUpward, "Send", {
-                        // As in Classic: a message for a working agent waits in the queue; otherwise the bubble shows at once.
-                        var n = 0
-                        val shown = (attachments.map { if (Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(it)) "[Image #${++n}]" else "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
-                        // A chat-only window shows no queue of Claude Code: the bubble shows at once, so the message is not lost from view.
-                        if ((!busy || session?.headless == true) && shown.isNotBlank()) agentd.echo(shown)
-                        agentd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
-                        draft = ""; attachments.clear()
-                    }, Modifier.size(48.dp), prominent = true)
+                    val stop = draft.isBlank() && attachments.isEmpty() && busy
+                    Box(
+                        Modifier.padding(2.dp).size(36.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.9f))
+                            .clickable(role = Role.Button) {
+                                if (stop) agentd.send("stop") else {
+                                    // As in Classic: a message for a working agent waits in the queue; otherwise the bubble shows at once.
+                                    // The early bubble shows no image: no tag. The picture shows in the transcript when it arrives.
+                                    val shown = (attachments.filterNot { Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(it) }.map { "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
+                                    pinned = true
+                                    if (shown.isNotBlank()) agentd.echo(shown)
+                                    agentd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
+                                    draft = ""; attachments.clear()
+                                }
+                            }.semantics { contentDescription = if (stop) "Stop" else "Send" },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = Color.Black) }
                 }
             }
         }
@@ -307,8 +363,12 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
         } ?: Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             Markdown(item.text, live = item.id == "live", selectable = false)
         }
-        is ChatItem.Thinking -> Text(item.text.lines().firstOrNull().orEmpty().ifBlank { "Thinking" }, style = GlassTokens.footnote, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        is ChatItem.Tool -> GlassToolCapsule(item, p)
+        // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
+        is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+            Text(item.text.ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary)
+        }
+        // A new call pops in, as a new bubble does.
+        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { GlassToolCapsule(item, p) }
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         is ChatItem.Notice -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
@@ -359,13 +419,20 @@ private fun shownOptions(options: List<String>): List<Pair<Int, String>> =
 @Composable
 private fun GlassImage(src: String, agentd: Agentd) {
     LaunchedEffect(src) { agentd.image(src) }
+    var viewing by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         when (val pic = agentd.images[src] ?: Pic.Loading) {
             Pic.Loading -> Box(Modifier.size(200.dp, 160.dp).clip20().background(glassPalette().label.copy(alpha = 0.08f)))
             is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = glassPalette().secondary)
-            is Pic.Ready -> androidx.compose.foundation.Image(pic.bitmap, "Image you sent", Modifier.heightIn(max = 240.dp).clip20(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            is Pic.Ready -> androidx.compose.foundation.Image(
+                pic.bitmap, "Image you sent",
+                Modifier.heightIn(max = 240.dp).clip20().clickable(role = Role.Button, onClickLabel = "Open the image") { viewing = true },
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
         }
     }
+    // Full screen, as in Classic: the same viewer, with this one picture.
+    if (viewing) ImageViewer(listOf(src), 0) { viewing = false }
 }
 
 /**
@@ -479,15 +546,21 @@ private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
     Column(
         Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
             .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open }
-            .padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+            .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (item.error) error else if (item.result == null) p.accent else p.secondary))
-            Text(item.name, style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            if (!open) Text(item.input.values.firstOrNull().orEmpty().lines().first(), style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+            // The dot of a running call breathes; a call that ends stops it.
+            val running = item.result == null
+            val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolDot").animateFloat(
+                1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "toolDotAlpha",
+            ).value else 1f
+            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (item.error) error else if (running) p.accent else p.secondary))
+            Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            if (!open) Text(item.input.values.firstOrNull().orEmpty().lines().first(), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
         if (open) {
-            val mono = GlassTokens.caption1.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             item.input.forEach { (k, v) ->
                 Text(k, Modifier.padding(top = 8.dp), style = GlassTokens.caption1, color = p.secondary)
                 Text(v.take(TOOL_TEXT_MAX), style = mono, color = p.label)
@@ -509,17 +582,24 @@ private const val TOOL_TEXT_MAX = 4000
 private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
     var open by remember(run.first().id) { mutableStateOf(false) }
     val names = run.map { it.name }.distinct().take(3).joinToString(", ")
+    val fadeSpec = GlassMotion.fade<Float>()
     Column(Modifier.animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))
+            Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))
                 .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool calls" else "Open the tool calls") { open = !open }
-                .padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+                .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val running = run.any { it.result == null }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.secondary))
-            Text("${run.size} steps", style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            Text(names, style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+            val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "runDot").animateFloat(
+                1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "runDotAlpha",
+            ).value else 1f
+            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.secondary))
+            androidx.compose.animation.AnimatedContent(run.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
+                Text("$n steps", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            }
+            Text(names, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
         if (open) run.forEach { GlassToolCapsule(it, p) }
     }
