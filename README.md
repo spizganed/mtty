@@ -21,7 +21,7 @@ Android is built on the Linux kernel. What it lacks is the normal Linux programs
 
 MeowTTY adds them:
 
-- **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Ubuntu, Debian or Fedora) into the app. You get `apt` or `pacman`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
+- **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Ubuntu, Debian or Fedora) into the app. You get `apt` or `dnf`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
 - **fastroot.** Our own small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone and no unlocked bootloader. It patches the system calls instead of tracing them, so it is many times faster on file work. **proot** is only the fallback for the few systems fastroot cannot run yet. The app is built so proot can go in the future.
 - **agentd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
 
@@ -69,7 +69,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - The real terminal, with a keys row for Esc, Tab, Ctrl, arrows and more. It is MeowTTY's own terminal: the view and the keys are our code, and the VT core is libghostty-vt. It has 24-bit color, all underline styles, links (OSC 8), box drawing drawn as lines, reflow on resize, the Kitty keyboard protocol, mouse, pinch to zoom, and a position bar at the edge while you scroll back.
 - **Agents read the screen:** `meowtty-screen <session>` prints a session's screen, `meowtty-screen last` the output and exit code of the last command of a shell (`--json` for styles).
 - **fish or bash:** your own terminal windows use fish by default (suggestions as you type, colors). Agents always run their commands in bash. Pick bash in Settings if you prefer it. In a fish window, `bash` starts bash.
-- **Agents test Android apps with [whiskerADB](https://github.com/spizganed/whiskerADB) (`pp`):** MeowTTY installs it. An agent reads the screen as text, taps by label, takes screenshots and checks touch targets. With `pp display hidden` it works on a second screen with no window, so you keep the phone. Ask your agent to test an app with `pp`.
+- **Agents test Android apps with [whiskerADB](https://github.com/spizganed/whiskerADB) (`pp`):** a module installs it (`meowtty-module install whiskeradb`). An agent reads the screen as text, taps by label, takes screenshots and checks touch targets. With `pp display hidden` it works on a second screen with no window, so you keep the phone. Ask your agent to test an app with `pp`.
 - **Edit the keys row:** reorder keys, remove keys, add your own (for example Ctrl+D).
 
 **The phone from a shell and the home screen**
@@ -122,8 +122,10 @@ The list of what works and what does not is in [docs/STATUS.md](docs/STATUS.md).
 app/      Android app, Kotlin + Compose, OLED black
 agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
 setup/    pack-agentd.sh (packs agentd into the app)
-tools/    fetch-proot.sh (gets proot for the APK: our fork build, GPL-2, source in each release), build-node-pty.sh (how the prebuilt node-pty was made),
-          gen-width.py and gen-box.py (the terminal's tables from the Unicode data), meowtty-demo (test output)
+tools/    fastroot/ (submodule), libghostty/ (builds the VT core), fetch-proot.sh (proot, the fallback: our fork build, GPL-2,
+          source in each release), fetch-xvfb.sh (the native X server of the desktop), build-node-pty.sh (how the prebuilt
+          node-pty was made), gen-width.py and gen-box.py (the terminal's tables from the Unicode data), meowtty-demo (test output)
+term/     the terminal core (submodule)
 docs/     the plan, the protocol, the handoff notes
 art/      the cat logo: sources, SVGs, and trace.py, which also makes the Android icons
 ```
@@ -137,6 +139,8 @@ You need JDK 21 and the Android SDK.
 ```sh
 git submodule update --init            # tools/fastroot and term
 sh tools/fetch-proot.sh                # proot (the fallback) into app/src/main/jniLibs
+sh tools/fetch-xvfb.sh                 # the native X server of the desktop into app/src/main/jniLibs
+bash tools/libghostty/build.sh android # the VT core (libghostty-vt, about 7 min) into app/src/main/jniLibs
 make -C tools/fastroot install-app     # fastroot libraries into app/src/main/jniLibs
 sh setup/pack-agentd.sh                # packs agentd into the app assets
 sh gradlew assembleRelease             # APK: app/build/outputs/apk/release/
@@ -150,7 +154,9 @@ MeowTTY is free. You can support it on [Ko-fi](https://ko-fi.com/spizganed).
 
 MeowTTY ships these programs. Each keeps its own license.
 
-- **[PRoot](https://proot-me.github.io/)** (GPL-2.0) runs the Linux system with no root. MeowTTY would not exist without it. The app ships the Android build of PRoot from [termux/proot](https://github.com/termux/proot), which holds its source.
+- **[PRoot](https://proot-me.github.io/)** (GPL-2.0) runs the Linux system with no root when fastroot cannot. MeowTTY would not exist without it. The app ships a build of [our fork](https://github.com/spizganed/proot) of [termux/proot](https://github.com/termux/proot) with one netlink fix; each release names its source commit.
+- **[libghostty-vt](https://github.com/ghostty-org/ghostty)** (MIT), the VT core of the terminal.
+- **[Xvfb](https://gitlab.freedesktop.org/xorg/xserver)** (MIT/X11), the X server of the desktop, built by [meowtty-xvfb](https://github.com/spizganed/meowtty-xvfb).
 - **[talloc](https://talloc.samba.org/)** (LGPL-3.0), a memory library that PRoot uses.
 - **[Cascadia Mono](https://github.com/microsoft/cascadia-code)** (SIL OFL 1.1, by Microsoft), the default terminal font.
 - **[libandroid-shmem](https://github.com/termux/libandroid-shmem)** (BSD-3-Clause), shared memory for PRoot on Android.

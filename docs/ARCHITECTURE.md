@@ -78,7 +78,7 @@ A transcript holds a text block only when it ends. So agentd also captures the s
 600 ms for the live reply and the spinner word (`liveClaude`, `screen.js`). The busy state is "a spinner in the last
 2.5 s" (`steadyBusy`): one capture with no spinner during a redraw does not end the turn.
 
-In the app, `Agentd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them. In compact mode, 2 or more tool cards
+In the app, `Agentd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them in Classic, `GlassChat.kt` in Glass. Both use the image viewer and the text scale of `Chat.kt`. In compact mode, 2 or more tool cards
 in a row show as one card. A thinking card ends that run and shows open.
 
 **The terminal.** The app sends `attach` with the size. agentd spawns `tmux attach` in a node-pty and sends its output

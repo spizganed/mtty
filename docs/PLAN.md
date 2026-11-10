@@ -12,7 +12,7 @@
 - `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
 - The UI talks to `agentd` over a loopback WebSocket inside the app.
 - Android tools come from the app: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
-- `/sdcard` shows in the userland after the app gets the storage permission.
+- `/sdcard` shows in the userland only when Settings, Permissions, "Agents can use phone storage" is on (off by default).
 
 ## Proot findings (2026-10-27, Android 16; proot is the fallback)
 
@@ -28,14 +28,14 @@ Downloads and images (now `Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Resume: the download goes to `name.part`; a restart sends `Range: bytes=N-` and appends on 206.
 - Signatures: `Pgp.kt` checks a detached OpenPGP v4 RSA signature with `java.security`, with no gpg and no library. The app ships the signing keys in assets.
 - Android's toybox `sha256sum -c` does not check stdin and returns 0 for a wrong hash: compare the hash in Kotlin.
-- Ubuntu: the official Ubuntu Base tarball (26.04.1, 35 MB, HTTPS), signature of `SHA256SUMS`, then the SHA-256 of the tarball. Debian 13: the official Docker rootfs (debuerreotype, 50 MB), no signature of its own. Fedora and Alpine: see `docs/DISTROS.md`. Arch Linux ARM has no image under 790 MB: it is no longer offered for a new install.
+- Ubuntu: the official Ubuntu Base tarball (26.04.1, 35 MB, HTTPS), signature of `SHA256SUMS`, then the SHA-256 of the tarball. Debian 13: the official Docker rootfs (debuerreotype, 50 MB), no signature of its own. Fedora: see `docs/DISTROS.md`. Arch Linux ARM has no image under 790 MB: it is no longer offered for a new install.
 - Unpack: `TarExtract.kt` reads the gzip tar with plain file calls, with no proot, while the download still writes it. Was: toybox `tar` under proot used about 2 cores and was about 10 times slower.
 
 ## First start
 
 One screen with steps and a progress bar for each download and install. The work goes on in the foreground service when the user leaves the screen.
 
-Now: the user picks a distro (Ubuntu by default, or Debian or Fedora). The app downloads it, unpacks it, sets up the package manager, runs a full system upgrade and installs bash, tmux, node, git, curl, gh and glab. agentd starts. Nothing else is installed.
+Now: the user picks a distro (Ubuntu by default, or Debian or Fedora). The app downloads it, unpacks it, sets up the package manager, runs a full system upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and tools for agents. agentd starts. Nothing else is installed.
 
 After the first connect, the empty main screen shows cards: **Choose your agents** (Settings, Agents: Claude Code, pi, OpenCode, Codex, each on its own) and **Connect GitHub and GitLab** (Settings, Accounts).
 
@@ -89,7 +89,7 @@ Done:
 - **Main:** the top bar (menu, one orange pill with the agent icon and the project, busy dot, terminal or chat switch, a shell button, usage ring), the chat or terminal, the prompt card, the model pill, the composer. The empty screen has two buttons and the newest chats.
 - **Chat:** orange and grey bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
 - **Terminal:** the keys row (editable), orange links.
-- **Image viewer**, **Files** (Projects and System tabs, viewer with colours and line numbers), **History**, **Guides**, **Settings** (a list of pages: Agents, Accounts, Terminal and windows, Models, Local AI, Cloud providers, Connection), **New session** (project, agent, model list, effort).
+- **Image viewer**, **Files** (Projects and System tabs, viewer with colours and line numbers), **History**, **Guides**, **Settings** (a list of pages: Appearance, Agents, accounts, Terminal, Notifications and bubbles, Models, Local AI, Linux systems, Backup and restore, Syncthing, Tailscale, Desktop, Permissions and more), **New session** (project, agent, model list, effort).
 - Sheets only for short pickers: model, effort and mode; usage; keys.
 
 Planned:
@@ -106,7 +106,7 @@ Planned:
 ## Sessions and hosts
 
 - A session is one tmux session: one project folder and its harness. Many sessions can run at the same time.
-- The drawer has a card for each session (name, harness, title, folder, busy dot, close), then the New session card, and the Settings row at its foot.
+- The drawer has a card for each session (name, harness, title, folder, busy dot, close), then the New session card, and a Settings gear.
 - Sessions keep running when the app closes. The app attaches again when it opens. A notification comes when an agent finishes or waits.
 - A host is a machine that runs `agentd`. The phone userland is the first host.
 - Planned: a remote host is a PC on Tailscale. The app opens an SSH tunnel to the `agentd` on that PC; the protocol is the same, so every screen works the same. The PC runs `agentd` with Node and tmux.

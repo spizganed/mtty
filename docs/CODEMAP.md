@@ -48,10 +48,10 @@ Largest files first.
 - `Accounts.kt`, `ClaudeAccounts.kt`, `OpenCodeAuth.kt`, `Agents.kt`, `History.kt`, `Guides.kt`: accounts and sign-in, agents page, chat history, guides.
 - `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `meowtty-api`, `meowtty-run`, the Scripts widget, voice input.
 
-- `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the Chats screen). Own layout; shares only data.
-- `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, tool capsules, permission card, composer).
+- `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the home: five pages under the tab bar). Own layout; shares the data, the image viewer and the chat text scale.
+- `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, image rows, tool capsules, permission card, composer with image thumbnails).
 - `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large) and `GlassNewChat` (agent chips, folder rows, Start chat).
-- `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`: the History and Tools tabs and the usage screen of the Glass style. Storage and Settings are the shared screens in `GlassTheme`.
+- `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`: the History and Tools tabs and the usage screen and the usage button (a slice that fills like a clock) of the Glass style. Storage and Settings are the shared screens in `GlassTheme`.
 - `GlassKit.kt`: the Glass page kit (`GlassPage`, `GlassGroup`, `GlassRow`, `GlassToggleRow`, `GlassActionRow`, `GlassButton`). `GlassStorage.kt`: Storage in Glass. Shared screens branch on `LocalGlassStyle`.
 
 ## agentd (`agentd/`)
