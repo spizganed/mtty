@@ -132,7 +132,7 @@ object GlassTokens {
     val light = Palette(
         content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), label = Color(0xFF000000), secondary = Color(0x993C3C43),
         separator = Color(0x4A3C3C43), glass = Color(0x99FFFFFF), glassEdge = Color(0xCCFFFFFF), accent = Color(0xFFC77700), onAccent = Color(0xFF000000),
-        green = Color(0xFF34C759),
+        green = Color(0xFF34C759), accentText = Color(0xFF9A5C00),
     )
 
     class Palette(
@@ -140,6 +140,8 @@ object GlassTokens {
         val glass: Color, val glassEdge: Color, val accent: Color, val onAccent: Color,
         /** Apple system green: the color of a switch that is on. */
         val green: Color,
+        /** The accent for text (inline code, file names, links): 4.5:1 on the ground. The plain accent is enough on dark. */
+        val accentText: Color = accent,
     )
 }
 

@@ -352,17 +352,13 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                     style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            // One pill: the attach button inside at the left, the send or stop button inside at the right. The field gets the width.
+            // One pill: the field at the left, then the attach button and the send or stop button at the right. The field starts at the edge.
             val busy = working != null || session?.busy == true
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(4.dp),
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.AttachFile, null, Modifier.size(22.dp), tint = p.secondary) }
-                Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(start = GlassTokens.gap, top = 10.dp, bottom = 10.dp), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text("Message", style = GlassTokens.body, color = p.secondary)
                     BasicTextField(
                         draft, { draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
@@ -370,6 +366,10 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     )
                 }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.AttachFile, null, Modifier.size(22.dp), tint = p.secondary) }
                 AnimatedVisibility(
                     draft.isNotBlank() || attachments.isNotEmpty() || busy,
                     Modifier.align(Alignment.Bottom),
@@ -438,8 +438,12 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
                 Text(r.groupValues[1].trim(), Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
             }
         } ?: Column(Modifier.fillMaxWidth(0.94f)) {
-            Box(Modifier.fillMaxWidth().popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-                SelectionContainer { Markdown(item.text, live = item.id == "live", selectable = false) }
+            // The bubble is as wide as its text, up to the column (a code block or a table fills it).
+            Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+                // Inline code, file names and links take the accent, as in Classic. The Glass theme keeps `primary` neutral for controls.
+                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = p.accentText)) {
+                    SelectionContainer { Markdown(item.text, live = item.id == "live", selectable = false) }
+                }
             }
             // The copy button and the time, under a finished reply (as in Classic).
             if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -448,16 +452,16 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
             }
         }
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
-        is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+        is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             SelectionContainer { Text(item.text.ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
-        }
+        } }
         // A new call pops in, as a new bubble does.
         is ChatItem.Tool -> Box(Modifier.popIn(popped)) { GlassToolCapsule(item, p) }
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
-        is ChatItem.Notice -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+        is ChatItem.Notice -> Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             Text(item.text, style = GlassTokens.subhead, color = p.secondary)
-        }
+        } }
         is ChatItem.Image -> GlassImageRow(listOf(item.src), agentd)
     }
 }
