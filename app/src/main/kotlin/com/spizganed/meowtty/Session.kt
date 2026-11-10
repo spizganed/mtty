@@ -72,9 +72,11 @@ internal fun ColumnScope.SessionPane(
     // The shells that run in the background now. The footer of Claude Code gives the count, as the terminal shows it:
     // the chat keeps every background call, also the ones that ended. The newest calls are the ones that still run.
     val running = current?.shells ?: 0
+    // Chat only names the shells that still run (by tool call id): the chip lists those, never a finished one.
+    val shellIds = current?.shellTools.orEmpty()
     val shells = if (running == 0) emptyList() else chat.filterIsInstance<ChatItem.Tool>().filter {
         it.name == "Bash" && it.input["run_in_background"] == "true"
-    }.takeLast(running)
+    }.let { all -> if (shellIds.isNotEmpty()) all.filter { it.id in shellIds } else all.takeLast(running) }
     var shellsOpen by remember { mutableStateOf(false) }
     val attachments = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
     // An upload that agentd stored comes back as a path: it becomes a chip of the chat box.

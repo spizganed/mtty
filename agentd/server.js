@@ -808,7 +808,7 @@ async function sessions() {
     const state = screenState(hl ? '' : text, window);
     state.busy = hl ? headlessSync(hl).parser.state.busy : steadyBusy(name, state.busy);
     if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
-    if (hl) state.shells = hl.parser.state.bg.size; // chat only has no footer to count the background shells
+    if (hl) { state.shells = hl.parser.state.bg.size; state.shellTools = [...hl.parser.state.bg.values()]; } // chat only has no footer to count them
     const perm = isClaude(window) || hl ? pendingPermission(sf, text) : null;
     if (perm) state.prompt = perm.prompt;
     const login = await loginState(name, text);
@@ -1169,6 +1169,14 @@ const CLAUDE_QUEUED = /Press up to edit queued messages|ctrl\+x ctrl\+s to send 
 async function claudeQueueCheck(session) {
   const q = queues.get(session);
   if (!q?.some(x => x.claude)) return;
+  const hl = await headlessOf(session);
+  if (hl) {
+    // Chat only has no screen: the stream says when Claude Code takes a queued message (started) or drops it (cancelled).
+    const gone = x => x.claude && x.uuid && ['started', 'completed', 'cancelled'].includes(hl.parser.state.cmd.get(x.uuid));
+    const left = q.filter(x => !gone(x));
+    if (left.length !== q.length) { if (left.length) queues.set(session, left); else queues.delete(session); tellQueue(session); }
+    return;
+  }
   if (CLAUDE_QUEUED.test(await screen(session).catch(() => ''))) return;
   const rest = q.filter(x => !x.claude);
   if (rest.length) queues.set(session, rest); else queues.delete(session);
@@ -1251,7 +1259,7 @@ async function tryLocalCommand(session, hl, text) {
 // Attachments: an image path pasted alone is an image of its own in Claude Code, Codex and OpenCode, as when a file is
 // dropped on the terminal. Each image goes in as its own paste before the text; other files become @path mentions.
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
-async function sendWithFiles(session, text, files) {
+async function sendWithFiles(session, text, files, uuid) {
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}').catch(() => '')).trim();
   const hl = await headlessOf(session);
@@ -1267,7 +1275,7 @@ async function sendWithFiles(session, text, files) {
     }
     hl.parser.state.busy = true;
     if (!hl.parser.state.since) hl.parser.state.since = Date.now();
-    headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), images));
+    headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), images, uuid));
     lastSent.set(session, text);
     return;
   }
@@ -1297,13 +1305,13 @@ async function passContinue(session) {
 }
 
 // An empty text (an image with no words) has no paste: tmux fails on an empty buffer ("no buffer pm"), and the Enter was lost.
-async function send(session, text) {
+async function send(session, text, uuid) {
   const hl = await headlessOf(session);
   if (hl) {
     if (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text)) return;
     hl.parser.state.busy = true;
     if (!hl.parser.state.since) hl.parser.state.since = Date.now();
-    headlessWrite(hl, userMessage(text));
+    headlessWrite(hl, userMessage(text, [], uuid));
     lastSent.set(session, text);
     return;
   }
@@ -3561,20 +3569,31 @@ function serve(key, checkLimits) {
         const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
         const busy = await busyNow(s);
         const queued = { id: `q${++queueSeq}`, text: [...files.map(f => `@${f}`), text].filter(x => x.trim()).join(' ') };
-        // Chat only has no queue of Claude Code to edit: agentd holds the message, so the chip can take it back or drop it.
-        const headless = !!(await headlessOf(s));
-        if ((!isClaude(win) || headless) && busy) {
+        if (!isClaude(win) && busy) {
           queues.set(s, [...queueOf(s), queued]);
           tellQueue(s);
           return;
         }
-        if (files.length) await sendWithFiles(s, text, files); else await send(s, text);
+        // Chat only: the message has a uuid, so the chip can withdraw it with cancel_async_message and the stream says when it starts.
+        const uuid = isClaude(win) && (await headlessOf(s)) ? randomUUID() : undefined;
+        if (files.length) await sendWithFiles(s, text, files, uuid); else await send(s, text, uuid);
         // Claude Code queues it: a chip shows it until Claude Code takes it, and the chip can take it back.
-        if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true }]); tellQueue(s); }
+        if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true, ...(uuid ? { uuid } : {}) }]); tellQueue(s); }
       },
       unqueue: async m => {
         const s = m.session || session;
-        if (queueOf(s).find(x => x.id === m.id)?.claude) return claudeUnqueue(s, m.id);
+        const item = queueOf(s).find(x => x.id === m.id);
+        if (item?.claude && item.uuid) {
+          const hl = await headlessOf(s);
+          if (hl) {
+            // Chat only: Claude Code withdraws the waiting message itself. The chip goes at once; the app has the text for its box.
+            headlessWrite(hl, controlRequest(`cancel-${Date.now()}`, { subtype: 'cancel_async_message', message_uuid: item.uuid }));
+            const rest = queueOf(s).filter(x => x.id !== m.id);
+            if (rest.length) queues.set(s, rest); else queues.delete(s);
+            return tellQueue(s);
+          }
+        }
+        if (item?.claude) return claudeUnqueue(s, m.id);
         const q = queueOf(s).filter(x => x.id !== m.id);
         if (q.length) queues.set(s, q); else queues.delete(s);
         tellQueue(s);

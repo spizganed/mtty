@@ -68,17 +68,25 @@ test('headless: a rate limit event gives the plan limits as the status line does
   assert.deepEqual(p.state.limits.extra, [{ label: '30 days', used_percentage: 4, resets_at: 9 }]);
 });
 
-test('headless: a background shell counts until its task notification or a kill', () => {
+test('headless: a background shell counts until it ends', () => {
   const p = streamParser(items);
-  p.feed(line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'sleep 99', run_in_background: true } }] } }));
-  p.feed(line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Command running in background with ID: b1abc. Output is being written to: /tmp/x.output' }] } }));
-  assert.equal(p.state.bg.size, 1);
+  p.feed(line({ type: 'system', subtype: 'task_started', task_id: 'b1', tool_use_id: 't1', task_type: 'local_bash', is_backgrounded: true }));
+  p.feed(line({ type: 'system', subtype: 'task_started', task_id: 'f1', tool_use_id: 't2', task_type: 'local_bash', is_backgrounded: false }));
+  assert.deepEqual([...p.state.bg], [['b1', 't1']]); // a foreground command is no background shell
   p.feed(line({ type: 'result', total_cost_usd: 0 }));
   assert.equal(p.state.bg.size, 1); // a shell outlives its turn
-  p.feed(line({ type: 'user', message: { content: '<task-notification>\n<task-id>b1abc</task-id>\n<status>completed</status>\n</task-notification>' } }));
+  p.feed(line({ type: 'system', subtype: 'task_updated', task_id: 'f1', patch: { is_backgrounded: true } }));
+  assert.equal(p.state.bg.size, 2); // a command that moves to the background counts
+  p.feed(line({ type: 'system', subtype: 'task_updated', task_id: 'b1', patch: { status: 'completed' } }));
+  p.feed(line({ type: 'system', subtype: 'task_notification', task_id: 'f1', status: 'killed' }));
   assert.equal(p.state.bg.size, 0);
-  p.feed(line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'x', run_in_background: true } }] } }));
-  p.feed(line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'Command running in background with ID: b2' }] } }));
-  p.feed(line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't3', name: 'KillShell', input: { shell_id: 'b2' } }] } }));
-  assert.equal(p.state.bg.size, 0);
+});
+
+test('headless: the lifecycle of a message is kept by its uuid', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'command_lifecycle', command_uuid: 'u1', state: 'queued' }));
+  assert.equal(p.state.cmd.get('u1'), 'queued');
+  p.feed(line({ type: 'command_lifecycle', command_uuid: 'u1', state: 'cancelled' }));
+  assert.equal(p.state.cmd.get('u1'), 'cancelled');
+  assert.equal(userMessage('hi', [], 'u2').uuid, 'u2');
 });

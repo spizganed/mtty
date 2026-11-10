@@ -36,6 +36,8 @@ data class Session(
     val waiting: Waiting? = null,
     /** Chat only: Claude Code runs headless, with no terminal screen (`claude -p` with stream-json). */
     val headless: Boolean = false,
+    /** Chat only: the tool call ids of the shells that still run, so the chip lists those and no finished one. */
+    val shellTools: List<String> = emptyList(),
 )
 
 /** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
@@ -632,6 +634,7 @@ class Agentd(private val url: String) {
         o.text("suggestion"),
         o.optJSONObject("waiting")?.let { Waiting(it.optString("type"), it.optString("message")) },
         o.optBoolean("headless"),
+        o.optJSONArray("shellTools")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */

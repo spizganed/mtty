@@ -769,14 +769,15 @@ private fun TopBar(
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 val brand = brandOfHarness(open.second)
                 // An agent with no brand mark gets the terminal symbol. The ring around it shows the state.
-                StateRing(busy, waiting = false, connected = connected, size = 36.dp) {
+                // No spinner on the mark: the working row below the chat shows that the agent works.
+                StateRing(false, waiting = false, connected = connected, size = 36.dp) {
                     if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 22.dp)
                     else Icon(Icons.Rounded.Terminal, null, Modifier.size(22.dp), tint = cs.primary)
                 }
                 Spacer(Modifier.width(Space.sm))
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(open.first, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.title)
-                    // As in Glass: the model, then the folder, and a spinner while the agent works. The ring around the mark shows the state too.
+                    // As in Glass: the model, then the folder.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             if (!connected) "Not connected" else listOfNotNull(usage?.model ?: agentName(open.second), shortPath(path)).joinToString(" · "),
@@ -784,7 +785,6 @@ private fun TopBar(
                             color = if (connected) cs.onSurfaceVariant else cs.error, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontSize = TextSize.caption, fontFamily = FontFamily.Monospace,
                         )
-                        AnimatedVisibility(connected && busy, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) { WorkingSpinner(12) }
                     }
                 }
             }

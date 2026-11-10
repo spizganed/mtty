@@ -695,7 +695,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     row { GlassRow("Source", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY") } }
                     row { GlassRow("Ko-fi", chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
                     row { GlassRow("Changelog", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY/releases") } }
-                    row { GlassRow("GNU AGPL v3.0 or later", detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
+                    row { GlassRow("GNU AGPL v3.0 only", detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
                 }
                 return@Column
             }
@@ -706,7 +706,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(Space.sm))
             AboutTile(null, Icons.Rounded.MenuBook, "Changelog", Modifier.fillMaxWidth()) { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
             Column(Modifier.fillMaxWidth()) {
-                AboutRow(null, "GNU AGPL v3.0 or later", "Free and open source. Read the full text.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
+                AboutRow(null, "GNU AGPL v3.0 only", "Free and open source. Read the full text.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
                 Text("Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
                 Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.caption)
             }

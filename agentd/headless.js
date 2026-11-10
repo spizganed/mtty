@@ -2,12 +2,13 @@
 // The process writes one JSON object for each line. A parser keeps the state of one session between lines.
 
 /** One user message for the stdin of the process. [images] are { mime, data } with base64 data. */
-export function userMessage(text, images = []) {
+export function userMessage(text, images = [], uuid = null) {
   const content = [
     ...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })),
     ...(text ? [{ type: 'text', text }] : []),
   ];
-  return { type: 'user', message: { role: 'user', content } };
+  // [uuid] names the message: Claude Code reports its command_lifecycle by it, and cancel_async_message withdraws it while it waits.
+  return { type: 'user', ...(uuid ? { uuid } : {}), message: { role: 'user', content } };
 }
 
 /** A control request: the SDK protocol of the process (interrupt, set_model, set_permission_mode). */
@@ -30,30 +31,30 @@ export function streamParser(chatItems) {
   const state = {
     busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
     live: '', think: '', limits: null, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
-    bg: new Set(), bgPending: new Set(), // the background shells that still run (see trackShells)
+    bg: new Map(), tasks: new Map(), // the background shells that still run (task id -> tool use id), and every Bash task (see trackShells)
+    cmd: new Map(), // message uuid -> its last command_lifecycle state: queued, started, completed or cancelled
   };
-  // Background shells (Bash with run_in_background). Claude Code counts them in its footer, which chat only has not: the stream says it.
-  // The tool result names the shell; a task notification (or a kill) ends it. A shell outlives the turn that started it.
-  const trackShells = (e, line) => {
-    const blocks = Array.isArray(e.message?.content) ? e.message.content : [];
-    for (const b of blocks) {
-      if (b.type === 'tool_use' && b.name === 'Bash' && b.input?.run_in_background === true) state.bgPending.add(b.id);
-      if (b.type === 'tool_use' && (b.name === 'KillShell' || b.name === 'TaskStop')) state.bg.delete(String(b.input?.shell_id || b.input?.task_id || ''));
-      if (b.type === 'tool_result' && state.bgPending.delete(b.tool_use_id)) {
-        const text = typeof b.content === 'string' ? b.content : JSON.stringify(b.content);
-        const id = text.match(/running in background with ID: (\w+)/)?.[1];
-        if (id) state.bg.add(id);
-      }
-    }
-    if (line.includes('<task-id>')) {
-      for (const m of line.matchAll(/<task-id>(\w+)<\/task-id>[\s\S]{0,400}?<status>(\w+)<\/status>/g)) if (m[2] !== 'running') state.bg.delete(m[1]);
-    }
+  // Background shells (Bash with run_in_background). Claude Code counts them in its footer, which chat only has not: the stream says it
+  // with system frames. task_started names the shell (is_backgrounded), task_updated and task_notification end it. A shell outlives its turn.
+  const trackShells = e => {
+    if (e.type !== 'system' || !e.task_id) return;
+    if (e.subtype === 'task_started' && e.task_type === 'local_bash') {
+      state.tasks.set(e.task_id, e.tool_use_id);
+      if (e.is_backgrounded) state.bg.set(e.task_id, e.tool_use_id);
+    } else if (e.subtype === 'task_updated') {
+      const st = e.patch?.status;
+      if (st && st !== 'running' && st !== 'pending') { state.bg.delete(e.task_id); state.tasks.delete(e.task_id); }
+      else if (e.patch?.is_backgrounded && state.tasks.has(e.task_id)) state.bg.set(e.task_id, state.tasks.get(e.task_id));
+    } else if (e.subtype === 'task_notification') { state.bg.delete(e.task_id); state.tasks.delete(e.task_id); }
   };
   const feed = line => {
     let e;
     try { e = JSON.parse(line); } catch { return { items: [] }; }
-    if (e.type !== 'stream_event') trackShells(e, line);
+    trackShells(e);
     switch (e.type) {
+      case 'command_lifecycle':
+        if (e.command_uuid) { if (state.cmd.size > 200) state.cmd.clear(); state.cmd.set(e.command_uuid, e.state); }
+        return { items: [] };
       case 'system':
         if (e.subtype === 'init') {
           state.sessionId = e.session_id; state.model = e.model; state.permissionMode = e.permissionMode; if (e.effort) state.effort = e.effort;
