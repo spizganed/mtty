@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeIn
@@ -72,7 +73,7 @@ import dev.chrisbanes.haze.hazeSource
  * The data and the Markdown renderer come from the Classic code; no layout does.
  */
 @Composable
-fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
+fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () -> Unit = {}) {
     val p = glassPalette()
     val items by agentd.chat.collectAsState()
     val sessions by agentd.sessions.collectAsState()
@@ -115,6 +116,7 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
                     style = GlassTokens.caption1, color = if (state == "Waiting for you") p.accent else p.secondary,
                 )
             }
+            GlassIconButton(Icons.Rounded.Terminal, "Open in the Classic session screen", onClassic)
         }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(

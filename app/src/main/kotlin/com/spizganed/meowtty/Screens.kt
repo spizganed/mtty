@@ -324,7 +324,7 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onServices: () -> Unit,
     onStorage: () -> Unit,
-    onGlass: () -> Unit = {},
+    onStyle: (String) -> Unit = {},
     onKeys: () -> Unit,
     onGuides: () -> Unit,
     onBack: () -> Unit,
@@ -392,7 +392,7 @@ fun SettingsScreen(
                         SettingsRow(null, "About MeowTTY", "", onAbout)
                     }
                 }
-                SettingsPage.Appearance -> { AppearancePanel(onGlass); Spacer(Modifier.height(Space.md)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
+                SettingsPage.Appearance -> { AppearancePanel(onStyle); Spacer(Modifier.height(Space.md)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()

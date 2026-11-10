@@ -414,10 +414,13 @@ private fun Main(
     }
     // After the first install: New chat, once. Claude is the default agent there.
     val screenPrefs = remember { appContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
+    // The style of the app (Settings, Appearance): Classic opens on the session screen; Glass opens on its own Chats screen.
+    var glassStyle by remember { mutableStateOf(screenPrefs.getString("app_style", "classic") == "glass") }
+    val home = if (glassStyle) Screen.Glass else Screen.Main
     var screen by remember {
         val first = screenPrefs.getBoolean("openNewChat", false)
         if (first) screenPrefs.edit().putBoolean("openNewChat", false).apply()
-        mutableStateOf(if (first) Screen.NewSession else Screen.Main)
+        mutableStateOf(if (first) Screen.NewSession else if (glassStyle) Screen.Glass else Screen.Main)
     }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
@@ -626,7 +629,9 @@ private fun Main(
     }
 
     // After the drawer, so Back closes the screen first, not the drawer under it.
-    val screenBack = rememberBackPreview(screen != Screen.Main, screen) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else Screen.Main }
+    val screenBack = rememberBackPreview(screen != home, screen) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else home }
+    // Glass: the Classic session screen (opened from a Glass chat) goes back to Glass.
+    androidx.activity.compose.BackHandler(enabled = glassStyle && screen == Screen.Main) { screen = Screen.Glass }
     if (desktopOpen) DesktopLaunch { desktopOpen = false }
     AccessReminder { settingsStart = "Guide"; screen = Screen.Settings }
     // Settings and New session cover Main and slide in from the right, as screens.
@@ -642,7 +647,8 @@ private fun Main(
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> GlassShell(
-                agentd, launch, onBack = { screen = Screen.Settings },
+                agentd, launch, onBack = { screenPrefs.edit().putString("app_style", "classic").apply(); glassStyle = false; screen = Screen.Main },
+                onClassic = { name -> agentd.attach(name); screen = Screen.Main },
                 onHistory = { screen = Screen.History },
                 onFiles = { filesTarget = null; screen = Screen.Files }, onSettings = { screen = Screen.Settings },
             )
@@ -665,17 +671,17 @@ private fun Main(
                 onAbout = { screen = Screen.About },
                 onServices = { screen = Screen.Services },
                 onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
-                onGlass = { screen = Screen.Glass },
+                onStyle = { st -> screenPrefs.edit().putString("app_style", st).apply(); glassStyle = st == "glass" },
                 onKeys = { screen = Screen.Keys },
                 onGuides = { screen = Screen.Guides },
-                onBack = { screen = Screen.Main },
+                onBack = { screen = home },
                 listScroll = settingsScroll,
             )
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = Screen.Settings })
             Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
             Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })
-            Screen.History -> HistoryScreen(agentd, launch, onBack = { screen = Screen.Main }, onResumed = { screen = Screen.Main })
+            Screen.History -> HistoryScreen(agentd, launch, onBack = { screen = home }, onResumed = { screen = home })
             Screen.Files -> {
                 val t = filesTarget
                 // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
@@ -685,7 +691,7 @@ private fun Main(
                     openFile = t?.takeIf { !it.dir }?.path,
                     fromLink = t != null,
                     startTab = filesTab,
-                    onBack = { filesTarget = null; filesTab = 0; screen = Screen.Main },
+                    onBack = { filesTarget = null; filesTab = 0; screen = home },
                 )
             }
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, sessions.map { it.path }.toSet(), onStart = { fields ->
@@ -697,8 +703,8 @@ private fun Main(
                 }
                 if (needsKey) goKeyFor = fields
                 else agentd.send("new", *fields)
-                screen = Screen.Main
-            }, onBack = { screen = Screen.Main })
+                screen = home
+            }, onBack = { screen = home })
         }
         }
     }

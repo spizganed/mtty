@@ -221,7 +221,7 @@ private fun agentName(window: String) = when (window) {
  */
 @Composable
 fun GlassShell(
-    agentd: Agentd, launch: LaunchPrefs, onBack: () -> Unit,
+    agentd: Agentd, launch: LaunchPrefs, onBack: () -> Unit, onClassic: (String) -> Unit,
     onHistory: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit,
 ) {
     val p = glassPaletteOf()
@@ -251,7 +251,7 @@ fun GlassShell(
                     null -> GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory = { history = true }, onFiles = { files = true }, onSettings)
                     "#history" -> GlassHistory(agentd, launch, onBack = { history = false }) { before = sessions.map { it.name }.toSet(); history = false }
                     "#files" -> GlassFiles(agentd, onBack = { files = false })
-                    else -> GlassChat(agentd, name, onBack = { chatOf = null })
+                    else -> GlassChat(agentd, name, onBack = { chatOf = null }, onClassic = { onClassic(name) })
                 }
             }
             GlassSheet(sheet, onDismiss = { sheet = false }) { expanded ->
@@ -325,7 +325,7 @@ fun GlassChatList(
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(Icons.Rounded.Build, "Back to the Classic style", onBack)
+            GlassIconButton(Icons.Rounded.Build, "Switch to the Classic style", onBack)
             Text(
                 "Chats", Modifier.weight(1f).alpha(androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, GlassMotion.fade(), label = "title").value).padding(horizontal = GlassTokens.gap),
                 style = GlassTokens.headline, color = p.label, maxLines = 1,

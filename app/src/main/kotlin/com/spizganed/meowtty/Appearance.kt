@@ -58,14 +58,18 @@ private fun parseHex(s: String): Int? = s.removePrefix("#").takeIf { it.length =
 
 /** Settings, Appearance: the theme, the accent colour and the chat. Each block is its own card. The default comes first. */
 @Composable
-fun AppearancePanel(onGlass: () -> Unit = {}) {
+fun AppearancePanel(onStyle: (String) -> Unit = {}) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Spacer(Modifier.height(Space.sm))
     SettingsCard {
-        CardTitle("Glass style (preview)")
-        Text("A second look, built from the Apple guidelines with its own layout. Only the Chats screen exists so far.", color = muted, fontSize = TextSize.small)
-        androidx.compose.material3.OutlinedButton(onGlass, Modifier.padding(top = Space.sm)) { Text("Open the Glass preview") }
+        CardTitle("Style")
         val blurPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)
+        var style by remember { mutableStateOf(blurPrefs.getString("app_style", "classic") ?: "classic") }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Chip("Classic (default)", style == "classic") { style = "classic"; onStyle("classic") }
+            Chip("Glass", style == "glass") { style = "glass"; onStyle("glass") }
+        }
+        Text("Glass is a second look with its own screens, built from the Apple guidelines. It starts on the Chats screen. A chat has a button for the Classic session screen (the terminal). Back from there returns to Glass.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
         var blur by remember { mutableStateOf(blurPrefs.getBoolean("glass_blur", true)) }
         SwitchRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; blurPrefs.edit().putBoolean("glass_blur", it).apply() }
     }
