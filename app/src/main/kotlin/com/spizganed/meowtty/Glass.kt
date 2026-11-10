@@ -188,7 +188,7 @@ val LocalGlassStyle = compositionLocalOf { false }
  * [on] false: [content] as it is.
  */
 @Composable
-fun GlassTheme(on: Boolean, content: @Composable () -> Unit) {
+fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable () -> Unit) {
     if (!on) { content(); return }
     val p = glassPaletteOf()
     val cs = MaterialTheme.colorScheme.copy(
@@ -196,7 +196,8 @@ fun GlassTheme(on: Boolean, content: @Composable () -> Unit) {
         surfaceVariant = p.group, surfaceContainerLowest = p.group, surfaceContainerLow = p.group, surfaceContainer = p.group,
         surfaceContainerHigh = p.group, surfaceContainerHighest = p.group,
         // Apple keeps the accent for the one prominent action: the shared controls (switches, sliders, filled buttons) are neutral.
-        primary = p.label, onPrimary = p.content, secondaryContainer = p.label.copy(alpha = 0.16f), onSecondaryContainer = p.label,
+        // [keepAccent]: the terminal screen (Classic layout) keeps the accent of the app on its buttons, links and ring.
+        primary = if (keepAccent) p.accent else p.label, onPrimary = if (keepAccent) Color.Black else p.content, secondaryContainer = p.label.copy(alpha = 0.16f), onSecondaryContainer = p.label,
         outline = p.separator, outlineVariant = p.separator,
     )
     val t = MaterialTheme.typography

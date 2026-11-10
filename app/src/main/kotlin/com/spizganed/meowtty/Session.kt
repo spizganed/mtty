@@ -113,7 +113,7 @@ internal fun ColumnScope.SessionPane(
             val underHeight = with(androidx.compose.ui.platform.LocalDensity.current) { if (termHeight > 0) termHeight.toDp() else (screenHeight * 0.7f).dp }
             // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat or a screen covers it.
             AndroidView(
-                { term.view },
+                { term.hostView() },
                 update = { it.visibility = if (terminal && !covered) View.VISIBLE else View.INVISIBLE },
                 // The terminal keeps a dark ground in every theme: its default text is white.
                 modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = Space.sm, vertical = Space.xs)

@@ -545,6 +545,13 @@ private fun Main(
                 settingsStart = "Shortcuts"
                 screen = Screen.Settings
                 scope.launch { drawer.snapTo(DrawerValue.Closed) }
+            }, onSettings = {
+                // The drawer stays open under the screen: Back comes back to it.
+                agentd.send("shells")
+                agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
+                filesTarget = null
+                settingsStart = null
+                screen = Screen.Settings
             })
         },
     ) {
@@ -554,7 +561,7 @@ private fun Main(
         // slide, so the program redraws once. The chat follows the keyboard frame by frame.
         val terminalShown = terminal && wanted != null
         // Glass opens this screen for the terminal of a chat or a shell: it gets the Glass colors, and Back returns to Glass.
-        GlassTheme(glassStyle) {
+        GlassTheme(glassStyle, keepAccent = true) {
         Column(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
@@ -798,9 +805,6 @@ private fun TopBar(
                 }
             }
         }
-        // The ring stays while a chat window is open: with no usage yet it shows 0, so it does not blink on a switch.
-        // A shell window has no chat and no usage: no ring. The ring sits before the terminal and chat buttons.
-        if (harness != null && (canChat || headless || usage != null)) UsageRing(usage ?: Usage.EMPTY, onUsage)
         // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
         if (headless) IconButton(onTerminal) { Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = cs.primary) }
         if (canChat) {
@@ -811,6 +815,9 @@ private fun TopBar(
                 }
             }
         }
+        // The ring stays while a chat window is open: with no usage yet it shows 0, so it does not blink on a switch.
+        // A shell window has no chat and no usage: no ring. The ring comes last, after the terminal and chat buttons.
+        if (harness != null && (canChat || headless || usage != null)) UsageRing(usage ?: Usage.EMPTY, onUsage)
     }
 }
 
@@ -1332,6 +1339,7 @@ private fun SessionDrawer(
     shortcuts: ShortcutPrefs,
     onShortcut: (Shortcut) -> Unit,
     onEditShortcuts: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
@@ -1350,14 +1358,18 @@ private fun SessionDrawer(
     }
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.padding(start = Space.lg, end = Space.lg, top = 20.dp, bottom = Space.md)) {
-            // The same filled pill as the top bar, a little bigger: the sessions screen carries the mark.
-            Row(
-                Modifier.clip(Corners.pill).background(cs.primary).padding(start = 14.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
+            // The same filled pill as the top bar, a little bigger: the sessions screen carries the mark. Settings is the gear at the right.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.clip(Corners.pill).background(cs.primary).padding(start = 14.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = cs.onSurfaceVariant) }
             }
         }
         // The main action, right under the mark: the grid of shortcuts has the foot of the drawer.

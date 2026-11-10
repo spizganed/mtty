@@ -1526,7 +1526,7 @@ private fun left(at: Long): String {
     }
 }
 
-private fun formatTime(ts: Long): String {
+internal fun formatTime(ts: Long): String {
     val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     return fmt.format(Date(ts))
 }

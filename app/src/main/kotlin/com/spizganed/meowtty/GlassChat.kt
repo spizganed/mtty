@@ -55,6 +55,12 @@ import androidx.compose.animation.togetherWith
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
@@ -203,7 +209,6 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            GlassUsageButton(usage, onClick = { usageOpen = true })
             Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button) { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                 Text((session?.title?.ifBlank { null } ?: name), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The agent mark, the model, and a spinner while the agent works. No blinking text. Only a question for you adds words.
@@ -220,6 +225,8 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
                 }
             }
             GlassIconButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
+            // The usage ring comes last, after the terminal button.
+            GlassUsageButton(usage, onClick = { usageOpen = true })
         }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(
@@ -349,23 +356,42 @@ internal fun glassPalette() = glassPaletteOf()
 private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd, popped: Boolean = false) {
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
-        is ChatItem.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Text(
-                item.text, Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp),
-                style = GlassTokens.body, color = Color.Black,
-            )
+        is ChatItem.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            val text = remember(item.text) { cleanPaste(item.text) }
+            // On the accent bubble a selection is dark: the default wash would vanish.
+            androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
+                SelectionContainer {
+                    Text(
+                        text, Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+                        style = GlassTokens.body, color = Color.Black,
+                    )
+                }
+            }
+            // A clock while the message is on its way, a check after the agent has it, then the time (as in Classic).
+            val pending = item.id.startsWith(PENDING)
+            Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(if (pending) Icons.Rounded.Schedule else Icons.Rounded.Done, if (pending) "Sending" else "Delivered", Modifier.size(12.dp), tint = p.secondary)
+                Text(if (pending) "Sending" else item.ts?.let { formatTime(it) } ?: "Delivered", style = GlassTokens.caption1, color = p.secondary)
+            }
         }
         is ChatItem.Reply -> REACTION.matchEntire(item.text.trim())?.let { r ->
             // A quick reaction of the agent: a small pill under your bubble, on its side.
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Text(r.groupValues[1].trim(), Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
             }
-        } ?: Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-            Markdown(item.text, live = item.id == "live", selectable = false)
+        } ?: Column(Modifier.fillMaxWidth(0.94f)) {
+            Box(Modifier.fillMaxWidth().popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+                SelectionContainer { Markdown(item.text, live = item.id == "live", selectable = false) }
+            }
+            // The copy button and the time, under a finished reply (as in Classic).
+            if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                GlassCopy(item.text, p)
+                item.ts?.let { Text(formatTime(it), style = GlassTokens.caption1, color = p.secondary) }
+            }
         }
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
         is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-            Text(item.text.ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary)
+            SelectionContainer { Text(item.text.ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
         }
         // A new call pops in, as a new bubble does.
         is ChatItem.Tool -> Box(Modifier.popIn(popped)) { GlassToolCapsule(item, p) }
@@ -376,6 +402,19 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
         }
         is ChatItem.Image -> GlassImage(item.src, agentd)
     }
+}
+
+/** A small copy button under a reply: it puts the text on the clipboard. */
+@Composable
+private fun GlassCopy(text: String, p: GlassTokens.Palette) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Box(
+        Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Copy the reply") {
+            view.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Reply", text))
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        }.semantics { contentDescription = "Copy the reply" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp), tint = p.secondary) }
 }
 
 /** A new bubble grows in from 92 % with a small overshoot (a spring). With Reduce Motion it just appears. */

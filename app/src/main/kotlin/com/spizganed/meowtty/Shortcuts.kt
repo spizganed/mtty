@@ -44,10 +44,8 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
@@ -80,7 +78,6 @@ import kotlin.math.roundToInt
 
 /**
  * A shortcut at the foot of the session drawer. [page] opens a page of Settings; no page: [Screen] opens.
- * Settings is locked: it always stays in the row.
  */
 enum class Shortcut(val label: String, val icon: ImageVector, val screen: Screen, val page: String? = null) {
     History("History", Icons.Rounded.History, Screen.History),
@@ -96,12 +93,11 @@ enum class Shortcut(val label: String, val icon: ImageVector, val screen: Screen
     Terminal("Terminal", Icons.Rounded.Terminal, Screen.Settings, "Windows"),
     Appearance("Appearance", Icons.Rounded.Palette, Screen.Settings, "Appearance"),
     Backup("Backup", Icons.Rounded.Save, Screen.Settings, "Backup"),
-    Settings("Settings", Icons.Rounded.Settings, Screen.Settings),
 }
 
 /**
  * The shortcuts of the drawer: [MAX] places in a grid of 4 x 3. Each place holds a shortcut or is blank, so a user can
- * put a shortcut anywhere and the others do not move. Settings is always in the grid.
+ * put a shortcut anywhere and the others do not move.
  */
 class ShortcutPrefs(private val prefs: SharedPreferences) {
     val slots = MutableStateFlow(load())
@@ -112,7 +108,6 @@ class ShortcutPrefs(private val prefs: SharedPreferences) {
         val seen = mutableSetOf<Shortcut>()
         val l = (saved ?: DEFAULT).map { if (it != null && seen.add(it)) it else null }.take(MAX).toMutableList()
         while (l.size < MAX) l += null
-        if (Shortcut.Settings !in l) l[l.indexOfFirst { it == null }.takeIf { it >= 0 } ?: (MAX - 1)] = Shortcut.Settings
         return l
     }
 
@@ -139,14 +134,14 @@ class ShortcutPrefs(private val prefs: SharedPreferences) {
         const val MAX = 12
         const val COLUMNS = 4
         private const val KEY = "drawer.shortcuts"
-        val DEFAULT = listOf(Shortcut.History, Shortcut.Files, Shortcut.Settings)
+        val DEFAULT = listOf(Shortcut.History, Shortcut.Files)
     }
 }
 
 /**
  * The grid of shortcuts, 4 in a row. In the drawer a tap opens one, and a long press opens the Shortcuts page of Settings.
  * The drawer shows the rows down to the last shortcut; a blank place stays blank.
- * In [editing] (that page) the tiles shake: a drag moves a tile to any place, a tap removes it. Settings has a lock: it cannot go.
+ * In [editing] (that page) the tiles shake: a drag moves a tile to any place, a tap removes it.
  */
 @Composable
 fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> Unit, onEdit: () -> Unit = {}) {
@@ -182,7 +177,6 @@ fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> U
         }
         slots.forEachIndexed { i, s ->
             if (s != null) androidx.compose.runtime.key(s) {
-                val locked = s == Shortcut.Settings
                 val moving = dragging == s
                 val home by androidx.compose.animation.core.animateIntOffsetAsState(place(i), Motion.settle(), label = "tile")
                 fun drop() {
@@ -231,7 +225,7 @@ fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> U
                                 onLongClickLabel = if (editing) null else "Edit the shortcuts",
                             ) {
                                 if (!editing) onOpen(s)
-                                else if (!locked) { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); prefs.remove(s) }
+                                else { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); prefs.remove(s) }
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -240,14 +234,14 @@ fun ShortcutGrid(prefs: ShortcutPrefs, editing: Boolean, onOpen: (Shortcut) -> U
                         Spacer(Modifier.size(Space.xs))
                         Text(s.label, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1)
                     }
-                    // The badge of the edit mode: minus removes the tile, the lock says it stays.
+                    // The badge of the edit mode: minus removes the tile.
                     androidx.compose.animation.AnimatedVisibility(editing, Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
                         Box(
-                            Modifier.size(22.dp).clip(CircleShape).background(if (locked) cs.surfaceVariant else cs.primary)
-                                .semantics { contentDescription = if (locked) "${s.label} stays" else "Remove ${s.label}" },
+                            Modifier.size(22.dp).clip(CircleShape).background(cs.primary)
+                                .semantics { contentDescription = "Remove ${s.label}" },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.Remove, null, Modifier.size(14.dp), tint = if (locked) cs.onSurfaceVariant else cs.onPrimary)
+                            Icon(Icons.Rounded.Remove, null, Modifier.size(14.dp), tint = cs.onPrimary)
                         }
                     }
                 }

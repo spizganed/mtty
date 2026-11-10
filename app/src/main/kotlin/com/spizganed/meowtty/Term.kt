@@ -27,6 +27,15 @@ private const val HOLD_MAX_BYTES = 4 shl 20
 private val LINK = Regex("""https?://[^\s<>"\x60]+""")
 
 class Term(private val context: Context, private val agentd: Agentd) : TermView.Client {
+    /**
+     * The view for a Compose host. There is one terminal view. When the screen tree changes (a style switch), the new host asks for
+     * it before the old host lets go: Android then throws "The specified child already has a parent". Take it from the old parent first.
+     */
+    fun hostView(): TermView {
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        return view
+    }
+
     val view = TermView(context, this)
     val ctrl = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
