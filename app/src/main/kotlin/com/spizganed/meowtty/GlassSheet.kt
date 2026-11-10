@@ -165,7 +165,14 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, expanded: Boolean, onCance
                 .clickable(enabled = ready, role = Role.Button) {
                     val harness = agentNow
                     val headless = harness != SHELL && launch.headlessFor(harness)
-                    agentd.send("new", "cwd" to folderNow, "harness" to harness, *launch.fields(), *(if (headless) arrayOf("headless" to true) else emptyArray()))
+                    // The default of the agent (Settings, Agents), as in Classic. With none, the agent picks its own model.
+                    // Was: Glass sent no model, so Claude Code always took the model of its settings.json.
+                    val d = if (harness == SHELL) null else launch.agentDefault(harness)
+                    val real = d?.source?.takeIf { it != "claude" } ?: harness
+                    agentd.send(
+                        "new", "cwd" to folderNow, "harness" to real, "model" to d?.model, "effort" to d?.effort, *launch.fields(),
+                        *(if (headless) arrayOf("headless" to true) else emptyArray()),
+                    )
                     onStart()
                 },
             contentAlignment = Alignment.Center,
