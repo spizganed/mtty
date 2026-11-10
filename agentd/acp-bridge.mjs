@@ -55,7 +55,9 @@ function main() {
     state.thought = ''; state.text = ''; state.liveBlock = false;
   };
 
-  const agy = spawn(process.env.MEOWTTY_AGY_COMMAND || 'agy', ['acp'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  const cmd = process.env.MEOWTTY_AGY_COMMAND || 'agy';
+  // A .mjs command (the fake agent of the tests) runs through node: it needs no exec bit.
+  const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, 'acp'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] }) : spawn(cmd, ['acp'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
   agy.on('exit', code => process.exit(code ?? 1));
   let seq = 0;
   const pending = new Map();
