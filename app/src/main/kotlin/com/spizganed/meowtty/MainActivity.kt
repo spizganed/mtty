@@ -642,8 +642,8 @@ private fun Main(
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> GlassShell(
-                agentd, onBack = { screen = Screen.Settings },
-                onNew = { screen = Screen.NewSession }, onHistory = { screen = Screen.History },
+                agentd, launch, onBack = { screen = Screen.Settings },
+                onHistory = { screen = Screen.History },
                 onFiles = { filesTarget = null; screen = Screen.Files }, onSettings = { screen = Screen.Settings },
             )
             Screen.Settings -> SettingsScreen(

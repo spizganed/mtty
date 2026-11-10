@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -100,8 +101,8 @@ object GlassTokens {
 
     /** Ours: the colors. The content layer is solid. The glass layer is translucent over it. */
     val dark = Palette(
-        content = Color(0xFF000000), group = Color(0xFF000000), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
-        separator = Color(0x26FFFFFF), glass = Color(0x00FFFFFF), glassEdge = Color(0x80FFFFFF), accent = Color(0xFFFF9F0A),
+        content = Color(0xFF000000), group = Color(0xFF131315), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
+        separator = Color(0x26FFFFFF), glass = Color(0x26FFFFFF), glassEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A),
     )
     val light = Palette(
         content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), label = Color(0xFF000000), secondary = Color(0x993C3C43),
@@ -112,6 +113,19 @@ object GlassTokens {
         val content: Color, val group: Color, val label: Color, val secondary: Color, val separator: Color,
         val glass: Color, val glassEdge: Color, val accent: Color,
     )
+}
+
+/** Glass motion. Springs for touch, tweens for fades. With the system animations off (Reduce Motion) nothing moves: every spec snaps. */
+object GlassMotion {
+    @Composable
+    fun <T> press(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f)
+    @Composable
+    fun <T> fade(ms: Int = Motion.SMALL): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ms)
+    @Composable
+    fun <T> settle(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f)
 }
 
 /** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
@@ -138,8 +152,8 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     return (if (haze != null) base.hazeEffect(haze) {
         blurRadius = 32.dp
         backgroundColor = p.content
-        tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha + press)))
-        noiseFactor = 0f
+        tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha * 0.5f + 0.04f + press)))
+        noiseFactor = 0.03f
     } else base.background(fill))
         .border(BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))), shape)
 }
@@ -149,8 +163,9 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
 fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, prominent: Boolean = false) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "press")
     Box(
-        modifier.size(GlassTokens.hit).glass(CircleShape, pressed).then(if (prominent) Modifier.background(glassPaletteOf().accent.copy(alpha = 0.85f)) else Modifier)
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(GlassTokens.hit).glass(CircleShape, pressed).then(if (prominent) Modifier.background(glassPaletteOf().accent.copy(alpha = 0.85f)) else Modifier)
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(22.dp), tint = if (prominent) Color.Black else glassPaletteOf().label) }
@@ -175,11 +190,11 @@ fun GlassTabBar(tabs: List<GlassTab>, selected: String, onSelect: (String) -> Un
                 val on = t.id == selected
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50))
-                        .background(if (on) p.label.copy(alpha = 0.12f) else Color.Transparent)
+                        .background(androidx.compose.animation.animateColorAsState(if (on) p.label.copy(alpha = 0.16f) else Color.Transparent, GlassMotion.fade(), label = "tab").value)
                         .clickable(role = Role.Tab) { onSelect(t.id) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(t.icon, null, Modifier.size(24.dp), tint = p.label.copy(alpha = if (on) 1f else 0.7f))
+                    Icon(t.icon, null, Modifier.size(24.dp), tint = androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (on) 1f else 0.7f), GlassMotion.fade(), label = "tabIcon").value)
                     Text(t.label, style = GlassTokens.caption1, color = p.label.copy(alpha = if (on) 1f else 0.7f), maxLines = 1)
                 }
             }
@@ -206,24 +221,55 @@ private fun agentName(window: String) = when (window) {
  */
 @Composable
 fun GlassShell(
-    agentd: Agentd, onBack: () -> Unit, onNew: () -> Unit,
+    agentd: Agentd, launch: LaunchPrefs, onBack: () -> Unit,
+    onHistory: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit,
+) {
+    val p = glassPaletteOf()
+    val hazeState = remember { HazeState() }
+    val sessions by agentd.sessions.collectAsState()
+    var chatOf by remember { mutableStateOf<String?>(null) }
+    var sheet by remember { mutableStateOf(false) }
+    // After "Start" the new session shows up in the list: open its chat as soon as it does.
+    var before by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(sessions, before) {
+        val old = before ?: return@LaunchedEffect
+        sessions.firstOrNull { it.name !in old }?.let { agentd.attach(it.name); chatOf = it.name; before = null }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides hazeState) {
+        Box(Modifier.fillMaxSize().background(p.content)) {
+            // A chat opens as a push: it slides in from the right, the list moves a quarter to the left (the same curve as the Classic screens).
+            androidx.compose.animation.AnimatedContent(
+                chatOf, Modifier.fillMaxSize(),
+                transitionSpec = { Motion.page(forward = targetState != null) }, label = "glassPush",
+            ) { name ->
+                if (name != null) GlassChat(agentd, name, onBack = { chatOf = null })
+                else GlassChatList(agentd, onBack, onNew = { sheet = true }, onOpen = { agentd.attach(it); chatOf = it }, onHistory, onFiles, onSettings)
+            }
+            GlassSheet(sheet, onDismiss = { sheet = false }) { expanded ->
+                GlassNewChat(agentd, launch, expanded, onCancel = { sheet = false }) { before = sessions.map { it.name }.toSet(); sheet = false }
+            }
+        }
+    }
+}
+
+/** The Chats tab: a large title, one list, the floating tab bar. */
+@Composable
+fun GlassChatList(
+    agentd: Agentd, onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
     onHistory: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit,
 ) {
     val p = glassPaletteOf()
     val sessions by agentd.sessions.collectAsState()
     val list = rememberLazyListState()
-    val hazeState = remember { HazeState() }
+    val hazeState = LocalGlassHaze.current ?: remember { HazeState() }
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
     var tab by remember { mutableStateOf("chats") }
-    var chatOf by remember { mutableStateOf<String?>(null) }
     val tabs = remember {
         listOf(
             GlassTab("chats", "Chats", Icons.Rounded.Forum), GlassTab("history", "History", Icons.Rounded.Schedule),
             GlassTab("files", "Files", Icons.Rounded.Storage), GlassTab("settings", "Settings", Icons.Rounded.Settings),
         )
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides hazeState) {
-    chatOf?.let { name -> GlassChat(agentd, name, onBack = { chatOf = null }); return@CompositionLocalProvider }
     Box(Modifier.fillMaxSize().background(p.content)) {
         // The content layer: solid, no glass. It runs under both bars (Apple: extend content under bars).
         LazyColumn(
@@ -237,6 +283,7 @@ fun GlassShell(
                 Text("No chat is open. Tap + to start one.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(vertical = GlassTokens.margin))
             }
             itemsIndexed(sessions, key = { _, s -> s.name }) { i, s ->
+                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
                 val shape = when {
                     sessions.size == 1 -> RoundedCornerShape(GlassTokens.groupRadius)
                     i == 0 -> RoundedCornerShape(topStart = GlassTokens.groupRadius, topEnd = GlassTokens.groupRadius)
@@ -245,7 +292,7 @@ fun GlassShell(
                 }
                 Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable { agentd.attach(s.name); chatOf = s.name }
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable { onOpen(s.name) }
                             .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -257,6 +304,7 @@ fun GlassShell(
                         Text(statusOf(s), style = GlassTokens.footnote, color = if (statusOf(s) == "Waiting for you") p.accent else p.secondary)
                     }
                     if (i != sessions.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
+                }
                 }
             }
         }
@@ -270,7 +318,7 @@ fun GlassShell(
         ) {
             GlassIconButton(Icons.Rounded.Build, "Back to the Classic style", onBack)
             Text(
-                "Chats", Modifier.weight(1f).alpha(if (collapsed) 1f else 0f).padding(horizontal = GlassTokens.gap),
+                "Chats", Modifier.weight(1f).alpha(androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, GlassMotion.fade(), label = "title").value).padding(horizontal = GlassTokens.gap),
                 style = GlassTokens.headline, color = p.label, maxLines = 1,
             )
             GlassIconButton(Icons.Rounded.Add, "New chat", onNew, prominent = true)
@@ -280,6 +328,5 @@ fun GlassShell(
             onSelect = { id -> tab = id; when (id) { "history" -> onHistory(); "files" -> onFiles(); "settings" -> onSettings() } },
             onSearch = {}, modifier = Modifier.align(Alignment.BottomCenter),
         )
-    }
     }
 }

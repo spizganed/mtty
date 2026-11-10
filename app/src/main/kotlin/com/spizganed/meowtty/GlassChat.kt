@@ -29,6 +29,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -78,7 +89,9 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = 104.dp, bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            items(items, key = { it.key }) { item -> GlassChatItem(item, p) }
+            items(items, key = { it.key }) { item ->
+                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) { GlassChatItem(item, p, popped = item.id == items.lastOrNull()?.id) }
+            }
         }
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls).
         Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
@@ -91,9 +104,13 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
             GlassIconButton(Icons.Rounded.ArrowBack, "Back to the chats", onBack)
             Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                 Text((session?.title?.ifBlank { null } ?: name), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val state = when { session?.prompt != null -> "Waiting for you"; working != null || session?.busy == true -> "Working"; else -> "Ready" }
+                val pulse = if (state == "Working" && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse").animateFloat(
+                    1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulseValue",
+                ).value else 1f
                 Text(
-                    when { session?.prompt != null -> "Waiting for you"; working != null || session?.busy == true -> "Working"; else -> "Ready" },
-                    style = GlassTokens.caption1, color = if (session?.prompt != null) p.accent else p.secondary,
+                    state, Modifier.alpha(pulse),
+                    style = GlassTokens.caption1, color = if (state == "Waiting for you") p.accent else p.secondary,
                 )
             }
         }
@@ -103,7 +120,14 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
                 .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            session?.prompt?.let { PermissionCard(it, agentd) }
+            // The card keeps its last content while it slides out.
+            var lastPrompt by remember { mutableStateOf<Prompt?>(null) }
+            if (session?.prompt != null) lastPrompt = session.prompt
+            AnimatedVisibility(
+                session?.prompt != null,
+                enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
+                exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
+            ) { lastPrompt?.let { PermissionCard(it, agentd) } }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text("Message", style = GlassTokens.body, color = p.secondary)
@@ -113,10 +137,16 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     )
                 }
-                if (draft.isNotBlank()) GlassIconButton(
-                    Icons.Rounded.ArrowUpward, "Send", { agentd.send("send", "text" to draft.trim()); draft = "" },
-                    Modifier.size(48.dp), prominent = true,
-                )
+                val busy = working != null || session?.busy == true
+                AnimatedVisibility(
+                    draft.isNotBlank() || busy,
+                    enter = scaleIn(GlassMotion.settle(), initialScale = 0.6f) + fadeIn(GlassMotion.fade()),
+                    exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()),
+                ) {
+                    // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
+                    if (draft.isBlank() && busy) GlassIconButton(Icons.Rounded.Stop, "Stop", { agentd.send("stop") }, Modifier.size(48.dp))
+                    else GlassIconButton(Icons.Rounded.ArrowUpward, "Send", { agentd.send("send", "text" to draft.trim()); draft = "" }, Modifier.size(48.dp), prominent = true)
+                }
             }
         }
     }
@@ -127,15 +157,18 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit) {
 internal fun glassPalette() = glassPaletteOf()
 
 @Composable
-private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette) {
+private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, popped: Boolean = false) {
     when (item) {
+        // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
         is ChatItem.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
-                item.text, Modifier.widthIn(max = 300.dp).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp),
-                style = GlassTokens.body, color = p.label,
+                item.text, Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+                style = GlassTokens.body, color = Color.Black,
             )
         }
-        is ChatItem.Reply -> Markdown(item.text, live = item.id == "live", selectable = false)
+        is ChatItem.Reply -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+            Markdown(item.text, live = item.id == "live", selectable = false)
+        }
         is ChatItem.Thinking -> Text(item.text.lines().firstOrNull().orEmpty().ifBlank { "Thinking" }, style = GlassTokens.footnote, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         is ChatItem.Tool -> Row(
             Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f)).padding(horizontal = GlassTokens.gap, vertical = 6.dp),
@@ -149,6 +182,15 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette) {
         is ChatItem.Notice -> Text(item.text, Modifier.fillMaxWidth(), style = GlassTokens.footnote, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         is ChatItem.Image -> Text("Image", style = GlassTokens.footnote, color = p.secondary)
     }
+}
+
+/** A new bubble grows in from 92 % with a small overshoot (a spring). With Reduce Motion it just appears. */
+@Composable
+private fun Modifier.popIn(newest: Boolean): Modifier {
+    val reduced = Motion.reduced()
+    val scale = remember { androidx.compose.animation.core.Animatable(if (newest && !reduced) 0.92f else 1f) }
+    LaunchedEffect(Unit) { if (scale.value != 1f) scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f)) }
+    return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
 }
 
 private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(20.dp)))

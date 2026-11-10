@@ -90,3 +90,4 @@ Update this file in the same commit when a file is added, removed or split, or w
 
 - `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the Chats screen). Own layout; shares only data.
 - `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, tool capsules, permission card, composer).
+- `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large) and `GlassNewChat` (agent chips, folder rows, Start chat).
