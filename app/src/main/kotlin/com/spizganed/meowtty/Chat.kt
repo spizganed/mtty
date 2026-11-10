@@ -541,6 +541,7 @@ private fun FailureCard(text: String, ts: Long? = null) {
 
 @Composable
 private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false) {
+    CountRedraws("UserBubble")
     val text = remember(raw) { cleanPaste(raw) }
     if (AppTheme.chatStyle == ChatStyle.Terminal) { TerminalUserLine(text, ts, pending); return }
     Box(Modifier.fillMaxWidth().padding(top = Space.lg, bottom = Space.sm), contentAlignment = Alignment.CenterEnd) {
@@ -746,6 +747,7 @@ private fun ToolGroup(run: List<ChatItem>, busy: Boolean, cwd: String?) {
 
 @Composable
 private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
+    CountRedraws("ToolCard")
     var open by rememberSaveable(tool.id) { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold")
     Column(
@@ -969,6 +971,7 @@ private fun blocks(md: String): List<Block> {
 
 @Composable
 internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = true) {
+    CountRedraws("Markdown")
     val color = MaterialTheme.colorScheme.onSurface
     val parts = remember(md) { blocks(md) }
     val wrap: @Composable (@Composable () -> Unit) -> Unit = { if (selectable) SelectionContainer { it() } else it() }

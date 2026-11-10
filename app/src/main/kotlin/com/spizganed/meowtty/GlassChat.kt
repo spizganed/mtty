@@ -420,6 +420,7 @@ internal fun glassPalette() = glassPaletteOf()
 
 @Composable
 private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd, popped: Boolean = false) {
+    CountRedraws("GlassChatItem")
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
         is ChatItem.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {

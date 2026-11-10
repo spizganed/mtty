@@ -244,6 +244,17 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as App
     private val agentd get() = app.agentd
 
+    /** Debug build, Android 14 and newer: a shake starts the QA recording or saves a report (`QaReport.kt`). */
+    private val qaCapture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (Build.VERSION.SDK_INT >= 34 && r.resultCode == RESULT_OK && r.data != null) QaReport.start(this, r.resultCode, r.data!!)
+    }
+    private val qaShake = if (BuildConfig.DEBUG && Build.VERSION.SDK_INT >= 34) QaReport.Shake(this) {
+        QaReport.onShake(this, { qaCapture.launch(it) }) {
+            agentd.sessions.value.joinToString("\n", postfix = "\n") { "${it.name}\t${it.window}\t${it.path}\tbusy=${it.busy}\t${it.title}" } +
+                "style=${getSharedPreferences("meowtty", MODE_PRIVATE).getString("app_style", "classic")}\n"
+        }
+    } else null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -324,6 +335,7 @@ class MainActivity : ComponentActivity() {
         app.foreground = true
         Notify.clearAlerts(this)
         Notify.hideBackgroundBubbles(this)
+        qaShake?.start()
     }
 
     override fun onStop() {
@@ -336,6 +348,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         app.foreground = false
+        qaShake?.stop()
         super.onPause()
     }
 }
