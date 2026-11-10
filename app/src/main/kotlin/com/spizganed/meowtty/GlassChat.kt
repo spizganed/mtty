@@ -201,7 +201,9 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
     if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name) else
     CompositionLocalProvider(LocalAgentd provides agentd, LocalOpenImage provides { viewing = it }) {
-    Box(Modifier.fillMaxSize().background(p.content)) {
+    // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
+    // Was: the bottom bar grew with the keyboard, the list padding changed on each frame and the chat flashed.
+    Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }, list,
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),
@@ -287,7 +289,7 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
-                .imePadding().navigationBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
