@@ -97,6 +97,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("dev.chrisbanes.haze:haze:1.7.1") // backdrop blur for the Glass style
     implementation(project(":term"))
     implementation("androidx.annotation:annotation:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")

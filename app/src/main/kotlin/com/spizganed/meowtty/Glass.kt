@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -67,6 +68,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 
 /**
  * The Glass style, a second look of the app built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. It shares no layout with the
@@ -109,6 +114,9 @@ object GlassTokens {
     )
 }
 
+/** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
+val LocalGlassHaze = compositionLocalOf<HazeState?> { null }
+
 @Composable
 private fun palette() = if (MaterialTheme.colorScheme.background.red + MaterialTheme.colorScheme.background.green + MaterialTheme.colorScheme.background.blue < 1.5f) GlassTokens.dark else GlassTokens.light
 
@@ -120,24 +128,32 @@ private fun palette() = if (MaterialTheme.colorScheme.background.red + MaterialT
 @Composable
 fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     val p = palette()
-    val fill = p.glass.copy(alpha = (p.glass.alpha + if (pressed) 0.12f else 0f).coerceAtMost(1f))
-    return this
+    val haze = LocalGlassHaze.current
+    val press = if (pressed) 0.12f else 0f
+    // With a blur source the fill is a light tint over the blurred content (the glass shows what is behind it); without, a flat fill.
+    val fill = p.glass.copy(alpha = (p.glass.alpha + press).coerceAtMost(1f))
+    val base = this
         .shadow(8.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
         .clip(shape)
-        .background(fill)
+    return (if (haze != null) base.hazeEffect(haze) {
+        blurRadius = 32.dp
+        backgroundColor = p.content
+        tints = listOf(HazeTint(p.glass.copy(alpha = 0.24f + press)))
+        noiseFactor = 0.03f
+    } else base.background(fill))
         .border(BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))), shape)
 }
 
 /** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
 @Composable
-fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, prominent: Boolean = false) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     Box(
-        modifier.size(GlassTokens.hit).glass(CircleShape, pressed)
+        modifier.size(GlassTokens.hit).glass(CircleShape, pressed).then(if (prominent) Modifier.background(palette().accent.copy(alpha = 0.85f)) else Modifier)
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(22.dp), tint = palette().label) }
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = if (prominent) Color.Black else palette().label) }
 }
 
 /** One tab of the floating tab bar. */
@@ -159,12 +175,12 @@ fun GlassTabBar(tabs: List<GlassTab>, selected: String, onSelect: (String) -> Un
                 val on = t.id == selected
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50))
-                        .background(if (on) p.label.copy(alpha = 0.12f) else Color.Transparent)
+                        .background(if (on) p.label.copy(alpha = 0.16f) else Color.Transparent)
                         .clickable(role = Role.Tab) { onSelect(t.id) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(t.icon, null, Modifier.size(24.dp), tint = if (on) p.accent else p.label)
-                    Text(t.label, style = GlassTokens.caption1, color = if (on) p.accent else p.label, maxLines = 1)
+                    Icon(t.icon, null, Modifier.size(24.dp), tint = p.label.copy(alpha = if (on) 1f else 0.7f))
+                    Text(t.label, style = GlassTokens.caption1, color = p.label.copy(alpha = if (on) 1f else 0.7f), maxLines = 1)
                 }
             }
         }
@@ -196,6 +212,7 @@ fun GlassShell(
     val p = palette()
     val sessions by agentd.sessions.collectAsState()
     val list = rememberLazyListState()
+    val hazeState = remember { HazeState() }
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
     var tab by remember { mutableStateOf("chats") }
     val tabs = remember {
@@ -204,10 +221,11 @@ fun GlassShell(
             GlassTab("files", "Files", Icons.Rounded.Storage), GlassTab("settings", "Settings", Icons.Rounded.Settings),
         )
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides hazeState) {
     Box(Modifier.fillMaxSize().background(p.content)) {
         // The content layer: solid, no glass. It runs under both bars (Apple: extend content under bars).
         LazyColumn(
-            Modifier.fillMaxSize(), list,
+            Modifier.fillMaxSize().hazeSource(hazeState), list,
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = 96.dp, bottom = 120.dp),
         ) {
             item {
@@ -241,8 +259,8 @@ fun GlassShell(
             }
         }
         // The scroll edge effect: content fades under the bars, so the glass stays legible. Apple: instead of a solid color under controls.
-        Box(Modifier.fillMaxWidth().height(120.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content, p.content.copy(alpha = 0f)))))
-        Box(Modifier.fillMaxWidth().height(140.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content))))
+        Box(Modifier.fillMaxWidth().height(72.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
+        Box(Modifier.fillMaxWidth().height(96.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.6f)))))
         // The top bar: glass buttons only, no bar background (Apple: reduce backgrounds). The title shrinks into the bar when it scrolls.
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
@@ -253,12 +271,13 @@ fun GlassShell(
                 "Chats", Modifier.weight(1f).alpha(if (collapsed) 1f else 0f).padding(horizontal = GlassTokens.gap),
                 style = GlassTokens.headline, color = p.label, maxLines = 1,
             )
-            GlassIconButton(Icons.Rounded.Add, "New chat", onNew)
+            GlassIconButton(Icons.Rounded.Add, "New chat", onNew, prominent = true)
         }
         GlassTabBar(
             tabs, tab,
             onSelect = { id -> tab = id; when (id) { "history" -> onHistory(); "files" -> onFiles(); "settings" -> onSettings() } },
             onSearch = {}, modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
     }
 }
