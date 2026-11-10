@@ -449,7 +449,11 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
             // The bubble is as wide as its text, up to the column (a code block or a table fills it).
             Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
                 // Inline code, file names and links take the accent, as in Classic. The Glass theme keeps `primary` neutral for controls.
-                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = p.accentText)) {
+                // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
+                // Was: `colorScheme.copy()` inline, and the chat list flashed. Is: one scheme while the theme and accent stay.
+                val base = MaterialTheme.colorScheme
+                val scheme = remember(base, p.accentText) { base.copy(primary = p.accentText) }
+                MaterialTheme(colorScheme = scheme) {
                     SelectionContainer { Markdown(item.text, live = item.id == "live", selectable = false) }
                 }
             }

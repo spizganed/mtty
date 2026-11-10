@@ -970,7 +970,7 @@ private fun blocks(md: String): List<Block> {
 @Composable
 internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = true) {
     val color = MaterialTheme.colorScheme.onSurface
-    val parts = blocks(md)
+    val parts = remember(md) { blocks(md) }
     val wrap: @Composable (@Composable () -> Unit) -> Unit = { if (selectable) SelectionContainer { it() } else it() }
     wrap {
         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
