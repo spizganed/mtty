@@ -31,6 +31,13 @@ import java.util.Locale
  * The next shake asks for a note and saves the video, the logcat, the errors of agentd, the sessions and the note
  * to `Download/meowTTY/reports/<time>/`. `pt report` copies the newest report to the agent.
  */
+/** The switch in Settings, Developer tools. On until the user turns it off. Outside [QaReport]: it needs no Android 14. */
+object QaShake {
+    const val PREF = "qa_shake"
+    const val DEFAULT = true
+    const val HELP = "Shake the phone to record the screen. Shake again to save the last 15 s with a note to Download/meowTTY/reports."
+}
+
 @androidx.annotation.RequiresApi(34)
 object QaReport {
     /** Shake detector of one activity. [onShake] runs on the main thread. */
