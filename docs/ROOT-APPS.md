@@ -25,3 +25,16 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 - `sudo` that works: fastroot has no setuid exec. Fix: a setuid rule at `execve` in `tools/fastroot/translate.c`, or a shim that runs the command as fake root.
 - A desktop session of that user: X auth and `XDG_RUNTIME_DIR` must belong to the user, or the program cannot open the screen.
 - One entry point for the agent too (`meowtty-as-user <program>`), and a line in its prompt.
+
+## Run one program as a normal user (recipe)
+
+fastroot is the engine, and root stays the default. Do this for one program only when it complains (Homebrew, `makepkg`, a browser).
+
+```sh
+chmod 755 /                    # the root folder of the system is 0700: a fake user cannot enter it
+useradd -m -s /bin/bash -u 1000 user
+runuser -u user -- <program>   # set HOME=/home/user if the program needs it
+```
+
+- The program writes in `/home/user` and cannot read root-only files. Open a repo to it with `chmod -R a+rwX`.
+- `sudo` does not work: fastroot has no setuid exec. A fix is a setuid rule in `translate.c` at `execve`.
