@@ -27,10 +27,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Debug build only: the QA report. A shake starts a screen recording that keeps the last 15 s.
+ * The QA report (both builds). A shake starts a screen recording that keeps the last 15 s.
  * The next shake asks for a note and saves the video, the logcat, the errors of agentd, the sessions and the note
  * to `Download/meowTTY/reports/<time>/`. `pt report` copies the newest report to the agent.
- * The service is declared only in the debug manifest (`app/src/debug/AndroidManifest.xml`).
  */
 @androidx.annotation.RequiresApi(34)
 object QaReport {
