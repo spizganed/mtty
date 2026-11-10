@@ -97,92 +97,9 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
     }
 }
 
-/**
- * "New chat" as a sheet. Cancel is at the leading edge and the title is in the middle (Apple). Two choices, agent and folder, then one
- * prominent button. [onStart] runs after the message is sent.
- */
-@Composable
-fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, expanded: Boolean, onCancel: () -> Unit, onStart: () -> Unit) {
-    val p = glassPaletteOf()
-    val agents by agentd.agentSetup.agents.collectAsState()
-    val projects by agentd.projects.collectAsState()
-    LaunchedEffect(Unit) { agentd.agentSetup.refreshAgents(); agentd.send("projects") }
-    val installed = agents.filter { it.installed }
-    var agent by remember { mutableStateOf<String?>(null) }
-    var folder by remember { mutableStateOf<String?>(null) }
-    var other by remember { mutableStateOf(false) } // "Other folder": the path field shows
-    var otherPath by remember { mutableStateOf("/root") }
-    val agentNow = agent ?: installed.firstOrNull()?.id ?: SHELL
-    val folderNow = if (other) otherPath.trim().takeIf { it.startsWith("/") } else folder ?: projects.firstOrNull()?.path ?: "/"
-    val ready = folderNow != null
-    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
-                    .clickable(role = Role.Button, onClick = onCancel).padding(horizontal = GlassTokens.margin), contentAlignment = Alignment.Center,
-            ) { Text("Cancel", style = GlassTokens.body, color = p.label) }
-            Text("New Chat", Modifier.weight(1f), style = GlassTokens.headline, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Spacer(Modifier.width(88.dp))
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
-            // Apple: one pick from a list is a grouped list with a checkmark, not a row of tinted chips. The accent stays for Start chat.
-            Text("Agent", Modifier.padding(start = GlassTokens.margin), style = GlassTokens.footnote, color = p.secondary)
-            // The shell is no agent, but it starts here too: a plain terminal in the picked folder.
-            Column {
-                installed.forEachIndexed { i, a ->
-                    GlassPickRow(groupShape(i, installed.size + 1), last = false, on = a.id == agentNow, title = a.name, detail = null, brand = a.id) { agent = a.id }
-                }
-                GlassPickRow(groupShape(installed.size, installed.size + 1), last = true, on = agentNow == SHELL, title = "Shell", detail = "A terminal, no agent", brand = SHELL) { agent = SHELL }
-            }
-            Text("Folder", Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary)
-            // The workspaces, then the whole Linux system (from /) and any other folder, as in Classic.
-            val n = projects.size + 2
-            Column {
-                projects.forEachIndexed { i, pr ->
-                    GlassPickRow(groupShape(i, n), last = false, on = !other && pr.path == folderNow, title = pr.name, detail = pr.branch ?: "folder, no git", brand = null) { folder = pr.path; other = false }
-                }
-                GlassPickRow(groupShape(n - 2, n), last = false, on = !other && folderNow == "/", title = "Linux System", detail = "The whole system, from /", brand = null) { folder = "/"; other = false }
-                GlassPickRow(groupShape(n - 1, n), last = true, on = other, title = "Other Folder", detail = "Any folder of the Linux system", brand = null) { other = true }
-            }
-            androidx.compose.animation.AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle())) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassTheme(true) {
-                        OutlinedTextField(otherPath, { otherPath = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder path") }, singleLine = true, isError = folderNow == null)
-                    }
-                    Box(
-                        Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
-                            .clickable(enabled = folderNow != null, role = Role.Button) { agentd.send("workspace-add", "path" to folderNow); agentd.send("projects") }
-                            .padding(horizontal = GlassTokens.margin),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Save as Workspace", style = GlassTokens.subhead, color = if (folderNow != null) p.label else p.secondary) }
-                }
-            }
-        }
-        val startAlpha by animateFloatAsState(if (ready) 1f else 0.4f, GlassMotion.fade(), label = "start")
-        Box(
-            Modifier.fillMaxWidth().padding(vertical = GlassTokens.gap).heightIn(min = 52.dp).clip(RoundedCornerShape(50))
-                .background(p.accent.copy(alpha = 0.9f * startAlpha))
-                .clickable(enabled = ready, role = Role.Button) {
-                    val harness = agentNow
-                    val headless = harness != SHELL && launch.headlessFor(harness)
-                    // The default of the agent (Settings, Agents), as in Classic. With none, the agent picks its own model.
-                    // Was: Glass sent no model, so Claude Code always took the model of its settings.json.
-                    val d = if (harness == SHELL) null else launch.agentDefault(harness)
-                    val real = d?.source?.takeIf { it != "claude" } ?: harness
-                    agentd.send(
-                        "new", "cwd" to folderNow, "harness" to real, "model" to d?.model, "effort" to d?.effort, *launch.fields(),
-                        *(if (headless) arrayOf("headless" to true) else emptyArray()),
-                    )
-                    onStart()
-                },
-            contentAlignment = Alignment.Center,
-        ) { Text(if (agentNow == SHELL) "Start Shell" else "Start Chat", style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha)) }
-    }
-}
-
 /** One row of a grouped pick list: an optional brand mark, a title, an optional detail line, and a checkmark on the picked row. */
 @Composable
-private fun GlassPickRow(shape: androidx.compose.ui.graphics.Shape, last: Boolean, on: Boolean, title: String, detail: String?, brand: String?, onClick: () -> Unit) {
+internal fun GlassPickRow(shape: androidx.compose.ui.graphics.Shape, last: Boolean, on: Boolean, title: String, detail: String?, brand: String?, onClick: () -> Unit) {
     val p = glassPaletteOf()
     Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
         Row(
@@ -204,4 +121,4 @@ private fun GlassPickRow(shape: androidx.compose.ui.graphics.Shape, last: Boolea
 }
 
 /** The harness id of a plain shell (agentd: "new" with harness "shell"). */
-private const val SHELL = "shell"
+internal const val SHELL = "shell"

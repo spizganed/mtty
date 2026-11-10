@@ -1,0 +1,298 @@
+package com.spizganed.meowtty
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+
+/**
+ * New chat in the Glass style, a full screen (a push over the pages, like a chat). It has the same choices as the Classic screen:
+ * the agent, the Claude Code account, the folder with its branch, the model, the effort and the permission mode. The screen opens
+ * with the choices of the last chat. [onStart] runs after the message is sent. Not here: clone, find and trash of folders (Classic).
+ */
+@Composable
+fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, onCancel: () -> Unit, onStart: () -> Unit) {
+    val p = glassPaletteOf()
+    val view = androidx.compose.ui.platform.LocalView.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val hidden by remember { HiddenModels(context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)) }.map.collectAsState()
+    val agents by agentd.agentSetup.agents.collectAsState()
+    val harnesses by agentd.harness.collectAsState()
+    val projects by agentd.projects.collectAsState()
+    val models by agentd.models.collectAsState()
+    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
+    val branchInfo by agentd.branchInfo.collectAsState()
+    val mode by launch.mode.collectAsState()
+    LaunchedEffect(Unit) { agentd.agentSetup.refreshAgents(); agentd.accountSetup.refreshClaude(); agentd.send("projects") }
+    LaunchedEffect(harnesses) { harnesses.forEach { agentd.send("models", "harness" to it) } }
+
+    // Agent: only installed agents show. Before agentd answers, all show. The shell is no agent, but it starts here too.
+    val chips = listOf("claude", "opencode", "pi", "codex", "hermes", "antigravity").filter { c ->
+        (agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true) && c in harnesses
+    }
+    val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
+    val harness = choice.harness
+    val isShell = harness == SHELL
+    LaunchedEffect(chips) { if (chips.isNotEmpty() && harness != SHELL && harness !in chips) choice.pickAgent(chips.first()) }
+    LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == choice.account }) choice.account = "claude" }
+    // A tap on an agent loads its default model. The first pass keeps the choices of the last chat.
+    var firstPass by remember { mutableStateOf(true) }
+    LaunchedEffect(harness) {
+        if (firstPass) { firstPass = false; return@LaunchedEffect }
+        launch.agentDefault(harness)?.let { choice.model = it.model; choice.modelSource = it.source; choice.effort = it.effort }
+    }
+
+    // Folder. The last folder stays picked while it exists; a folder outside ~/projects shows as "Other Folder".
+    var project by remember { mutableStateOf(launch.lastProject) }
+    var other by remember { mutableStateOf(false) }
+    var otherPath by remember { mutableStateOf("/root") }
+    LaunchedEffect(projects) {
+        val pr = project
+        if (projects.isEmpty()) return@LaunchedEffect
+        val known = pr == "/" || projects.any { it.path == pr }
+        val gone = pr != null && !known && projects.any { it.path.substringBeforeLast('/') == pr.substringBeforeLast('/') }
+        when {
+            pr == null || gone -> project = projects.first().path
+            !known && !other -> { other = true; otherPath = pr }
+        }
+    }
+    val cwd = if (other) otherPath.trim().takeIf { it.startsWith("/") } else project
+
+    // Branch of the picked workspace. A pick other than the checked-out branch changes the folder when the chat starts.
+    var branchPick by remember { mutableStateOf<String?>(null) }
+    var branchOpen by remember { mutableStateOf(false) }
+    var askDirty by remember { mutableStateOf(false) }
+    var waitBranch by remember { mutableStateOf(false) }
+    val workspace = if (other) null else projects.firstOrNull { it.path == project }
+    LaunchedEffect(project, other, projects) {
+        branchPick = null
+        if (workspace?.branch != null) agentd.send("branches", "path" to workspace.path)
+    }
+    val branches = branchInfo?.takeIf { it.path == project && !other }
+
+    fun startChat(at: String?) {
+        Haptic.confirm(view)
+        if (isShell) {
+            agentd.send("new", "harness" to SHELL, "cwd" to at, *launch.fields())
+            onStart()
+            return
+        }
+        launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)
+        if (harness == "claude") launch.saveAccount(choice.account)
+        // Claude models run on the account that the pick names. The Go and OpenRouter sources have their own login.
+        val source = choice.modelSource ?: realHarness(harness, choice.model, models)
+        val real = if (source == "claude") choice.account else source
+        val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
+        agentd.send(
+            "new", "cwd" to at, "harness" to real, "model" to choice.model, "effort" to level, *launch.fields(),
+            *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
+        )
+        onStart()
+    }
+    fun useBranch(how: String) {
+        waitBranch = true
+        agentd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to how)
+    }
+    LaunchedEffect(Unit) { agentd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
+
+    GlassFrame(
+        "New Chat",
+        actions = {
+            Box(
+                Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
+                    .clickable(role = Role.Button, onClick = onCancel).padding(horizontal = GlassTokens.margin), contentAlignment = Alignment.Center,
+            ) { Text("Cancel", style = GlassTokens.body, color = p.label) }
+        },
+    ) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+            // Apple: one pick from a list is a grouped list with a checkmark. The accent stays for the Start button.
+            GlassGroup(header = "Agent", footer = if (isShell) "A terminal, no agent." else harnessHint(harness)) {
+                chips.forEach { c -> row { PickRow(harnessLabel(c), null, c == harness, c) { choice.pickAgent(c) } } }
+                row { PickRow("Shell", "A terminal, no agent", isShell, SHELL) { choice.pickAgent(SHELL) } }
+            }
+            if (harness == "claude" && claudeAccounts.size > 1) {
+                GlassGroup(header = "Account", footer = "Each account has its own Claude sign-in. Add more in Settings, Agents.") {
+                    claudeAccounts.forEach { a ->
+                        row { PickRow(a.name, if (a.signedIn) null else "Signs in at the first chat", a.harness == choice.account, null) { choice.account = a.harness } }
+                    }
+                }
+            }
+            GlassGroup(header = "Folder") {
+                projects.forEach { pr ->
+                    row { PickRow(pr.name, pr.branch ?: "folder, no git", !other && pr.path == project, null) { project = pr.path; other = false } }
+                }
+                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
+                row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
+            }
+            AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
+                Column(Modifier.padding(bottom = GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(otherPath, { otherPath = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder path") }, singleLine = true, isError = cwd == null)
+                    GlassButton("Save as Workspace", enabled = cwd != null) { agentd.send("workspace-add", "path" to cwd); agentd.send("projects") }
+                }
+            }
+            if (branches != null && !isShell && branches.list.size > 1) {
+                GlassGroup(footer = "A branch other than the current one changes the folder when the chat starts.") {
+                    row { GlassRow("Branch", value = branchPick ?: branches.current, copy = false, chevron = true) { branchOpen = true } }
+                }
+            }
+            if (!isShell) ModelSection(choice, harness, models, hidden, launch)
+            if (harness == "claude") {
+                GlassGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
+                    PERMISSION_MODES.forEach { (id, label) ->
+                        row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } }
+                    }
+                }
+            }
+        }
+        val ready = cwd != null
+        val startAlpha by animateFloatAsState(if (ready) 1f else 0.4f, GlassMotion.fade(), label = "start")
+        Box(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap).heightIn(min = 52.dp)
+                .clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f * startAlpha))
+                .clickable(enabled = ready, role = Role.Button) {
+                    val pick = branchPick
+                    when {
+                        isShell || pick == null || branches == null || pick == branches.current -> startChat(cwd)
+                        project in busyPaths -> useBranch("worktree")
+                        branches.dirty -> askDirty = true
+                        else -> useBranch("checkout")
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) { Text(if (isShell) "Start Shell" else "Start Chat", style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha)) }
+    }
+
+    if (branchOpen && branches != null) {
+        GlassAlert(
+            onDismiss = { branchOpen = false }, title = { Text("Branch") },
+            text = {
+                Column {
+                    branches.list.forEach { b ->
+                        GlassRow(b + if (b == branches.current) " (now)" else "", copy = false, trailing = { if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) }) {
+                            branchPick = b; branchOpen = false
+                        }
+                    }
+                }
+            },
+            confirm = { androidx.compose.material3.TextButton({ branchOpen = false }) { Text("Cancel", color = p.label) } }, dismiss = null,
+        )
+    }
+    if (askDirty) {
+        GlassAlert(
+            onDismiss = { askDirty = false }, title = { Text("This workspace has changes") },
+            text = { Text("Switch here: the changes stay in the files if they do not clash with $branchPick. Worktree: this chat gets its own folder and the changes stay on ${branches?.current}.") },
+            confirm = { androidx.compose.material3.TextButton({ askDirty = false; useBranch("checkout") }) { Text("Switch here", color = p.label) } },
+            dismiss = { androidx.compose.material3.TextButton({ askDirty = false; useBranch("worktree") }) { Text("Use a worktree", color = p.label) } },
+        )
+    }
+}
+
+/** One pick row in a group: it adds the row padding, so the group draws only the separators. */
+@Composable
+private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    GlassRow(
+        title, detail, copy = false,
+        leading = brand?.let { brandOfHarness(it) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
+        trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) } },
+        onClick = onClick,
+    )
+}
+
+/** The model row (a tap opens the list), the effort and the default of the agent. Same rules as the Classic [AgentSection]. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
+    val p = glassPaletteOf()
+    val sources = when (harness) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
+    // The same id can sit in two sources: both show, each under its own source, so a tap says which harness serves it.
+    val picks = sources.flatMap { h -> models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it } }
+    if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
+        GlassNote("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI.")
+    }
+    val model = choice.model
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    if (picks.isNotEmpty()) {
+        val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
+        val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
+        GlassGroup(header = "Model") {
+            row { GlassRow(picked?.name ?: "Default", copy = false, chevron = true, leading = picked?.let { brandOfModel(it.id + " " + it.name) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { open = !open } }
+        }
+        AnimatedVisibility(open, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
+            Column {
+                if (picks.size > 10) {
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search models") }, singleLine = true)
+                    Spacer(Modifier.height(GlassTokens.gap))
+                }
+                val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
+                GlassGroup {
+                    row { PickRow("Default", "The model the agent picks", model == null, null) { choice.pickModel(null, null); open = false } }
+                    val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
+                    found.forEach { (h, m) ->
+                        row {
+                            PickRow(m.name, if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h); open = false }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
+    val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
+    val levels = effortsFor(owner, model, models)
+    if (levels.isNotEmpty()) {
+        Text(
+            glassTitle(if (owner == "pi") "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort"),
+            Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary,
+        )
+        GlassSegmented(listOf("Default") + levels, choice.effort ?: "Default", copy = false) { choice.effort = it.takeIf { l -> l != "Default" } }
+        Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
+    }
+    model?.let { m ->
+        val changes by launch.defaultsChanged.collectAsState()
+        val saved = remember(harness, changes) { launch.agentDefault(harness) }
+        val isDefault = saved != null && saved.model == m && saved.source == choice.modelSource && saved.effort == choice.effort
+        GlassGroup {
+            row {
+                GlassActionRow(if (isDefault) "Default of ${harnessLabel(harness)}: remove" else "Make this the default of ${harnessLabel(harness)}") {
+                    launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(m, choice.modelSource, choice.effort))
+                }
+            }
+        }
+    }
+}

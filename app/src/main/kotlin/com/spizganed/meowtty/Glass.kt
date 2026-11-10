@@ -377,7 +377,7 @@ fun GlassShell(
     val hazeState = remember { HazeState() }
     val sessions by agentd.sessions.collectAsState()
     // The open chat lives in the caller: it stays open while the terminal screen covers Glass.
-    var sheet by remember { mutableStateOf(false) }
+    var newChat by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var settingsDeep by remember { mutableStateOf(false) }
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = tab) { GLASS_TABS.size }
@@ -386,8 +386,8 @@ fun GlassShell(
     fun go(i: Int) { scope.launch { if (reduced) pager.scrollToPage(i) else pager.animateScrollToPage(i, animationSpec = GlassMotion.tab()) } }
     LaunchedEffect(pager.settledPage) { onTab(pager.settledPage) }
     LaunchedEffect(tab) { if (pager.settledPage != tab) go(tab) }
-    androidx.activity.compose.BackHandler(enabled = chat != null || pager.currentPage != 0) {
-        if (chat != null) onChat(null) else go(0)
+    androidx.activity.compose.BackHandler(enabled = chat != null || newChat || pager.currentPage != 0) {
+        if (newChat) newChat = false else if (chat != null) onChat(null) else go(0)
     }
     // A chat that closed (Close Chat, or the agent exited) leaves the screen.
     val known by agentd.sessionsKnown.collectAsState()
@@ -410,15 +410,16 @@ fun GlassShell(
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             androidx.compose.animation.AnimatedContent(
-                chat, Modifier.fillMaxSize(), transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "glassPush",
+                if (newChat && chat == null) NEW_CHAT else chat, Modifier.fillMaxSize(), transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "glassPush",
             ) { name ->
-                if (name != null) GlassChat(agentd, name, onClassic = { onClassic(name) })
+                if (name == NEW_CHAT) GlassNewChat(agentd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
+                else if (name != null) GlassChat(agentd, name, onClassic = { onClassic(name) })
                 else Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(
                         pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep, key = { GLASS_TABS[it].id },
                     ) { i ->
                         when (GLASS_TABS[i].id) {
-                            "chats" -> GlassChatList(agentd, searching, onNew = { sheet = true }, onShell = { before = sessions.map { it.name }.toSet(); agentd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
+                            "chats" -> GlassChatList(agentd, searching, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); agentd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
                             "history" -> GlassHistory(agentd, onResume = resume)
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
                             "tools" -> GlassTools(agentd, onDesktop = onDesktop)
@@ -440,12 +441,12 @@ fun GlassShell(
                     }
                 }
             }
-            GlassSheet(sheet, onDismiss = { sheet = false }) { expanded ->
-                GlassNewChat(agentd, launch, expanded, onCancel = { sheet = false }) { before = sessions.map { it.name }.toSet(); sheet = false }
-            }
         }
     }
 }
+
+/** The key of the New chat screen in the push of [GlassShell]. No session has this name. */
+private const val NEW_CHAT = "\u0000new"
 
 /** The Chats page: a large title, the open chats, then the recent ones from History. */
 @Composable

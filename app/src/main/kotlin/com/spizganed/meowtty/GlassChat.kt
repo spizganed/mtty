@@ -215,8 +215,14 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                     val run = runs[item.key]
                     val popped = item.id == items.lastOrNull()?.id
                     if (item is ChatItem.Image) GlassImageRow(imageRuns[item.key].orEmpty(), agentd)
-                    else if (item is ChatItem.Tool) androidx.compose.animation.Crossfade(run, animationSpec = GlassMotion.fade(), label = "toolRun") { r ->
-                        if (r != null) GlassToolRun(r, p) else GlassChatItem(item, p, agentd, popped = popped)
+                    else if (item is ChatItem.Tool) {
+                        // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:
+                        // Was: the key was the run, so each tool call faded the whole pill out and in (a flash). Is: the pill updates in place.
+                        val lastRun = remember { arrayOfNulls<List<ChatItem.Tool>>(1) }
+                        if (run != null) lastRun[0] = run
+                        androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
+                            if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, agentd, popped = popped)
+                        }
                     } else GlassChatItem(item, p, agentd, popped = popped)
                     }
                 }

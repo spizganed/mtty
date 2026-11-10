@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,24 +68,44 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
 fun GlassUsage(usage: Usage?, chat: String) {
     val p = glassPaletteOf()
     val now by rememberNow(true)
+    val context = androidx.compose.ui.platform.LocalContext.current
     val bars = usage?.let { UsageOrder.sort(usageBars(it, now), rememberUsageOrder()) }.orEmpty()
     GlassPage("Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · ")) {
         if (bars.isEmpty()) GlassNote("This harness reports no usage yet.")
-        GlassGroup {
-            bars.forEach { b ->
+        GlassGroup(footer = "The first limit shows on the usage button. Tap a limit to show it there, or move it with the arrows.") {
+            bars.forEachIndexed { i, b ->
                 row {
                     val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
                     val fill = if (high) MaterialTheme.colorScheme.error else p.label
-                    Column(Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(glassTitle(b.label), style = GlassTokens.body, color = p.label)
-                                Text(b.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
+                    fun move(to: Int) {
+                        val keys = bars.map { it.key }.toMutableList()
+                        keys.add(to, keys.removeAt(i))
+                        UsageOrder.save(context, keys)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clickable(role = Role.Button, onClickLabel = "Show on the usage button") { if (i != 0) move(0) }
+                            .padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = GlassTokens.gap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(glassTitle(b.label) + if (i == 0) " · on the button" else "", style = GlassTokens.body, color = p.label)
+                                    Text(b.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
+                                }
+                                Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill)
                             }
-                            Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill)
+                            Spacer(Modifier.height(8.dp))
+                            GlassBar(b.percent / 100f, color = fill)
                         }
-                        Spacer(Modifier.height(8.dp))
-                        GlassBar(b.percent / 100f, color = fill)
+                        Column {
+                            Box(Modifier.size(32.dp).clickable(enabled = i > 0, role = Role.Button) { move(i - 1) }.semantics { contentDescription = "Move up" }, contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.KeyboardArrowUp, null, Modifier.size(22.dp), tint = if (i > 0) p.label else p.secondary.copy(alpha = 0.4f))
+                            }
+                            Box(Modifier.size(32.dp).clickable(enabled = i < bars.lastIndex, role = Role.Button) { move(i + 1) }.semantics { contentDescription = "Move down" }, contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(22.dp), tint = if (i < bars.lastIndex) p.label else p.secondary.copy(alpha = 0.4f))
+                            }
+                        }
                     }
                 }
             }
