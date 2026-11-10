@@ -2,6 +2,7 @@
 
 This file describes the parts of MeowTTY, how they connect, and why. The terminal core has its own file
 (`term/docs/ARCHITECTURE.md`), and so has fastroot (`tools/fastroot/docs/ARCHITECTURE.md`).
+`docs/architecture.html` draws the same facts as an interactive map: update it in the same commit.
 
 ## The parts
 

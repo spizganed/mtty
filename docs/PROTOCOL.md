@@ -81,7 +81,6 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `trashed` | `name`, `to` |
 | `repos` | `list`: `{ nameWithOwner, isPrivate, description, updatedAt }` |
 | `cloned` | `name` |
-| `limits` | `fiveHour`, `sevenDay`: `{ used_percentage, resets_at }`. Every 30 s while an app is connected, and at once on connect |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
 | `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window, read from the visible screen every 600 ms. `elapsedMs` is the time of the turn at the moment of the message; the app counts it on. Null when the window stops working |
 | `queue` | `session`; `list`: `{ id, text, claude? }`, the messages that wait for the turn to end (`claude`: they wait in Claude Code's own queue). Sent when it changes, and on `attach` |
@@ -109,7 +108,7 @@ A chat item is one of:
 
 agentd reads the Claude Code transcript JSONL of the attached window every 200 ms and sends only the new items.
 `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.
-The status line limits change only when a reply comes back. `limits` comes from `https://api.anthropic.com/api/oauth/usage` (the endpoint of Claude Code's `/usage`), with the Claude login in `~/.claude/.credentials.json`, so it also shows use from other devices. The app prefers `limits`.
+The status line limits change only when a reply comes back. agentd reads no login file of an agent, so there is no other source. Was: a `limits` message from the `/usage` endpoint with the Claude login. Is: removed (2026-11-10).
 
 ## Status line
 

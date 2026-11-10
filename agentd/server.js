@@ -2767,7 +2767,8 @@ function claudeSignedIn(harness = 'claude') {
     const settings = readJson(join(CONFIG_DIR(harness), 'settings.json'));
     if (settings.env?.ANTHROPIC_AUTH_TOKEN || settings.env?.ANTHROPIC_API_KEY) return true;
   } catch {}
-  return !!readJson(join(CONFIG_DIR(harness), '.credentials.json')).claudeAiOauth?.accessToken;
+  // Only the file is there: agentd does not read a login file of an agent.
+  return existsSync(join(CONFIG_DIR(harness), '.credentials.json'));
 }
 
 async function modelList(harness) {
@@ -3278,42 +3279,9 @@ function watchSessions() {
   }, 1500);
 }
 
-// Plan limits from the endpoint of Claude Code's /usage, with the user's own Claude login on this device.
-// The status line has the limits only from the last reply; this shows use from other devices too.
-const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
-let limits = null; // the main account, for old apps
-const accountLimits = new Map(); // harness ("claude" or "claude_<id>") -> limits
-
-async function planLimits(dir = join(HOME, '.claude')) {
-  const oauth = readJson(join(dir, '.credentials.json')).claudeAiOauth;
-  if (!oauth?.accessToken || oauth.expiresAt < Date.now()) return null; // Claude Code renews it while it runs
-  const r = await fetch(USAGE_URL, {
-    headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'meowtty-agentd' },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!r.ok) return null;
-  const u = await r.json();
-  const limit = x => x && { used_percentage: x.utilization, resets_at: Math.floor(Date.parse(x.resets_at) / 1000) };
-  return { fiveHour: limit(u.five_hour), sevenDay: limit(u.seven_day) };
-}
-
-// Every 30 s while an app is connected. Returns the check, so a new connection gets fresh limits at once.
-function watchLimits() {
-  const check = async () => {
-    if (!clients.size) return;
-    try {
-      const l = await planLimits();
-      if (l) { limits = l; accountLimits.set('claude', l); for (const reply of clients) reply({ t: 'limits', harness: 'claude', ...l }); }
-      // Each extra Claude Code account has its own login and its own plan.
-      for (const a of claudeAccounts()) {
-        const al = await planLimits(join(HOME, `.claude-${a.id}`)).catch(() => null);
-        if (al) { accountLimits.set(`claude_${a.id}`, al); for (const reply of clients) reply({ t: 'limits', harness: `claude_${a.id}`, ...al }); }
-      }
-    } catch {} // offline: keep the last limits
-  };
-  setInterval(check, 30_000);
-  return check;
-}
+// Plan limits come only from the status line of Claude Code (rate_limits). agentd reads no login file of an agent.
+// Was: agentd read the OAuth token in .credentials.json and asked the /usage endpoint every 30 s. Is: removed (2026-11-10):
+// the companies of the agents do not allow other software to use their logins.
 
 function alert(a) {
   for (const reply of clients) reply({ t: 'alert', ...a });
@@ -3486,7 +3454,7 @@ async function paneCommands(session, count = 20, outputs = 1) {
   return last.map(({ start, end, ...rest }) => ({ ...rest, running: end === undefined }));
 }
 
-function serve(key, checkLimits) {
+function serve(key) {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: PORT });
   // A node that finds the port taken is a second copy: it can never serve, and it holds the userland open.
   wss.on('error', e => {
@@ -3504,8 +3472,6 @@ function serve(key, checkLimits) {
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
     const storageRun = { n: 0 }, cacheRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
-    for (const [harness, l] of accountLimits) reply({ t: 'limits', harness, ...l });
-    checkLimits();
     const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.get(session)?.delete(reply); };
 
     const statusTick = async () => {
@@ -3882,4 +3848,4 @@ await setup();
 writeFileSync(join(CONF, 'agentd.port'), String(PORT));
 watchProjects();
 watchSessions();
-serve(token(), watchLimits());
+serve(token());

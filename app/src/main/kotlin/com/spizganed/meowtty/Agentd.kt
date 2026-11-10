@@ -258,9 +258,6 @@ class Agentd(private val url: String) {
     /** False when the attached window has no transcript, for example the shell harness. */
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
-    /** Live plan limits (5 h, 7 d) from agentd, every 30 s. Newer than the status line values. */
-    /** The live plan limits of each Claude Code account, by harness ("claude", "claude_<id>"). */
-    val limits = MutableStateFlow<Map<String, Pair<Limit?, Limit?>>>(emptyMap())
     val commands = MutableStateFlow<List<Command>>(emptyList())
     /** The scroll state of the shown pane, for the slider at the side of the terminal. */
     val scrollbar = MutableStateFlow(Scrollbar())
@@ -517,7 +514,6 @@ class Agentd(private val url: String) {
             }
             "scrollbar" -> scrollbar.value = Scrollbar(m.optBoolean("mode"), m.optInt("pos"), m.optInt("hist"), m.optInt("rows"))
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
-            "limits" -> limits.value += m.optString("harness").ifEmpty { "claude" } to (m.optJSONObject("fiveHour")?.let(::limit) to m.optJSONObject("sevenDay")?.let(::limit))
             "models" -> {
                 val list = m.getJSONArray("list")
                 val efforts = m.getJSONArray("efforts")
