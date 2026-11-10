@@ -351,7 +351,8 @@ private fun statusOf(s: Session): String = when {
     else -> "Ready"
 }
 
-internal fun agentName(window: String) = when (window) {
+/** The agent of a window for a Glass row: "Claude Code" also for a second account ("claude_b"). Notifications use [agentName]. */
+internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window) {
     "claude" -> "Claude Code"; "codex" -> "Codex"; "opencode" -> "OpenCode"; "pi" -> "Oh My Pi"
     "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "shell" -> "Shell"; else -> window
 }
@@ -506,7 +507,7 @@ fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onShell
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
                 GlassGroupRow(
                     groupShape(i, shown.size), last = i == shown.lastIndex, brand = s.window,
-                    title = s.title.ifBlank { s.name }, detail = "${agentName(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}",
+                    title = s.title.ifBlank { s.name }, detail = "${agentLabel(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}",
                     trailing = statusOf(s), trailingColor = if (statusOf(s) == "Waiting for you") p.accent else p.secondary,
                     onClick = { onOpen(s.name) }, onLongClick = { menuOf = s.name },
                 )
@@ -525,7 +526,7 @@ fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onShell
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
                     GlassGroupRow(
                         groupShape(i, recent.size), last = i == recent.lastIndex, brand = e.harness,
-                        title = e.title.ifBlank { "Chat" }, detail = "${agentName(e.harness)} · ${e.cwd.substringAfterLast('/').ifEmpty { "root" }}",
+                        title = e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd.substringAfterLast('/').ifEmpty { "root" }}",
                         trailing = ago(e.modified), trailingColor = p.secondary, onClick = { onResume(e) },
                     )
                 }

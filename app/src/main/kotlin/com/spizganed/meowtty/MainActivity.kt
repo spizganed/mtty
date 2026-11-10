@@ -770,7 +770,7 @@ private fun TopBar(
                     // As in Glass: the model, then the folder.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            if (!connected) "Not connected" else listOfNotNull(usage?.model ?: agentName(open.second), shortPath(path)).joinToString(" · "),
+                            if (!connected) "Not connected" else listOfNotNull(usage?.model ?: agentLabel(open.second), shortPath(path)).joinToString(" · "),
                             Modifier.weight(1f, fill = false),
                             color = if (connected) cs.onSurfaceVariant else cs.error, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             fontSize = TextSize.caption, fontFamily = FontFamily.Monospace,

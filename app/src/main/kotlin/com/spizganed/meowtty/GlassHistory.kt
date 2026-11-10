@@ -53,7 +53,7 @@ fun GlassHistory(agentd: Agentd, onResume: (HistoryEntry) -> Unit) {
                     Column(Modifier.fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
                         GlassRow(
                             e.title.ifBlank { "Chat" }, copy = false,
-                            detail = "${agentName(e.harness)} · ${ago(e.modified)}",
+                            detail = "${agentLabel(e.harness)} · ${ago(e.modified)}",
                             leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.accent, 24.dp) } },
                         ) { onResume(e) }
                         if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
