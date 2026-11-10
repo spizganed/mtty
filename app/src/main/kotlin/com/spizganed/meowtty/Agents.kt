@@ -9,17 +9,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +47,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     val system by agentd.agentSetup.system.collectAsState()
     LaunchedEffect(Unit) { agentd.agentSetup.refreshSystem() }
     var removing by remember { mutableStateOf<Agent?>(null) }
+    if (LocalGlassStyle.current) GlassAgents(agentd, agents, system, onOpen, onRemove = { removing = it }) else {
     Spacer(Modifier.height(Space.sm))
     SystemUpdateCard(agentd, system)
     Spacer(Modifier.height(Space.sm))
@@ -77,6 +77,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
             androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(top = Space.sm)) }
             a.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
+    }
     }
     removing?.let { a ->
         AlertDialog(
@@ -169,6 +170,9 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
             val out = StringBuilder(); userland.runIn(d, versionCommand(a.id)) { out.append(it) }; out.toString().trim().ifBlank { "unknown" }
         }
     }
+    if (LocalGlassStyle.current) {
+        GlassAgentPage(agentd, a, launch, version, onAccounts, onModels, onRemove = { removing = true })
+    } else {
     Spacer(Modifier.height(Space.sm))
     Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
         Text(a.about, color = cs.onSurface, fontSize = TextSize.small)
@@ -207,6 +211,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         }
         Spacer(Modifier.height(Space.md))
         TextButton({ removing = true }) { Text("Remove ${a.name}", color = cs.error) }
+    }
     }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
@@ -249,4 +254,69 @@ private fun AntigravityCard(agentd: Agentd, launch: LaunchPrefs) {
             }
         }
     }
+}
+
+/** Agents in the Glass style: Updates as the first group, then one group of every agent with its state and its action. */
+@Composable
+private fun GlassAgents(agentd: Agentd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
+    var showLog by remember { mutableStateOf(false) }
+    GlassGroup(header = "Updates", footer = "Updates the Linux system and every installed agent.") {
+        row {
+            GlassRow(
+                "Update all", detail = if (system.running) (if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting") else null,
+                trailing = if (system.running) ({ WorkingSpinner() }) else null, enabled = !system.running,
+            ) { showLog = true; agentd.agentSetup.updateAll() }
+        }
+        if (system.running) row { GlassBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(GlassTokens.margin)) }
+    }
+    system.error?.let { GlassNote(it, error = true) }
+    androidx.compose.animation.AnimatedVisibility(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = GlassTokens.margin)) }
+    GlassGroup(header = "Agents", footer = "Tap an installed agent for its version, accounts and models. Hold it to remove it.") {
+        agents.forEach { a ->
+            row {
+                Column {
+                    GlassRow(
+                        a.name, detail = a.about.substringBefore(". ").trimEnd('.') + ".",
+                        chevron = a.installed && a.busy == null,
+                        onLongClick = if (a.installed && a.busy == null) ({ onRemove(a) }) else null,
+                        onClick = if (a.installed && a.busy == null) ({ onOpen(a) }) else null,
+                        trailing = when {
+                            a.busy != null -> ({ WorkingSpinner() })
+                            !a.installed -> ({ GlassButton("Install") { agentd.agentSetup.install(a.id) } })
+                            else -> null
+                        },
+                    )
+                    androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) }
+                    a.error?.let { GlassNote(it, error = true) }
+                }
+            }
+        }
+    }
+}
+
+/** The page of one agent in the Glass style: about and version, then account and models, then Remove in red at the end. */
+@Composable
+private fun GlassAgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemove: () -> Unit) {
+    GlassGroup(footer = a.about) {
+        row { GlassRow("Version", value = if (a.installed) version else "Not installed") }
+        row {
+            if (a.busy != null) GlassRow(if (a.busy == "install") "Installing" else "Removing", trailing = { WorkingSpinner() })
+            else GlassActionRow(if (a.installed) "Update" else "Install") { agentd.agentSetup.install(a.id) }
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
+    a.error?.let { GlassNote(it, error = true) }
+    if (!a.installed) return
+    if (a.id == "antigravity") GlassGroup(header = "Sign in and usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(agentd, launch) } } }
+    val changes by launch.defaultsChanged.collectAsState()
+    val d = remember(a.id, changes) { launch.agentDefault(a.id) }
+    GlassGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {
+        if (onAccounts != null) row { GlassRow("Accounts and keys", chevron = true, onClick = onAccounts) }
+        row { GlassRow("Models in the list", chevron = true, onClick = onModels) }
+        if (d != null) {
+            row { GlassRow("Default model", value = d.model + (d.effort?.let { " · $it" } ?: "")) }
+            row { GlassActionRow("Remove the default") { launch.setAgentDefault(a.id, null) } }
+        }
+    }
+    GlassGroup { row { GlassActionRow("Remove ${a.name}", destructive = true, onClick = onRemove) } }
 }

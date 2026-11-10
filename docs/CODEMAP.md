@@ -91,4 +91,5 @@ Update this file in the same commit when a file is added, removed or split, or w
 - `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the Chats screen). Own layout; shares only data.
 - `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, tool capsules, permission card, composer).
 - `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large) and `GlassNewChat` (agent chips, folder rows, Start chat).
-- `GlassHistory.kt`, `GlassFiles.kt`, `GlassTools.kt`: the History, Files and Tools tabs (agents, modules, desktop link) of the Glass style.
+- `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`: the History and Tools tabs and the usage screen of the Glass style. Storage and Settings are the shared screens in `GlassTheme`.
+- `GlassKit.kt`: the Glass page kit (`GlassPage`, `GlassGroup`, `GlassRow`, `GlassToggleRow`, `GlassActionRow`, `GlassButton`). `GlassStorage.kt`: Storage in Glass. Shared screens branch on `LocalGlassStyle`.

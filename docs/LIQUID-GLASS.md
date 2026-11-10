@@ -2,7 +2,7 @@
 
 Source: the pages of Apple on developer.apple.com, read on 2026-11-09: "Adopting Liquid Glass", "Applying Liquid Glass to custom views" (SwiftUI), and the Human Interface Guidelines (HIG) pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars and Sheets.
 Part A holds only what those pages say. Part B is our own plan and is marked as such. Do not read Part B as Apple advice.
-Plan of the user (2026-11-09): Liquid Glass is a second style of the app. Built 2026-11-10 as the switch Settings, Appearance, Style (Chats, chat, New chat sheet, History, Files). Settings and other screens stay Classic.
+Plan of the user (2026-11-09): Liquid Glass is a second style of the app. Built 2026-11-10 as the switch Settings, Appearance, Style. Every screen has a Glass layout; the structure is in `docs/ARCHITECTURE.md`.
 
 ## Part A: the Apple specification
 

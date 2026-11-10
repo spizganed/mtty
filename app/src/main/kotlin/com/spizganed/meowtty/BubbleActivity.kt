@@ -91,6 +91,19 @@ class BubbleActivity : ComponentActivity() {
                 val terminal = terminalWanted || !chatAvailable
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
                 LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
+                // Glass: the bubble shows the Glass chat. Its terminal button shows the terminal here; Back returns to the chat.
+                val glass = remember { prefs.getString("app_style", "classic") == "glass" }
+                val blur = remember { prefs.getBoolean("glass_blur", true) }
+                androidx.activity.compose.BackHandler(enabled = glass && terminalWanted) { terminalWanted = false }
+                if (glass && !terminal) GlassTheme(true) {
+                    val haze = remember { dev.chrisbanes.haze.HazeState() }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
+                        GlassChat(agentd, session, onClassic = {
+                            if (current?.headless == true) agentd.send("interface", "session" to session, "to" to "terminal")
+                            terminalWanted = true
+                        })
+                    }
+                } else
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxSize().imePadding()) {
                         // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.

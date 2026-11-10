@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,43 +34,32 @@ import dev.chrisbanes.haze.hazeSource
 
 /**
  * The History screen of the Glass style: earlier chats, newest first. A tap resumes one (the chat opens when its session shows up).
- * Same rules as the Chats screen: a large title, one list on solid black under a glass back button, and a scroll edge fade.
+ * Same rules as the Chats screen: a large title, one list on solid black, and a scroll edge fade. Back is the system Back.
  */
 @Composable
-fun GlassHistory(agentd: Agentd, launch: LaunchPrefs, onBack: () -> Unit, onResumed: () -> Unit) {
+fun GlassHistory(agentd: Agentd, onResume: (HistoryEntry) -> Unit) {
     val p = glassPalette()
     val list by agentd.history.collectAsState()
     val haze = LocalGlassHaze.current
-    LaunchedEffect(Unit) { agentd.send("history") }
-    Box(Modifier.fillMaxSize().background(p.content)) {
+    LaunchedEffect(Unit) { if (agentd.history.value == null) agentd.send("history") }
+    GlassFrame("History") {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
-            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = 96.dp, bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, bottom = GlassTabBarHeight + 48.dp),
         ) {
-            item { Text("History", Modifier.padding(top = GlassTokens.gap, bottom = GlassTokens.margin), style = GlassTokens.largeTitle, color = p.label) }
-            if (list == null) item { Text("Loading", style = GlassTokens.body, color = p.secondary) }
-            else if (list.orEmpty().isEmpty()) item { Text("No earlier chat yet.", style = GlassTokens.body, color = p.secondary) }
-            items(list.orEmpty(), key = { "${it.harness}:${it.id}" }) { e ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                        .clickable {
-                            agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
-                            onResumed()
-                        }.padding(horizontal = 4.dp, vertical = GlassTokens.gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.accent, 24.dp); Spacer(Modifier.width(GlassTokens.gap)) }
-                    Column(Modifier.weight(1f)) {
-                        Text(e.title.ifBlank { "Chat" }, style = GlassTokens.body, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${agentName(e.harness)} · ${e.cwd.substringAfterLast('/').ifEmpty { "root" }} · ${ago(e.modified)}", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+            if (list == null) item { GlassNote("Loading") }
+            else if (list.orEmpty().isEmpty()) item { GlassNote("No earlier chat yet.") }
+            val rows = list.orEmpty()
+            itemsIndexed(rows, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
+                Column(Modifier.fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
+                    GlassRow(
+                        e.title.ifBlank { "Chat" }, copy = false,
+                        detail = "${agentName(e.harness)} · ${e.cwd.substringAfterLast('/').ifEmpty { "root" }} · ${ago(e.modified)}",
+                        leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.accent, 24.dp) } },
+                    ) { onResume(e) }
+                    if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
                 }
             }
-        }
-        Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp)) {
-            GlassIconButton(Icons.Rounded.ArrowBack, "Back to the chats", onBack)
         }
     }
 }

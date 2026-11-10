@@ -47,7 +47,7 @@ The user decided (2026-11-09): the page of Apple is the final rule for the Glass
 - Dark Mode: dimmer backgrounds, brighter foreground. iOS has two sets of backgrounds (base and elevated) to show depth when one dark layer sits above another. Prefer the system background colors. Soften a white background in Dark Mode.
 - Avoid an app-specific appearance setting: follow the system. In rare cases an app can be dark only.
 - Use the system label colors for text. Use system views for text fields and text views.
-- Our note: the Classic style has its own theme picker. Apple says to follow the system. The Glass style follows the system light and dark setting.
+- Our note: the user decided (2026-11-10) that both styles keep the theme picker: OLED black, Dark, Light and System. System follows the phone, as Apple says.
 
 ## Accessibility, touch and gestures
 

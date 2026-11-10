@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -59,6 +58,7 @@ private fun parseHex(s: String): Int? = s.removePrefix("#").takeIf { it.length =
 /** Settings, Appearance: the theme, the accent colour and the chat. Each block is its own card. The default comes first. */
 @Composable
 fun AppearancePanel(onStyle: (String) -> Unit = {}) {
+    if (LocalGlassStyle.current) { GlassAppearance(onStyle); return }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Spacer(Modifier.height(Space.sm))
     SettingsCard {
@@ -119,6 +119,7 @@ fun AppearancePanel(onStyle: (String) -> Unit = {}) {
 /** The name of a block inside a Settings card. */
 @Composable
 internal fun CardTitle(text: String) {
+    if (LocalGlassStyle.current) { Text(glassTitle(text), Modifier.padding(bottom = 8.dp), style = GlassTokens.headline, color = glassPaletteOf().label); return }
     Text(text, Modifier.padding(bottom = Space.md), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
 }
 
@@ -296,5 +297,56 @@ private fun TermFontList() {
             "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
             Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
         )
+    }
+}
+
+/**
+ * Appearance in the Glass style: each choice is a segmented control in its own group, with a short footer that says what it does.
+ * The accent color and the chat style belong to Classic: Glass keeps its own accent and bubbles, so their group says so.
+ */
+@Composable
+private fun GlassAppearance(onStyle: (String) -> Unit) {
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)
+    var style by remember { mutableStateOf(prefs.getString("app_style", "classic") ?: "classic") }
+    var blur by remember { mutableStateOf(prefs.getBoolean("glass_blur", true)) }
+    GlassGroup(header = "Style", footer = "Glass is a second look built from the Apple guidelines. Classic is the default.") {
+        row {
+            Box(Modifier.padding(GlassTokens.gap)) {
+                GlassSegmented(listOf("Classic", "Glass"), if (style == "glass") "Glass" else "Classic") { v -> style = v.lowercase(); onStyle(style) }
+            }
+        }
+        row { GlassToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
+    }
+    GlassGroup(header = "Theme") {
+        row {
+            Box(Modifier.padding(GlassTokens.gap)) {
+                val modes = ThemeMode.entries
+                GlassSegmented(modes.map { it.label }, AppTheme.mode.label) { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
+            }
+        }
+    }
+    GlassGroup(header = "Chat", footer = "Compact tool steps show a run of tool calls as one line. A tap opens it.") {
+        row {
+            Column(Modifier.padding(GlassTokens.gap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(glassTitle("Chat text"), Modifier.padding(start = 4.dp), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
+                GlassSegmented(ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) }
+                Text(glassTitle("Tool steps"), Modifier.padding(start = 4.dp, top = 4.dp), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
+                GlassSegmented(ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) }
+            }
+        }
+        row {
+            val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
+            var react by remember { mutableStateOf(userland.quickReactions) }
+            GlassToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new Claude Code chat.", react) { react = it; userland.quickReactions = it }
+        }
+    }
+    GlassGroup(header = "Terminal font") { row { Box(Modifier.padding(GlassTokens.gap)) { TermFontList() } } }
+    GlassGroup(header = "Classic", footer = "The accent color and the chat style change the Classic style only.") {
+        row { Box(Modifier.padding(GlassTokens.gap)) { AccentPicker() } }
+        row {
+            Box(Modifier.padding(GlassTokens.gap)) {
+                GlassSegmented(ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) }
+            }
+        }
     }
 }

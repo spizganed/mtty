@@ -28,8 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,7 +37,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -103,6 +102,25 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
         val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
         var boot by remember { mutableStateOf(BootReceiver.enabled(prefs)) }
         val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
+        if (LocalGlassStyle.current) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+                GlassGroup(footer = "Servers set to start with the app then start too.") { row { GlassToggleRow("Start at phone boot", checked = boot) { boot = it; BootReceiver.enable(prefs, it) } } }
+                if (list.isEmpty()) GlassButton("Add a server", Modifier.fillMaxWidth(), prominent = true) { adding = true }
+                else GlassGroup(header = "$running of ${list.size} running", footer = "Tap a server for its actions.") {
+                    list.forEach { sv ->
+                        row {
+                            GlassServiceRow(
+                                sv, states[sv.id] ?: SvcState.Stopped, reasons[sv.id],
+                                onToggle = { on -> if (on) services.start(sv.id) else services.stop(sv.id) },
+                                onAutostart = { services.save(sv.copy(autostart = it)) },
+                                onOpen = { sv.port?.let { p -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                                onRename = { renaming = sv }, onEdit = { if (sv.feature) setupOf = sv.id else { editingNew = false; editing = sv } }, onLogs = { logOf = sv }, onRemove = { removing = sv },
+                            )
+                        }
+                    }
+                }
+            }
+        } else
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             item {
                 Text(
@@ -358,6 +376,40 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.md, vertical = Space.sm)) {
                 Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, color = MaterialTheme.colorScheme.onSurface)
             }
+        }
+    }
+}
+
+/** One server in the Glass style: the name and its state, a switch, and a tap for the actions (Apple: a menu on the row). */
+@Composable
+private fun GlassServiceRow(
+    s: SvcEntry, state: SvcState, reason: String?, onToggle: (Boolean) -> Unit, onAutostart: (Boolean) -> Unit, onOpen: () -> Unit,
+    onRename: () -> Unit, onEdit: () -> Unit, onLogs: () -> Unit, onRemove: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val on = state == SvcState.Running || state == SvcState.Starting
+    Box {
+        GlassRow(
+            s.label, copy = false,
+            detail = listOfNotNull(s.error ?: reason ?: (stateText(state) + (s.port?.let { " · 127.0.0.1:$it" } ?: "")), if (s.autostart) "Starts with the app" else null,
+                if (s.command.contains("0.0.0.0")) "Listens on all addresses" else null).joinToString(" · "),
+            destructive = s.error != null,
+            trailing = { Switch(on, onToggle, Modifier.semantics { contentDescription = "Run ${s.label}" }, enabled = s.error == null) },
+        ) { menu = true }
+        DropdownMenu(menu, { menu = false }) {
+            // Apple, Menus: title-style capitals, an ellipsis when more input follows, a checkmark for an attribute that is on.
+            if (s.port != null) DropdownMenuItem({ Text("Open in Browser") }, { menu = false; onOpen() })
+            DropdownMenuItem({ Text("Logs") }, { menu = false; onLogs() })
+            if (s.feature) DropdownMenuItem({ Text("Set Up…") }, { menu = false; onEdit() })
+            else {
+                DropdownMenuItem({ Text("Rename…") }, { menu = false; onRename() })
+                DropdownMenuItem({ Text("Edit…") }, { menu = false; onEdit() })
+            }
+            DropdownMenuItem(
+                { Text("Start with the App") }, { onAutostart(!s.autostart) },
+                trailingIcon = { if (s.autostart) Icon(androidx.compose.material.icons.Icons.Rounded.Check, "On") },
+            )
+            if (!s.feature) DropdownMenuItem({ Text("Remove…", color = MaterialTheme.colorScheme.error) }, { menu = false; onRemove() })
         }
     }
 }

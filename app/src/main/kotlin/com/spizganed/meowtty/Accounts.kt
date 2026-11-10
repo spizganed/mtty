@@ -11,12 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +43,7 @@ private fun tokenPage(id: String) = when (id) {
 fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var tokenFor by remember { mutableStateOf<Account?>(null) }
+    if (LocalGlassStyle.current) GlassGitAccounts(agentd, accounts) { tokenFor = it } else {
     Spacer(Modifier.height(Space.sm))
     Text(
         "Agents can then clone, push and open pull requests.",
@@ -123,6 +121,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
             }
         }
     }
+    }
     tokenFor?.let { a ->
         var token by remember { mutableStateOf("") }
         val uri = LocalUriHandler.current
@@ -155,5 +154,50 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
             },
             dismissButton = { TextButton({ tokenFor = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** GitHub and GitLab in the Glass style: one group for each, with its state and its actions as rows. */
+@Composable
+private fun GlassGitAccounts(agentd: Agentd, accounts: List<Account>, onToken: (Account) -> Unit) {
+    val uri = LocalUriHandler.current
+    if (accounts.any { !it.installed }) GlassGroup(footer = "Agents can then clone, push and open pull requests.") {
+        row {
+            if (accounts.any { it.state == "installing" }) GlassRow("Installing gh and glab", trailing = { WorkingSpinner() })
+            else GlassRow("gh and glab are not installed", trailing = { GlassButton("Install") { agentd.accountSetup.installGit() } })
+        }
+    }
+    accounts.forEach { a ->
+        GlassGroup(header = "${a.name} · ${a.host}", footer = a.error) {
+            when {
+                !a.installed -> row { GlassRow("Not available until gh and glab are installed", enabled = false) }
+                a.user != null -> {
+                    row { GlassRow("Signed in", value = a.user) }
+                    row { GlassActionRow("Sign out", destructive = true) { agentd.accountSetup.logout(a.id) } }
+                }
+                a.state == "waiting" -> {
+                    if (a.code == null) row { GlassRow("Asking ${a.name} for a code", trailing = { WorkingSpinner() }) }
+                    else {
+                        row {
+                            Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Type this code at ${a.url?.removePrefix("https://")}", style = GlassTokens.footnote, color = glassPaletteOf().secondary)
+                                Text(a.code, style = GlassTokens.title2.copy(fontFamily = FontFamily.Monospace), color = glassPaletteOf().label)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    a.url?.let { u -> GlassButton("Open ${a.name}", prominent = true) { uri.openUri(u) } }
+                                    CopyText("Copy code", a.code)
+                                }
+                            }
+                        }
+                        row { GlassRow("Waiting for you", trailing = { WorkingSpinner() }) }
+                    }
+                    row { GlassActionRow("Cancel") { agentd.accountSetup.cancel(a.id) } }
+                }
+                a.state == "working" -> row { GlassRow("Signing in", trailing = { WorkingSpinner() }) }
+                else -> {
+                    if (a.id == "github") row { GlassActionRow("Connect with a code") { agentd.accountSetup.login(a.id) } }
+                    row { GlassActionRow(if (a.id == "github") "Use a token" else "Connect with a token") { onToken(a) } }
+                }
+            }
+        }
     }
 }

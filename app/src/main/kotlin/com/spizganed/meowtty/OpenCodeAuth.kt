@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -18,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -104,6 +104,33 @@ fun OpenCodeAccounts(agentd: Agentd) {
                 onAgain = { start(current, signOut) },
                 signOut = signOut,
             )
+            return@Column
+        }
+        if (LocalGlassStyle.current) {
+            val list = accounts
+            val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
+            GlassGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {
+                when {
+                    list == null -> row { GlassRow("Looking", trailing = { WorkingSpinner() }) }
+                    none -> row { GlassRow("Nothing is connected yet", enabled = false) }
+                    else -> list.forEach { line ->
+                        val cols = line.split(Regex("\\s{2,}"))
+                        row { GlassRow(cols.first(), copy = false, detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { TextButton({ start(cols.first(), out = true) }) { Text("Sign out") } }) }
+                    }
+                }
+            }
+            GlassGroup(header = "Connect") {
+                SERVICES.forEach { sv -> row { GlassRow(sv.name, detail = sv.about, chevron = true) { start(sv.name) } } }
+            }
+            GlassGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
+                row {
+                    Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
+                        Spacer(Modifier.width(8.dp))
+                        GlassButton("Connect", enabled = other.isNotBlank()) { start(other.trim()) }
+                    }
+                }
+            }
             return@Column
         }
         Text(

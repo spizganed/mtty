@@ -98,7 +98,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -407,6 +406,7 @@ private fun Modifier.popIn(on: Boolean, fromRight: Boolean, done: () -> Unit): M
 /** The spinner of a working turn: one style for every harness and every place. */
 @Composable
 internal fun WorkingSpinner(size: Int = 18) {
+    if (LocalGlassStyle.current) { GlassSpinner(size.dp); return }
     CircularProgressIndicator(
         Modifier.size(size.dp).semantics { contentDescription = "Working" },
         strokeWidth = 2.dp,
@@ -513,7 +513,7 @@ private fun NoticeLine(text: String, ts: Long? = null) {
 }
 
 /** The agent answers "[react: 👍]" when a message needs no full answer (Settings, Appearance, Quick reactions). */
-private val REACTION = Regex("""\[react:([^\]]{1,16})]""")
+internal val REACTION = Regex("""\[react:([^\]]{1,16})]""")
 
 /** The reaction sits under the user's bubble, on its side. */
 @Composable
@@ -1335,14 +1335,14 @@ internal object UsageOrder {
 }
 
 @Composable
-private fun rememberNow(active: Boolean): State<Long> {
+internal fun rememberNow(active: Boolean): State<Long> {
     val now = remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(active) { while (active) { now.longValue = System.currentTimeMillis() / 1000; delay(1000) } }
     return now
 }
 
 @Composable
-private fun rememberUsageOrder(): List<String> {
+internal fun rememberUsageOrder(): List<String> {
     val context = LocalContext.current
     remember { UsageOrder.load(context) }
     return UsageOrder.keys.collectAsState().value.orEmpty()
@@ -1515,7 +1515,7 @@ private fun formatTime(ts: Long): String {
     return fmt.format(Date(ts))
 }
 
-private fun tokens(n: Long) = when {
+internal fun tokens(n: Long) = when {
     n >= 1_000_000 -> "%.1fM".format(n / 1_000_000f)
     n >= 1000 -> "${n / 1000}k"
     else -> "$n"

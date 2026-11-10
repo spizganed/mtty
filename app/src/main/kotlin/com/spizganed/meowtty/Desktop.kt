@@ -3,6 +3,7 @@ package com.spizganed.meowtty
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Dialpad
@@ -374,6 +375,41 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     val log = remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<String>()) }
     val lines by log.collectAsState()
     LaunchedEffect(open, busy) { running = withContext(Dispatchers.IO) { userland.desktopRunning() } }
+    fun pick(def: DesktopDef) {
+        if (busy.isNotEmpty()) return
+        if (running) { scope.launch { userland.stopDesktop() }; running = false }
+        kind = def; userland.setDesktopDef(def); installed = userland.desktopInstalled(def)
+        log.value = emptyList(); error = null
+    }
+    fun install(k: DesktopDef) {
+        error = null; busy = "Installing…"; log.value = emptyList()
+        scope.launch { error = userland.installDesktop(k) { line -> busy = line; log.value = (log.value + line).takeLast(LOG_LINES) }; installed = userland.desktopInstalled(k); busy = "" }
+    }
+    fun start(k: DesktopDef) {
+        error = null; busy = "Starting the desktop…"
+        scope.launch {
+            if (userland.startDesktop(k)) { open = true; log.value = emptyList() }
+            else { error = "The desktop did not start. The log is below."; log.value = userland.desktopLog().lines().takeLast(LOG_LINES) }
+            busy = ""
+        }
+    }
+    if (LocalGlassStyle.current) Column {
+        val k = kind
+        if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/meowtty/desktops (see README.txt there).")
+        else {
+            if (defs.size > 1) GlassGroup(header = "Desktop", footer = k.line) {
+                defs.forEach { def -> row { GlassRow(def.label, value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().label) }) { pick(def) } } }
+            }
+            if (installed) GlassButton("Open the desktop", Modifier.fillMaxWidth(), prominent = true, enabled = busy.isEmpty()) { start(k) }
+            else GlassButton("Install ${k.label}", Modifier.fillMaxWidth(), prominent = true, enabled = busy.isEmpty()) { install(k) }
+            Spacer(Modifier.height(GlassTokens.margin))
+            if (running) GlassGroup { row { GlassActionRow("Stop the desktop", destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } }
+            if (busy.isNotEmpty() && lines.isEmpty()) GlassNote(busy)
+            error?.let { GlassNote(it, error = true) }
+            androidx.compose.animation.AnimatedVisibility(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
+        }
+        GlassNote("A Linux desktop on this phone. It opens in landscape. More desktops: ~/.config/meowtty/desktops (see README.txt).")
+    } else
     Column {
         Spacer(Modifier.height(Space.sm))
         Text(
@@ -864,6 +900,31 @@ fun ToolsSettings() {
     var error by remember { mutableStateOf<String?>(null) }
     var log by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet()) }
+    fun install(m: ModuleDef) {
+        error = null; busy = m.id; line = "Starting…"
+        scope.launch { error = userland.installModule(m) { line = it }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
+    }
+    if (LocalGlassStyle.current) Column {
+        GlassGroup(header = "Modules", footer = "Big optional installs for the Linux system in use. Run an installed one again to update it.") {
+            MODULES.forEach { m ->
+                val fits = distro?.let { it in m.distros } ?: false
+                row {
+                    GlassRow(
+                        m.label,
+                        detail = when { busy == m.id -> line; !fits -> "Needs ${m.distros.joinToString(" or ") { it.label }}."; else -> "${m.line} About ${m.sizeMb} MB." },
+                        trailing = {
+                            when {
+                                busy == m.id -> WorkingSpinner()
+                                fits -> GlassButton(if (m.id in done) "Update" else "Install", enabled = busy == null) { install(m) }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        error?.let { GlassNote(it, error = true) }
+        GlassGroup { row { GlassRow("Install log", chevron = true) { log = userland.moduleLog() } } }
+    } else
     Column {
         Spacer(Modifier.height(Space.sm))
         Text("Big optional installs for the Linux system in use.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
@@ -896,7 +957,7 @@ fun ToolsSettings() {
         TextButton({ log = userland.moduleLog() }) { Text("Show the log") }
     }
     log?.let { text ->
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { log = null },
             title = { Text("Install log") },
             text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, modifier = Modifier.verticalScroll(rememberScrollState())) },

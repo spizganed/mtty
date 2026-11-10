@@ -40,8 +40,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -266,6 +264,64 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
         if (!room || k in list) return
         view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
         prefs.set(list + k)
+    }
+    fun pick(name: String) {
+        if (name in Combo.MODS) {
+            val next = if (name in mods) mods - name else mods + name
+            if (next.size + (if (base != null) 1 else 0) <= Combo.MAX_KEYS && next.size < Combo.MAX_KEYS) mods = next
+        } else {
+            base = if (base == name) null else name
+            if (base != null && mods.size >= Combo.MAX_KEYS) mods = mods.take(Combo.MAX_KEYS - 1).toSet()
+        }
+        comboLabel = ""
+    }
+    if (LocalGlassStyle.current) {
+        // Glass: grouped lists; the two sizes are steppers (Apple: a stepper for a small range of values).
+        GlassPage("Keys row") {
+            GlassGroup(footer = "Up to $MAX_KEYS keys, ${KeysLayout.perRow} a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " The row is full." else "") {
+                row { Box(Modifier.padding(GlassTokens.gap)) { KeyGrid(prefs) } }
+            }
+            GlassGroup(header = "Size") {
+                row { GlassRow("Keys in a line", value = "${KeysLayout.perRow}", trailing = { GlassStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
+                row { GlassRow("Key height", value = "${KeysLayout.height} dp", trailing = { GlassStepper(KeysLayout.height > 32, KeysLayout.height < 56, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height - 4) }, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height + 4) }) }) }
+            }
+            val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
+            GlassGroup(header = "Add", footer = if (rest.isEmpty()) "Every key is in the row." else "Tap a key to add it.") {
+                if (rest.isNotEmpty()) row {
+                    androidx.compose.foundation.layout.FlowRow(Modifier.padding(GlassTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        rest.forEach { k ->
+                            Box(
+                                Modifier.heightIn(min = GlassTokens.hit).widthIn(min = GlassTokens.hit).clip(androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.fieldRadius)).background(glassPaletteOf().label.copy(alpha = 0.10f))
+                                    .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md).semantics { contentDescription = "Add ${k.label}" },
+                                contentAlignment = Alignment.Center,
+                            ) { KeyFace(k.label, if (room) cs.onSurface else muted) }
+                        }
+                    }
+                }
+            }
+            GlassGroup(header = "Your own key combo", footer = "Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.") {
+                row { Box(Modifier.padding(GlassTokens.gap)) { ComboKeyboard(mods, base, ::pick) } }
+                row { GlassRow("Combo", value = combo?.let { Combo.pretty(it) } ?: "None") }
+                row {
+                    Box(Modifier.padding(GlassTokens.gap)) {
+                        OutlinedTextField(comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null, placeholder = { Text(combo?.let { "Label on the key: ${Combo.shortLabel(it)}" } ?: "Label on the key") })
+                    }
+                }
+                row {
+                    GlassActionRow("Add to the row", enabled = combo != null && room) {
+                        val c = combo ?: return@GlassActionRow
+                        add(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c)); mods = emptySet(); base = null; comboLabel = ""
+                    }
+                }
+            }
+            GlassGroup(header = "Your own text key", footer = "\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") {
+                row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
+                row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
+                row { GlassActionRow("Add to the row", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
+            }
+            GlassGroup { row { GlassActionRow("Back to the default keys", destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
+        }
+        return
     }
     ScreenFrame("Keys row", onBack, icon = androidx.compose.material.icons.Icons.Rounded.Keyboard) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {

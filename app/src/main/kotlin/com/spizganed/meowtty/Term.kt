@@ -170,7 +170,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         // A tap leaves the scroll-back (tmux copy mode): in it, the keys would go to tmux, not to the program.
         agentd.send("scroll-end")
         view.requestFocus()
-        view.context.getSystemService(InputMethodManager::class.java).showSoftInput(view, 0)
+        if (!onTestDisplay(view)) view.context.getSystemService(InputMethodManager::class.java).showSoftInput(view, 0)
     }
 
     /**

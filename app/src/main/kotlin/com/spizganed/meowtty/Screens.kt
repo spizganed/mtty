@@ -61,18 +61,16 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -150,6 +148,11 @@ private fun ScreenBar(title: String, icon: ImageVector?, onBack: () -> Unit, act
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
 internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
+    // Glass: a large title and no back arrow. The system Back (gesture or button) goes back.
+    if (LocalGlassStyle.current) return GlassFrame(title, actions = action?.let { a -> { a() } }) {
+        // The callers pad their content for Classic (Space.lg): the Glass margin is the same 16 dp.
+        content()
+    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         ScreenBar(title, icon, onBack, action)
         content()
@@ -160,13 +163,18 @@ internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable
 @Composable
 internal fun SettingsCard(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
+        modifier.fillMaxWidth().clip(if (LocalGlassStyle.current) RoundedCornerShape(GlassTokens.groupRadius) else Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
         content = content,
     )
 }
 
 @Composable
 internal fun SectionTitle(text: String) {
+    if (LocalGlassStyle.current) {
+        // Glass: a group header of Apple, small and grey, over its group.
+        Text(glassTitle(text), Modifier.padding(start = GlassTokens.margin, top = Space.xl, bottom = Space.sm), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
+        return
+    }
     Text(
         text,
         Modifier.padding(top = Space.xl, bottom = Space.sm),
@@ -196,6 +204,14 @@ private fun NotificationSettings(launch: LaunchPrefs) {
             android.content.Intent(action).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+    }
+    if (LocalGlassStyle.current) {
+        GlassGroup(footer = if (bubblesOn && !allowed) "Android blocks bubbles for MeowTTY." else "An alert opens as a floating chat over other apps.") {
+            row { GlassToggleRow("Chat bubbles", checked = bubblesOn) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
+            if (bubblesOn && !allowed) row { GlassActionRow("Allow bubbles in Android") { openSystem(true) } }
+        }
+        GlassGroup { row { GlassRow("Android notification settings", chevron = true) { openSystem(false) } } }
+        return
     }
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Spacer(Modifier.height(Space.sm))
@@ -231,6 +247,7 @@ private fun BubbleSettings(launch: LaunchPrefs, onChange: (Boolean) -> Unit = {}
 @Composable
 private fun InterfaceSettings(launch: LaunchPrefs) {
     val on by launch.chatOnly.collectAsState()
+    if (LocalGlassStyle.current) { GlassToggleRow("Chat only", "Claude Code runs without its terminal screen. On a subscription, Anthropic counts this use faster against the 5-hour limit.", on) { launch.setChatOnly(it) }; return }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).toggleable(on, role = Role.Switch) { launch.setChatOnly(it) },
         verticalAlignment = Alignment.CenterVertically,
@@ -248,6 +265,7 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
 @Composable
 private fun VoiceSettings(launch: LaunchPrefs) {
     val on by launch.voice.collectAsState()
+    if (LocalGlassStyle.current) { GlassToggleRow("Voice input", "A microphone button in the message box.", on) { launch.setVoice(it) }; return }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).toggleable(on, role = Role.Switch) { launch.setVoice(it) },
         verticalAlignment = Alignment.CenterVertically,
@@ -288,8 +306,10 @@ private fun SettingsRow(icon: ImageVector?, title: String, summary: String, onCl
     ) {
         // No icon: the row is about the app itself, so it carries the mark of the app.
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            else LogoHead(18, MaterialTheme.colorScheme.primary)
+            // Glass keeps the accent for the one prominent action: the row icons are grey there.
+            val tint = if (LocalGlassStyle.current) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+            if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = tint)
+            else LogoHead(18, tint)
         }
         Spacer(Modifier.width(Space.lg))
         Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
@@ -329,6 +349,8 @@ fun SettingsScreen(
     onGuides: () -> Unit,
     onBack: () -> Unit,
     listScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
+    onDepth: (Boolean) -> Unit = {},
+    onStartUsed: () -> Unit = {},
 ) {
     val errorsContext = androidx.compose.ui.platform.LocalContext.current
     val errors = remember { (errorsContext.applicationContext as App).userland.recentErrors() }
@@ -339,7 +361,10 @@ fun SettingsScreen(
         text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, fontSize = TextSize.caption, fontFamily = FontFamily.Monospace) },
         confirmButton = { TextButton({ showErrors = false }) { Text("Close") } },
     )
-    var page by rememberSaveable { mutableStateOf(when (startPage) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == startPage } }) }
+    fun pageOf(start: String?) = when (start) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == start } }
+    var page by rememberSaveable { mutableStateOf(pageOf(startPage)) }
+    // Glass keeps Settings open as a tab: a later start page (Desktop from Tools) opens over it.
+    LaunchedEffect(startPage) { if (startPage != null) { pageOf(startPage)?.let { page = it }; onStartUsed() } }
     // A page opened from another page (an agent's accounts from Agents) goes back to that page.
     var from by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var forward by remember { mutableStateOf(true) }
@@ -348,6 +373,9 @@ fun SettingsScreen(
     fun back() { forward = false; page = from; from = null }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
+    LaunchedEffect(page) { onDepth(page != null) } // Glass hides its tab bar while a page shows
+    val glass = LocalGlassStyle.current
+    val reduced = Motion.reduced()
     val accounts by agentd.accountSetup.accounts.collectAsState()
     val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
     val agents by agentd.agentSetup.agents.collectAsState()
@@ -356,14 +384,43 @@ fun SettingsScreen(
     // Each page starts at its top. A page slides in from the right; Back slides it out.
     androidx.compose.animation.AnimatedContent(
         page,
-        transitionSpec = { Motion.page(forward = targetState != null && (initialState == null || forward)) },
+        transitionSpec = {
+            val fwd = targetState != null && (initialState == null || forward)
+            if (glass) GlassMotion.push(fwd, reduced) else Motion.page(fwd)
+        },
         label = "settings-page",
     ) { shown ->
     Box(Modifier.backPreview(pageBack, shown)) {
     ScreenFrame(if (shown == SettingsPage.Agent) agents.firstOrNull { it.id == agentId }?.name ?: "Agent" else shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else rememberScrollState()).padding(bottom = Space.xxl)) {
             when (shown) {
-                null -> {
+                null -> if (glass) {
+                    val have = agents.filter { it.installed }.size
+                    GlassGroup(header = "Look and feel") {
+                        row { GlassRow("Appearance", icon = Icons.Rounded.Palette, chevron = true) { page = SettingsPage.Appearance } }
+                        row { GlassRow("Terminal", icon = Icons.Rounded.Terminal, chevron = true) { page = SettingsPage.Windows } }
+                        row { GlassRow("Alerts and bubbles", icon = Icons.Rounded.Notifications, chevron = true) { page = SettingsPage.Notifications } }
+                    }
+                    GlassGroup(header = "Agents") {
+                        row { GlassRow("Agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true) { page = SettingsPage.Agents } }
+                        row { GlassRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
+                        row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { page = SettingsPage.Models } }
+                    }
+                    GlassGroup(header = "System") {
+                        row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, chevron = true) { page = SettingsPage.Linux } }
+                        row { GlassRow("Permissions", icon = Icons.Rounded.Lock, chevron = true) { page = SettingsPage.Permissions } }
+                        row { GlassRow("Servers", icon = Icons.Rounded.Dns, chevron = true, onClick = onServices) }
+                        row { GlassRow("Storage", icon = Icons.Rounded.Storage, chevron = true) { onStorage() } }
+                        row { GlassRow("Backup and restore", icon = Icons.Rounded.Save, chevron = true) { page = SettingsPage.Backup } }
+                        row { GlassRow("Errors", icon = Icons.Rounded.Warning, value = if (errors.isEmpty()) "None" else "${errors.size}", chevron = true) { showErrors = true } }
+                        row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
+                        row { GlassRow("Developer tools", icon = Icons.Rounded.Build, chevron = true) { page = SettingsPage.Tools } }
+                    }
+                    GlassGroup(header = "Help") {
+                        row { GlassRow("Setup guide", icon = Icons.Rounded.Checklist, chevron = true) { page = SettingsPage.Guide } }
+                        row { GlassRow("About MeowTTY", icon = Icons.Rounded.Info, chevron = true, onClick = onAbout) }
+                    }
+                } else {
                     val who = accounts.mapNotNull { a -> a.user?.let { "${a.name}: $it" } }
                     val have = agents.filter { it.installed }.map { it.name }
                     SettingsGroup("Look and feel") {
@@ -392,7 +449,10 @@ fun SettingsScreen(
                         SettingsRow(null, "About MeowTTY", "", onAbout)
                     }
                 }
-                SettingsPage.Appearance -> { AppearancePanel(onStyle); Spacer(Modifier.height(Space.md)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
+                SettingsPage.Appearance -> if (glass) {
+                    AppearancePanel(onStyle)
+                    GlassGroup(header = "Chat") { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
+                } else { AppearancePanel(onStyle); Spacer(Modifier.height(Space.md)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()
@@ -422,7 +482,21 @@ fun SettingsScreen(
                 SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(agentd)
-                SettingsPage.Windows -> {
+                SettingsPage.Windows -> if (glass) {
+                    val shell by launch.shell.collectAsState()
+                    if (shells.isNotEmpty()) GlassGroup(header = "Shell", footer = "For your own terminal windows. Agents always use bash.") {
+                        row {
+                            Box(Modifier.padding(GlassTokens.gap)) {
+                                val ordered = shells.sortedBy { it != Defaults.SHELL }
+                                GlassSegmented(ordered, shell?.takeIf { it in shells } ?: ordered.first()) { launch.setShell(it) }
+                            }
+                        }
+                    }
+                    GlassGroup(header = "Keys row", footer = "The keys under the terminal.") {
+                        row { GlassRow("Edit the keys row", chevron = true, onClick = onKeys) }
+                        row { Box(Modifier.padding(GlassTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
+                    }
+                } else {
                     Spacer(Modifier.height(Space.sm))
                     SettingsCard { ShellSettings(launch, shells) }
                     Spacer(Modifier.height(Space.md))
@@ -440,11 +514,33 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
-                SettingsPage.Chat -> { Spacer(Modifier.height(Space.sm)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
+                SettingsPage.Chat -> if (glass) GlassGroup { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
+                    else { Spacer(Modifier.height(Space.sm)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> PermissionsPanel()
                 SettingsPage.Guide -> { SetupGuidePanel { page = SettingsPage.Linux }; SettingsRow(Icons.Rounded.MenuBook, "More guides", "", onGuides) }
-                SettingsPage.Models -> {
+                SettingsPage.Models -> if (glass) {
+                    GlassGroup { row { GlassRow("Local AI", icon = Icons.Rounded.Memory, chevron = true) { openFrom(SettingsPage.Models, SettingsPage.Local) } } }
+                    var open by remember { mutableStateOf(emptySet<String>()) }
+                    models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") }.forEach { (harness, m) ->
+                        val long = m.list.size > 8
+                        val shownAll = !long || harness in open
+                        val on = m.list.count { it.id !in hidden[harness].orEmpty() }
+                        GlassGroup(header = harnessLabel(harness), footer = listOf(m.info, "Models with a checkmark show in the model sheet.").filter { it.isNotBlank() }.joinToString(" ")) {
+                            if (long) row { GlassRow(if (shownAll) "Hide the list" else "Show all ${m.list.size} models", value = "$on on") { open = if (harness in open) open - harness else open + harness } }
+                            if (shownAll) m.list.forEach { model ->
+                                row {
+                                    val picked = model.id !in hidden[harness].orEmpty()
+                                    GlassRow(
+                                        model.name, copy = false, detail = listOf(model.group, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
+                                        enabled = model.usable || picked, onClick = { onToggle(harness, model.id) },
+                                        trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model sheet", Modifier.size(22.dp), tint = glassPaletteOf().label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
                     var open by remember { mutableStateOf(emptySet<String>()) }
                     SettingsRow(Icons.Rounded.Memory, "Local AI", "") { openFrom(SettingsPage.Models, SettingsPage.Local) }
                     // Each Claude account has the same models: only the main account shows its list.
@@ -617,6 +713,15 @@ fun AboutScreen(onBack: () -> Unit) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Spacer(Modifier.height(Space.xl))
+            if (LocalGlassStyle.current) {
+                GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
+                    row { GlassRow("Source", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY") } }
+                    row { GlassRow("Ko-fi", chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
+                    row { GlassRow("Changelog", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY/releases") } }
+                    row { GlassRow("GNU AGPL v3.0 or later", detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
+                }
+                return@Column
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 AboutTile("github", null, "Source", Modifier.weight(1f)) { links.openUri("https://github.com/spizganed/MeowTTY") }
                 AboutTile("kofi", null, "Ko-fi", Modifier.weight(1f)) { links.openUri("https://ko-fi.com/spizganed") }
@@ -652,6 +757,22 @@ private fun AboutTile(brand: String?, icon: ImageVector?, label: String, modifie
 private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: (String, String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var keyFor by remember { mutableStateOf<PiProvider?>(null) }
+    if (LocalGlassStyle.current) GlassGroup(footer = "Add an API key to use the models of a provider in Oh My Pi. Tap a provider to set its key.") {
+        when {
+            pi == null -> row { GlassRow("Waiting for agentd", enabled = false) }
+            pi.installing -> row { GlassRow("Installing Oh My Pi", detail = pi.line, trailing = { WorkingSpinner() }) }
+            !pi.installed -> row { GlassActionRow("Install Oh My Pi", onClick = onInstall) }
+            else -> pi.list.forEach { p ->
+                row {
+                    GlassRow(
+                        p.name, copy = false, detail = if (p.hasKey) "Key set" else "No key", onLongClick = if (p.hasKey) ({ onKey(p.id, "") }) else null,
+                        trailing = { if (p.hasKey) TextButton({ onKey(p.id, "") }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+                        chevron = true,
+                    ) { keyFor = p }
+                }
+            }
+        }
+    } else {
     Text(
         "Add an API key to use the models of a provider in Oh My Pi.",
         color = muted, fontSize = TextSize.small,
@@ -679,6 +800,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
                 OutlinedButton({ keyFor = p }) { Text(if (p.hasKey) "Change" else "Set key") }
             }
         }
+    }
     }
     keyFor?.let { p ->
         var key by remember { mutableStateOf("") }
@@ -712,7 +834,7 @@ private fun LocalAiSettings(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // Live stats: ask agentd every 2 s while Settings is open.
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
-    Text(
+    if (!LocalGlassStyle.current) Text(
         "Models that run on this phone, with Oh My Pi.",
         color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.sm),
     )
@@ -726,6 +848,34 @@ private fun LocalAiSettings(
             confirmButton = { TextButton({ agentd.localAi.remove(id); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
+    }
+    if (LocalGlassStyle.current) {
+        GlassGroup(header = "Models", footer = "Models that run on this phone, with Oh My Pi. Up to 4B runs well on a mid-range phone. Low-end phones can be too slow for any model. Flagship phones run larger ones.") {
+            local.entries.sortedBy { it.key !in RECOMMENDED_LOCAL }.forEach { (id, m) ->
+                row {
+                    val brand = brandOfModel("${m.name} $id")
+                    val state = when (m.state) {
+                        "ready" -> stats[id]?.takeIf { it.running }?.let { "Running" + (if (it.genTps > 0) " · read ${"%.0f".format(it.promptTps)} · write ${"%.1f".format(it.genTps)} tokens/s" else "") } ?: "Installed"
+                        "installing" -> m.line
+                        "failed" -> "Failed: ${m.line}"
+                        else -> "Not installed"
+                    }
+                    GlassRow(
+                        m.name, copy = false, destructive = false,
+                        detail = listOfNotNull(if (id in RECOMMENDED_LOCAL) "Recommended" else null, m.size, state).joinToString(" · "),
+                        leading = { if (hasBrandIcon(brand)) BrandIcon(brand!!, glassPaletteOf().secondary, 22.dp) else Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = glassPaletteOf().secondary) },
+                        trailing = {
+                            when (m.state) {
+                                "ready" -> GlassButton("Remove") { removing = id }
+                                "installing" -> GlassSpinner()
+                                else -> GlassButton(if (m.state == "failed") "Try again" else "Install") { onInstall(id) }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        return
     }
     SectionTitle("Models")
     // What fits a phone: the reference is a mid-range phone (Nothing Phone 3a, 12 GB of memory).
@@ -811,6 +961,34 @@ private fun HuggingFaceSearch(agentd: Agentd) {
     )
     error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
     val f = files
+    if (LocalGlassStyle.current) {
+        Spacer(Modifier.height(GlassTokens.gap))
+        if (f != null) GlassGroup(header = f.repo, footer = if (f.files.isEmpty()) "This repo has no GGUF file." else "A Q4 file is the usual pick: small and still good.") {
+            row { GlassActionRow("Back to the results") { agentd.hf.closeFiles() } }
+            f.files.forEach { file ->
+                val big = f.ram > 0 && file.size > f.ram / 2
+                row {
+                    GlassRow(
+                        file.name.substringAfterLast('/'), copy = false, detail = "%.1f GB".format(file.size / 1e9) + if (big) " · too big for this phone" else "",
+                        trailing = { Icon(Icons.Rounded.Download, "Download ${file.name}", tint = glassPaletteOf().label) },
+                    ) { agentd.hf.add(f.repo, file.name, file.size) }
+                }
+            }
+        } else results?.let { list ->
+            GlassGroup(header = "Results", footer = if (list.isEmpty()) "No GGUF model found." else null) {
+                list.forEach { res ->
+                    row {
+                        val brand = brandOfModel(res.repo)
+                        GlassRow(
+                            res.repo.substringAfter('/'), copy = false, detail = "${res.repo.substringBefore('/')} · ${compactCount(res.downloads)} downloads", chevron = true,
+                            leading = { if (hasBrandIcon(brand)) BrandIcon(brand!!, glassPaletteOf().secondary, 20.dp) else Icon(Icons.Rounded.Memory, null, Modifier.size(20.dp), tint = glassPaletteOf().secondary) },
+                        ) { searching = true; agentd.hf.listFiles(res.repo) }
+                    }
+                }
+            }
+        }
+        return
+    }
     if (f != null) {
         Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text(f.repo, Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1099,6 +1277,11 @@ internal fun FolderRow(icon: ImageVector, title: String, summary: String, on: Bo
 private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var asking by remember { mutableStateOf(false) }
+    if (LocalGlassStyle.current) GlassGroup(footer = "One key for many models, free ones too (openrouter.ai).") {
+        row { GlassRow("Key", value = if (hasKey) "Set" else "None") }
+        row { GlassActionRow(if (hasKey) "Change the key" else "Add a key") { asking = true } }
+        if (hasKey) row { GlassActionRow("Remove the key", destructive = true) { onKey("") } }
+    } else {
     Text(
         "One key for many models, free ones too (openrouter.ai).",
         color = muted, fontSize = TextSize.small,
@@ -1108,6 +1291,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
         Text(if (hasKey) "Key set" else "No key", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
         if (hasKey) TextButton({ onKey("") }) { Text("Remove") }
         OutlinedButton({ asking = true }) { Text(if (hasKey) "Change" else "Add key") }
+    }
     }
     if (asking) {
         var key by remember { mutableStateOf("") }
@@ -1223,6 +1407,57 @@ private fun BackupSettings() {
     val folderName = folder?.let { runCatching { android.provider.DocumentsContract.getTreeDocumentId(it).substringAfter(':').ifEmpty { "Phone storage" } }.getOrNull() }
     val canWrite = folder?.let { f -> context.contentResolver.persistedUriPermissions.any { it.uri == f && it.isWritePermission } } == true
 
+    var small by remember { mutableStateOf(SmallBackup.mode(context)) }
+    var lastSmall by remember { mutableStateOf(SmallBackup.last(context)) }
+    fun smallNow() = run("Writing the small backup…") {
+        val err = SmallBackup.run(context)
+        lastSmall = SmallBackup.last(context)
+        if (err != null) error(err)
+        status = "Small backup saved."
+    }
+    if (LocalGlassStyle.current) {
+        GlassGroup(header = "Back up", footer = "One encrypted file with everything of the app: the Linux systems, projects, chats, logins and settings. Keep the passphrase: nobody can recover it.") {
+            row {
+                Column(Modifier.padding(GlassTokens.gap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        pass, { pass = it }, Modifier.fillMaxWidth(), enabled = !busy, placeholder = { Text("Passphrase") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), isError = pass.isNotEmpty() && pass.length < 8,
+                        supportingText = if (pass.isNotEmpty() && pass.length < 8) { { Text("Use at least 8 characters.") } } else null,
+                    )
+                    OutlinedTextField(
+                        again, { again = it }, Modifier.fillMaxWidth(), enabled = !busy, placeholder = { Text("Passphrase again") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), isError = again.isNotEmpty() && again != pass,
+                        supportingText = if (again.isNotEmpty() && again != pass) { { Text("The two passphrases differ.") } } else null,
+                    )
+                }
+            }
+            row { GlassToggleRow("Include Local AI models", "1 to 5 GB for each model.", withModels, busy = busy) { withModels = it } }
+            row { GlassRow("Folder", value = if (canWrite) folderName ?: "" else "None yet", chevron = true, enabled = !busy) { pickFolder.launch(null) } }
+        }
+        GlassButton(
+            if (canWrite) "Back up everything" else "Pick a folder and back up", Modifier.fillMaxWidth(), prominent = true,
+            enabled = !busy && distro != null && pass.length >= 8 && pass == again,
+        ) { val f = folder; if (canWrite && f != null) backUp(f) else pickFolder.launch(null) }
+        Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
+        GlassGroup(
+            header = "Small backup",
+            footer = "A plain file with settings, agent files, chats and unpushed work. No logins and no keys. Automatic runs every night while the phone charges and keeps the newest ${SmallBackup.KEEP}.",
+        ) {
+            row {
+                Box(Modifier.padding(GlassTokens.gap)) {
+                    val names = SmallBackup.Mode.entries.associateBy { if (it == SmallBackup.Mode.Auto) "Automatic" else it.name }
+                    GlassSegmented(names.keys.toList(), names.entries.first { it.value == small }.key) { k -> names[k]?.let { small = it; SmallBackup.setMode(context, it) } }
+                }
+            }
+            if (lastSmall > 0) row { GlassRow("Last", value = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(lastSmall), java.time.ZoneId.systemDefault()).toString().take(16).replace('T', ' ')) }
+            row { GlassActionRow(if (canWrite) "Back up now" else "Pick a folder above first", enabled = !busy && canWrite && distro != null && small != SmallBackup.Mode.Off) { smallNow() } }
+        }
+        GlassGroup(header = "Restore", footer = "Files with the same name are replaced. All sessions stop, and the app starts again.") {
+            row { GlassActionRow("Choose a backup file", enabled = !busy) { importPass = ""; import.launch(arrayOf("*/*")) } }
+        }
+        status?.let { GlassGroup { row { GlassRow(it, destructive = failed, trailing = if (busy) ({ WorkingSpinner() }) else null) } } }
+        if (restored) GlassButton("Start the app again", Modifier.fillMaxWidth(), prominent = true) { restartApp(context) }
+    } else {
     Spacer(Modifier.height(Space.sm))
     Text(
         "One encrypted file with everything of the app: the Linux systems with their programs, projects, chats and logins, and the settings. A new phone needs no download after a restore.",
@@ -1259,14 +1494,6 @@ private fun BackupSettings() {
     }
 
     // The small backup: settings, agent files, chats and unpushed work, as a plain file. It uses the folder of the backup above.
-    var small by remember { mutableStateOf(SmallBackup.mode(context)) }
-    var lastSmall by remember { mutableStateOf(SmallBackup.last(context)) }
-    fun smallNow() = run("Writing the small backup…") {
-        val err = SmallBackup.run(context)
-        lastSmall = SmallBackup.last(context)
-        if (err != null) error(err)
-        status = "Small backup saved."
-    }
     SettingsCard(Modifier.padding(top = Space.lg)) {
         Text("Small backup", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
@@ -1313,6 +1540,7 @@ private fun BackupSettings() {
     if (restored) {
         Spacer(Modifier.height(Space.sm))
         Button({ restartApp(context) }, Modifier.heightIn(min = 48.dp)) { Text("Start the app again") }
+    }
     }
     confirm?.let { uri ->
         AlertDialog(
@@ -1433,6 +1661,7 @@ internal fun SyncSettings() {
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */
 @Composable
 internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean = false, change: (Boolean) -> Unit) {
+    if (LocalGlassStyle.current) { GlassToggleRow(title, summary, on, busy, change); return }
     val view = androidx.compose.ui.platform.LocalView.current
     val onChange = { v: Boolean -> Haptic.toggle(view, v); change(v) }
     Row(
@@ -1443,7 +1672,8 @@ internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolea
             Text(title, color = MaterialTheme.colorScheme.onSurface)
             if (summary.isNotEmpty()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
         }
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = Space.sm), strokeWidth = 2.dp)
+        // Padding before size: inside the size it squeezed the spinner to 10 x 18 dp, and the arc swung around off center.
+        if (busy) CircularProgressIndicator(Modifier.padding(end = Space.sm).size(18.dp), strokeWidth = 2.dp)
         Switch(on, null, enabled = !busy)
     }
 }

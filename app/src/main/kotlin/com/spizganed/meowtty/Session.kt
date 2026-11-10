@@ -235,7 +235,8 @@ internal fun ColumnScope.SessionPane(
                 var n = 0
                 val shown = (attachments.map { if (IMAGE_NAME.containsMatchIn(it)) "[Image #${++n}]" else "@$it" } + draft)
                     .filter { it.isNotBlank() }.joinToString(" ")
-                if (!busy && cleanPaste(shown).isNotBlank()) agentd.echo(shown)
+                // A chat-only window shows no queue of Claude Code: its bubble shows at once, so the message is not lost from view.
+                if ((!busy || current?.headless == true) && cleanPaste(shown).isNotBlank()) agentd.echo(shown)
                 // agentd pastes each image alone first, so the agent attaches it as an image (as a dropped file).
                 agentd.send("send", "text" to draft, "files" to org.json.JSONArray(attachments.toList()))
             }

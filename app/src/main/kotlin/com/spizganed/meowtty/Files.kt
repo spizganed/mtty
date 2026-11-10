@@ -6,13 +6,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
@@ -71,13 +68,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** "412 lines". A file that was cut at the size limit shows "412+ lines". */
-private fun lineCount(f: FileView): String {
+internal fun lineCount(f: FileView): String {
     val n = if (f.text.isEmpty()) 0 else f.text.count { it == '\n' } + if (f.text.endsWith("\n")) 0 else 1
     return "$n${if (f.truncated) "+" else ""} ${if (n == 1) "line" else "lines"}"
 }
 
 /** The projects folder inside the Linux system. */
-private const val PROJECTS_ROOT = "projects"
+internal const val PROJECTS_ROOT = "projects"
 
 internal fun sizeText(bytes: Long) = when {
     bytes < 1024 -> "$bytes B"
@@ -90,7 +87,7 @@ internal fun sizeText(bytes: Long) = when {
  * It starts in the folder of the open session, or in the home folder.
  */
 @Composable
-fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLink: Boolean = false, startTab: Int = 0, onBack: () -> Unit) {
+fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(startTab) } // 0 Files, 1 Overview, 2 Cleanup
     val listing by agentd.files.dir.collectAsState()
     val file by agentd.files.file.collectAsState()
@@ -149,7 +146,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         }
         exporting = null
     }
-    BackHandler {
+    BackHandler(enabled = active) { // Glass keeps Storage as a tab: only the tab in view takes Back
         when {
             // Opened from a path in a chat: Back returns to the chat at once.
             fromLink -> onBack()
@@ -159,6 +156,19 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         }
     }
 
+    if (LocalGlassStyle.current) {
+        if (distro != null) listing?.let { FileDialogs(it, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work) }
+        GlassStorage(
+            tab, { tab = it }, agentd, listing, system, { sys -> system = sys; agentd.send("ls", "path" to if (sys) "/" else PROJECTS_ROOT) },
+            open, onOpen = { e ->
+                val path = listing!!.path.trimEnd('/') + "/" + e.name
+                if (e.dir) agentd.files.list(path) else { agentd.files.file.value = null; viewing = true; agentd.send("cat", "path" to path) }
+            },
+            busy, message, canEdit = distro != null, onNewFile = { newFile = true }, onImport = { importPicker.launch(arrayOf("*/*")) },
+            onExport = { e -> exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) }, onDelete = { deleting = it },
+        )
+        return
+    }
     if (open != null) {
         // The top right corner shows the number of lines of a text file.
         ScreenFrame(
@@ -385,6 +395,6 @@ internal fun CopyText(label: String, text: String, wide: Boolean = false) {
         view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
-    if (wide) androidx.compose.material3.OutlinedButton(copy, androidx.compose.ui.Modifier.fillMaxWidth()) { Text(label) }
+    if (wide) OutlinedButton(copy, androidx.compose.ui.Modifier.fillMaxWidth()) { Text(label) }
     else TextButton(copy) { Text(label) }
 }

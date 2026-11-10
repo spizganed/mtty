@@ -48,7 +48,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -234,6 +233,28 @@ internal fun ColumnScope.KeepAliveItems() {
         }
     }
     val askLocal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { local = it }
+    if (LocalGlassStyle.current) {
+        val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
+        var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
+        fun state(on: Boolean, open: () -> Unit): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { if (on) Text("Allowed", style = GlassTokens.body, color = glassPaletteOf().secondary) else GlassButton("Allow", onClick = open) }
+        GlassGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off.") {
+            if (Build.VERSION.SDK_INT >= 33) row { GlassRow("Notifications", detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }) }
+            row { GlassToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
+            row {
+                GlassRow("No battery limit", detail = "Android does not stop MeowTTY.", trailing = state(battery) {
+                    context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+                })
+            }
+        }
+        GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33) "Android stops the processes of an app above a limit. From a PC: adb shell device_config set_sync_disabled_for_tests persistent, then adb shell device_config put activity_manager max_phantom_processes 2147483647" else null) {
+            if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
+            row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
+            if (Build.VERSION.SDK_INT >= 34) row {
+                GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+            }
+        }
+        return
+    }
 
     run {
         Body("Allow these so an agent runs on with the screen off.")
@@ -310,7 +331,7 @@ internal fun AccessReminder(onOpen: () -> Unit) {
     var show by remember { mutableStateOf(!prefs.getBoolean("access.asked", false) && !context.packageManager.canRequestPackageInstalls()) }
     if (!show) return
     fun done() { prefs.edit().putBoolean("access.asked", true).apply(); show = false }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = { done() },
         title = { Text("Allow app installs") },
         text = { Text("Agents can install the apps they build. Android asks on its own page.") },

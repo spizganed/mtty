@@ -1,5 +1,9 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material3.MaterialTheme
+
+import androidx.compose.animation.animateContentSize
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -85,7 +88,7 @@ import dev.chrisbanes.haze.hazeSource
  * The data and the Markdown renderer come from the Classic code; no layout does.
  */
 @Composable
-fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () -> Unit = {}) {
+fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}) {
     val p = glassPalette()
     val items by agentd.chat.collectAsState()
     val sessions by agentd.sessions.collectAsState()
@@ -117,16 +120,41 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
     }
     val tail = items.lastOrNull()
     val tailLength = when (tail) { is ChatItem.Reply -> tail.text.length; is ChatItem.Thinking -> tail.text.length; else -> 0 }
-    LaunchedEffect(items.size, tailLength) { if (items.isNotEmpty()) list.scrollToItem(items.lastIndex) }
+    // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule. Same rule as Classic.
+    val compact = AppTheme.toolSteps == ToolSteps.Compact
+    val runs = remember(items, compact) {
+        val out = mutableMapOf<String, List<ChatItem.Tool>>()
+        if (compact) {
+            var run = mutableListOf<ChatItem.Tool>()
+            fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
+            for (item in items) if (item is ChatItem.Tool) run += item else close()
+            close()
+        }
+        out
+    }
+    val rows = remember(items, runs) {
+        val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
+        items.filter { it.key !in hidden }
+    }
+    LaunchedEffect(rows.size, tailLength) { if (rows.isNotEmpty()) list.scrollToItem(rows.lastIndex) }
+    var usageOpen by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
 
+    // Usage is a screen of its own: a push over the chat, with the same motion as every Glass push.
+    val reducedMotion = Motion.reduced()
+    androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
+    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name) else
     Box(Modifier.fillMaxSize().background(p.content)) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }, list,
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = 104.dp, bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            items(items, key = { it.key }) { item ->
-                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) { GlassChatItem(item, p, agentd, popped = item.id == items.lastOrNull()?.id) }
+            items(rows, key = { it.key }) { item ->
+                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
+                    val run = runs[item.key]
+                    if (run != null) GlassToolRun(run, p) else GlassChatItem(item, p, agentd, popped = item.id == items.lastOrNull()?.id)
+                }
             }
         }
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls).
@@ -137,7 +165,7 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            GlassIconButton(Icons.Rounded.ArrowBack, "Back to the chats", onBack)
+            GlassUsageButton(usage, onClick = { usageOpen = true })
             Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button) { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                 Text((session?.title?.ifBlank { null } ?: name), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val state = when { session?.prompt != null -> "Waiting for you"; working != null || session?.busy == true -> "Working"; else -> "Ready" }
@@ -149,7 +177,7 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
                     style = GlassTokens.caption1, color = if (state == "Waiting for you") p.accent else p.secondary,
                 )
             }
-            GlassIconButton(Icons.Rounded.Terminal, "Open in the Classic session screen", onClassic)
+            GlassIconButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
         }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(
@@ -160,12 +188,12 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
             // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
             AnimatedVisibility(session?.waiting != null && session.prompt == null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
                 Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This needs the terminal", style = GlassTokens.headline, color = p.label)
+                    Text("This Needs the Terminal", style = GlassTokens.headline, color = p.label)
                     Text(session?.waiting?.message.orEmpty(), style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f)).clickable(role = Role.Button, onClick = onClassic),
                         contentAlignment = Alignment.Center,
-                    ) { Text("Open the terminal", style = GlassTokens.headline, color = Color.Black) }
+                    ) { Text("Open the Terminal", style = GlassTokens.headline, color = Color.Black) }
                 }
             }
             // The card keeps its last content while it slides out.
@@ -244,14 +272,16 @@ fun GlassChat(agentd: Agentd, name: String, onBack: () -> Unit, onClassic: () ->
                         // As in Classic: a message for a working agent waits in the queue; otherwise the bubble shows at once.
                         var n = 0
                         val shown = (attachments.map { if (Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(it)) "[Image #${++n}]" else "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
-                        if (!busy && shown.isNotBlank()) agentd.echo(shown)
+                        // A chat-only window shows no queue of Claude Code: the bubble shows at once, so the message is not lost from view.
+                        if ((!busy || session?.headless == true) && shown.isNotBlank()) agentd.echo(shown)
                         agentd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
                         draft = ""; attachments.clear()
                     }, Modifier.size(48.dp), prominent = true)
                 }
             }
         }
-        GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ -> GlassModels(agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()]) { modelOpen = false } }
+        GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ -> GlassModels(agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode, onClose = { modelOpen = false; agentd.kill(name) }) { modelOpen = false } }
+    }
     }
 }
 
@@ -269,20 +299,21 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
                 style = GlassTokens.body, color = Color.Black,
             )
         }
-        is ChatItem.Reply -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+        is ChatItem.Reply -> REACTION.matchEntire(item.text.trim())?.let { r ->
+            // A quick reaction of the agent: a small pill under your bubble, on its side.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Text(r.groupValues[1].trim(), Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
+            }
+        } ?: Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             Markdown(item.text, live = item.id == "live", selectable = false)
         }
         is ChatItem.Thinking -> Text(item.text.lines().firstOrNull().orEmpty().ifBlank { "Thinking" }, style = GlassTokens.footnote, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        is ChatItem.Tool -> Row(
-            Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f)).padding(horizontal = GlassTokens.gap, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (item.error) Color(0xFFFF453A) else if (item.result == null) p.accent else p.secondary))
-            Text(item.name, style = GlassTokens.caption1.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
-            Text(item.input.values.firstOrNull().orEmpty().lines().first(), style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
-        }
+        is ChatItem.Tool -> GlassToolCapsule(item, p)
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
-        is ChatItem.Notice -> Text(item.text, Modifier.fillMaxWidth(), style = GlassTokens.footnote, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
+        is ChatItem.Notice -> Box(Modifier.fillMaxWidth(0.94f).popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+            Text(item.text, style = GlassTokens.subhead, color = p.secondary)
+        }
         is ChatItem.Image -> GlassImage(item.src, agentd)
     }
 }
@@ -383,43 +414,113 @@ private fun GlassForm(prompt: Prompt, agentd: Agentd) {
     }
 }
 
-/** The model and the effort of the chat in a sheet: tap a model to use it. Same messages as the Classic model sheet. */
+/**
+ * The model, the effort and the permission mode of the chat in a sheet, as grouped lists (Apple). Same rules and messages as the
+ * Classic model sheet: hidden models stay out, a long list gets a search field, effort shows only where the harness has it.
+ */
 @Composable
-private fun GlassModels(agentd: Agentd, window: String, usage: Usage?, models: Models?, onDone: () -> Unit) {
+private fun GlassModels(agentd: Agentd, window: String, usage: Usage?, models: Models?, mode: String?, onClose: () -> Unit, onDone: () -> Unit) {
     val p = glassPalette()
-    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin)) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
+    val hidden by remember { HiddenModels(prefs) }.map.collectAsState()
+    val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
+    var query by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
         Text("Model", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (models == null) Text("Loading", style = GlassTokens.body, color = p.secondary)
-            models?.list?.filter { it.usable }?.forEach { m ->
-                val on = m.id == usage?.modelId
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clip(RoundedCornerShape(16.dp))
-                        .background(if (on) p.label.copy(alpha = 0.14f) else p.label.copy(alpha = 0.05f))
-                        .clickable(role = Role.RadioButton) { agentd.send("model", "model" to m.id); onDone() }.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(m.name, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (m.note.isNotBlank()) Text(m.note, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label)
-                }
-            }
-            val efforts = models?.efforts.orEmpty()
-            if (efforts.isNotEmpty()) {
-                Text("Effort", Modifier.padding(top = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    efforts.forEach { e ->
-                        val on = e == usage?.effort
-                        Text(
-                            e, Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(if (on) p.accent.copy(alpha = 0.9f) else p.label.copy(alpha = 0.10f))
-                                .clickable(role = Role.RadioButton) { agentd.send("effort", "level" to e) }.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
-                            style = GlassTokens.subhead, color = if (on) Color.Black else p.label,
-                        )
+        if (models == null || usage == null) { GlassNote("Loading"); return@Column }
+        val choices = models.list.filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage.modelId)) }
+        if (choices.size > 10) {
+            GlassTheme(true) { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true) }
+            Spacer(Modifier.height(GlassTokens.gap))
+        }
+        val shown = choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
+        GlassGroup(footer = if (window != "pi" && window != "local" && window != "opencode" && window != "codex") "Claude Code also saves the model as the default for new chats." else null) {
+            shown.forEach { m ->
+                row {
+                    val on = selected(m, usage.modelId)
+                    GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
+                        if (!on) { agentd.send("model", "model" to m.id); onDone() }
                     }
                 }
             }
         }
+        val pi = window == "pi" || window == "local"
+        if ((pi || window == "opencode" || window == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
+            val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { window == "codex" && it.isNotEmpty() } ?: models.efforts
+            Text(if (pi) "Thinking" else "Effort", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+            GlassSegmented(levels, usage.effort ?: if (window == "opencode") "default" else null, copy = false) { agentd.send("effort", "level" to it) }
+            Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
+        }
+        if (mode != null) {
+            GlassGroup(header = "Permission mode", footer = if (!bypassAllowed) "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one." else null) {
+                PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
+                    row {
+                        GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
+                            if (id != mode) { agentd.send("mode", "mode" to id); onDone() }
+                        }
+                    }
+                }
+            }
+        }
+        // The same action as the long press in Chats (Apple: a context menu item also exists in the main interface).
+        GlassGroup(footer = "Ends the agent. The chat stays in History.") { row { GlassActionRow("Close Chat", destructive = true, onClick = onClose) } }
+    }
+}
+
+/**
+ * A tool call: a capsule with its name and first argument. A tap opens it in place and shows every argument and the result.
+ * A second tap closes it. The height change is animated.
+ */
+@Composable
+private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
+    var open by remember(item.id) { mutableStateOf(false) }
+    val error = MaterialTheme.colorScheme.error
+    Column(
+        Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
+            .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open }
+            .padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (item.error) error else if (item.result == null) p.accent else p.secondary))
+            Text(item.name, style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            if (!open) Text(item.input.values.firstOrNull().orEmpty().lines().first(), style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+        }
+        if (open) {
+            val mono = GlassTokens.caption1.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            item.input.forEach { (k, v) ->
+                Text(k, Modifier.padding(top = 8.dp), style = GlassTokens.caption1, color = p.secondary)
+                Text(v.take(TOOL_TEXT_MAX), style = mono, color = p.label)
+            }
+            Text("Result", Modifier.padding(top = 8.dp), style = GlassTokens.caption1, color = p.secondary)
+            Text(
+                item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", Modifier.padding(bottom = 4.dp),
+                style = mono, color = if (item.error) error else p.label,
+            )
+        }
+    }
+}
+
+/** Ours: the most text one argument or result shows in an open tool call. A longer text is cut. */
+private const val TOOL_TEXT_MAX = 4000
+
+/** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */
+@Composable
+private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
+    var open by remember(run.first().id) { mutableStateOf(false) }
+    val names = run.map { it.name }.distinct().take(3).joinToString(", ")
+    Column(Modifier.animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))
+                .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool calls" else "Open the tool calls") { open = !open }
+                .padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val running = run.any { it.result == null }
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.secondary))
+            Text("${run.size} steps", style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            Text(names, style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+        }
+        if (open) run.forEach { GlassToolCapsule(it, p) }
     }
 }

@@ -1,5 +1,7 @@
 package com.spizganed.meowtty
 
+import androidx.compose.foundation.selection.selectable
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -110,51 +112,51 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, expanded: Boolean, onCance
     val installed = agents.filter { it.installed }
     var agent by remember { mutableStateOf<String?>(null) }
     var folder by remember { mutableStateOf<String?>(null) }
-    val agentNow = agent ?: installed.firstOrNull()?.id
-    val folderNow = folder ?: projects.firstOrNull()?.path
-    val ready = agentNow != null && folderNow != null
+    var other by remember { mutableStateOf(false) } // "Other folder": the path field shows
+    var otherPath by remember { mutableStateOf("/root") }
+    val agentNow = agent ?: installed.firstOrNull()?.id ?: SHELL
+    val folderNow = if (other) otherPath.trim().takeIf { it.startsWith("/") } else folder ?: projects.firstOrNull()?.path ?: "/"
+    val ready = folderNow != null
     Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin)) {
         Row(Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
                     .clickable(role = Role.Button, onClick = onCancel).padding(horizontal = GlassTokens.margin), contentAlignment = Alignment.Center,
             ) { Text("Cancel", style = GlassTokens.body, color = p.label) }
-            Text("New chat", Modifier.weight(1f), style = GlassTokens.headline, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("New Chat", Modifier.weight(1f), style = GlassTokens.headline, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.width(88.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
-            Text("Agent", style = GlassTokens.footnote, color = p.secondary)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                installed.forEach { a ->
-                    val on = a.id == agentNow
-                    val bg by animateColorAsState(if (on) p.accent.copy(alpha = 0.9f) else p.label.copy(alpha = 0.10f), GlassMotion.fade(), label = "chip")
-                    Row(
-                        Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(bg)
-                            .clickable(role = Role.RadioButton) { agent = a.id }.padding(horizontal = GlassTokens.margin),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, if (on) Color.Black else p.label, 18.dp, useTint = on) }
-                        Text(a.name, style = GlassTokens.subhead, color = if (on) Color.Black else p.label, maxLines = 1)
-                    }
+            // Apple: one pick from a list is a grouped list with a checkmark, not a row of tinted chips. The accent stays for Start chat.
+            Text("Agent", Modifier.padding(start = GlassTokens.margin), style = GlassTokens.footnote, color = p.secondary)
+            // The shell is no agent, but it starts here too: a plain terminal in the picked folder.
+            Column {
+                installed.forEachIndexed { i, a ->
+                    GlassPickRow(groupShape(i, installed.size + 1), last = false, on = a.id == agentNow, title = a.name, detail = null, brand = a.id) { agent = a.id }
                 }
-                if (installed.isEmpty()) Text("No agent is installed. Add one in Settings, Agents.", style = GlassTokens.subhead, color = p.secondary)
+                GlassPickRow(groupShape(installed.size, installed.size + 1), last = true, on = agentNow == SHELL, title = "Shell", detail = "A terminal, no agent", brand = SHELL) { agent = SHELL }
             }
-            Text("Folder", Modifier.padding(top = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary)
-            projects.forEach { pr ->
-                val on = pr.path == folderNow
-                val bg by animateColorAsState(if (on) p.label.copy(alpha = 0.14f) else p.label.copy(alpha = 0.05f), GlassMotion.fade(), label = "row")
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clip(RoundedCornerShape(16.dp)).background(bg)
-                        .clickable(role = Role.RadioButton) { folder = pr.path }.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(pr.name, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(pr.branch ?: "folder, no git", style = GlassTokens.footnote, color = p.secondary, maxLines = 1)
+            Text("Folder", Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary)
+            // The workspaces, then the whole Linux system (from /) and any other folder, as in Classic.
+            val n = projects.size + 2
+            Column {
+                projects.forEachIndexed { i, pr ->
+                    GlassPickRow(groupShape(i, n), last = false, on = !other && pr.path == folderNow, title = pr.name, detail = pr.branch ?: "folder, no git", brand = null) { folder = pr.path; other = false }
+                }
+                GlassPickRow(groupShape(n - 2, n), last = false, on = !other && folderNow == "/", title = "Linux System", detail = "The whole system, from /", brand = null) { folder = "/"; other = false }
+                GlassPickRow(groupShape(n - 1, n), last = true, on = other, title = "Other Folder", detail = "Any folder of the Linux system", brand = null) { other = true }
+            }
+            androidx.compose.animation.AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle())) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassTheme(true) {
+                        OutlinedTextField(otherPath, { otherPath = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder path") }, singleLine = true, isError = folderNow == null)
                     }
-                    androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
-                        Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label)
-                    }
+                    Box(
+                        Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
+                            .clickable(enabled = folderNow != null, role = Role.Button) { agentd.send("workspace-add", "path" to folderNow); agentd.send("projects") }
+                            .padding(horizontal = GlassTokens.margin),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Save as Workspace", style = GlassTokens.subhead, color = if (folderNow != null) p.label else p.secondary) }
                 }
             }
         }
@@ -163,12 +165,38 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, expanded: Boolean, onCance
             Modifier.fillMaxWidth().padding(vertical = GlassTokens.gap).heightIn(min = 52.dp).clip(RoundedCornerShape(50))
                 .background(p.accent.copy(alpha = 0.9f * startAlpha))
                 .clickable(enabled = ready, role = Role.Button) {
-                    val harness = agentNow!!
-                    val headless = launch.headlessFor(harness)
+                    val harness = agentNow
+                    val headless = harness != SHELL && launch.headlessFor(harness)
                     agentd.send("new", "cwd" to folderNow, "harness" to harness, *launch.fields(), *(if (headless) arrayOf("headless" to true) else emptyArray()))
                     onStart()
                 },
             contentAlignment = Alignment.Center,
-        ) { Text("Start chat", style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha)) }
+        ) { Text(if (agentNow == SHELL) "Start Shell" else "Start Chat", style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha)) }
     }
 }
+
+/** One row of a grouped pick list: an optional brand mark, a title, an optional detail line, and a checkmark on the picked row. */
+@Composable
+private fun GlassPickRow(shape: androidx.compose.ui.graphics.Shape, last: Boolean, on: Boolean, title: String, detail: String?, brand: String?, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).selectable(on, role = Role.RadioButton, onClick = onClick)
+                .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            brand?.let { brandOfHarness(it) }?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 22.dp); Spacer(Modifier.width(GlassTokens.gap)) }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                detail?.let { Text(it, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
+                Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label)
+            }
+        }
+        if (!last) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
+    }
+}
+
+/** The harness id of a plain shell (agentd: "new" with harness "shell"). */
+private const val SHELL = "shell"

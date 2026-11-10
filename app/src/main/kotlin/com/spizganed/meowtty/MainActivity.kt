@@ -98,7 +98,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.PaddingValues
@@ -116,11 +115,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberDrawerState
@@ -273,7 +270,7 @@ class MainActivity : ComponentActivity() {
         val launch = LaunchPrefs(prefs)
         openFrom(intent)
         setContent {
-            MeowTheme {
+            MeowTheme { NoTestKeyboard {
                 val installed by app.userland.installed.collectAsState()
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     when {
@@ -307,7 +304,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -417,6 +414,11 @@ private fun Main(
     // The style of the app (Settings, Appearance): Classic opens on the session screen; Glass opens on its own Chats screen.
     var glassStyle by remember { mutableStateOf(screenPrefs.getString("app_style", "classic") == "glass") }
     val home = if (glassStyle) Screen.Glass else Screen.Main
+    // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
+    var glassTab by remember { mutableStateOf(0) }
+    var glassChat by remember { mutableStateOf<String?>(null) }
+    // Glass has Settings as a tab: the screens under Settings go back to Glass.
+    val settingsHome = if (glassStyle) Screen.Glass else Screen.Settings
     var screen by remember {
         val first = screenPrefs.getBoolean("openNewChat", false)
         if (first) screenPrefs.edit().putBoolean("openNewChat", false).apply()
@@ -424,7 +426,7 @@ private fun Main(
     }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
-    if (killedNotice) androidx.compose.material3.AlertDialog(
+    if (killedNotice) AlertDialog(
         onDismissRequest = { killedNotice = false },
         title = { Text("Android stopped MeowTTY") },
         text = { Text("The phone ran low on memory and ended the app. Your chats are saved. Open a chat from History to go on. Close other apps to avoid this.") },
@@ -554,6 +556,8 @@ private fun Main(
         // The terminal takes the end size of the keyboard at once: one resize, not one each frame of the keyboard
         // slide, so the program redraws once. The chat follows the keyboard frame by frame.
         val terminalShown = terminal && wanted != null
+        // Glass opens this screen for the terminal of a chat or a shell: it gets the Glass colors, and Back returns to Glass.
+        GlassTheme(glassStyle) {
         Column(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
@@ -569,8 +573,8 @@ private fun Main(
                 canChat = chatAvailable && wanted != null && current?.headless != true,
                 usage = usage,
                 headless = current?.headless == true,
-                onMenu = { scope.launch { drawer.open() } },
-                onView = { terminalWanted = !terminalWanted },
+                onMenu = if (glassStyle) null else ({ scope.launch { drawer.open() } }),
+                onView = { if (glassStyle) screen = Screen.Glass else terminalWanted = !terminalWanted },
                 onTerminal = { agentd.send("interface", "session" to current?.name, "to" to "terminal"); terminalWanted = false },
                 onUsage = { usageOpen = true },
             )
@@ -592,6 +596,7 @@ private fun Main(
                     ) { screen = Screen.NewSession }
                 },
             )
+        }
         }
     }
 
@@ -629,7 +634,7 @@ private fun Main(
     }
 
     // After the drawer, so Back closes the screen first, not the drawer under it.
-    val screenBack = rememberBackPreview(screen != home, screen) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) Screen.Settings else home }
+    val screenBack = rememberBackPreview(screen != home, screen) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) settingsHome else home }
     // Glass: the Classic session screen (opened from a Glass chat) goes back to Glass.
     androidx.activity.compose.BackHandler(enabled = glassStyle && screen == Screen.Main) { screen = Screen.Glass }
     if (desktopOpen) DesktopLaunch { desktopOpen = false }
@@ -637,51 +642,75 @@ private fun Main(
     // Settings and New session cover Main and slide in from the right, as screens.
     val order = agentd.harness.collectAsState().value
     val shells by agentd.shells.collectAsState()
+    // One Settings for both styles. Glass shows it as its Settings tab, Classic as a screen.
+    val settingsScreen: @Composable ((Boolean) -> Unit) -> Unit = { onDepth ->
+        SettingsScreen(
+            agentd = agentd,
+            startPage = settingsStart,
+            launch,
+            shells,
+            order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
+            hidden,
+            hiddenModels::toggle,
+            local = agentd.localAi.models.collectAsState().value,
+            onLocalInstall = { agentd.localAi.install(it) },
+            pi = agentd.localAi.pi.collectAsState().value,
+            onPiInstall = { agentd.localAi.installPi() },
+            onPiKey = { provider, key -> agentd.localAi.setPiKey(provider, key) },
+            onOpenRouterKey = { agentd.localAi.setOpenRouterKey(it) },
+            localStats = agentd.localAi.stats.collectAsState().value,
+            onPollLocalStats = { agentd.localAi.pollStats() },
+            onAbout = { screen = Screen.About },
+            onServices = { screen = Screen.Services },
+            onStorage = { if (glassStyle) glassTab = GLASS_STORAGE_TAB else { filesTarget = null; filesTab = 1; screen = Screen.Files } },
+            onStyle = { st ->
+                screenPrefs.edit().putString("app_style", st).apply()
+                // A new style opens on its own Settings, at Appearance, so the switch stays in view.
+                val toGlass = st == "glass"
+                if (toGlass != glassStyle) {
+                    glassStyle = toGlass
+                    settingsStart = "Appearance"
+                    if (toGlass) glassTab = GLASS_SETTINGS_TAB
+                    screen = if (toGlass) Screen.Glass else Screen.Settings
+                }
+            },
+            onKeys = { screen = Screen.Keys },
+            onGuides = { screen = Screen.Guides },
+            onBack = { screen = home },
+            listScroll = settingsScroll,
+            onDepth = onDepth,
+            onStartUsed = { if (glassStyle) settingsStart = null },
+        )
+    }
+    val reducedMotion = Motion.reduced()
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
         if (covered) Modifier.background(MaterialTheme.colorScheme.background) else Modifier,
-        transitionSpec = { Motion.page(forward = targetState.depth > initialState.depth) },
+        transitionSpec = {
+            val fwd = targetState.depth > initialState.depth
+            if (glassStyle) GlassMotion.push(fwd, reducedMotion) else Motion.page(fwd)
+        },
     ) { s ->
+        GlassTheme(glassStyle && s != Screen.Main) {
         // A screen takes every touch: a tap on an empty part must not reach the terminal under it.
         Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().backPreview(screenBack, s).blockTouches()) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> GlassShell(
-                agentd, launch, onBack = { screenPrefs.edit().putString("app_style", "classic").apply(); glassStyle = false; screen = Screen.Main },
-                onClassic = { name -> agentd.attach(name); screen = Screen.Main },
-                onDesktop = { settingsStart = "Desktop"; screen = Screen.Settings },
-                onHistory = { screen = Screen.History },
-                onFiles = { filesTarget = null; screen = Screen.Files }, onSettings = { screen = Screen.Settings },
-            )
-            Screen.Settings -> SettingsScreen(
-                agentd = agentd,
-                startPage = settingsStart,
-                launch,
-                shells,
-                order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
-                hidden,
-                hiddenModels::toggle,
-                local = agentd.localAi.models.collectAsState().value,
-                onLocalInstall = { agentd.localAi.install(it) },
-                pi = agentd.localAi.pi.collectAsState().value,
-                onPiInstall = { agentd.localAi.installPi() },
-                onPiKey = { provider, key -> agentd.localAi.setPiKey(provider, key) },
-                onOpenRouterKey = { agentd.localAi.setOpenRouterKey(it) },
-                localStats = agentd.localAi.stats.collectAsState().value,
-                onPollLocalStats = { agentd.localAi.pollStats() },
-                onAbout = { screen = Screen.About },
-                onServices = { screen = Screen.Services },
-                onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
-                onStyle = { st -> screenPrefs.edit().putString("app_style", st).apply(); glassStyle = st == "glass" },
-                onKeys = { screen = Screen.Keys },
-                onGuides = { screen = Screen.Guides },
-                onBack = { screen = home },
-                listScroll = settingsScroll,
-            )
-            Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = Screen.Settings })
-            Screen.About -> AboutScreen(onBack = { screen = Screen.Settings })
-            Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = Screen.Settings })
-            Screen.Guides -> GuidesScreen(onBack = { screen = Screen.Settings })
+                agentd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it },
+                onClassic = { name ->
+                    // A chat-only window has no terminal: it switches to one, as the terminal button of Classic does.
+                    if (sessions.firstOrNull { it.name == name }?.headless == true) agentd.send("interface", "session" to name, "to" to "terminal")
+                    agentd.attach(name); terminalWanted = true; screen = Screen.Main
+                },
+                onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
+                storage = { active, back -> FilesScreen(agentd, start = null, active = active, onBack = back) },
+            ) { onDepth -> settingsScreen(onDepth) }
+            Screen.Settings -> settingsScreen {}
+            Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = settingsHome })
+            Screen.About -> AboutScreen(onBack = { screen = settingsHome })
+            Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = settingsHome })
+            Screen.Guides -> GuidesScreen(onBack = { screen = settingsHome })
             Screen.History -> HistoryScreen(agentd, launch, onBack = { screen = home }, onResumed = { screen = home })
             Screen.Files -> {
                 val t = filesTarget
@@ -708,6 +737,7 @@ private fun Main(
             }, onBack = { screen = home })
         }
         }
+        }
     }
 }
 
@@ -728,15 +758,16 @@ private fun TopBar(
     canChat: Boolean,
     usage: Usage?,
     headless: Boolean,
-    onMenu: () -> Unit,
+    onMenu: (() -> Unit)?,
     onView: () -> Unit,
     onTerminal: () -> Unit,
     onUsage: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = cs.onSurface) }
-        Spacer(Modifier.width(Space.xs))
+        // Glass has no drawer: Back returns to the Glass screens.
+        if (onMenu != null) { IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = cs.onSurface) }; Spacer(Modifier.width(Space.xs)) }
+        else Spacer(Modifier.width(Space.md))
         // No pill: with no session the bar is empty; with a session it names the agent, the folder and its path.
         AnimatedContent(
             harness?.let { title to it },
@@ -824,6 +855,7 @@ private fun StateRing(busy: Boolean, waiting: Boolean, connected: Boolean, size:
 
 @Composable
 internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
+    if (LocalGlassStyle.current) { GlassChip(label, selected, brand, icon, onClick); return }
     // The picked chip keeps the ground of the others and gets an accent outline, so every brand colour stays visible on it.
     // The outline is always there (clear when not picked): a pick moves no pixel.
     val line by androidx.compose.animation.animateColorAsState(
@@ -1482,4 +1514,19 @@ internal fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit)
             }
         }
     }
+}
+
+/**
+ * True on the hidden test display of a debug build (`pp display hidden`). The keyboard is one for the whole phone: a text field
+ * there would pull it away from the person who uses the phone. Typing in tests goes through key events, which need no keyboard.
+ */
+internal fun onTestDisplay(view: android.view.View): Boolean =
+    BuildConfig.DEBUG && (view.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
+
+/** On the test display ([onTestDisplay]) no text field asks for the keyboard. Elsewhere [content] as it is. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun NoTestKeyboard(content: @Composable () -> Unit) {
+    if (!onTestDisplay(androidx.compose.ui.platform.LocalView.current)) { content(); return }
+    androidx.compose.ui.platform.InterceptPlatformTextInput({ _, _ -> kotlinx.coroutines.awaitCancellation() }) { content() }
 }
