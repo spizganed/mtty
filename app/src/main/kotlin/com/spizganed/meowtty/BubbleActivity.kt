@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -50,6 +50,10 @@ class BubbleActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The app draws under the keyboard and moves the composer with it, frame by frame (as MainActivity does).
+        // Was: adjustResize resized the bubble window in one step when the keyboard closed: the composer vanished,
+        // an empty grey block showed for about 0.3 s, and the chat jumped. Is: the window keeps its size.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         val app = application as App
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
         this.session = session
@@ -111,7 +115,7 @@ class BubbleActivity : ComponentActivity() {
                     }
                 } else
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Column(Modifier.fillMaxSize().imePadding()) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                         // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             var menu by remember { mutableStateOf(false) }
