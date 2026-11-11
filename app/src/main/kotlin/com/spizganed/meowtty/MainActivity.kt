@@ -875,16 +875,18 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon:
 
 /**
  * The keys a phone keyboard lacks, in two rows like a PC keyboard: Esc at the top left, the arrows as an inverted T.
- * No scrolling: every key is always in reach. Ctrl and Alt latch for the next typed key.
+ * No scrolling: every key is always in reach. Ctrl, Alt and Shift latch for the next typed key.
  */
 @Composable
 internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
-    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) }) { k ->
+    val shift by term.shift.collectAsState()
+    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) }) { k ->
         when (k.latch) {
             "ctrl" -> term.ctrl.value = !ctrl
             "alt" -> term.alt.value = !alt
+            "shift" -> term.shift.value = !shift
             else -> if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send))
         }
     }

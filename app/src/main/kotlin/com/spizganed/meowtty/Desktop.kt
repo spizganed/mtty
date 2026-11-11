@@ -311,16 +311,17 @@ class RfbClient(private val port: Int) : DesktopLink {
         send(byteArrayOf(4, if (down) 1 else 0, 0, 0, (keysym shr 24).toByte(), (keysym shr 16).toByte(), (keysym shr 8).toByte(), keysym.toByte()))
     }
 
-    /** The Ctrl and Alt buttons: they apply to the next key, then let go. */
+    /** The Ctrl, Alt and Shift buttons: they apply to the next key, then let go. */
     override var ctrl by mutableStateOf(false)
     override var alt by mutableStateOf(false)
+    override var shift by mutableStateOf(false)
 
     override fun tap(keysym: Int) {
-        val mods = listOfNotNull(if (ctrl) KEY_CONTROL else null, if (alt) KEY_ALT else null)
+        val mods = listOfNotNull(if (ctrl) KEY_CONTROL else null, if (alt) KEY_ALT else null, if (shift) KEY_SHIFT else null)
         mods.forEach { key(it, true) }
         key(keysym, true); key(keysym, false)
         mods.forEach { key(it, false) }
-        if (mods.isNotEmpty()) { ctrl = false; alt = false }
+        if (mods.isNotEmpty()) { ctrl = false; alt = false; shift = false }
     }
 
     override fun type(text: String) {
@@ -727,8 +728,8 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                 }
                 // The keys row of the terminal floats over the bottom of the desktop. It shows and hides with the button at the side.
                 if (keysShown) Box(Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR)) {
-                    val ctrl = client.ctrl; val alt = client.alt
-                    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) }, hold = { k -> holdKeysym(k)?.let { sym -> { down: Boolean -> client.key(sym, down) } } }) { k -> desktopKey(client, k) }
+                    val ctrl = client.ctrl; val alt = client.alt; val shift = client.shift
+                    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) }, hold = { k -> holdKeysym(k)?.let { sym -> { down: Boolean -> client.key(sym, down) } } }) { k -> desktopKey(client, k) }
                 }
                 if (padShown) {
                     // The camera: a drag anywhere (under the buttons) moves the pointer by the finger's change, as a mouse does.
@@ -846,6 +847,7 @@ private fun desktopKey(link: DesktopLink, k: KeyDef) {
     when {
         k.latch == "ctrl" -> link.ctrl = !link.ctrl
         k.latch == "alt" -> link.alt = !link.alt
+        k.latch == "shift" -> link.shift = !link.shift
         k.combo != null -> {
             val parts = k.combo.split('+')
             val mods = parts.dropLast(1).mapNotNull { mapOf("ctrl" to RfbClient.KEY_CONTROL, "alt" to RfbClient.KEY_ALT, "shift" to KEY_SHIFT)[it] }
@@ -866,7 +868,7 @@ private fun desktopKey(link: DesktopLink, k: KeyDef) {
     }
 }
 
-private const val KEY_SHIFT = 0xffe1
+internal const val KEY_SHIFT = 0xffe1
 
 /** The X key of a key of the row that stays down while the finger does (arrows, named keys, one letter); else null. */
 private fun holdKeysym(k: KeyDef): Int? {

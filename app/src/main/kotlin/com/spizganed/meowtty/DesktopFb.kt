@@ -30,6 +30,7 @@ interface DesktopLink {
     val textCursor: Boolean
     var ctrl: Boolean
     var alt: Boolean
+    var shift: Boolean
     fun start()
     fun stop()
     fun requestSize(w: Int, h: Int)
@@ -82,6 +83,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
         private set
     override var ctrl by mutableStateOf(false)
     override var alt by mutableStateOf(false)
+    override var shift by mutableStateOf(false)
 
     /** The pixels of the screen in [file], and where they start. */
     private var pixels: MappedByteBuffer? = null
@@ -288,11 +290,11 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     }
 
     override fun tap(keysym: Int) {
-        val mods = listOfNotNull(if (ctrl) RfbClient.KEY_CONTROL else null, if (alt) RfbClient.KEY_ALT else null)
+        val mods = listOfNotNull(if (ctrl) RfbClient.KEY_CONTROL else null, if (alt) RfbClient.KEY_ALT else null, if (shift) KEY_SHIFT else null)
         mods.forEach { key(it, true) }
         key(keysym, true); key(keysym, false)
         mods.forEach { key(it, false) }
-        if (mods.isNotEmpty()) { ctrl = false; alt = false }
+        if (mods.isNotEmpty()) { ctrl = false; alt = false; shift = false }
     }
 
     override fun type(text: String) {

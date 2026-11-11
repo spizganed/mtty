@@ -48,7 +48,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * One key of the keys row. [send] is the text it types (see [keyBytes]). [latch] is "ctrl" or "alt": the key holds for
+ * One key of the keys row. [send] is the text it types (see [keyBytes]). [latch] is "ctrl", "alt" or "shift": the key holds for
  * the next typed key. [combo] is a key combo such as "ctrl+shift+t" (see [Combo]): the terminal encodes it at the press.
  */
 data class KeyDef(val label: String, val send: String = "", val latch: String? = null, val combo: String? = null)
@@ -185,6 +185,7 @@ const val MAX_KEYS = 24
 
 /** Keys the editor offers to add, beside the defaults: more control keys, navigation and symbols. */
 val EXTRA_KEYS = listOf(
+    KeyDef("Shift", latch = "shift"),
     KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"),
     KeyDef("Del", combo = "delete"), KeyDef("^D", "^D"), KeyDef("^Z", "^Z"), KeyDef("^L", "^L"), KeyDef("^R", "^R"),
     KeyDef("^A", "^A"), KeyDef("^E", "^E"), KeyDef("^W", "^W"), KeyDef("\\", "\\\\"), KeyDef("_", "_"), KeyDef("*", "*"),

@@ -39,6 +39,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
     val view = TermView(context, this)
     val ctrl = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
+    val shift = MutableStateFlow(false)
 
     /** Counts wheel events sent to the program: the slider of the terminal reads the scroll position after each. */
     val wheel = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -118,7 +119,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         Combo.encode(t, combo)?.let { agentd.keys(it.toByteArray()) }
     }
 
-    /** Sends bytes as if typed. Ctrl and Alt stay latched for the next typed key only. */
+    /** Sends bytes as if typed. Ctrl, Alt and Shift stay latched for the next typed key only. */
     fun type(bytes: ByteArray) = agentd.keys(bytes)
 
     private fun sp(context: Context, v: Float) =
@@ -213,11 +214,12 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         return true
     }
 
-    override fun latchedModifiers(): Int = (if (ctrl.value) Keys.CTRL else 0) or (if (alt.value) Keys.ALT else 0)
+    override fun latchedModifiers(): Int = (if (ctrl.value) Keys.CTRL else 0) or (if (alt.value) Keys.ALT else 0) or (if (shift.value) Keys.SHIFT else 0)
 
     override fun onTyped() {
         ctrl.value = false
         alt.value = false
+        shift.value = false
     }
 
     override fun copy(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
