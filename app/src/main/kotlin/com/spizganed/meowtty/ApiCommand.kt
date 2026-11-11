@@ -23,6 +23,9 @@ import java.util.concurrent.TimeUnit
 object ApiCommand {
     private val main = Handler(Looper.getMainLooper())
 
+    /** The ids of script notifications: each `notify` call is its own notification. They start above the ids of the app. */
+    private val SCRIPT_IDS = java.util.concurrent.atomic.AtomicInteger(1000)
+
     /** Runs [block] on the main thread and waits for its result. */
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null
@@ -69,6 +72,42 @@ object ApiCommand {
                     val uri = Uri.parse(text.trim())
                     if (uri.scheme != "http" && uri.scheme != "https") return JSONObject().put("ok", false).put("error", "Only http and https links open.")
                     context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    ok()
+                }
+                "notify" -> {
+                    val title = text.substringBefore('\n').ifBlank { "MeowTTY" }
+                    val body = text.substringAfter('\n', "")
+                    val n = android.app.Notification.Builder(context, Notify.SCRIPTS)
+                        .setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(body)
+                        .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setAutoCancel(true)
+                        .setContentIntent(Notify.open(context, null)).build()
+                    context.getSystemService(android.app.NotificationManager::class.java).notify(SCRIPT_IDS.getAndIncrement(), n)
+                    ok()
+                }
+                "share" -> {
+                    // The file lives in the Linux system: copy it to the share folder of the cache, then hand Android a content link.
+                    val app = context.applicationContext as App
+                    val distro = app.userland.installed.value ?: return JSONObject().put("ok", false).put("error", "No Linux system is installed.")
+                    val src = java.io.File(app.userland.root(distro), text.trimStart('/'))
+                    if (!src.isFile) return JSONObject().put("ok", false).put("error", "No such file: $text")
+                    val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+                    val copy = java.io.File(dir, src.name).also { src.copyTo(it, overwrite = true) }
+                    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", copy)
+                    val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(src.extension.lowercase()) ?: "application/octet-stream"
+                    val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(Intent.createChooser(send, src.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    ok()
+                }
+                "share-text" -> {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    ok()
+                }
+                "torch" -> {
+                    val cm = context.getSystemService(android.hardware.camera2.CameraManager::class.java)
+                    val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                        ?: return JSONObject().put("ok", false).put("error", "This phone has no flashlight.")
+                    cm.setTorchMode(id, text.trim() == "on")
                     ok()
                 }
                 else -> JSONObject().put("ok", false).put("error", "Unknown command: $cmd")

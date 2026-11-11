@@ -135,6 +135,8 @@ object Notify {
     const val EXTRA_SESSION = "session"
     const val EXTRA_SERVICES = "services"
     const val SERVICES = "services"
+    /** Notifications that a script posts with `meowtty-api notify`. */
+    const val SCRIPTS = "scripts"
     private const val SERVICES_ID = 2
 
     fun channels(context: Context) {
@@ -145,6 +147,7 @@ object Notify {
                 NotificationChannel(ALERTS, "Agent finished or waits", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(OPENED, "Bubble of a new session", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(SCRIPTS, "From your scripts (meowtty-api notify)", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_SECRET

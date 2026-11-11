@@ -148,4 +148,8 @@ agentd gives it to the app links with `req`; the main link answers `{t:'api', re
 | `toast` | the text | `ok` |
 | `vibrate` | ms (200 default, 5000 max) | `ok` |
 | `battery` | | `data`: `percentage`, `charging`, `temperature` |
+| `notify` | the title, a line end, the text | `ok`: a notification on the channel "From your scripts" |
+| `share` | the full path of a file in the Linux system | `ok`: the app copies it to `cache/share` and opens the share sheet (FileProvider) |
+| `share-text` | the text | `ok`: the share sheet with the text |
+| `torch` | `on` or `off` | `ok`, or `ok:false` when the phone has no flashlight |
 | `open` | an http or https URL | `ok` |
