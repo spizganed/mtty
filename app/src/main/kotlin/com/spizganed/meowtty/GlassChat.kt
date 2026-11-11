@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.text.input.ImeAction
@@ -153,9 +154,31 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
         }
         out
     }
-    val rows = remember(items, runs, imageRuns) {
+    // A quick reaction of the agent ("[react: 👍]") sits on the bubble of the message it answers, as in a messenger: the key of
+    // that message to the emoji. The reaction gets no row of its own. Only a thinking step may sit between the message and the reaction.
+    val reactions = remember(items) {
+        val out = mutableMapOf<String, String>()
+        var last: ChatItem.User? = null
+        for (item in items) when {
+            item is ChatItem.User -> last = item
+            item is ChatItem.Reply && item.id != "live" -> {
+                val r = REACTION.matchEntire(item.text.trim())
+                if (r != null && last != null) out[last.key] = r.groupValues[1].trim()
+                last = null
+            }
+            item is ChatItem.Thinking -> {}
+            else -> last = null
+        }
+        out
+    }
+    val rows = remember(items, runs, imageRuns, reactions) {
         val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
-        items.filter { it.key !in hidden && (it !is ChatItem.Image || it.key in imageRuns) }
+        var after: String? = null // the user message that the next reaction belongs to
+        items.filter { item ->
+            val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && REACTION.matches(item.text.trim())
+            if (item is ChatItem.User) after = item.key else if (item !is ChatItem.Thinking) after = null
+            !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
+        }
     }
     // A tap on an image opens the viewer on every image of the chat (as in Classic).
     var viewing by remember { mutableStateOf<String?>(null) }
@@ -226,7 +249,7 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                         androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
                             if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, agentd, popped = popped)
                         }
-                    } else GlassChatItem(item, p, agentd, popped = popped)
+                    } else GlassChatItem(item, p, agentd, popped = popped, reaction = reactions[item.key])
                     }
                 }
             }
@@ -408,7 +431,7 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
 internal fun glassPalette() = glassPaletteOf()
 
 @Composable
-private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd, popped: Boolean = false) {
+private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd, popped: Boolean = false, reaction: String? = null) {
     CountRedraws("GlassChatItem")
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
@@ -422,10 +445,20 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
             val text = remember(item.text) { cleanPaste(item.text) }
             // On the accent bubble a selection is dark: the default wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
-                SelectionContainer {
-                    Text(
-                        text, Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp),
-                        style = GlassTokens.subhead, color = Color.Black, // the size of a reply
+                // The reaction of the agent overlaps the lower right corner of the bubble, as a messenger shows it.
+                Box(Modifier.padding(bottom = if (reaction != null) 16.dp else 0.dp)) {
+                    SelectionContainer {
+                        Text(
+                            text, Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+                            style = GlassTokens.subhead, color = Color.Black, // the size of a reply
+                        )
+                    }
+                    if (reaction != null) Text(
+                        reaction,
+                        Modifier.align(Alignment.BottomEnd).offset(x = (-12).dp, y = 13.dp).popIn(true).clip(RoundedCornerShape(50))
+                            .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
+                            .semantics { contentDescription = "The agent reacted $reaction" },
+                        style = GlassTokens.subhead,
                     )
                 }
             }

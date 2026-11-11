@@ -103,13 +103,6 @@ object ApiCommand {
                     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     ok()
                 }
-                "torch" -> {
-                    val cm = context.getSystemService(android.hardware.camera2.CameraManager::class.java)
-                    val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-                        ?: return JSONObject().put("ok", false).put("error", "This phone has no flashlight.")
-                    cm.setTorchMode(id, text.trim() == "on")
-                    ok()
-                }
                 else -> JSONObject().put("ok", false).put("error", "Unknown command: $cmd")
             }
         } catch (e: Exception) {

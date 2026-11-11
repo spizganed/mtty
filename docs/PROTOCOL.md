@@ -151,5 +151,6 @@ agentd gives it to the app links with `req`; the main link answers `{t:'api', re
 | `notify` | the title, a line end, the text | `ok`: a notification on the channel "From your scripts" |
 | `share` | the full path of a file in the Linux system | `ok`: the app copies it to `cache/share` and opens the share sheet (FileProvider) |
 | `share-text` | the text | `ok`: the share sheet with the text |
-| `torch` | `on` or `off` | `ok`, or `ok:false` when the phone has no flashlight |
+
+No `torch`: on the Nothing Phone 3a, a torch change from an app crashed SystemUI (2026-11-11, `getTorchStrengthLevel`: "Invalid device policy").
 | `open` | an http or https URL | `ok` |
