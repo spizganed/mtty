@@ -32,7 +32,7 @@ enum class Distro(val label: String, val line: String, val size: Int, val listed
     Ubuntu("Ubuntu 26.04 LTS", "Stable, with 5 years of updates. The most guides.", 35),
     Debian("Debian 13", "Stable and slow to change.", 50),
     Fedora("Fedora 45", "New packages, a new release each 6 months.", 68),
-    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 201, listed = false),
+    Arch("Arch Linux", "Rolling release: the newest packages, updated all the time.", 171),
     ;
 
     /** The key of its mark in Brands.kt. */
@@ -323,13 +323,14 @@ class Userland(private val context: Context) {
 
     private fun download(d: Distro, i: Int) {
         when (d) {
-            // The Docker image menci/archlinuxarm (pacstrap of the official ALARM packages, built daily): 201 MB, not 790 MB.
-            // The sha256 of the layer comes from the registry manifest. The small second layer is only /etc/os-release and a keyring that setup replaces.
+            // The LXC image server (linuxcontainers.org) builds Arch arm64 each day: rootfs.tar.xz, about 170 MB, no kernel.
+            // SHA256SUMS has a signature of the key "LXC pre-built images" (assets/lxc-images.gpg); the file must match its sum.
+            // Was: the Docker image of one person (menci/archlinuxarm). Is: the official LXC images (2026-11-11).
             Distro.Arch -> {
                 val path = "os/ArchLinuxARM-aarch64-latest.tar.gz"
                 val mirror = ARCH_MIRRORS.maxBy { speed("http://$it.mirror.archlinuxarm.org/$path") }
                 prefs.edit().putString("archMirror", mirror).apply()
-                dockerLayer("menci/archlinuxarm", "latest", d, i)
+                lxcImage("archlinux", d, i)
             }
             // The official Docker image of Fedora (made by the Fedora project): one layer.
             Distro.Fedora -> dockerLayer("library/fedora", "45", d, i)
@@ -369,7 +370,24 @@ class Userland(private val context: Context) {
         if (sha256(f) != layer.removePrefix("sha256:")) { f.delete(); error("The ${d.label} download is damaged. Try again.") }
     }
 
+    /** Downloads the newest arm64 rootfs of [name] from the LXC image server to the tarball of [d], after the signature and sum checks. */
+    private fun lxcImage(name: String, d: Distro, i: Int) {
+        val host = "https://images.linuxcontainers.org"
+        val dir = URL("$host/meta/1.0/index-system").readText().lines()
+            .firstOrNull { it.startsWith("$name;current;arm64;default;") }?.substringAfterLast(';') ?: error("The LXC server has no arm64 image of $name.")
+        val sums = File(files, "$name.sums").apply { writeBytes(URL("$host$dir" + "SHA256SUMS").readBytes()) }
+        check(sums, URL("$host$dir" + "SHA256SUMS.asc").readBytes(), "lxc-images.gpg")
+        val want = sums.readLines().firstOrNull { it.endsWith(" rootfs.tar.xz") }?.take(64) ?: error("rootfs.tar.xz is not in SHA256SUMS")
+        sums.delete()
+        val f = fetch("$host${dir}rootfs.tar.xz", tarball(d), i)
+        if (sha256(f) != want) { f.delete(); error("The ${d.label} download is damaged. Try again.") }
+    }
+
     private fun tarball(d: Distro) = File(files, "${d.name.lowercase()}.tar.gz")
+
+    /** The unpacked stream of the tarball of [d]: Arch comes as xz (the LXC image), the others as gzip. */
+    private fun unzip(d: Distro, input: java.io.InputStream): java.io.InputStream =
+        if (d == Distro.Arch) org.tukaani.xz.XZInputStream(java.io.BufferedInputStream(input, 1 shl 16)) else java.util.zip.GZIPInputStream(input, 1 shl 16)
 
     /** MB/s of a 1 MB request; 0 if the mirror fails. The order is right, the value is low (TCP slow start). */
     private fun speed(url: String): Double = runCatching {
@@ -487,7 +505,7 @@ class Userland(private val context: Context) {
         val skip = if (d == Distro.Arch) listOf("boot", "usr/lib/firmware", "usr/lib/modules") else emptyList()
         var shown = 0L
         TailStream(d).use { tail ->
-            java.util.zip.GZIPInputStream(tail, 1 shl 16).use { gz ->
+            unzip(d, tail).use { gz ->
                 TarExtract.extract(gz, root, skip, owners = true) {
                     val now = System.nanoTime()
                     if (now - shown > 200_000_000L) { shown = now; progress(i, tail.pos, totalBytes, if (totalBytes > 0) "${tail.pos * 100 / totalBytes}%" else "") }
@@ -633,7 +651,7 @@ class Userland(private val context: Context) {
             var miss = 0
             var all = 0
             try {
-                java.util.zip.GZIPInputStream(tarball(d).inputStream(), 1 shl 16).use { gz ->
+                unzip(d, tarball(d).inputStream()).use { gz ->
                     TarExtract.extract(gz, root(d), emptyList(), owners = true, fixModes = true, onFixed = { if (it) n++ else miss++ }, onEntry = { all++ })
                 }
             } catch (e: Exception) { update(1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }; return@withContext null }
@@ -720,7 +738,8 @@ class Userland(private val context: Context) {
             grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
             # The chosen mirror first, then the others: a mirror can lag behind its own database (404 for a package).
             printf '%s\n' '${mirrorList()}' > /etc/pacman.d/mirrorlist
-            rm -rf /etc/pacman.d/gnupg
+            # gpg locks its files with hard links, and Android allows none in app storage: lock-never. pacman-key keeps an existing gpg.conf.
+            rm -rf /etc/pacman.d/gnupg; mkdir -p -m 700 /etc/pacman.d/gnupg; echo lock-never > /etc/pacman.d/gnupg/gpg.conf
             pacman-key --init
             pacman-key --populate archlinuxarm
             # The unpack left out the kernel and the firmware: remove only their package entries.

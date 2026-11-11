@@ -10,7 +10,7 @@ Ubuntu is the one default. Settings, Linux systems and the setup screen show it 
 | Debian 13 | Debian's Docker image (`debuerreotype/docker-debian-artifacts`) | HTTPS | 50 MB | apt |
 | Fedora 45 | The official Docker image `library/fedora` (made by the Fedora project) | sha256 of the layer, from the registry manifest | 68 MB | dnf |
 
-Alpine was removed on 2026-11-09 (musl, too many gaps). Arch Linux is not in the list any more. Its official arm64 image (`ArchLinuxARM-aarch64-latest.tar.gz`) is 830 MB, with a kernel and firmware that proot does not use. The app used a Docker image of a third person (`menci/archlinuxarm`). An installed Arch still shows, so the user can use or remove it.
+Alpine was removed on 2026-11-09 (musl, too many gaps). Arch Linux comes from the LXC image server (`images.linuxcontainers.org`, archlinux current arm64, `rootfs.tar.xz`, about 170 MB, built each day from the Arch Linux ARM packages). The app checks the signature of `SHA256SUMS` (key "LXC pre-built images", `assets/lxc-images.gpg`) and the sum of the file, and unpacks xz with `org.tukaani:xz`. gpg needs `lock-never`: Android allows no hard links in app storage. Was: a Docker image of a third person (`menci/archlinuxarm`), cut on 2026-11-09. Is: the LXC image (2026-11-11), tested in the Dev app on fastroot.
 
 ## Why these
 
