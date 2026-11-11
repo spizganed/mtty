@@ -54,7 +54,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         /** The pinch ended: the client sets the text size to [px]. */
         fun zoomTo(px: Int)
 
-        /** Ctrl and Alt from the app's key row, as [Keys] modifier bits. */
+        /** Ctrl, Alt and Shift from the app's key row, as [Keys] modifier bits. */
         fun latchedModifiers(): Int
 
         /** A key was typed: the key row can release its latches. */
@@ -934,7 +934,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         return Input().also { input = it }
     }
 
-    /** Sends typed text: Enter for a newline, and the latched Ctrl and Alt of the key row. */
+    /** Sends typed text: Enter for a newline, and the latched Ctrl, Alt and Shift of the key row. */
     private fun sendText(text: CharSequence) {
         val t = terminal ?: return
         if (text.isEmpty()) return
@@ -943,7 +943,11 @@ class TermView(context: Context, private val client: Client) : View(context) {
         while (i < text.length) {
             val cp = Character.codePointAt(text, i)
             i += Character.charCount(cp)
-            val out = if (cp == '\n'.code) Keys.key(t, Key.ENTER, mods) else Keys.text(t, cp, mods)
+            // A latched Shift makes a letter upper case, as a keyboard does: the program gets the letter, not the Shift.
+            // Enter keeps the Shift (Shift+Enter is a new line in Claude Code).
+            val shift = mods and Keys.SHIFT != 0
+            val c = if (shift && Character.isLetter(cp)) Character.toUpperCase(cp) else cp
+            val out = if (cp == '\n'.code) Keys.key(t, Key.ENTER, mods) else Keys.text(t, c, mods and Keys.SHIFT.inv())
             out?.let(client::write)
         }
         scrollToBottom()
@@ -1009,7 +1013,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
             val meta = event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK).inv()
             val cp = event.getUnicodeChar(meta)
             if (cp == 0 || cp and android.view.KeyCharacterMap.COMBINING_ACCENT != 0) return false
-            Keys.text(t, cp, mods and Keys.SHIFT.inv(), action)
+            // The latched Shift of the key row is not in the meta state: it makes the letter upper case here.
+            Keys.text(t, if (mods and Keys.SHIFT != 0 && Character.isLetter(cp)) Character.toUpperCase(cp) else cp, mods and Keys.SHIFT.inv(), action)
         }
         if (action != KeyAction.RELEASE) {
             restartBlink()
