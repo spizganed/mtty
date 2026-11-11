@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -97,7 +99,7 @@ class BubbleActivity : ComponentActivity() {
                 if (glass && !terminal) GlassTheme(true) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
-                        GlassChat(agentd, session, onClassic = {
+                        GlassChat(agentd, session, onClosed = ::closeBubble, onClassic = {
                             if (current?.headless == true) agentd.send("interface", "session" to session, "to" to "terminal")
                             terminalWanted = true
                         }, onOpenApp = {
@@ -112,12 +114,16 @@ class BubbleActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().imePadding()) {
                         // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            var menu by remember { mutableStateOf(false) }
+                            Row(Modifier.weight(1f).heightIn(min = 48.dp).sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
+                                SessionMenu(menu, { menu = false }, "Close session") { agentd.kill(session); closeBubble() }
                                 brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
                                 Text(
-                                    sessionTitle(current?.window, current?.path) ?: session, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
+                                    sessionTitle(current?.window, current?.path) ?: session, Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
                                     fontSize = TextSize.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
+                                // The chevron shows that the title opens the session menu.
+                                Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             // In order: the app (opens it on this session), the chat or terminal switch, the usage ring.
                             IconButton({
@@ -159,6 +165,12 @@ class BubbleActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** The session closed from this bubble: remove the bubble and close its window. */
+    private fun closeBubble() {
+        session?.let { Notify.closeBubble(this, it) }
+        finish()
     }
 
     override fun onDestroy() {

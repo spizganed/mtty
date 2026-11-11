@@ -88,6 +88,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.PaddingValues
@@ -126,6 +128,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
@@ -570,6 +573,8 @@ private fun Main(
                 onView = { if (glassStyle) screen = Screen.Glass else terminalWanted = !terminalWanted },
                 onTerminal = { agentd.send("interface", "session" to current?.name, "to" to "terminal"); terminalWanted = false },
                 onUsage = { usageOpen = true },
+                // The session menu of the title: Close ends the agent. Glass returns to its screens; the chat stays in History.
+                onClose = { current?.name?.let(agentd::kill); if (glassStyle) screen = Screen.Glass },
             )
             SessionPane(
                 agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
@@ -751,8 +756,11 @@ private fun TopBar(
     onView: () -> Unit,
     onTerminal: () -> Unit,
     onUsage: () -> Unit,
+    onClose: () -> Unit,
 ) {
+    if (LocalGlassStyle.current) { GlassTerminalBar(title, path, harness, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose); return }
     val cs = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         // Glass has no drawer: Back returns to the Glass screens.
         if (onMenu != null) { IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = cs.onSurface) }; Spacer(Modifier.width(Space.xs)) }
@@ -767,7 +775,8 @@ private fun TopBar(
             if (open == null) {
                 if (!connected) Text("Not connected", color = cs.error, maxLines = 1, fontSize = TextSize.small)
                 else Spacer(Modifier.fillMaxWidth())
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
+            } else Row(Modifier.sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
+                SessionMenu(menu, { menu = false }, "Close session", onClose)
                 val brand = brandOfHarness(open.second)
                 // An agent with no brand mark gets the terminal symbol. The ring around it shows the state.
                 // No spinner on the mark: the working row below the chat shows that the agent works.
@@ -777,7 +786,11 @@ private fun TopBar(
                 }
                 Spacer(Modifier.width(Space.sm))
                 Column(Modifier.weight(1f, fill = false)) {
-                    Text(open.first, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.title)
+                    // The chevron shows that the title opens the session menu.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(open.first, Modifier.weight(1f, fill = false), color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.title)
+                        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                    }
                     // As in Glass: the model, then the folder.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -803,6 +816,20 @@ private fun TopBar(
         // The ring stays while a chat window is open: with no usage yet it shows 0, so it does not blink on a switch.
         // A shell window has no chat and no usage: no ring. The ring comes last, after the terminal and chat buttons.
         if (harness != null && (canChat || headless || usage != null)) UsageRing(usage ?: Usage.EMPTY, onUsage)
+    }
+}
+
+/** The title of an open session is its menu: a tap opens it. [label] is the action label for screen readers. */
+internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable(role = Role.Button, onClickLabel = label, onClick = onOpen)
+
+/**
+ * The menu of an open session, under its title. One item: [closeLabel] ends the agent; the chat stays in History.
+ * The same action as the long press (or the swipe) in the session list.
+ */
+@Composable
+internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit) {
+    DropdownMenu(open, onDismiss) {
+        DropdownMenuItem(text = { Text(closeLabel, color = MaterialTheme.colorScheme.error) }, onClick = { onDismiss(); onClose() })
     }
 }
 

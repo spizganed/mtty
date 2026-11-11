@@ -56,6 +56,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
@@ -102,7 +103,7 @@ import dev.chrisbanes.haze.hazeSource
  * The data and the Markdown renderer come from the Classic code; no layout does.
  */
 @Composable
-fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null) {
+fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {}) {
     val p = glassPalette()
     val items by agentd.chat.collectAsState()
     val sessions by agentd.sessions.collectAsState()
@@ -284,8 +285,12 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                 .statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button) { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
-                Text((session?.title?.ifBlank { null } ?: name), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Chat options") { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
+                // The chevron shows that the title opens the chat options: model, effort, permission mode and Close Chat.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text((session?.title?.ifBlank { null } ?: name), Modifier.weight(1f, fill = false), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = p.secondary)
+                }
                 // The effort shows always where the agent has efforts: "default effort" when none is set (the agent's own default).
                 val effortLabel = usage?.effort?.let { "$it effort" }
                     ?: if (models[session?.window.orEmpty()]?.efforts.orEmpty().isNotEmpty()) "default effort" else null
@@ -416,7 +421,7 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                 }
             }
         }
-        GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ -> GlassModels(agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode, onClose = { modelOpen = false; agentd.kill(name) }) { modelOpen = false } }
+        GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ -> GlassModels(agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode, onClose = { modelOpen = false; agentd.kill(name); onClosed() }) { modelOpen = false } }
     }
     viewing?.let { src ->
         val sources = (imageSources(items) + attachments.filter { GLASS_IMAGE.containsMatchIn(it) }).distinct()

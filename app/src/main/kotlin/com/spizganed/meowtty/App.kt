@@ -225,6 +225,12 @@ object Notify {
         }
     }
 
+    /** A closed session: its bubble and its alerts go away. They all use the id of the session, with or without a tag. */
+    fun closeBubble(context: Context, session: String) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.id == session.hashCode() }.forEach { nm.cancel(it.tag, it.id) }
+    }
+
     fun hideBackgroundBubbles(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.activeNotifications.filter { it.tag == BACKGROUND }.forEach { nm.cancel(BACKGROUND, it.id) }
