@@ -686,7 +686,7 @@ internal fun CopyButton(text: String, label: String) {
 }
 
 /** One line that names what the tool does, for the folded card. */
-private fun summary(tool: ChatItem.Tool, cwd: String?): String {
+internal fun summary(tool: ChatItem.Tool, cwd: String?): String {
     val i = tool.input
     fun path(p: String?) = p?.let { if (cwd != null && it.startsWith("$cwd/")) it.removePrefix("$cwd/") else it }
     return when (tool.name) {

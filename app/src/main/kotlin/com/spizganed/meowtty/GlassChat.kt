@@ -733,7 +733,7 @@ private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             ).value else 1f
             Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (item.error) error else if (running) p.accent else p.secondary))
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            if (!open) Text(item.input.values.firstOrNull().orEmpty().lines().first(), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+            if (!open) Text(summary(item, null), /* the file, command or pattern: as Classic. Was: the first input value ("false" for Edit) */ style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
         if (open) {
             val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)

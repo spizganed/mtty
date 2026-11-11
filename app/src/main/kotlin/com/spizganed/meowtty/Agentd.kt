@@ -152,6 +152,14 @@ data class Queued(val id: String, val text: String)
 /** The id prefix of a message shown at send time, before the transcript has it. */
 internal const val PENDING = "pending-"
 
+/** An attached file in a sent text: "@/tmp/meowtty-attach/NAME" (agentd upload). */
+private val ATTACH_TAG = Regex("""@\S*/meowtty-attach/\S+\s*""")
+private val IMAGE_TAG = Regex("""@\S*/meowtty-attach/\S+\.(png|jpe?g|gif|webp)\s*""", RegexOption.IGNORE_CASE)
+/** The words of a message, for a match: the queue and the transcript hold the attachment tags, the early bubble leaves images out. */
+internal fun words(text: String) = text.replace(ATTACH_TAG, "").trim()
+/** A queued message as its bubble shows it: no image tags, as the early bubble (the picture shows when the transcript has it). */
+private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim().ifBlank { "Picture" }
+
 /** The time that a chat, usage or working message of a session switch waits for the answer of agentd to the attach. */
 private const val SETTLE_MS = 1500L
 private var liveSeq = 0
@@ -559,7 +567,7 @@ class Agentd(private val url: String) {
             } else {
                 // The transcript line replaces the bubble shown at send time: the one with the same text, else the oldest.
                 val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) }
-                val sent = pending.firstOrNull { (it as ChatItem.User).text.trim() == user.text.trim() } ?: pending.firstOrNull()
+                val sent = pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) } ?: pending.firstOrNull()
                 if (sent != null) items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key) else it } else items + user
             }
         }
@@ -683,17 +691,17 @@ class Agentd(private val url: String) {
     private fun showQueued() {
         // A bubble that this function made (no time) goes when its message leaves the queue. Was: the transcript line replaced
         // the bubble, then a late queue update that still held the message added a new one, and it said "Sending" for ever.
-        val queued = queue.value.map { it.text.trim() }
-        if (chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && it.text.trim() !in queued })
-            chat.value = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && it.text.trim() !in queued }
-        val pending = chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) }.map { it as ChatItem.User }.map { it.text.trim() }.toMutableList()
-        val missing = queue.value.filter { q -> !pending.remove(q.text.trim()) }
-        if (missing.isNotEmpty()) chat.value = chat.value + missing.map { ChatItem.User("$PENDING${pendingSeq++}", it.text, null) }
+        val queued = queue.value.map { words(it.text) }
+        if (chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && words(it.text) !in queued })
+            chat.value = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && words(it.text) !in queued }
+        val pending = chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) }.map { words((it as ChatItem.User).text) }.toMutableList()
+        val missing = queue.value.filter { q -> !pending.remove(words(q.text)) }
+        if (missing.isNotEmpty()) chat.value = chat.value + missing.map { ChatItem.User("$PENDING${pendingSeq++}", shownText(it.text), null) }
     }
 
     /** The queued message that a pending bubble of [item] shows, or null. A bubble is the only mark of a queued message. */
     fun queuedOf(item: ChatItem): Queued? =
-        if (item is ChatItem.User && item.id.startsWith(PENDING)) queue.value.firstOrNull { it.text.trim() == item.text.trim() } else null
+        if (item is ChatItem.User && item.id.startsWith(PENDING)) queue.value.firstOrNull { words(it.text) == words(item.text) } else null
 
     private val closing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
