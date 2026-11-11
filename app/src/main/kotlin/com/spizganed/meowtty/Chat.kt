@@ -1475,7 +1475,7 @@ private fun UsageBars(usage: Usage) {
 
 /** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */
 @Composable
-private fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
+internal fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
     val context = LocalContext.current
     val am = remember { context.getSystemService(ActivityManager::class.java) }
     val memory = remember { mutableStateOf<Pair<Long, Long>?>(null) }

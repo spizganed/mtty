@@ -46,7 +46,10 @@ private const val GLASS_USAGE_HIGH = 90f
 fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val now by rememberNow(false)
-    val first = usage?.let { UsageOrder.sort(usageBars(it, now), rememberUsageOrder()).firstOrNull() }
+    val order = rememberUsageOrder()
+    // RAM is a bar too (as in Classic): read it only when it is the first bar.
+    val memory by rememberMemory(order.firstOrNull() == "memory")
+    val first = usage?.let { UsageOrder.sort(usageBars(it, now, memory), order).firstOrNull() }
     val percent = first?.percent ?: 0f
     val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), GlassMotion.settle(), label = "usageFill")
@@ -75,9 +78,11 @@ fun GlassUsage(usage: Usage?, chat: String) {
     val p = glassPaletteOf()
     val now by rememberNow(true)
     val context = androidx.compose.ui.platform.LocalContext.current
-    val bars = usage?.let { UsageOrder.sort(usageBars(it, now), rememberUsageOrder()) }.orEmpty()
+    val memory by rememberMemory(true)
+    // RAM shows also before the harness reports usage.
+    val bars = UsageOrder.sort(usage?.let { usageBars(it, now, memory) } ?: usageBars(Usage.EMPTY, now, memory).filter { it.key == "memory" }, rememberUsageOrder())
     GlassPage("Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · ")) {
-        if (bars.isEmpty()) GlassNote("This harness reports no usage yet.")
+        if (bars.none { it.key != "memory" }) GlassNote("This harness reports no usage yet.")
         // Hold a limit and drag it: the first one shows on the usage button (the same order as the Classic rings).
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
