@@ -31,3 +31,7 @@ internal fun effortsFor(harness: String, model: String?, models: Map<String, Mod
     "pi", "opencode" -> models[harness]?.efforts.orEmpty()
     else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
 }
+
+/** True when an OpenCode chat picks a Go plan model and OpenCode has no Go key yet: the app asks for the key before the chat starts. */
+internal fun needsGoKey(harness: Any?, model: Any?, models: Map<String, Models>): Boolean =
+    harness == "opencode" && models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == model }?.group == "Go plan" } == true

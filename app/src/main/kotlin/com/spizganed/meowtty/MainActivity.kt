@@ -720,11 +720,7 @@ private fun Main(
             Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, sessions.map { it.path }.toSet(), onStart = { fields ->
                 // The Go plan models of opencode need the Go key before the first session.
                 val f = fields.toMap()
-                val needsKey = when (f["harness"]) {
-                    "opencode" -> models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == f["model"] }?.group == "Go plan" } == true
-                    else -> false
-                }
-                if (needsKey) goKeyFor = fields
+                if (needsGoKey(f["harness"], f["model"], models)) goKeyFor = fields
                 else agentd.send("new", *fields)
                 screen = home
             }, onBack = { screen = home })
@@ -995,9 +991,6 @@ internal fun Composer(
     onVoice: (() -> Unit)? = null,
     listening: Boolean = false,
     voiceLevel: Float = 0f,
-    queued: List<Queued> = emptyList(),
-    onUnqueue: (String) -> Unit = {},
-    onTakeBack: (Queued) -> Unit = {},
     suggestion: String? = null,
 ) {
     val context = LocalView.current.context
@@ -1052,26 +1045,6 @@ internal fun Composer(
             }
         }
         preview?.let { path -> agentd?.let { AttachmentPreview(it, path) { preview = null } } }
-        // The messages that wait for the running turn. A tap takes one back to the chat box, as the Up key does in
-        // Claude Code; the X drops it. Both take the message out of the queue of the window.
-        AnimatedVisibility(queued.isNotEmpty()) {
-            Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                queued.forEach { q ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onTakeBack(q) }.padding(start = Space.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Schedule, "Queued", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(Space.sm))
-                        Text(q.text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        IconButton({ onUnqueue(q.id) }, Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Close, "Remove from the queue", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
         Row(
             Modifier.fillMaxWidth().clip(Corners.extraLarge).background(MaterialTheme.colorScheme.surface),
             verticalAlignment = Alignment.Bottom,

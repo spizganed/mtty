@@ -299,9 +299,6 @@ val GLASS_STORAGE_TAB = GLASS_TABS.indexOfFirst { it.id == "storage" }
 /** Ours: the height of the floating tab bar with its outer padding. A page keeps this much free at its foot. */
 val GlassTabBarHeight: Dp = 80.dp
 
-/** Ours: the space above the large title of a page with no top bar: the status bar plus a margin. */
-val GlassPageTop: Dp @Composable get() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + GlassTokens.margin
-
 /**
  * The floating tab bar (Apple, HIG Tab bars): it floats above the content at the bottom, moves between top-level sections, shows a
  * label and a symbol for every tab, and never hides a tab. One lens marks the selected tab. It follows [position] (the page and the

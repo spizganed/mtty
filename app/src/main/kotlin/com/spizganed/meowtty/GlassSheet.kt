@@ -97,28 +97,5 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
     }
 }
 
-/** One row of a grouped pick list: an optional brand mark, a title, an optional detail line, and a checkmark on the picked row. */
-@Composable
-internal fun GlassPickRow(shape: androidx.compose.ui.graphics.Shape, last: Boolean, on: Boolean, title: String, detail: String?, brand: String?, onClick: () -> Unit) {
-    val p = glassPaletteOf()
-    Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).selectable(on, role = Role.RadioButton, onClick = onClick)
-                .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            brand?.let { brandOfHarness(it) }?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 22.dp); Spacer(Modifier.width(GlassTokens.gap)) }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                detail?.let { Text(it, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-            androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
-                Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label)
-            }
-        }
-        if (!last) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
-    }
-}
-
 /** The harness id of a plain shell (agentd: "new" with harness "shell"). */
 internal const val SHELL = "shell"

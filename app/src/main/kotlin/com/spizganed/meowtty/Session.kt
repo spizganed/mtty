@@ -61,6 +61,8 @@ internal fun ColumnScope.SessionPane(
     LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) agentd.send("commands") }
     // The draft and the attached files survive a rebuild of the activity (a rotation of the bubble, a font change).
     var draft by rememberSaveable { mutableStateOf("") }
+    // A tap on a queued bubble takes the message back here (Agentd.takeBack).
+    LaunchedEffect(agentd) { agentd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box;
     // the app moves the text from its bubble to its chat box, so the user can edit it there.
     val takenBack by agentd.takenBack.collectAsState()
@@ -215,14 +217,6 @@ internal fun ColumnScope.SessionPane(
         agentd = agentd,
         suggestion = current?.suggestion,
         busy = busy,
-        queued = agentd.queue.collectAsState().value,
-        onUnqueue = { agentd.send("unqueue", "id" to it) },
-        // A tap on a queued chip does what the Up key does in Claude Code: the message goes back to the chat box to
-        // edit, and the queue drops it. Send queues it again if the turn still runs.
-        onTakeBack = { q ->
-            agentd.send("unqueue", "id" to q.id)
-            draft = if (draft.isBlank()) q.text else "$draft\n${q.text}"
-        },
         enabled = connected && wanted != null && (current?.ready == true),
         onUpload = { name, bytes ->
             agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))

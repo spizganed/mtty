@@ -477,6 +477,7 @@ class Agentd(private val url: String) {
                 var items = if (m.optBoolean("reset")) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
                 chat.value = items
+                showQueued()
                 if (m.has("available")) chatAvailable.value = m.getBoolean("available")
             }
             "taken-back" -> takenBack.value = m.getString("text")
@@ -484,6 +485,7 @@ class Agentd(private val url: String) {
                 if (m.optString("session") == settling) settling = null
                 val list = m.getJSONArray("list")
                 queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text")) } }
+                showQueued()
             }
             "working" -> working.value = m.optJSONObject("working")?.let { s ->
                 Working(s.optString("verb"), if (s.has("elapsedMs") && !s.isNull("elapsedMs")) s.getLong("elapsedMs") else null,
@@ -660,6 +662,33 @@ class Agentd(private val url: String) {
     }
 
     private var pendingSeq = 0
+
+    /** The text of a queued message that the user took back: the chat box of the open chat (Glass or Classic) adds it. */
+    val backToBox = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /**
+     * The queued message [q] goes back to the chat box, as the Up key does in Claude Code: the queue drops it and its bubble goes.
+     * Send queues it again if the turn still runs.
+     */
+    fun takeBack(q: Queued) {
+        send("unqueue", "id" to q.id)
+        restore(q.text)
+        backToBox.tryEmit(q.text)
+    }
+
+    /**
+     * The bubble is the only mark of a queued message: a queued message with no pending bubble (sent from another window, or the
+     * chat loaded again) gets one at the end of the chat.
+     */
+    private fun showQueued() {
+        val pending = chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) }.map { it as ChatItem.User }.map { it.text.trim() }.toMutableList()
+        val missing = queue.value.filter { q -> !pending.remove(q.text.trim()) }
+        if (missing.isNotEmpty()) chat.value = chat.value + missing.map { ChatItem.User("$PENDING${pendingSeq++}", it.text, null) }
+    }
+
+    /** The queued message that a pending bubble of [item] shows, or null. A bubble is the only mark of a queued message. */
+    fun queuedOf(item: ChatItem): Queued? =
+        if (item is ChatItem.User && item.id.startsWith(PENDING)) queue.value.firstOrNull { it.text.trim() == item.text.trim() } else null
 
     private val closing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 

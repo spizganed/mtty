@@ -110,7 +110,6 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
     val list = rememberLazyListState()
     val haze = LocalGlassHaze.current
     var draft by remember { mutableStateOf("") }
-    val queued by agentd.queue.collectAsState()
     val commands by agentd.commands.collectAsState()
     val usage by agentd.usage.collectAsState()
     val models by agentd.models.collectAsState()
@@ -122,6 +121,8 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
         session?.window?.let { agentd.send("models", "harness" to it) }
     }
     LaunchedEffect(agentd) { agentd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
+    // A tap on a queued bubble takes the message back here (Agentd.takeBack).
+    LaunchedEffect(agentd) { agentd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
     // The picker takes many files: each becomes an attachment chip. agentd pastes an image as an image.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         for (uri in uris) {
@@ -131,8 +132,6 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
             agentd.send("upload", "name" to file, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
         }
     }
-    val tail = items.lastOrNull()
-    val tailLength = when (tail) { is ChatItem.Reply -> tail.text.length; is ChatItem.Thinking -> tail.text.length; else -> 0 }
     // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule. Same rule as Classic.
     val compact = AppTheme.toolSteps == ToolSteps.Compact
     val runs = remember(items, compact) {
@@ -314,18 +313,6 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                 enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, agentd) } }
-            // Messages that wait while the agent works: a tap takes one back to the box (as in Classic).
-            queued.forEach { q ->
-                Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).clickable(role = Role.Button) {
-                        agentd.send("unqueue", "id" to q.id); draft = if (draft.isBlank()) q.text else "$draft\n${q.text}"
-                    }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text("Queued", style = GlassTokens.caption1, color = p.accent)
-                    Text(q.text, style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
-                }
-            }
             // Attachments: one chip each; the cross removes it.
             if (attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
@@ -425,7 +412,13 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
     CountRedraws("GlassChatItem")
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
-        is ChatItem.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        is ChatItem.User -> {
+            // A message that waits for the running turn: its bubble says "Queued", and a tap takes it back to the box.
+            val queuedNow = agentd.queue.collectAsState().value.let { agentd.queuedOf(item) }
+            Column(
+                Modifier.fillMaxWidth().let { m -> queuedNow?.let { q -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { agentd.takeBack(q) } } ?: m },
+                horizontalAlignment = Alignment.End,
+            ) {
             val text = remember(item.text) { cleanPaste(item.text) }
             // On the accent bubble a selection is dark: the default wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
@@ -439,8 +432,12 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
             // A clock while the message is on its way, a check after the agent has it, then the time (as in Classic).
             val pending = item.id.startsWith(PENDING)
             Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(if (pending) Icons.Rounded.Schedule else Icons.Rounded.Done, if (pending) "Sending" else "Delivered", Modifier.size(12.dp), tint = p.secondary)
-                Text(if (pending) "Sending" else item.ts?.let { formatTime(it) } ?: "Delivered", style = GlassTokens.caption1, color = p.secondary)
+                Icon(if (pending) Icons.Rounded.Schedule else Icons.Rounded.Done, null, Modifier.size(12.dp), tint = p.secondary)
+                Text(
+                    when { queuedNow != null -> "Queued · tap to edit"; pending -> "Sending"; else -> item.ts?.let { formatTime(it) } ?: "Delivered" },
+                    style = GlassTokens.caption1, color = if (queuedNow != null) p.accentText else p.secondary,
+                )
+            }
             }
         }
         is ChatItem.Reply -> REACTION.matchEntire(item.text.trim())?.let { r ->

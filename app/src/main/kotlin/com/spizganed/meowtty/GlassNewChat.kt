@@ -23,7 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +45,8 @@ import androidx.compose.ui.unit.dp
 /**
  * New chat in the Glass style, a full screen (a push over the pages, like a chat). It has the same choices as the Classic screen:
  * the agent, the Claude Code account, the folder with its branch, the model, the effort and the permission mode. The screen opens
- * with the choices of the last chat. [onStart] runs after the message is sent. Not here: clone, find and trash of folders (Classic).
+ * with the choices of the last chat. [onStart] runs after the message is sent. The Folder group also clones a repo, finds repos, and
+ * (hold a folder) moves it to the trash or takes a saved folder off the list. A Go plan model of OpenCode asks for the Go key first.
  */
 @Composable
 fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, onCancel: () -> Unit, onStart: () -> Unit) {
@@ -105,6 +108,12 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
     }
     val branches = branchInfo?.takeIf { it.path == project && !other }
 
+    var held by remember { mutableStateOf<Project?>(null) }
+    var cloning by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf(false) }
+    val foundRepos by agentd.foundRepos.collectAsState()
+    var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
+
     fun startChat(at: String?) {
         Haptic.confirm(view)
         if (isShell) {
@@ -118,10 +127,13 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
         val source = choice.modelSource ?: realHarness(harness, choice.model, models)
         val real = if (source == "claude") choice.account else source
         val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
-        agentd.send(
-            "new", "cwd" to at, "harness" to real, "model" to choice.model, "effort" to level, *launch.fields(),
+        val fields = arrayOf<Pair<String, Any?>>(
+            "cwd" to at, "harness" to real, "model" to choice.model, "effort" to level, *launch.fields(),
             *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
         )
+        // A Go plan model of OpenCode needs the Go key before the first chat: ask for it, then start.
+        if (needsGoKey(real, choice.model, models)) { goKeyFor = fields; return }
+        agentd.send("new", *fields)
         onStart()
     }
     fun useBranch(how: String) {
@@ -152,12 +164,18 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
                     }
                 }
             }
-            GlassGroup(header = "Folder") {
+            GlassGroup(header = "Folder", footer = "Hold a folder to move it to the trash, or to take a saved folder off the list.") {
                 projects.forEach { pr ->
-                    row { PickRow(pr.name, pr.branch ?: "folder, no git", !other && pr.path == project, null) { project = pr.path; other = false } }
+                    row {
+                        PickRow(pr.name, pr.branch ?: "folder, no git", !other && pr.path == project, null, onLongClick = { Haptic.confirm(view); held = pr }) {
+                            project = pr.path; other = false
+                        }
+                    }
                 }
                 row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
                 row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
+                row { GlassActionRow("Clone from GitHub") { cloning = true } }
+                row { GlassActionRow("Find Repos") { finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") } }
             }
             AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
                 Column(Modifier.padding(bottom = GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -220,14 +238,68 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
             dismiss = { androidx.compose.material3.TextButton({ askDirty = false; useBranch("worktree") }) { Text("Use a worktree", color = p.label) } },
         )
     }
+    // Hold a folder: a saved folder (outside ~/projects) leaves the list; a project folder moves to the trash. Nothing is deleted.
+    held?.let { pr ->
+        val busy = pr.path in busyPaths
+        GlassAlert(
+            onDismiss = { held = null },
+            title = { Text(if (pr.saved) "Remove ${pr.name} from the list?" else "Move ${pr.name} to the trash?") },
+            text = {
+                Text(
+                    when {
+                        pr.saved -> "The folder stays where it is. Only the list forgets it."
+                        busy -> "A chat runs in this folder. Close the chat first."
+                        else -> "The folder moves to ~/.local/share/meowtty/trash. Nothing is deleted. You can move it back from there."
+                    },
+                )
+            },
+            confirm = {
+                if (pr.saved || !busy) androidx.compose.material3.TextButton({
+                    if (pr.saved) agentd.send("workspace-remove", "path" to pr.path) else agentd.send("project-trash", "name" to pr.name)
+                    held = null
+                }) { Text(if (pr.saved) "Remove" else "Move to Trash", color = MaterialTheme.colorScheme.error) }
+                else androidx.compose.material3.TextButton({ held = null }) { Text("Close", color = p.label) }
+            },
+            dismiss = if (pr.saved || !busy) ({ androidx.compose.material3.TextButton({ held = null }) { Text("Cancel", color = p.label) } }) else null,
+        )
+    }
+    if (finding) {
+        GlassAlert(
+            onDismiss = { finding = false }, title = { Text("Find Repos") },
+            text = {
+                val list = foundRepos
+                when {
+                    list == null -> Text("Looking for git repos…")
+                    list.isEmpty() -> Text("No new repos found.")
+                    else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        list.forEach { path ->
+                            GlassRow(path.removePrefix("/root/"), copy = false, trailing = { Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", Modifier.size(22.dp), tint = p.label) }) {
+                                agentd.send("workspace-add", "path" to path); agentd.foundRepos.value = list - path
+                            }
+                        }
+                    }
+                }
+            },
+            confirm = { androidx.compose.material3.TextButton({ finding = false }) { Text("Done", color = p.label) } }, dismiss = null,
+        )
+    }
+    if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
+    goKeyFor?.let { fields ->
+        GoKeySheet(onSave = {
+            agentd.send("go-key", "key" to it)
+            agentd.send("new", *fields)
+            goKeyFor = null
+            onStart()
+        }, onDismiss = { goKeyFor = null })
+    }
 }
 
 /** One pick row in a group: it adds the row padding, so the group draws only the separators. */
 @Composable
-private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?, onClick: () -> Unit) {
+private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val p = glassPaletteOf()
     GlassRow(
-        title, detail, copy = false,
+        title, detail, copy = false, onLongClick = onLongClick,
         leading = brand?.let { brandOfHarness(it) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
         trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) } },
         onClick = onClick,

@@ -161,14 +161,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.TextUnit
 
-/** Usage state colours: grey below 60 %, the orange accent from 60 %, red from 85 %. */
-@Composable
-private fun levelColor(percent: Float) = when {
-    percent >= 85f -> MaterialTheme.colorScheme.error
-    percent >= 60f -> MaterialTheme.colorScheme.primary
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
 
 /** The link that loads images for the chat. */
 internal val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
@@ -318,7 +310,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             Box(Modifier.animateItem(fadeInSpec = if (item is ChatItem.Tool) androidx.compose.animation.core.tween(Motion.SMALL) else null, fadeOutSpec = null, placementSpec = Motion.settle()).then(if (item is ChatItem.Tool) Modifier.animateContentSize(Motion.settle()) else Modifier).popIn(pop && (item is ChatItem.User || item is ChatItem.Reply), item is ChatItem.User) { pops -= item.key }) {
             ChatTextScale {
             when (item) {
-                is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING))
+                is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING), queued = LocalAgentd.current?.let { a -> a.queue.collectAsState().value.let { a.queuedOf(item) } })
                 is ChatItem.Reply -> REACTION.matchEntire(item.text.trim())?.let { ReactionMark(it.groupValues[1].trim()) }
                     ?: Reply(item.text, item.ts, item.speed, live = item.id == "live")
                 is ChatItem.Image -> imageRuns[item.key]?.let { srcs -> ImageRow(srcs) }
@@ -543,12 +535,17 @@ private fun FailureCard(text: String, ts: Long? = null) {
 }
 
 @Composable
-private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false) {
+private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false, queued: Queued? = null) {
     CountRedraws("UserBubble")
     val text = remember(raw) { cleanPaste(raw) }
     if (AppTheme.chatStyle == ChatStyle.Terminal) { TerminalUserLine(text, ts, pending); return }
+    val agentd = LocalAgentd.current
     Box(Modifier.fillMaxWidth().padding(top = Space.lg, bottom = Space.sm), contentAlignment = Alignment.CenterEnd) {
-        Column(horizontalAlignment = Alignment.End) {
+        // A message that waits for the running turn: its bubble says "Queued", and a tap takes it back to the chat box.
+        Column(
+            Modifier.let { m -> if (queued != null && agentd != null) m.clickable(onClickLabel = "Edit the queued message") { agentd.takeBack(queued) } else m },
+            horizontalAlignment = Alignment.End,
+        ) {
             // On the accent bubble a selection is the dark text colour: the accent wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(
@@ -571,7 +568,10 @@ private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false) 
                     Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(Space.xs))
-                Text(if (pending) "Sending" else ts?.let { formatTime(it) } ?: "Sent", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+                Text(
+                    when { queued != null -> "Queued · tap to edit"; pending -> "Sending"; else -> ts?.let { formatTime(it) } ?: "Sent" },
+                    color = if (queued != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption,
+                )
             }
         }
     }
