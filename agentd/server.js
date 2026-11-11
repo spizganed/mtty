@@ -813,7 +813,9 @@ async function sessions() {
     if (perm) state.prompt = perm.prompt;
     const login = await loginState(name, text);
     const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
-    return { name, path, window, title: title === hostname() || title === 'localhost' ? '' : title, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0' };
+    // Claude Code puts a spinner glyph (✳, ✶, *) before its title; other agents use a braille spinner. The app shows the plain title.
+    const plain = (title || '').replace(/^[·✢✳✶✻✽*\u2800-\u28ff\s]+/u, '');
+    return { name, path, window, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0' };
   }));
 }
 
