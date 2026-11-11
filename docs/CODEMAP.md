@@ -50,7 +50,7 @@ Largest files first.
 
 - `Glass.kt`: the Glass style (tokens, `glass()` modifier, `GlassTabBar`, `GlassShell` = the home: five pages under the tab bar). Own layout; shares the data, the image viewer and the chat text scale.
 - `GlassChat.kt`: the chat screen of the Glass style (plain agent text, user bubbles, image rows, tool capsules, permission card, composer with image thumbnails).
-- `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large; the model sheet uses it) and `GlassPickRow`.
+- `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large; the model sheet uses it).
 - `GlassNewChat.kt`: New chat as a full screen (a push in `GlassShell`): agent, Claude account, folder, branch, model, effort, permission mode.
 - `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`: the History and Tools tabs and the usage screen and the usage button (a slice that fills like a clock) of the Glass style. Storage and Settings are the shared screens in `GlassTheme`.
 - `GlassKit.kt`: the Glass page kit (`GlassPage`, `GlassGroup`, `GlassRow`, `GlassToggleRow`, `GlassActionRow`, `GlassButton`). `GlassStorage.kt`: Storage in Glass. Shared screens branch on `LocalGlassStyle`.

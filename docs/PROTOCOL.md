@@ -138,7 +138,7 @@ agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash
 ## meowtty-api (CLI to the app)
 
 The CLI `meowtty-api <command>` (`agentd/meowtty-api.mjs`, installed in `/usr/local/bin`) sends `{t:'api', cmd, text}` to agentd.
-agentd gives it to the app links with `req`; the main link answers `{t:'api', req, ok, text?, data?, error?}` and agentd sends
+agentd passes it to the app links with `req`; the main link answers `{t:'api', req, ok, text?, data?, error?}` and agentd sends
 `api-res` to the CLI. The app does the call (`ApiCommand.kt`). A bubble link stays silent. After 12 s with no answer the CLI gets an error.
 
 | `cmd` | `text` | Answer |
@@ -148,9 +148,7 @@ agentd gives it to the app links with `req`; the main link answers `{t:'api', re
 | `toast` | the text | `ok` |
 | `vibrate` | ms (200 default, 5000 max) | `ok` |
 | `battery` | | `data`: `percentage`, `charging`, `temperature` |
-| `notify` | the title, a line end, the text | `ok`: a notification on the channel "From your scripts" |
-| `share` | the full path of a file in the Linux system | `ok`: the app copies it to `cache/share` and opens the share sheet (FileProvider) |
-| `share-text` | the text | `ok`: the share sheet with the text |
-
-No `torch`: on the Nothing Phone 3a, a torch change from an app crashed SystemUI (2026-11-11, `getTorchStrengthLevel`: "Invalid device policy").
+| `notify` | title, line end, text | `ok`: a notification |
+| `share` | full path of a file | `ok`: a copy in `cache/share`, then the share sheet |
+| `share-text` | text | `ok`: the share sheet |
 | `open` | an http or https URL | `ok` |

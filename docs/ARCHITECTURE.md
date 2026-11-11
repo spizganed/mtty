@@ -24,7 +24,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   sessions as a chat or a terminal. `App.kt` owns the agentd link and the userland, so both live on in the background.
   `LinkService.kt` is the foreground service (wakelock) that keeps the process alive.
 - **Userland** (`Userland.kt`). It downloads a distro image (Ubuntu 26.04 by default, also Debian 13, Fedora 45,
-  hidden: Arch), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
+  Arch from the LXC image server, unpacked from xz), checks it (`Pgp.kt`), and unpacks it with `TarExtract.kt`. Each distro is a folder `files/<distro>/`.
   The unpack keeps the file modes and the non-root owners of the tarball (`Owners.kt`), and marks the system (var/lib/fastroot/modes-kept):
   fastroot then checks the rights of fake users (`FR_DAC=1`).
   Every program in it runs under fastroot (`libfastroot-launch.so`). proot (`libproot.so`) is only the fallback, see "Why" below.
@@ -66,8 +66,8 @@ the command from `harnessCommand()`. For Claude Code it writes a settings file w
 `$MEOWTTY_STATUS` (`<session>.<harness>.json`): that is how agentd learns the transcript path, the model and the usage.
 
 **A message.** The app sends `send`. If the window is idle, agentd pastes the text (bracketed paste), then sends Enter.
-If Claude Code is busy, the text goes into Claude Code at once, and Claude Code queues it: agentd lists it as a chip
-(`claude: true`) until the screen shows no queued message. A tap on the chip takes it back (`claudeUnqueue`: Up moves the queued
+If Claude Code is busy, the text goes into Claude Code at once, and Claude Code queues it: agentd lists it in `queue`
+(`claude: true`) until the screen shows no queued message. The app shows it as its bubble (`showQueued`). A tap takes it back (`claudeUnqueue`: Up moves the queued
 messages into the input box, Ctrl+U clears it, the others go in again; Esc would stop the turn). Other harnesses use the agentd
 queue (`drainQueue`), which sends the text when the turn ends.
 
@@ -148,7 +148,7 @@ chat only and the terminal with `respawn-window -k` and the same session id. Sla
 **Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
 `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
-**Chat only for Antigravity.** The same shape; `acp-bridge.mjs` runs `agy acp`. A permission request becomes a `can_use_tool` card.
+**Chat only for Antigravity.** The same shape; `acp-bridge.mjs` runs `agy acp`. A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
 **Glass style.** A second look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. `GlassShell` is the home: five pages in a `HorizontalPager`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
 The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass. Storage and Settings are the shared screens: `GlassTheme`

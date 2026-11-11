@@ -150,7 +150,7 @@ const FLOWS = [
   { id: 'message', name: 'A message', nodes: ['ui', 'link', 'agentd', 'harness'], wires: ['ws'], steps: [
     'The app sends send.',
     'An idle window gets the text as a bracketed paste, then Enter.',
-    'A busy Claude Code queues it itself. agentd shows it as a chip, and a tap takes it back (Up, then Ctrl+U).',
+    'A busy Claude Code queues it itself. The app shows it as its bubble, and a tap takes it back (Up, then Ctrl+U).',
     'Other agents wait in the agentd queue, which sends the text when the turn ends.' ] },
   { id: 'chat', name: 'The chat', nodes: ['harness', 'readers', 'hooks', 'agentd', 'link', 'ui'], wires: ['ws'], steps: [
     'reader() follows the transcript of the window in front: Claude Code JSONL, the Codex rollout, opencode export, the pi session.',
