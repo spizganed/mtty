@@ -68,6 +68,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
         /** The selection ended (copy, cancel, a tap). The client can feed the output that waited. */
         fun onSelectionEnd()
+
+        /** False for a read-only window (a log): the menu has no Paste. */
+        fun canPaste(): Boolean = true
     }
 
     var terminal: TermCore? = null
@@ -654,7 +657,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 menu.add(0, 1, 0, android.R.string.copy)
                 menu.add(0, 4, 1, client.copyOneLineLabel())
-                menu.add(0, 2, 2, android.R.string.paste)
+                if (client.canPaste()) menu.add(0, 2, 2, android.R.string.paste)
                 menu.add(0, 3, 3, android.R.string.selectAll)
                 return true
             }
