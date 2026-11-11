@@ -259,6 +259,8 @@ private fun ServiceRow(
 private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeature: (String) -> Unit) {
     val script = SvcEntry("script", "My script", "", "/root", null, false, false, emptyMap())
     val custom = SvcEntry("service", "My service", "", "/root", null, false, false, emptyMap())
+    // The Hermes gateway connects Hermes to chat apps (Telegram, Discord and more). Set it up once with `hermes gateway setup`.
+    val hermes = SvcEntry("hermes-gateway", "Hermes gateway", "/root/.local/bin/hermes gateway run", "/root", null, false, true, emptyMap())
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Add") },
@@ -266,6 +268,7 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeat
             Column {
                 Preset("Syncthing", "Sync folders between your machines") { onFeature("syncthing") }
                 Preset("Tailscale", "Reach this phone from your other devices") { onFeature("tailscale") }
+                Preset("Hermes gateway", "Hermes in your chat apps. Needs Hermes (Settings, Agents) and hermes gateway setup") { onPick(hermes) }
                 Preset("Run a script", "A command that keeps running") { onPick(script) }
                 Preset("Custom", "Fill in every field yourself") { onPick(custom) }
             }
