@@ -7,7 +7,11 @@ let promptId = null;
 createInterface({ input: process.stdin }).on('line', l => {
   const m = JSON.parse(l);
   if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake' } } });
-  else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }] } } });
+  // session/load replays the old chat as updates before it answers (the bridge must skip them).
+  else if (m.method === 'session/load') {
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old reply' } });
+    w({ id: m.id, result: { models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }, { modelId: 'm-high', name: 'M High' }] } } });
+  } else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }] } } });
   else if (m.method === 'session/prompt') {
     promptId = m.id;
     upd({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } });

@@ -3,11 +3,12 @@
 // requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
 // (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that agentd follows. Facts: docs/ANTIGRAVITY.md.
 // Env: MEOWTTY_AGY_MODEL (a model id such as gemini-3.8-flash-low), MEOWTTY_AGY_MODE (bypass: allow every action, else the app asks),
-// MEOWTTY_AGY_COMMAND (the program, default agy; the tests use a fake one).
+// MEOWTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MEOWTTY_AGY_RESUME (a session id: session/load continues it),
+// MEOWTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app).
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
@@ -44,7 +45,8 @@ function main() {
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
   const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [] };
-  const log = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), message }) + '\n'); };
+  // Each line carries the folder: the History list of agentd reads it (chatHead).
+  const log = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message }) + '\n'); };
   const assistant = content => log('assistant', { role: 'assistant', content });
   const say = (user, text) => { log('user', { role: 'user', content: user }); assistant([{ type: 'text', text }]); };
   const endLive = () => out({ type: 'assistant', message: { role: 'assistant', content: [] } }); // the live text ends: the transcript has it
@@ -64,14 +66,29 @@ function main() {
   const write = o => agy.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
   const call = (method, params) => new Promise((res, rej) => { const id = ++seq; pending.set(id, { res, rej }); write({ id, method, params }); });
 
-  const startSession = async () => {
-    const r = await call('session/new', { cwd, mcpServers: [] });
-    state.session = r.sessionId;
-    state.models = r.models?.availableModels || [];
-    if (state.model && state.model !== r.models?.currentModelId) await call('session/set_model', { sessionId: state.session, modelId: state.model }).catch(() => {});
-    else state.model = r.models?.currentModelId || state.model;
+  // The model list goes to a file: agentd reads it for the model list of the app (there is no other way to ask agy for it).
+  const saveModels = () => {
+    const file = process.env.MEOWTTY_AGY_MODELS;
+    if (!file || !state.models.length) return;
+    try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(state.models.map(m => ({ id: m.modelId, name: m.name || m.modelId })))); } catch {}
+  };
+  // [resume]: session/load continues an earlier chat. agy replays the old messages as updates first: the transcript has them, so they are skipped.
+  const startSession = async resume => {
+    let r;
+    if (resume) {
+      state.loading = true;
+      try { r = await call('session/load', { sessionId: resume, cwd, mcpServers: [] }); } finally { state.loading = false; }
+      state.session = resume;
+    } else {
+      r = await call('session/new', { cwd, mcpServers: [] });
+      state.session = r.sessionId;
+    }
+    state.models = r?.models?.availableModels || state.models;
+    saveModels();
+    if (state.model && state.model !== r?.models?.currentModelId) await call('session/set_model', { sessionId: state.session, modelId: state.model }).catch(() => {});
+    else state.model = r?.models?.currentModelId || state.model;
     state.transcript = join(dir, `${state.session}.jsonl`);
-    writeFileSync(state.transcript, '');
+    if (!resume || !existsSync(state.transcript)) writeFileSync(state.transcript, '');
     out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: state.bypass ? 'bypassPermissions' : 'default', slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
   };
 
@@ -84,6 +101,9 @@ function main() {
     if (!prompt.length) return;
     if (state.busy) { state.queue.push(message); return; }
     state.busy = true;
+    // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
+    const said = prompt.filter(b => b.type === 'text').map(b => b.text).join('\n');
+    if (said) log('user', { role: 'user', content: said });
     out({ type: 'stream_event', event: { type: 'message_start' } });
     try {
       const r = await call('session/prompt', { sessionId: state.session, prompt });
@@ -125,6 +145,7 @@ function main() {
   };
 
   const onUpdate = u => {
+    if (state.loading) return; // the replay of a resumed chat
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         const t = u.content?.text || '';
@@ -198,7 +219,7 @@ function main() {
   });
 
   call('initialize', { protocolVersion: 1, clientCapabilities: {} })
-    .then(() => startSession())
+    .then(() => startSession(process.env.MEOWTTY_AGY_RESUME || null))
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
     .catch(e => {
       const signin = /auth|sign|login|log in/i.test(String(e.message));

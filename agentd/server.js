@@ -1034,6 +1034,11 @@ function chatHistory(limit = 60) {
     }
   };
   walk(join(HOME, '.codex', 'sessions'), 0);
+  // Antigravity chat only: the bridge writes a Claude-format transcript for each session (AGY_CHAT/<session id>.jsonl).
+  for (const f of safeList(AGY_CHAT).filter(f => f.endsWith('.jsonl'))) {
+    const file = join(AGY_CHAT, f);
+    try { found.push({ file, harness: 'antigravity', id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
+  }
   found.sort((a, b) => b.modified - a.modified);
   // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
   const old = historyIndex(), index = {};
@@ -1998,10 +2003,14 @@ function codexHeadlessCommand(model, effort, mode, resume) {
 // Chat only for Antigravity: acp-bridge.mjs runs `agy acp` (the Google key of Oh My Pi is used as in the terminal, see agy.sh) and talks to agentd like `claude -p` does.
 // The chat is a Claude-format transcript that the bridge writes to AGY_CHAT/<session id>.jsonl.
 const AGY_CHAT = join(HOME, '.local', 'share', 'meowtty', 'agy-chat');
-function antigravityHeadlessCommand(model, mode) {
+// The bridge writes the model list of agy here at each start: the app shows it in New chat.
+const AGY_MODELS = join(HOME, '.cache', 'meowtty', 'agy-models.json');
+function antigravityHeadlessCommand(model, mode, resume) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
-  const env = [`MEOWTTY_TRANSCRIPT_DIR=${AGY_CHAT}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass'].filter(Boolean).join(' ');
+  if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${AGY_CHAT}`, `MEOWTTY_AGY_MODELS=${AGY_MODELS}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
+    resume && `MEOWTTY_AGY_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/omp.env" ] && . "$HOME/.config/meowtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
@@ -3081,12 +3090,18 @@ const ADAPTERS = {
     models: async () => NO_MODELS,
     slash: () => [],
   },
+  // Chat only resumes a chat (session/load) and has a model list (from the last start). The terminal mode has neither.
   antigravity: {
     command: (h, { resume, headless, model, mode }) => {
-      if (resume) throw new Error('Antigravity cannot resume a chat from here yet');
-      return headless ? antigravityHeadlessCommand(model, mode) : HARNESS[h];
+      if (resume && !headless) throw new Error('Antigravity resumes a chat only in chat only mode');
+      return headless ? antigravityHeadlessCommand(model, mode, resume) : HARNESS[h];
     },
-    models: async () => NO_MODELS,
+    models: async () => {
+      const list = (() => { try { return JSON.parse(readFileSync(AGY_MODELS, 'utf8')); } catch { return []; } })();
+      return list.length
+        ? { list: list.map(m => ({ id: m.id, name: m.name, group: 'Antigravity', note: '', usable: true })), efforts: [], ready: true, info: 'The models of your last Antigravity chat. The name holds the thinking level.' }
+        : NO_MODELS;
+    },
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
   },
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.

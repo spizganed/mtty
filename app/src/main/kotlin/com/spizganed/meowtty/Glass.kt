@@ -385,7 +385,11 @@ fun GlassShell(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val reduced = Motion.reduced()
     fun go(i: Int) { scope.launch { if (reduced) pager.scrollToPage(i) else pager.animateScrollToPage(i, animationSpec = GlassMotion.tab()) } }
-    LaunchedEffect(pager.settledPage) { onTab(pager.settledPage) }
+    LaunchedEffect(pager.settledPage) {
+        onTab(pager.settledPage)
+        // History asks again each time it shows: a chat that ended since then joins the list. The old list stays until the new one comes.
+        if (GLASS_TABS[pager.settledPage].id == "history") agentd.send("history")
+    }
     LaunchedEffect(tab) { if (pager.settledPage != tab) go(tab) }
     androidx.activity.compose.BackHandler(enabled = chat != null || newChat || pager.currentPage != 0) {
         if (newChat) newChat = false else if (chat != null) onChat(null) else go(0)

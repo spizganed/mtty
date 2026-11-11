@@ -36,7 +36,10 @@ Third-party sources describe a free plan with weekly limits. Google gives no exa
 `agentd/acp-bridge.mjs` runs `agy acp` and speaks the Claude stream to agentd, as `codex-bridge.mjs` does for Codex (`antigravityHeadlessCommand`, transcript in `~/.local/share/meowtty/agy-chat`).
 - ACP facts seen on `agy` 1.5.3: `session/new` returns `models.availableModels`; the model id carries the thinking level (`gemini-3.8-flash-low`). A tool call is `tool_call`, then `tool_call_update`; `kind` is execute, edit or read.
 - `session/request_permission` (options `allow` and `deny`) becomes a `can_use_tool` card. Bypass mode allows all. Tests: `agentd/acp-bridge.test.js` with `fixtures/fake-acp.mjs`. Live test in the Dev app: a command ran after the app allowed it.
-- Not built: resume (`session/load` exists), a model list in the app, images (the bridge sends them, not seen), Hermes (same bridge, another command).
+- Resume (2026-11-11): History lists `agy-chat` transcripts (harness `antigravity`). A resume starts the bridge with `MEOWTTY_AGY_RESUME`: `session/load`, and the replay of old messages is skipped (the transcript has them). Chat only; the terminal mode refuses a resume.
+- Model list (2026-11-11): at each start the bridge writes `availableModels` to `~/.cache/meowtty/agy-models.json`; the `models` adapter reads it. Empty until the first chat-only start. The id holds the thinking level.
+- The bridge writes your messages and the folder (`cwd`) into the transcript: the chat keeps them after a reload, and History takes the title from them.
+- Not built: images (the bridge sends them, not seen), Hermes (same bridge, another command).
 
 ## Usage
 

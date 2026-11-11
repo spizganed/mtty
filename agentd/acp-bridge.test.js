@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,8 +33,22 @@ for (const allow of [true, false]) {
     assert.equal(req.request.tool_name, 'Bash');
     assert.equal(req.request.input.command, 'ls');
     const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-    assert.deepEqual(lines.map(l => l.message.content[0].type ?? l.message.content), ['thinking', 'tool_use', 'tool_result', 'text']);
+    // The message of the user comes first: the chat shows it after a reload, and History takes its title from it.
+    assert.deepEqual(lines.map(l => (typeof l.message.content === 'string' ? l.message.content : l.message.content[0].type)), ['list', 'thinking', 'tool_use', 'tool_result', 'text']);
     assert.equal(lines.at(-1).message.content[0].text, allow ? 'Done.' : 'Denied.');
-    assert.equal(lines[2].message.content[0].is_error, !allow);
+    assert.equal(lines[3].message.content[0].is_error, !allow);
+    assert.ok(lines.every(l => l.cwd === dir), 'each line carries the folder');
   });
 }
+
+test('the bridge resumes a chat: it skips the replay, keeps the transcript and saves the model list', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  writeFileSync(join(dir, 'old1.jsonl'), '{"type":"user","message":{"role":"user","content":"earlier"}}\n');
+  const models = join(dir, 'models.json');
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MEOWTTY_TRANSCRIPT_DIR: dir, MEOWTTY_AGY_RESUME: 'old1', MEOWTTY_AGY_MODELS: models, MEOWTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const init = await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); if (m.subtype === 'init') res(m); }));
+  p.kill();
+  assert.equal(init.session_id, 'old1');
+  assert.equal(readFileSync(join(dir, 'old1.jsonl'), 'utf8').trim().split('\n').length, 1, 'the replay is not written again');
+  assert.deepEqual(JSON.parse(readFileSync(models, 'utf8')).map(m => m.id), ['m-low', 'm-high']);
+});
