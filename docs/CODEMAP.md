@@ -7,7 +7,7 @@ Line numbers are not listed, because they go stale.
 ## Where to change what
 
 - **A chat row** (message, tool card, diff, table, image): `Chat.kt`, `ChatList` and the `Reply`, `UserBubble`, `ToolCard`, `Diff`, `Markdown` functions.
-- **The usage rings and the usage sheet**: `Chat.kt`, `usageBars`, `UsageRing`, `UsageSheet`, `UsageTile`. Order is in `UsageOrder`.
+- **The usage ring and the usage screen**: `Chat.kt`, `usageBars`, `UsageRing`, `UsageScreen` (Classic: `GlassUsage` in a full-screen window). Order is in `UsageOrder`.
 - **What agentd sends as usage**: `server.js`, `reader` (Claude status line), `headlessContext`, `headlessCache`, `codexUsage` and `piUsage`.
 - **The top bar, the drawer, the key tray, the composer**: `MainActivity.kt`, `TopBar`, `SessionDrawer`, `KeysTray`, `Composer`.
 - **Switch between chat and terminal, the scroll place of a chat**: `Session.kt`, `SessionPane`.

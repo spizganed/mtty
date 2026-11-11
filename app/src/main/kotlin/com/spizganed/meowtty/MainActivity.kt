@@ -593,7 +593,7 @@ private fun Main(
         }
     }
 
-    if (usageOpen && wanted != null) UsageSheet(usage ?: Usage.EMPTY, agentd.localAi.stats.collectAsState().value) { usageOpen = false }
+    if (usageOpen && wanted != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: "", agentd.localAi.stats.collectAsState().value) { usageOpen = false }
     run {
         // The list can be old: a harness that was installed or signed in since the start adds its models now.
         LaunchedEffect(modelOpen, current?.window) {

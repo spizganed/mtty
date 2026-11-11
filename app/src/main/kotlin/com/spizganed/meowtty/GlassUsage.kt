@@ -1,6 +1,8 @@
 package com.spizganed.meowtty
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,14 +76,18 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
  * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
  */
 @Composable
-fun GlassUsage(usage: Usage?, chat: String) {
+fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), onClose: (() -> Unit)? = null) {
     val p = glassPaletteOf()
     val now by rememberNow(true)
     val context = androidx.compose.ui.platform.LocalContext.current
     val memory by rememberMemory(true)
     // RAM shows also before the harness reports usage.
     val bars = UsageOrder.sort(usage?.let { usageBars(it, now, memory) } ?: usageBars(Usage.EMPTY, now, memory).filter { it.key == "memory" }, rememberUsageOrder())
-    GlassPage("Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · ")) {
+    // [onClose]: Classic shows this screen in its own window, so it has a close button. Glass closes it with the system Back.
+    GlassPage(
+        "Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · "),
+        actions = onClose?.let { close -> { GlassIconButton(Icons.Rounded.Close, "Close", close) } },
+    ) {
         if (bars.none { it.key != "memory" }) GlassNote("This harness reports no usage yet.")
         // Hold a limit and drag it: the first one shows on the usage button (the same order as the Classic rings).
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
@@ -132,6 +138,12 @@ fun GlassUsage(usage: Usage?, chat: String) {
                     }
                 }
             }
+        }
+        // A local model (llama-server): its speed and its RAM, while it runs.
+        val stats = usage?.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
+        if (stats?.running == true) GlassGroup(header = "Local model") {
+            row { GlassRow("Speed", detail = "tokens/s", value = "read ${"%.0f".format(stats.promptTps)} · write ${"%.1f".format(stats.genTps)}") }
+            row { GlassRow("RAM", value = "${stats.rssMb} MB") }
         }
         usage?.cost?.let { cost ->
             GlassGroup(header = "This chat") {

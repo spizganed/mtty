@@ -1386,91 +1386,15 @@ fun UsageRing(usage: Usage, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The usage of a chat in Classic: the same full screen as Glass ([GlassUsage]), over the app in its own window. The close button or Back
+ * closes it. BubbleActivity uses it too. Was: a bottom sheet with rings. Is: the Glass list, at the wish of the user (2026-11-11).
+ */
 @Composable
-fun UsageSheet(usage: Usage, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {
-    // Open all the way at once: the half-open sheet hid the cache bar. BubbleActivity uses this sheet too.
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(bottom = Space.xxl), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Text(usage.model ?: "Usage", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            UsageBars(usage)
-            // What the chat cost so far: OpenCode and pi report it. A plan or a free model shows $0.
-            usage.cost?.let { cost ->
-                Column {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("Cost of this chat", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text(if (cost >= 0.01 || cost == 0.0) "$${"%.2f".format(cost)}" else "$${"%.4f".format(cost)}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    }
-                    usage.tokens?.let { Text("${tokens(it)} tokens", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
-                }
-            }
-            val stats = usage.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
-            stats?.let { s ->
-                if (s.running) {
-                    Spacer(Modifier.height(Space.sm))
-                    Text("Speed: read ${"%.0f".format(s.promptTps)} · write ${"%.1f".format(s.genTps)} tokens/s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                    Text("RAM: ${s.rssMb} MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                }
-            }
-            if (usage.fiveHour == null && usage.sevenDay == null && usage.windows.isEmpty() && usage.cost == null) {
-                if (usage.context != null) Text("This harness reports the context window only.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else Text("No usage limits reported for this harness.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-/** The usage sheet as rings, three in a row. A hold and a drag moves a ring: the first ring shows on the chat bar. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun UsageBars(usage: Usage) {
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-    val now by rememberNow(true)
-    val memory by rememberMemory(true)
-    val bars = UsageOrder.sort(usageBars(usage, now, memory), rememberUsageOrder())
-    val bounds = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
-    var dragKey by remember { mutableStateOf<String?>(null) }
-    var drag by remember { mutableStateOf(Offset.Zero) }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 3, horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            for (b in bars) key(b.key) {
-                val color = when (b.warm) {
-                    true -> MaterialTheme.colorScheme.primary
-                    false -> MaterialTheme.colorScheme.outline
-                    null -> if (b.key == "memory") MaterialTheme.colorScheme.primary else levelColor(b.percent)
-                }
-                val lifted = dragKey == b.key
-                UsageTile(
-                    b, color,
-                    Modifier.weight(1f)
-                        .onGloballyPositioned { bounds[b.key] = it.boundsInRoot() }
-                        .zIndex(if (lifted) 1f else 0f)
-                        .graphicsLayer { if (lifted) { translationX = drag.x; translationY = drag.y; scaleX = 1.08f; scaleY = 1.08f } }
-                        .pointerInput(b.key) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); dragKey = b.key; drag = Offset.Zero },
-                                onDrag = { change, amount -> change.consume(); drag += amount },
-                                onDragEnd = {
-                                    val from = bounds[b.key]
-                                    val target = from?.let { f -> bounds.entries.firstOrNull { it.key != b.key && it.value.contains(f.center + drag) }?.key }
-                                    if (target != null) {
-                                        val keys = bars.map { it.key }.toMutableList()
-                                        keys.remove(b.key)
-                                        keys.add(keys.indexOf(target).let { if (bars.indexOfFirst { x -> x.key == target } > bars.indexOfFirst { x -> x.key == b.key }) it + 1 else it }, b.key)
-                                        UsageOrder.save(context, keys)
-                                    }
-                                    dragKey = null; drag = Offset.Zero
-                                },
-                                onDragCancel = { dragKey = null; drag = Offset.Zero },
-                            )
-                        },
-                )
-            }
-            // Fill the last row so the rings keep one width.
-            repeat((3 - bars.size % 3) % 3) { Spacer(Modifier.weight(1f)) }
-        }
-    }
+fun UsageScreen(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) { GlassUsage(usage, chat, localStats, onClose = onDismiss) }
 }
 
 /** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */
@@ -1487,31 +1411,6 @@ internal fun rememberMemory(active: Boolean): State<Pair<Long, Long>?> {
         }
     }
     return memory
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun UsageTile(bar: UsageBar, color: Color, modifier: Modifier) {
-    val track = MaterialTheme.colorScheme.outline
-    val value = bar.value ?: "${bar.percent.toInt()} %"
-    Column(
-        modifier.heightIn(min = 48.dp).clip(Corners.medium)
-            .semantics(mergeDescendants = true) { contentDescription = "${bar.label} $value. ${bar.detail}" },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
-                val inset = stroke.width / 2
-                val box = androidx.compose.ui.geometry.Size(size.width - stroke.width, size.height - stroke.width)
-                drawArc(track, 0f, 360f, false, topLeft = Offset(inset, inset), size = box, style = stroke)
-                drawArc(color, -90f, 360f * (bar.percent / 100f).coerceIn(0f, 1f), false, topLeft = Offset(inset, inset), size = box, style = stroke)
-            }
-            Text(value, color = color, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
-        }
-        Text(bar.label, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.caption, maxLines = 1)
-        Text(bar.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, textAlign = TextAlign.Center, minLines = 2, maxLines = 2)
-    }
 }
 
 private fun left(at: Long): String {
