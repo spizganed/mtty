@@ -1840,7 +1840,7 @@ const AGENTS = {
     remove: `${NPM} uninstall -g @openai/codex`,
   },
   hermes: {
-    name: 'Hermes', about: 'The self-improving agent of Nous Research. Terminal only. Use an API key or a provider such as OpenRouter, not a Claude subscription.',
+    name: 'Hermes', about: 'The self-improving agent of Nous Research. Terminal only. Use an API key or a plan such as OpenCode Go, not a Claude subscription.',
     check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
     // A failed earlier install leaves a broken venv ("unable to read METADATA"), uv cache and pnpm store: drop them, so the install builds new ones.
     // No cua-driver: it is a desktop tool (Computer Use) and needs libX11.
