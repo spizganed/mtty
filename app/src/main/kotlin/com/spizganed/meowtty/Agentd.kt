@@ -681,6 +681,11 @@ class Agentd(private val url: String) {
      * chat loaded again) gets one at the end of the chat.
      */
     private fun showQueued() {
+        // A bubble that this function made (no time) goes when its message leaves the queue. Was: the transcript line replaced
+        // the bubble, then a late queue update that still held the message added a new one, and it said "Sending" for ever.
+        val queued = queue.value.map { it.text.trim() }
+        if (chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && it.text.trim() !in queued })
+            chat.value = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && it.text.trim() !in queued }
         val pending = chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) }.map { it as ChatItem.User }.map { it.text.trim() }.toMutableList()
         val missing = queue.value.filter { q -> !pending.remove(q.text.trim()) }
         if (missing.isNotEmpty()) chat.value = chat.value + missing.map { ChatItem.User("$PENDING${pendingSeq++}", it.text, null) }

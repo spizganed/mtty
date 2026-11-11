@@ -104,7 +104,9 @@ const SHELLS = ['fish', 'bash'];
 // A hard link on this file system is a symlink to a hidden `.l2s.*` file with an absolute path. A rename of the folder breaks it.
 // uv does this with its cache (Hermes: "unable to read METADATA"), so uv copies files: UV_LINK_MODE=copy for agentd and all it starts.
 process.env.UV_LINK_MODE ??= 'copy';
-const SHELL_ENV = (process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '') + 'UV_LINK_MODE=copy ';
+// pnpm links files from its store the same way: its store broke ("failed to import ... No such file"). pnpm copies files too.
+process.env.pnpm_config_package_import_method ??= 'copy';
+const SHELL_ENV = (process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '') + 'UV_LINK_MODE=copy pnpm_config_package_import_method=copy ';
 const SHELL_PATH = SHELL_ENV + 'PATH="/usr/games:$HOME/.local/share/meowtty/lfm3/node/bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"';
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
@@ -1840,8 +1842,10 @@ const AGENTS = {
   hermes: {
     name: 'Hermes', about: 'The self-improving agent of Nous Research. Terminal only. Use an API key or a provider such as OpenRouter, not a Claude subscription.',
     check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
-    // A failed earlier install leaves a broken venv ("unable to read METADATA"): drop it, so the install builds a new one.
-    install: 'rm -rf "$HOME"/.hermes/installs/*/environments; curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive',
+    // A failed earlier install leaves a broken venv ("unable to read METADATA"), uv cache and pnpm store: drop them, so the install builds new ones.
+    // No cua-driver: it is a desktop tool (Computer Use) and needs libX11.
+    install: 'rm -rf "$HOME"/.hermes/installs/*/environments "$HOME"/.hermes/cache/pnpm/store "$HOME"/.hermes/cache/uv\n' +
+      'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive --skip-computer-use',
     // The program goes. Its settings and memory in ~/.hermes stay.
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },

@@ -502,7 +502,8 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
         }
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
         is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-            SelectionContainer { Text(item.text.ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
+            // Trimmed: the thinking text can end in blank lines. Was: an empty space at the bottom of the bubble.
+            SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
         } }
         // A new call pops in, as a new bubble does.
         is ChatItem.Tool -> Box(Modifier.popIn(popped)) { GlassToolCapsule(item, p) }
