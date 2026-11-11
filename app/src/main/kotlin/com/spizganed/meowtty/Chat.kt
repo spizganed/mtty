@@ -155,6 +155,7 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -262,7 +263,9 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
     // A streaming reply grows the last row with no new item, and the keyboard makes the list shorter: follow the end
     // while pinned. The flow also fires when a scroll ends, so growth during a scroll is not lost.
     LaunchedEffect(list) {
-        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollToItem(Int.MAX_VALUE) }
+        // Scroll by the gap, not to an item: a jump to an item lays out every row again, and the rows fade in (a flash).
+        // Was: scrollToItem(Int.MAX_VALUE), and the chat flashed when the message box grew or a tool call opened.
+        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollBy(1_000_000f) }
     }
     // The empty screen and the list cross-fade, so the first message does not snap.
     androidx.compose.animation.Crossfade(shown.isEmpty(), animationSpec = tween(Motion.SCREEN), label = "chat-empty") { empty ->

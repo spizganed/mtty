@@ -171,7 +171,9 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
     // Follow only when the list can scroll forward. A scroll of the user that rests at the end does not jump again (as in Classic).
     // Was: an effect keyed on `pinned` jumped to the end on each release at the end, and the chat blinked.
     LaunchedEffect(list) {
-        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollToItem(Int.MAX_VALUE) }
+        // Scroll by the gap, not to an item: a jump to an item lays out every row again, and the rows fade in (a flash).
+        // Was: scrollToItem(Int.MAX_VALUE), and the chat flashed when the message box grew or a tool call opened.
+        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollBy(1_000_000f) }
     }
     // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps (as in Classic).
     // Was: every new row jumped to the end with no motion, and the chat seemed to reload.
