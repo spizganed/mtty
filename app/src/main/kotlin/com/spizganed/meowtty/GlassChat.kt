@@ -101,7 +101,7 @@ import dev.chrisbanes.haze.hazeSource
  * The data and the Markdown renderer come from the Classic code; no layout does.
  */
 @Composable
-fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null) {
+fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, imePad: Boolean = true) {
     val p = glassPalette()
     val items by agentd.chat.collectAsState()
     val sessions by agentd.sessions.collectAsState()
@@ -203,7 +203,8 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
     CompositionLocalProvider(LocalAgentd provides agentd, LocalOpenImage provides { viewing = it }) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     // Was: the bottom bar grew with the keyboard, the list padding changed on each frame and the chat flashed.
-    Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
+    // [imePad] false: a bubble. Android moves the bubble window above the keyboard, so a second lift here makes the chat jump.
+    Box(Modifier.fillMaxSize().background(p.content).let { if (imePad) it.imePadding() else it }) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }, list,
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),

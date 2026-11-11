@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -100,7 +99,7 @@ class BubbleActivity : ComponentActivity() {
                         GlassChat(agentd, session, onClassic = {
                             if (current?.headless == true) agentd.send("interface", "session" to session, "to" to "terminal")
                             terminalWanted = true
-                        }, onOpenApp = {
+                        }, imePad = false, onOpenApp = {
                             startActivity(
                                 Intent(this@BubbleActivity, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -109,7 +108,8 @@ class BubbleActivity : ComponentActivity() {
                     }
                 } else
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Column(Modifier.fillMaxSize().imePadding()) {
+                    // No imePadding: Android moves the bubble window above the keyboard. Was: a second lift here, and the chat jumped.
+                    Column(Modifier.fillMaxSize()) {
                         // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
