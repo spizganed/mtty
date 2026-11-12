@@ -21,6 +21,11 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <!-- Voice input in the message box: the speech service of the phone listens with no dialog. -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- meowtty-api network: the connection type, metered, validated. -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- meowtty-api location: only after the user allows it in the Android settings of the app. -->
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <queries>
     <intent>
       <action android:name="android.speech.RecognitionService" />

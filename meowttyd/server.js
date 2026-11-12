@@ -4324,7 +4324,7 @@ function serve(key) {
         const timer = setTimeout(() => {
           apiWait.delete(req);
           reply({ t: 'api-res', req, ok: false, error: 'The app did not answer. Open MeowTTY and try again.' });
-        }, 12000);
+        }, 18000); // location waits up to 8 s for a fix, then takes the last known one
         apiWait.set(req, { reply, timer });
         for (const c of clients) if (c !== reply) c({ t: 'api', req, cmd: m.cmd, text: m.text });
         return;

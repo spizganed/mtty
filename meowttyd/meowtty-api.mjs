@@ -9,6 +9,8 @@
 //   meowtty-api notify <title> [text...]   post a phone notification (for example when a long job ends)
 //   meowtty-api share <file>               send a file to another app through the Android share sheet
 //   meowtty-api share-text [text...]       send text through the share sheet; with no text it reads stdin
+//   meowtty-api network                    print the connection as JSON: connected, transport (wifi, cellular, vpn), internet, metered
+//   meowtty-api location                   print the location as JSON (allow Location for MeowTTY in the Android settings first)
 // Exit code 0 on success, 1 when the app says no, 2 for a wrong command, 3 when meowttyd or the app does not answer.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -19,7 +21,7 @@ const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
 
 const [cmd, ...rest] = process.argv.slice(2);
-const COMMANDS = ['clipboard-get', 'clipboard-set', 'toast', 'vibrate', 'battery', 'open', 'notify', 'share', 'share-text'];
+const COMMANDS = ['clipboard-get', 'clipboard-set', 'toast', 'vibrate', 'battery', 'open', 'notify', 'share', 'share-text', 'network', 'location'];
 if (!COMMANDS.includes(cmd)) {
   console.error(`usage: meowtty-api ${COMMANDS.join(' | ')}`);
   process.exit(2);
@@ -42,7 +44,7 @@ if (!port) { try { port = readFileSync(join(homedir(), '.config', 'meowtty/meowt
 port = port || 8765;
 const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
 const stop = code => { try { ws.close(); } catch {} process.exit(code); };
-const timer = setTimeout(() => { console.error('meowtty-api: the app did not answer'); stop(3); }, 15000);
+const timer = setTimeout(() => { console.error('meowtty-api: the app did not answer'); stop(3); }, 20000); // location waits up to 8 s for a fix
 
 ws.on('open', () => ws.send(JSON.stringify({ t: 'api', cmd, text })));
 ws.on('error', e => { console.error(`meowtty-api: cannot reach meowttyd on 127.0.0.1:${port}: ${e.message}`); stop(3); });

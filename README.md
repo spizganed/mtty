@@ -73,7 +73,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - **Edit the keys row:** reorder keys, remove keys, add your own (for example Ctrl+D).
 
 **The phone from a shell and the home screen**
-- **Agents use the phone:** `meowtty-api` sets and reads the Android clipboard, shows a toast, vibrates, reports the battery and opens a link (`docs/PROTOCOL.md`).
+- **Agents use the phone:** `meowtty-api` sets and reads the Android clipboard, shows a toast, vibrates, reports the battery, the network and the location, opens a link, posts a notification and shares a file (`docs/PROTOCOL.md`).
 - **Servers and services:** background programs from `~/.config/meowtty/services.toml`, with a widget, `meowtty-svc`, and an option to start them after a restart of the phone.
 - **Scripts widget:** the files of `~/.shortcuts` as one-tap buttons on the home screen; a notification shows how each run ended.
 

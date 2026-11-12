@@ -103,6 +103,45 @@ object ApiCommand {
                     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     ok()
                 }
+                "network" -> {
+                    val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                    val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                    fun has(c: Int) = caps?.hasCapability(c) == true
+                    val transport = when {
+                        caps == null -> JSONObject.NULL
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                        else -> "other"
+                    }
+                    ok().put("data", JSONObject()
+                        .put("connected", caps != null)
+                        .put("transport", transport)
+                        .put("internet", has(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                        .put("metered", caps != null && !has(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+                        .put("downKbps", caps?.linkDownstreamBandwidthKbps ?: JSONObject.NULL)
+                        .put("upKbps", caps?.linkUpstreamBandwidthKbps ?: JSONObject.NULL))
+                }
+                "location" -> {
+                    // A script cannot answer a permission dialog: the user allows it once in the Android settings of the app.
+                    val fine = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    val coarse = context.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (!fine && !coarse) return JSONObject().put("ok", false).put("error", "MeowTTY has no location access. Allow it in Android Settings, Apps, MeowTTY, Permissions, Location.")
+                    val lm = context.getSystemService(android.location.LocationManager::class.java)
+                    val provider = listOf(android.location.LocationManager.FUSED_PROVIDER, android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
+                        .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+                        ?: return JSONObject().put("ok", false).put("error", "Location is off on the phone.")
+                    var loc: android.location.Location? = null
+                    val done = CountDownLatch(1)
+                    val cancel = android.os.CancellationSignal()
+                    lm.getCurrentLocation(provider, cancel, context.mainExecutor) { loc = it; done.countDown() }
+                    if (!done.await(8, TimeUnit.SECONDS)) cancel.cancel()
+                    val l = loc ?: lm.getLastKnownLocation(provider) ?: return JSONObject().put("ok", false).put("error", "No location fix in 8 s.")
+                    ok().put("data", JSONObject().put("latitude", l.latitude).put("longitude", l.longitude)
+                        .put("accuracy", l.accuracy.toDouble()).put("altitude", if (l.hasAltitude()) l.altitude else JSONObject.NULL)
+                        .put("provider", l.provider).put("time", l.time))
+                }
                 else -> JSONObject().put("ok", false).put("error", "Unknown command: $cmd")
             }
         } catch (e: Exception) {

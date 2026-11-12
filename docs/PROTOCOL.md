@@ -140,7 +140,7 @@ meowttyd starts bash, zsh and fish sessions with the hooks in `meowttyd/shell` (
 
 The CLI `meowtty-api <command>` (`meowttyd/meowtty-api.mjs`, installed in `/usr/local/bin`) sends `{t:'api', cmd, text}` to meowttyd.
 meowttyd passes it to the app links with `req`; the main link answers `{t:'api', req, ok, text?, data?, error?}` and meowttyd sends
-`api-res` to the CLI. The app does the call (`ApiCommand.kt`). A bubble link stays silent. After 12 s with no answer the CLI gets an error.
+`api-res` to the CLI. The app does the call (`ApiCommand.kt`). A bubble link stays silent. After 18 s with no answer the CLI gets an error.
 
 | `cmd` | `text` | Answer |
 | --- | --- | --- |
@@ -153,3 +153,5 @@ meowttyd passes it to the app links with `req`; the main link answers `{t:'api',
 | `share` | full path of a file | `ok`: a copy in `cache/share`, then the share sheet |
 | `share-text` | text | `ok`: the share sheet |
 | `open` | an http or https URL | `ok` |
+| `network` | | `data`: `connected`, `transport` (`wifi`, `cellular`, `ethernet`, `vpn`, `other` or null), `internet`, `metered`, `downKbps`, `upKbps` |
+| `location` | | `data`: `latitude`, `longitude`, `accuracy`, `altitude`, `provider`, `time`. A fix waits up to 8 s, then the last known one. `ok:false` until the user allows Location for the app in the Android settings, or with location off |

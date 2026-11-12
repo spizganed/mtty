@@ -10,7 +10,8 @@ id "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash -u 1000 "$U" || useradd -m -s
 # The unpack of the system and dpkg drop the setuid bit: give it back to sudo, and let the user use it.
 if command -v sudo >/dev/null 2>&1; then
   chmod 4755 "$(readlink -f "$(command -v sudo)")" 2>/dev/null
-  mkdir -p /etc/sudoers.d && echo "$U ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/meowtty-user && chmod 440 /etc/sudoers.d/meowtty-user
+  # use_pty: sudo cannot make a terminal of its own under fastroot ("unable to allocate pty"), and it needs none here.
+  mkdir -p /etc/sudoers.d && printf 'Defaults !use_pty\n%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > /etc/sudoers.d/meowtty-user && chmod 440 /etc/sudoers.d/meowtty-user
 fi
 [ $# -eq 0 ] && exec runuser -l "$U"
 cd "/home/$U" 2>/dev/null
