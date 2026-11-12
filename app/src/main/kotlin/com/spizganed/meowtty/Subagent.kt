@@ -1,21 +1,36 @@
 package com.spizganed.meowtty
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
@@ -27,9 +42,10 @@ internal fun startsSubagent(tool: ChatItem.Tool) = tool.name == "Agent" || tool.
 private const val SUBAGENT_POLL_MS = 2000L
 
 /**
- * The steps of one subagent as its own chat, full screen over the app: its task, its replies and its tool calls.
- * meowttyd reads them from the subagent transcript ([Meowttyd.askSubagent]). A working subagent is read again every 2 s.
- * Close or Back closes it. Classic and Glass use the same screen.
+ * One subagent as a chat of its own, full screen over the app: the task of the main agent as the first bubble, then the
+ * replies and tool calls in the same rows as the Glass chat. It follows the newest step while the subagent works.
+ * meowttyd reads the steps from the subagent transcript ([Meowttyd.askSubagent]), again every 2 s until it is done.
+ * Back closes it. Classic and Glass use the same screen. Was: a page of Markdown blocks. Is: a chat.
  */
 @Composable
 fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
@@ -55,41 +71,48 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             !steps.done -> "Working · $words"
             else -> "Done · $words"
         }
-        GlassPage(
-            steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" }, subtitle = state, copy = false,
-            actions = { GlassIconButton(Icons.Rounded.Close, "Close", onClose) },
-        ) {
-            when {
-                steps == null -> Box(Modifier.fillMaxWidth().padding(top = GlassTokens.margin), contentAlignment = Alignment.Center) { WorkingSpinner() }
-                !steps.found -> GlassNote("No steps for this subagent. Only Claude Code writes them, once the subagent starts.")
-                steps.items.isEmpty() -> GlassNote("The subagent has no steps yet.")
-                else -> Column {
-                    steps.items.forEach { item ->
-                        SubagentStep(item, p)
-                        Spacer(Modifier.height(GlassTokens.gap))
+        val rows = steps?.items.orEmpty()
+        val list = rememberLazyListState()
+        LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.size) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        var topBar by remember { mutableStateOf(104.dp) }
+        Box(Modifier.fillMaxSize().background(p.content)) {
+            LazyColumn(
+                Modifier.fillMaxSize(), list,
+                contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = GlassTokens.margin * 2),
+                verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+            ) {
+                when {
+                    steps == null -> item(key = "loading") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { WorkingSpinner() } }
+                    !steps.found -> item(key = "none") { GlassNote("No steps for this subagent. Only Claude Code writes them, once the subagent starts.") }
+                    rows.isEmpty() -> item(key = "empty") { GlassNote("The subagent has no steps yet.") }
+                    else -> items(rows, key = { it.key }) { item ->
+                        Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
+                            ChatTextScale { GlassChatItem(item, p, meowttyd) }
+                        }
                     }
-                    if (!steps.done) WorkingSpinner()
+                }
+                if (steps != null && steps.found && !steps.done) item(key = "working") {
+                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkingSpinner(18)
+                        Text("Working…", style = GlassTokens.footnote, color = p.secondary)
+                    }
+                }
+            }
+            // The scroll edge effect under the bar, as in the chat.
+            Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
+            // The top: back, then the title and the state in a glass capsule, as in the chat that started it.
+            Row(
+                Modifier.fillMaxWidth().onSizeChanged { topBar = with(density) { it.height.toDp() } }
+                    .statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+            ) {
+                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", onClose)
+                Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
+                    Text(steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" }, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull("Subagent", state).joinToString(" · "), style = GlassTokens.caption1, color = p.secondary, maxLines = 1)
                 }
             }
         }
     }
 }
-
-/** One step: the task (the first user line), a reply, the thinking, a tool call or an error. */
-@Composable
-private fun SubagentStep(item: ChatItem, p: GlassTokens.Palette) {
-    when (item) {
-        is ChatItem.User -> Column {
-            Text(glassTitle("Task"), style = GlassTokens.footnote, color = p.secondary)
-            Text(item.text.take(SUBAGENT_TASK_MAX), style = GlassTokens.subhead, color = p.label)
-        }
-        is ChatItem.Reply -> Markdown(item.text)
-        is ChatItem.Thinking -> Text(item.text.take(SUBAGENT_TASK_MAX), style = GlassTokens.footnote, color = p.secondary)
-        is ChatItem.Tool -> GlassToolCapsule(item, p)
-        is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = MaterialTheme.colorScheme.error)
-        else -> Unit
-    }
-}
-
-/** Ours: the most text of the task or of one thinking block that the screen shows. The subagent prompt can be long. */
-private const val SUBAGENT_TASK_MAX = 4000

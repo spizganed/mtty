@@ -33,6 +33,7 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -119,10 +120,9 @@ fun GlassChat(
     // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of meowttyd.
     val chats = sessions.filter { it.window != "shell" }
     val here = chats.indexOfFirst { it.name == name }
-    var strip by remember { mutableStateOf(false) }
-    fun switchTo(target: Session) { if (target.name != name) { strip = false; onSwitch?.invoke(target.name, chats.indexOf(target) < here) } }
+    var subagentOpen by remember { mutableStateOf<ChatItem.Tool?>(null) }
+    fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, chats.indexOf(target) < here) }
     fun switchBy(step: Int) { chats.getOrNull(here + step)?.let(::switchTo) }
-    androidx.activity.compose.BackHandler(enabled = strip) { strip = false }
     val working by meowttyd.working.collectAsState()
     val list = rememberLazyListState()
     val haze = LocalGlassHaze.current
@@ -295,9 +295,9 @@ fun GlassChat(
         Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
         // The top: back, then the title in a glass capsule. No bar background.
+        Column(Modifier.fillMaxWidth().onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().onSizeChanged { topBar = with(density) { it.height.toDp() } }
-                .statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             val density2 = androidx.compose.ui.platform.LocalDensity.current
@@ -314,10 +314,9 @@ fun GlassChat(
                             chats.getOrNull(here - 1)?.let { androidx.compose.ui.semantics.CustomAccessibilityAction("Previous chat") { switchBy(-1); true } },
                         )
                     } else Modifier)
-                    // A tap opens the chat options; a hold shows the open chats as a row of agent marks.
+                    // A tap opens the chat options.
                     .combinedClickable(
-                        role = Role.Button, onClickLabel = "Chat options", onLongClickLabel = "Show open chats",
-                        onLongClick = if (onSwitch != null && chats.size > 1) ({ strip = !strip }) else null,
+                        role = Role.Button, onClickLabel = "Chat options",
                     ) { modelOpen = true }
                     .padding(horizontal = GlassTokens.margin, vertical = 6.dp),
             ) {
@@ -350,12 +349,17 @@ fun GlassChat(
             // The usage ring comes last, after the terminal button.
             GlassUsageButton(usage, onClick = { usageOpen = true })
         }
-        // The open chats as a row of agent marks under the title (a hold on the title). A tap switches; Back or a second hold hides it.
-        AnimatedVisibility(
-            strip, Modifier.align(Alignment.TopCenter).padding(top = topBar),
-            enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
-            exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
-        ) { GlassChatStrip(chats, name, ::switchTo) }
+        // The other open chats as tabs under the bar: a tap switches. Was: a row of marks that a hold on the title showed.
+        if (onSwitch != null && chats.size > 1) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            chats.forEach { s ->
+                val title = s.title.ifBlank { s.name }.take(SUBAGENT_TAB_MAX)
+                GlassChip(title, s.name == name, brandOfHarness(s.window), Icons.Rounded.Terminal) { switchTo(s) }
+            }
+        }
+        }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
@@ -461,7 +465,19 @@ fun GlassChat(
                     ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = Color.Black) }
                 }
             }
+            // The running subagents as tabs under the message box: a tap opens the subagent as a chat of its own.
+            val subagents = items.filterIsInstance<ChatItem.Tool>().filter { startsSubagent(it) && it.result == null }
+            AnimatedVisibility(
+                subagents.isNotEmpty(),
+                enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+                exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
+            ) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SUBAGENT_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
+                }
+            }
         }
+        subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(
                 meowttyd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode,
@@ -483,7 +499,7 @@ fun GlassChat(
 internal fun glassPalette() = glassPaletteOf()
 
 @Composable
-private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meowttyd, popped: Boolean = false, reaction: String? = null) {
+internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meowttyd, popped: Boolean = false, reaction: String? = null) {
     CountRedraws("GlassChatItem")
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
@@ -836,6 +852,9 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
     }
 }
 
+/** Ours: the most letters of a tab title (an open chat, a running subagent). */
+private const val SUBAGENT_TAB_MAX = 24
+
 /** Ours: the most text one argument or result shows in an open tool call. A longer text is cut. */
 private const val TOOL_TEXT_MAX = 4000
 
@@ -874,33 +893,3 @@ private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
     }
 }
 
-/** The open chats as round agent marks with a short title under each. The open chat has an accent ring. Scrolls sideways when long. */
-@Composable
-private fun GlassChatStrip(chats: List<Session>, current: String, onPick: (Session) -> Unit) {
-    val p = glassPalette()
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
-    ) {
-        chats.forEach { s ->
-            val title = s.title.ifBlank { s.name }
-            Column(
-                Modifier.width(GlassTokens.rowHeight + GlassTokens.gap).clickable(role = Role.Button, onClickLabel = "Open $title") { onPick(s) }
-                    .semantics(mergeDescendants = true) { contentDescription = "$title, ${agentLabel(s.window)}" + if (s.name == current) ", open now" else "" },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(
-                    Modifier.size(GlassTokens.rowHeight).glass(CircleShape)
-                        .then(if (s.name == current) Modifier.border(2.dp, p.accent, CircleShape) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val brand = brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }
-                    if (brand != null) BrandIcon(brand, p.label, 26.dp) else Icon(Icons.Rounded.Terminal, null, Modifier.size(26.dp), tint = p.label)
-                    // A chat that waits for you gets an accent dot, as its row in Chats says "Waiting for you".
-                    if (s.prompt != null || s.waiting != null) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(p.accent, CircleShape))
-                }
-                Text(title, style = GlassTokens.caption2, color = if (s.name == current) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
