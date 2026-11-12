@@ -5,7 +5,7 @@ import { mkdtempSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { frame, reader, data, parseData, connect, ensureHost } from './ptyhost-client.mjs';
+import { frame, reader, data, parseData, connect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 
 // The host is an arm64 binary (tools/ptyhost/build.sh): the tests that need it run only where it runs.
 const HOST = fileURLToPath(new URL('./prebuilt/meowtty-ptyhost', import.meta.url));
@@ -40,7 +40,7 @@ test('sessions live on after the process that started the host exits', { skip },
   let out = '';
   const events = [];
   const c = await ensureHost(sock, { onData: (id, b) => { if (id === 'a') out += b; }, onEvent: m => events.push(m) });
-  assert.equal(c.host.version, 3);
+  assert.equal(c.host.version, 4);
   const list = (await c.request('list')).list;
   assert.equal(list.length, 1);
   assert.equal(list[0].exit, null);
@@ -134,4 +134,32 @@ test('OSC 7501 states come out as events and in the list', { skip }, async () =>
   assert.equal(e.status.state, 'working');
   assert.equal((await c.request('list')).list[0].status.state, 'working');
   await c.request('quit', { force: true });
+});
+
+test('send-keys words become terminal bytes', () => {
+  assert.equal(keyBytes(['/usage', 'Enter']), '/usage\r');
+  assert.equal(keyBytes(['C-u', 'Up', 'BTab', 'Escape']), '\x15\x1b[A\x1b[Z\x1b');
+  assert.equal(keyBytes(['M-x']), '\x1bx');
+});
+
+test('a respawn keeps the session, its name and its views; the title shows in the list', { skip }, async () => {
+  const sock = sockPath();
+  let out = '';
+  const c = await ensureHost(sock, { onData: (id, b) => { if (id === 'r') out += b; } }, { host: HOST });
+  await c.request('spawn', { id: 'r', name: 'claude', file: 'sh', args: ['-c', 'printf "\\033]0;first title\\007"; echo one; sleep 30'], cols: 60, rows: 20 });
+  await c.request('attach', { id: 'r' });
+  assert.ok(await until(() => out.includes('one')), out);
+  let x = (await c.request('list')).list[0];
+  assert.equal(x.name, 'claude');
+  assert.equal(x.title, 'first title');
+  const pid = x.pid;
+  await assert.rejects(c.request('spawn', { id: 'r', file: 'sh', args: ['-c', 'true'] }), /session exists/);
+  await c.request('spawn', { id: 'r', replace: true, file: 'sh', args: ['-c', 'echo two; stty size; sleep 30'] });
+  assert.ok(await until(() => out.includes('20 60')), out); // the old size stays
+  x = (await c.request('list')).list[0];
+  assert.notEqual(x.pid, pid);
+  assert.equal(x.name, 'claude');
+  assert.equal(x.exit, null);
+  await c.request('quit', { force: true });
+  c.close();
 });

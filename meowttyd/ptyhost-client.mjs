@@ -10,7 +10,7 @@ import { connect as netConnect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 /** The host version this meowttyd speaks. An older host keeps running while it has sessions. */
-export const VERSION = 3;
+export const VERSION = 4;
 // The packed meowttyd has the binary next to this file; the repo has it in prebuilt/.
 const HOST = [new URL('./meowtty-ptyhost', import.meta.url), new URL('./prebuilt/meowtty-ptyhost', import.meta.url)]
   .map(u => fileURLToPath(u)).find(p => existsSync(p)) || fileURLToPath(new URL('./meowtty-ptyhost', import.meta.url));
@@ -99,3 +99,16 @@ async function hello(c) {
   if (h.version > VERSION) { c.close(); throw new Error(`the PTY host is newer (${h.version}) than this meowttyd (${VERSION})`); }
   return Object.assign(c, { host: h });
 }
+
+// tmux key names to the bytes a terminal sends. A word that is no key name goes as text, as in tmux.
+const KEYS = {
+  Enter: '\r', Escape: '\x1b', Tab: '\t', BTab: '\x1b[Z', Space: ' ', BSpace: '\x7f', DC: '\x1b[3~',
+  Up: '\x1b[A', Down: '\x1b[B', Right: '\x1b[C', Left: '\x1b[D', Home: '\x1b[H', End: '\x1b[F',
+  PageUp: '\x1b[5~', PPage: '\x1b[5~', PageDown: '\x1b[6~', NPage: '\x1b[6~',
+};
+/** Pure: the bytes of the words of a `send-keys` (not -l). */
+export function keyBytes(words) {
+  return words.map(w => KEYS[w] ?? (/^C-[a-z]$/i.test(w) ? String.fromCharCode(w.toLowerCase().charCodeAt(2) - 96)
+    : /^M-.$/.test(w) ? `\x1b${w[2]}` : w)).join('');
+}
+

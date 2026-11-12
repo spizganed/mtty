@@ -6,7 +6,7 @@
 // Protocol on a Unix socket, frames of [type: 1 byte][length: 4 bytes, big endian][payload]:
 //   J  a JSON object. Client to host: {op, rid?, ...}; the host answers with the same rid.
 //   D  terminal bytes: [id length: 1 byte][id][bytes]. Client to host: input for that session. Host to client: its output.
-// Ops: hello, spawn, list, attach, detach, resize, screen, commands, kill, forget, quit. Events: exit, status, progress, notify.
+// Ops: hello, spawn (replace: a new program in a live session, as tmux respawn-window -k), list, attach, detach, resize, screen, commands, kill, forget, quit. Events: exit, status, progress, notify.
 // Start: meowtty-ptyhost <socket path>. A second host on the same socket exits at once.
 #define _GNU_SOURCE
 #include <ghostty/vt.h>
@@ -28,7 +28,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION 3
+#define VERSION 4
 #define HISTORY 5000          // history lines of each session (about 1.5 KB each at 80 columns)
 #define MAX_CLIENTS 64
 #define MAX_SESSIONS 128
@@ -169,6 +169,7 @@ typedef struct Session {
   int fd;                   // the PTY master, -1 once the program ended and its output is read
   GhosttyTerminal term;
   char* file; char* cwd;
+  char* name;               // the window name of meowttyd: the harness (claude, codex, shell)
   int64_t created;          // ms
   int cols, rows;
   int exited, code, sig;
@@ -354,6 +355,10 @@ static void info_json(Buf* j, Session* s) {
   b_cat(j, "\"id\":"); b_jcstr(j, s->id);
   b_fmt(j, ",\"pid\":%d,\"file\":", (int)s->pid); b_jcstr(j, s->file);
   b_cat(j, ",\"cwd\":"); b_jcstr(j, s->cwd);
+  b_cat(j, ",\"name\":"); b_jcstr(j, s->name);
+  GhosttyString title; memset(&title, 0, sizeof title);
+  ghostty_terminal_get(s->term, GHOSTTY_TERMINAL_DATA_TITLE, &title);
+  b_cat(j, ",\"title\":"); b_jstr(j, (const char*)title.ptr, title.len);
   b_fmt(j, ",\"cols\":%d,\"rows\":%d,\"created\":%lld,\"exit\":", s->cols, s->rows, (long long)s->created);
   if (s->exited) b_fmt(j, "{\"code\":%d,\"signal\":%d}", s->code, s->sig); else b_cat(j, "null");
   b_fmt(j, ",\"clients\":%d,\"status\":", s->nattached);
@@ -372,7 +377,8 @@ static const char* spawn_session(Jv* m, Session** out) {
   if (!id || !*id || strlen(id) > 80) return "bad session id";
   for (const char* c = id; *c; c++) if (!(*c == '_' || *c == '.' || *c == ':' || *c == '-' || (*c >= '0' && *c <= '9') || ((*c | 32) >= 'a' && (*c | 32) <= 'z'))) return "bad session id";
   Session* old = find(id);
-  if (old && !old->exited) return "session exists";
+  int replace = old && j_n(m, "replace", 0) != 0; // keep the terminal and the clients, end the old program
+  if (old && !old->exited && !replace) return "session exists";
   const char* file = j_s(m, "file");
   if (!file) return "no file";
   int slot = -1;
@@ -382,6 +388,7 @@ static const char* spawn_session(Jv* m, Session** out) {
   int cols = (int)j_n(m, "cols", 80), rows = (int)j_n(m, "rows", 24);
   if (cols < 1 || cols > 1000) cols = 80;
   if (rows < 1 || rows > 500) rows = 24;
+  if (replace) { cols = old->cols; rows = old->rows; } // the size of the views stays
   const char* cwd = j_s(m, "cwd");
 
   // The argument and environment lists, built before the fork.
@@ -431,15 +438,27 @@ static const char* spawn_session(Jv* m, Session** out) {
   free(argv); free(envp); free(store.p);
   fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK);
 
+  if (replace) {
+    if (!old->exited) kill(old->pid, SIGHUP); // reap() ignores it: the pid changes below
+    if (old->fd >= 0) { flush_pending(old); close(old->fd); }
+    old->pid = pid; old->fd = master; old->exited = old->code = old->sig = 0;
+    free(old->file); old->file = strdup(file);
+    free(old->cwd); old->cwd = cwd ? strdup(cwd) : NULL;
+    const char* nm = j_s(m, "name"); if (nm) { free(old->name); old->name = strdup(nm); }
+    old->st_state = GHOSTTY_PROGRAM_STATUS_STATE_CLEAR; old->st_progress = -1;
+    *out = old;
+    return NULL;
+  }
   if (old) { // the slot of an ended session with the same id: free it first
     for (int i = 0; i < old->ncmds; i++) { ghostty_tracked_grid_ref_free(old->cmds[i].start); ghostty_tracked_grid_ref_free(old->cmds[i].end); }
-    ghostty_terminal_free(old->term); free(old->file); free(old->cwd); free(old->pending.p); free(old->st_title); free(old->st_message); free(old);
+    ghostty_terminal_free(old->term); free(old->file); free(old->cwd); free(old->name); free(old->pending.p); free(old->st_title); free(old->st_message); free(old);
     sessions[slot] = NULL;
   }
   Session* s = calloc(1, sizeof *s);
   snprintf(s->id, sizeof s->id, "%s", id);
   s->pid = pid; s->fd = master; s->cols = cols; s->rows = rows; s->created = now_ms();
   s->file = strdup(file); s->cwd = cwd ? strdup(cwd) : NULL;
+  const char* nm = j_s(m, "name"); s->name = nm ? strdup(nm) : NULL;
   s->st_state = GHOSTTY_PROGRAM_STATUS_STATE_CLEAR; s->st_progress = -1;
   ghostty_terminal_new(NULL, &s->term, (uint16_t)cols, (uint16_t)rows);
   size_t sb = SIZE_MAX, lines = HISTORY;
@@ -497,7 +516,7 @@ static void free_session(int i) {
   if (s->fd >= 0) close(s->fd);
   for (int k = 0; k < s->ncmds; k++) { ghostty_tracked_grid_ref_free(s->cmds[k].start); ghostty_tracked_grid_ref_free(s->cmds[k].end); }
   ghostty_terminal_free(s->term);
-  free(s->file); free(s->cwd); free(s->pending.p); free(s->st_title); free(s->st_message); free(s);
+  free(s->file); free(s->cwd); free(s->name); free(s->pending.p); free(s->st_title); free(s->st_message); free(s);
   sessions[i] = NULL;
 }
 

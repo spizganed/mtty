@@ -87,7 +87,7 @@ in a row show as one card. A thinking card ends that run and shows open.
 
 **The terminal.** The app sends `attach` with the size. meowttyd spawns `tmux attach` in a node-pty and sends its output
 as binary frames. Keys go back as binary frames. `Term.kt` feeds the bytes to the `TermCore` of the `term` module (`GhosttyTerminal`).
-A PTY host session skips tmux: the C host `meowtty-ptyhost` (`tools/ptyhost/host.c`, libghostty-vt) owns its PTY and screen (`docs/PTYHOST.md`).
+Since phase 3 every new session is a PTY host session (`ptyhost-off` keeps tmux); `tmux()` routes the calls for one to `hostTmux()`. A PTY host session skips tmux: the C host `meowtty-ptyhost` (`tools/ptyhost/host.c`, libghostty-vt) owns its PTY and screen (`docs/PTYHOST.md`).
 
 **meowtty-api.** The CLI sends `{t:'api', cmd, text}` to meowttyd. meowttyd gives it to the app links with a request number; the
 main link runs `ApiCommand.run` and answers once; meowttyd sends `api-res` to the CLI (12 s time out). A bubble link stays silent.

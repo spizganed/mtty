@@ -30,14 +30,21 @@ Was: a Node host with `@xterm/headless` (63 MB at start, 144 MB for 5 full sessi
 
 ## Shell sessions in the host (phase 2a, done)
 
-- The switch: the file `~/.config/meowtty/ptyhost-shells`. With it, a new shell session runs in the host, not in tmux.
+- The switch: none since phase 3. Was: the file `ptyhost-shells` turned the host on. Is: the host is the default; the file `~/.config/meowtty/ptyhost-off` keeps new sessions in tmux.
 - `sessions()` lists the host sessions with the tmux ones (`hosted: true`). `attach` gives each view its own host connection: the kept output, then the live bytes. Input, `resize`, `kill` and `send` go to the host. No tmux key (`LATEST_KEY`) goes to a host session.
 - The app scrolls its own history: a shell has no mouse mode, so there is no tmux copy mode.
 - Seen in the Dev app (2026-11-12): typed input, a meowttyd restart, reattach with the old output, the app screen, Close.
-- Agents stay in tmux until phase 3.
+
+## Agents in the host (phase 3, done)
+
+- `tmux()` in `server.js` sends each call for a host session to `hostTmux()`: `capture-pane` (`-S`, `-E`, `-J`, `-e`) becomes `screen`, `send-keys` becomes bytes (`keyBytes`), `display` formats come from `list` and `screen`, `kill-session` is `kill`, `respawn-window -k` is `spawn` with `replace`. Copy mode and `select-window` do nothing. So the busy check, prompts, login cards and answers need no change.
+- `spawn` takes `name` (the harness: the window name of tmux); `list` gives it with the title. `replace: true` starts a new program in a live session: the terminal, its views and its size stay (switch between chat only and the terminal).
+- One program for each host session. A resumed chat gets its own session (a number after the name), not a window in the session of its project. A switch to another agent in the same session is refused.
+- A paste to an agent is a bracketed paste (all agents turn the mode on); a shell gets the text and a Return.
+- The sign-in helpers (OpenCode auth, Antigravity usage) stay in tmux.
 
 ## Next phases
 
-2b. Done (2026-11-12): the C host, screen reads, command marks, `MEOWTTY_SESSION` for `meowtty-screen`, a size for each view (a tap gives the session the size of that view), the slider follows the history of the view. Left: the switch goes on by default after the user check.
-3. `send`, the busy check and screen reads for agents through the host. Agents move to the host. Agents that use tmux on their own keep it.
+2b. Done (2026-11-12): the C host, screen reads, command marks, `MEOWTTY_SESSION` for `meowtty-screen`, a size for each view, the slider follows the history of the view.
+3. Done (2026-11-12): agents in the host (section above). Left: the user check on the real screen.
 4. meowttyd uses the `status` events (OSC 7501) for exact idle, working, waiting, done and failed states. The screen check stays as the fallback.
