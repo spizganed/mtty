@@ -1448,17 +1448,19 @@ function keepImage(images, id, block) {
   return `tx:${id}`;
 }
 
-function chatItems(line, images) {
+// [sidechain]: the lines of a subagent transcript (Claude Code marks them isSidechain). The main chat leaves them out.
+function chatItems(line, images, sidechain = false) {
   let e;
   try { e = JSON.parse(line); } catch { return []; }
   // A message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment, not as a user line.
-  const a = e.type === 'attachment' && !e.isSidechain ? e.attachment : null;
+  const side = e.isSidechain && !sidechain;
+  const a = e.type === 'attachment' && !side ? e.attachment : null;
   const queued = queuedPrompt(a);
   if (queued) return [{ id: e.uuid, kind: 'user', text: queued, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
   // A finished background task, a monitor event or a scheduled prompt: one muted line, so the turn that follows has a reason.
   const notice = queued ? '' : queuedNotice(a);
   if (notice) return [{ id: e.uuid, kind: 'notice', text: notice, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
-  if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain || e.isMeta) return [];
+  if ((e.type !== 'user' && e.type !== 'assistant') || side || e.isMeta) return [];
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
   if (typeof content === 'string') {
@@ -1489,6 +1491,23 @@ function chatItems(line, images) {
     }
   });
   return ts == null ? items : items.map(x => ({ ...x, ts }));
+}
+
+// The steps of one Claude Code subagent (the Agent or Task tool). Claude Code writes each subagent next to the chat:
+// <chat>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json names the tool call (toolUseId) that started it.
+// [transcript] is the chat file that the app follows. Returns { found, title, done, items }.
+function subagentSteps(transcript, tool, images) {
+  if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
+  const dir = transcript && transcript.endsWith('.jsonl') ? join(transcript.slice(0, -6), 'subagents') : null;
+  for (const f of dir ? safeList(dir).filter(x => x.endsWith('.meta.json')) : []) {
+    const meta = readJson(join(dir, f));
+    if (meta.toolUseId !== tool) continue;
+    let text = '';
+    try { text = readFileSync(join(dir, f.replace(/\.meta\.json$/, '.jsonl')), 'utf8'); } catch {}
+    const items = text.split('\n').flatMap(l => (l ? chatItems(l, images, true) : []));
+    return { found: true, title: meta.description || meta.agentType || 'Subagent', done: !!(meta.finished || meta.stoppedByUser), items: items.slice(-MAX_HISTORY) };
+  }
+  return { found: false, title: 'Subagent', done: true, items: [] };
 }
 
 // Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: the app knows the Claude Code names.
@@ -3036,6 +3055,7 @@ function reader(send, images) {
   }
   // After a new attach: the app dropped its chat, so the next read sends everything again.
   check.forget = () => { key = ''; };
+  check.file = () => tail.file; // the transcript that this reader follows, or null
 
   // Sends the new items of [want], or all of them after a change of file.
   function follow(session, want, parse, fromEnd = false) {
@@ -3774,6 +3794,7 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
+      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...subagentSteps(readChat.file(), m.tool, images) }),
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),

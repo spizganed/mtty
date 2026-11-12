@@ -786,8 +786,10 @@ private fun GlassModels(
  * A second tap closes it. The height change is animated.
  */
 @Composable
-private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
+internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
     var open by remember(item.id) { mutableStateOf(false) }
+    var steps by remember(item.id) { mutableStateOf(false) }
+    if (steps) SubagentScreen(item) { steps = false }
     val error = MaterialTheme.colorScheme.error
     Column(
         Modifier.animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
@@ -816,6 +818,8 @@ private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
                 item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", Modifier.padding(bottom = 4.dp),
                 style = mono, color = if (item.error) error else p.label,
             )
+            // A subagent has its own steps: they open as a chat of their own.
+            if (startsSubagent(item)) GlassButton("Show Steps", Modifier.padding(top = 8.dp, bottom = 4.dp)) { steps = true }
         }
     }
 }

@@ -50,6 +50,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
 | `open` | `path` (relative to `cwd`, `~/` or absolute; a `:line` suffix is ignored), `cwd` (the session folder) | Replies `opened`: `{ path, dir }`, or an error when the path does not exist. The app opens it in the Files screen |
 | `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified }`, the earlier chats of Claude Code, pi, Codex (`~/.codex/sessions`) and OpenCode (`opencode session list`), newest first |
+| `subagent` | `tool`: the id of an Agent or Task tool call | Replies `subagent`: `tool`, `found`, `title`, `done` and `items` (chat items) of that Claude Code subagent, from `<chat>/subagents/` of the followed chat. Other agents answer `found: false` |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat. Claude Code gets `--resume`, pi gets `-c`, Codex runs `codex resume <id>`, OpenCode runs `opencode mini --session <id>`. The chat reader follows the resumed chat |
 | `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |

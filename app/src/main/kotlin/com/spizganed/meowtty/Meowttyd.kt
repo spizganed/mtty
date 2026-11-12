@@ -99,6 +99,9 @@ sealed interface ChatItem {
     ) : ChatItem
 }
 
+/** The steps of one subagent: its own chat. [done] is false while it works. [found] is false when meowttyd has no steps for it. */
+data class Subagent(val tool: String, val title: String, val found: Boolean, val done: Boolean, val items: List<ChatItem>)
+
 /** [percent] is 0 to 100. [resetsAt] is in epoch seconds. */
 data class Limit(val percent: Float, val resetsAt: Long)
 
@@ -249,6 +252,12 @@ class Meowttyd(private val url: String) {
     val foundRepos = MutableStateFlow<List<String>?>(null)
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
+
+    /** The steps of the subagent that the app asked for last ([askSubagent]). Null until meowttyd answers. */
+    val subagent = MutableStateFlow<Subagent?>(null)
+
+    /** Asks meowttyd for the steps of the subagent that the tool call [tool] started. The answer lands in [subagent]. */
+    fun askSubagent(tool: String) = send("subagent", "tool" to tool)
     val harness = MutableStateFlow(listOf("claude", "opencode", "local", "shell"))
     /** The attached session as meowttyd last reported it. */
     val current = MutableStateFlow<Session?>(null)
@@ -467,6 +476,12 @@ class Meowttyd(private val url: String) {
                     val git = o.optJSONObject("git")
                     Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"))
                 }
+            }
+            "subagent" -> {
+                val list = m.getJSONArray("items")
+                var items = emptyList<ChatItem>()
+                for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
+                subagent.value = Subagent(m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items)
             }
             "history" -> {
                 val list = m.getJSONArray("list")

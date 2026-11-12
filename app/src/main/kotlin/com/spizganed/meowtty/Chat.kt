@@ -752,6 +752,8 @@ private fun ToolGroup(run: List<ChatItem>, busy: Boolean, cwd: String?) {
 private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
     CountRedraws("ToolCard")
     var open by rememberSaveable(tool.id) { mutableStateOf(false) }
+    var steps by remember(tool.id) { mutableStateOf(false) }
+    if (steps) SubagentScreen(tool) { steps = false }
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SMALL), label = "fold")
     Column(
         Modifier.fillMaxWidth().padding(vertical = 3.dp).revealOnOpen(open).clip(RoundedCornerShape(if (AppTheme.chatStyle == ChatStyle.Terminal) 4.dp else 12.dp))
@@ -808,6 +810,8 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
         AnimatedVisibility(open, enter = expandVertically(tween(Motion.SMALL)) + fadeIn(tween(Motion.SMALL)),
             exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
             Column(Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md)) {
+                // A subagent has its own steps: they open as a chat of their own.
+                if (startsSubagent(tool)) androidx.compose.material3.OutlinedButton({ steps = true }, Modifier.padding(bottom = Space.sm)) { Text("Show steps") }
                 ToolInput(tool)
                 tool.result?.takeIf { it.isNotBlank() }?.let { r ->
                     Spacer(Modifier.height(Space.sm))
