@@ -1,5 +1,9 @@
 package com.spizganed.meowtty
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.MaterialTheme
 
 import androidx.compose.animation.animateContentSize
@@ -103,11 +107,22 @@ import dev.chrisbanes.haze.hazeSource
  * The data and the Markdown renderer come from the Classic code; no layout does.
  */
 @Composable
-fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {}) {
+fun GlassChat(
+    agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
+    onSwitch: ((String, Boolean) -> Unit)? = null,
+) {
     val p = glassPalette()
     val items by agentd.chat.collectAsState()
     val sessions by agentd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
+    // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
+    // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of agentd.
+    val chats = sessions.filter { it.window != "shell" }
+    val here = chats.indexOfFirst { it.name == name }
+    var strip by remember { mutableStateOf(false) }
+    fun switchTo(target: Session) { if (target.name != name) { strip = false; onSwitch?.invoke(target.name, chats.indexOf(target) < here) } }
+    fun switchBy(step: Int) { chats.getOrNull(here + step)?.let(::switchTo) }
+    androidx.activity.compose.BackHandler(enabled = strip) { strip = false }
     val working by agentd.working.collectAsState()
     val list = rememberLazyListState()
     val haze = LocalGlassHaze.current
@@ -285,7 +300,27 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                 .statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Chat options") { modelOpen = true }.padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
+            val density2 = androidx.compose.ui.platform.LocalDensity.current
+            val swipe = with(density2) { GlassTokens.hit.toPx() }
+            Column(
+                Modifier.weight(1f).glass(RoundedCornerShape(50))
+                    // A swipe on the title moves to the next (left) or the previous (right) open chat, as the address bar of Safari.
+                    .then(if (onSwitch != null && chats.size > 1) Modifier.pointerInput(here, chats.size) {
+                        var dx = 0f
+                        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (kotlin.math.abs(dx) > swipe) switchBy(if (dx < 0) 1 else -1) }) { c, d -> c.consume(); dx += d }
+                    }.semantics {
+                        customActions = listOfNotNull(
+                            chats.getOrNull(here + 1)?.let { androidx.compose.ui.semantics.CustomAccessibilityAction("Next chat") { switchBy(1); true } },
+                            chats.getOrNull(here - 1)?.let { androidx.compose.ui.semantics.CustomAccessibilityAction("Previous chat") { switchBy(-1); true } },
+                        )
+                    } else Modifier)
+                    // A tap opens the chat options; a hold shows the open chats as a row of agent marks.
+                    .combinedClickable(
+                        role = Role.Button, onClickLabel = "Chat options", onLongClickLabel = "Show open chats",
+                        onLongClick = if (onSwitch != null && chats.size > 1) ({ strip = !strip }) else null,
+                    ) { modelOpen = true }
+                    .padding(horizontal = GlassTokens.margin, vertical = 6.dp),
+            ) {
                 // The chevron shows that the title opens the chat options: model, effort, permission mode and Close Chat.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text((session?.title?.ifBlank { null } ?: name), Modifier.weight(1f, fill = false), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -315,6 +350,12 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
             // The usage ring comes last, after the terminal button.
             GlassUsageButton(usage, onClick = { usageOpen = true })
         }
+        // The open chats as a row of agent marks under the title (a hold on the title). A tap switches; Back or a second hold hides it.
+        AnimatedVisibility(
+            strip, Modifier.align(Alignment.TopCenter).padding(top = topBar),
+            enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+            exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
+        ) { GlassChatStrip(chats, name, ::switchTo) }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
@@ -421,7 +462,13 @@ fun GlassChat(agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenAp
                 }
             }
         }
-        GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ -> GlassModels(agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode, onClose = { modelOpen = false; agentd.kill(name); onClosed() }) { modelOpen = false } }
+        GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
+            GlassModels(
+                agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode,
+                chats = if (onSwitch != null && chats.size > 1) chats else emptyList(), current = name, onPick = { modelOpen = false; switchTo(it) },
+                onClose = { modelOpen = false; agentd.kill(name); onClosed() },
+            ) { modelOpen = false }
+        }
     }
     viewing?.let { src ->
         val sources = (imageSources(items) + attachments.filter { GLASS_IMAGE.containsMatchIn(it) }).distinct()
@@ -667,7 +714,10 @@ private fun GlassForm(prompt: Prompt, agentd: Agentd) {
  * Classic model sheet: hidden models stay out, a long list gets a search field, effort shows only where the harness has it.
  */
 @Composable
-private fun GlassModels(agentd: Agentd, window: String, usage: Usage?, models: Models?, mode: String?, onClose: () -> Unit, onDone: () -> Unit) {
+private fun GlassModels(
+    agentd: Agentd, window: String, usage: Usage?, models: Models?, mode: String?,
+    chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onDone: () -> Unit,
+) {
     val p = glassPalette()
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
@@ -675,6 +725,21 @@ private fun GlassModels(agentd: Agentd, window: String, usage: Usage?, models: M
     val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
+        // The open chats come first: a tap goes to that chat. Empty in a bubble and with one chat.
+        if (chats.isNotEmpty()) {
+            Text("Open Chats", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
+            GlassGroup {
+                chats.forEach { s ->
+                    row {
+                        GlassRow(
+                            s.title.ifBlank { s.name }, detail = "${agentLabel(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}", copy = false,
+                            leading = { brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 22.dp) } },
+                            trailing = { if (s.name == current) Icon(Icons.Rounded.Check, "Open now", Modifier.size(22.dp), tint = p.label) },
+                        ) { if (s.name != current) onPick(s) }
+                    }
+                }
+            }
+        }
         Text("Model", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
         if (models == null || usage == null) { GlassNote("Loading"); return@Column }
         val choices = models.list.filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage.modelId)) }
@@ -790,5 +855,36 @@ private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
             Text(names, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
         if (open) run.forEach { GlassToolCapsule(it, p) }
+    }
+}
+
+/** The open chats as round agent marks with a short title under each. The open chat has an accent ring. Scrolls sideways when long. */
+@Composable
+private fun GlassChatStrip(chats: List<Session>, current: String, onPick: (Session) -> Unit) {
+    val p = glassPalette()
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+    ) {
+        chats.forEach { s ->
+            val title = s.title.ifBlank { s.name }
+            Column(
+                Modifier.width(GlassTokens.rowHeight + GlassTokens.gap).clickable(role = Role.Button, onClickLabel = "Open $title") { onPick(s) }
+                    .semantics(mergeDescendants = true) { contentDescription = "$title, ${agentLabel(s.window)}" + if (s.name == current) ", open now" else "" },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    Modifier.size(GlassTokens.rowHeight).glass(CircleShape)
+                        .then(if (s.name == current) Modifier.border(2.dp, p.accent, CircleShape) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val brand = brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }
+                    if (brand != null) BrandIcon(brand, p.label, 26.dp) else Icon(Icons.Rounded.Terminal, null, Modifier.size(26.dp), tint = p.label)
+                    // A chat that waits for you gets an accent dot, as its row in Chats says "Waiting for you".
+                    if (s.prompt != null || s.waiting != null) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(p.accent, CircleShape))
+                }
+                Text(title, style = GlassTokens.caption2, color = if (s.name == current) p.label else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }

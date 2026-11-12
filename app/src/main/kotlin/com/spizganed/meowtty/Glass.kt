@@ -403,7 +403,9 @@ fun GlassShell(
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
     // A shell has no chat: it opens in the terminal (the Classic session screen). An agent opens its chat.
-    fun open(s: Session) { if (s.window == "shell") onClassic(s.name) else { agentd.attach(s.name); onChat(s.name) } }
+    // [switchBack]: a switch from one chat to the chat before it in the order slides back, not forward.
+    var switchBack by remember { mutableStateOf(false) }
+    fun open(s: Session) { switchBack = false; if (s.window == "shell") onClassic(s.name) else { agentd.attach(s.name); onChat(s.name) } }
     LaunchedEffect(sessions, before) {
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
@@ -418,10 +420,10 @@ fun GlassShell(
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             androidx.compose.animation.AnimatedContent(
-                if (newChat && chat == null) NEW_CHAT else chat, Modifier.fillMaxSize(), transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "glassPush",
+                if (newChat && chat == null) NEW_CHAT else chat, Modifier.fillMaxSize(), transitionSpec = { GlassMotion.push(forward = targetState != null && !switchBack, reduced) }, label = "glassPush",
             ) { name ->
                 if (name == NEW_CHAT) GlassNewChat(agentd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
-                else if (name != null) GlassChat(agentd, name, onClassic = { onClassic(name) })
+                else if (name != null) GlassChat(agentd, name, onClassic = { onClassic(name) }, onSwitch = { other, back -> switchBack = back; agentd.attach(other); onChat(other) })
                 else Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(
                         pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep, key = { GLASS_TABS[it].id },
