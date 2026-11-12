@@ -15,7 +15,7 @@ sends the rest to the terminal. A dialog the app cannot show sets `waiting` in a
 | History and resume | chat files, titles as in `/resume` | |
 | Chat, tool cards, thinking, images | transcript file | The reply streams from the screen until the transcript has it |
 | Model, effort, permission mode | status line JSON, the screen (mode line) | Mode change sends Shift+Tab |
-| Usage sheet and cache bar | status line JSON (`rate_limits`, `context_window`, `prompt_cache`) | |
+| Usage screen and cache bar | status line JSON (`rate_limits`, `context_window`, `prompt_cache`) | |
 | Sign-in | the screen | Link, code field |
 | First-run screens (theme, security notes, trust) | the screen | agentd answers them |
 | Alerts, queue, stop | Stop hook, the screen | |

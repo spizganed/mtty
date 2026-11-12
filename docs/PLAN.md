@@ -4,7 +4,7 @@
 
 - One app. It needs no other app.
 - The terminal is our own (`com.spizganed.meowtty.term`), written from the public specs. No Termux code is in the app.
-- Userland: a normal Linux distro, run by fastroot (proot is the fallback). The user picks it at first start: Ubuntu (default), or Debian or Fedora as other systems (`docs/DISTROS.md`); Arch Linux ARM is no longer offered for a new install.
+- Userland: a normal Linux distro, run by fastroot (proot is the fallback). The user picks it at first start: Ubuntu (default), or Debian, Fedora or Arch Linux as other systems (`docs/DISTROS.md`).
   - The APK ships `fastroot-launch`, `libfastroot.so`, `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
   - The engine starts the distro's own glibc loader, so glibc programs run with no glibc-runner.
   - Packages come from the distro's official repositories. Agents install with their official install scripts.
@@ -28,7 +28,7 @@ Downloads and images (now `Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Resume: the download goes to `name.part`; a restart sends `Range: bytes=N-` and appends on 206.
 - Signatures: `Pgp.kt` checks a detached OpenPGP v4 RSA signature with `java.security`, with no gpg and no library. The app ships the signing keys in assets.
 - Android's toybox `sha256sum -c` does not check stdin and returns 0 for a wrong hash: compare the hash in Kotlin.
-- Ubuntu: the official Ubuntu Base tarball (26.04.1, 35 MB, HTTPS), signature of `SHA256SUMS`, then the SHA-256 of the tarball. Debian 13: the official Docker rootfs (debuerreotype, 50 MB), no signature of its own. Fedora: see `docs/DISTROS.md`. Arch Linux ARM has no image under 790 MB: it is no longer offered for a new install.
+- Ubuntu: the official Ubuntu Base tarball (26.04.1, 35 MB, HTTPS), signature of `SHA256SUMS`, then the SHA-256 of the tarball. Debian 13: the official Docker rootfs (debuerreotype, 50 MB), no signature of its own. Fedora: see `docs/DISTROS.md`. Arch Linux: the LXC image (see `docs/DISTROS.md`).
 - Unpack: `TarExtract.kt` reads the gzip tar with plain file calls, with no proot, while the download still writes it. Was: toybox `tar` under proot used about 2 cores and was about 10 times slower.
 
 ## First start

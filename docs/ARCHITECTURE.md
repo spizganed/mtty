@@ -127,7 +127,7 @@ reads only the last 3 MB of a big chat file. Slash commands: `commands()` takes 
 `answer()` writes the answer: Claude Code then closes its own dialog. The hooks `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit` and `Stop` release a
 request that the user answered in the terminal. A dead hook process or a dialog gone from the screen also ends a request. The questions of Claude Code (`AskUserQuestion`) come in the same request:
 the app shows a form and `answer` sends `answers`, which the hook returns as `updatedInput`. The plan card (`ExitPlanMode`) and the sign-in screens still
-come from `parsePrompt()`. The status line JSON also gives the prompt cache time (`prompt_cache.expires_at`) to the usage sheet.
+come from `parsePrompt()`. The status line JSON also gives the prompt cache time (`prompt_cache.expires_at`) to the Usage screen.
 
 **A dialog with no card.** `sessions()` adds `waiting` for a Claude Code window that has no prompt card and no sign-in: the `Notification` hook (`hook.mjs`
 writes `<status file>.notify`) or a dialog footer in the last 3 lines of the screen (`WAIT_FOOT`) sets it. The app shows `WaitingCard`: "Open terminal" and

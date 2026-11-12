@@ -24,7 +24,7 @@ The source for each state is in the last column. Change a state only with a test
 | Image with text | works | code | code | missing (an `@path` mention) | `sendWithFiles`: `native` list |
 | Image with no text | works | ? | ? | missing | `send`: empty text sends only Enter |
 | Many files at once | works | ? | ? | code (mentions) | `sendWithFiles` |
-| Queued message in a running turn | works | ? | ? | ? | Claude Code: its own queue, a chip, take-back with Up and Ctrl+U (`claudeUnqueue`, tested 2026-11-06). Others: `queues`, `drainQueue`, the busy test differs |
+| Queued message in a running turn | works | ? | ? | ? | Claude Code: its own queue, the queued message as its bubble, take-back with Up and Ctrl+U (`claudeUnqueue`, tested 2026-11-06). Others: `queues`, `drainQueue`, the busy test differs |
 | Busy and idle | works (`steadyBusy`) | code (`CODEX_WORKING`) | code (spinner) | ? | `screenState`, `busyNow` |
 | Stop | ? | ? | ? | ? | read `server.js` for the key |
 | Live reply while a turn runs | works | ? | ? | ? | `liveReply` in `parsers.js` |
