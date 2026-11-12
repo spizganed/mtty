@@ -451,7 +451,8 @@ fun GlassChat(
                     // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
                     val stop = draft.isBlank() && attachments.isEmpty() && busy
                     Box(
-                        Modifier.padding(2.dp).size(36.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.9f))
+                        // Send is the accent (act now); Stop is red (it ends the turn).
+                        Modifier.padding(2.dp).size(36.dp).clip(CircleShape).background(if (stop) MaterialTheme.colorScheme.error else p.accent.copy(alpha = 0.9f))
                             .clickable(role = Role.Button) {
                                 if (stop) meowttyd.send("stop") else {
                                     // As in Classic: a message for a working agent waits in the queue; otherwise the bubble shows at once.
@@ -464,7 +465,7 @@ fun GlassChat(
                                 }
                             }.semantics { contentDescription = if (stop) "Stop" else "Send" },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = Color.Black) }
+                    ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (stop) MaterialTheme.colorScheme.onError else Color.Black) }
                 }
             }
             // The running subagents as tabs under the message box: a tap opens the subagent as a chat of its own.
@@ -754,7 +755,7 @@ private fun GlassModels(
                         GlassRow(
                             s.title.ifBlank { s.name }, detail = "${agentLabel(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}", copy = false,
                             leading = { brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 22.dp) } },
-                            trailing = { if (s.name == current) Icon(Icons.Rounded.Check, "Open now", Modifier.size(22.dp), tint = p.label) },
+                            trailing = { if (s.name == current) Icon(Icons.Rounded.Check, "Open now", Modifier.size(22.dp), tint = p.accent) },
                         ) { if (s.name != current) onPick(s) }
                     }
                 }
@@ -783,7 +784,7 @@ private fun GlassModels(
                     }
                     shown.forEach { m ->
                         val on = selected(m, usage.modelId)
-                        GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
+                        GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (!on) { meowttyd.send("model", "model" to m.id); onDone() }
                         }
                     }
@@ -799,7 +800,7 @@ private fun GlassModels(
             if (mode != null) row {
                 GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }) {
                     PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
-                        GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
+                        GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (id != mode) { meowttyd.send("mode", "mode" to id); onDone() }
                         }
                     }
@@ -833,7 +834,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolDot").animateFloat(
                 1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "toolDotAlpha",
             ).value else 1f
-            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (item.error) error else if (running) p.accent else p.secondary))
+            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (item.error) error else if (running) p.accent else p.green))
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             if (!open) Text(summary(item, null), /* the file, command or pattern: as Classic. Was: the first input value ("false" for Edit) */ style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
@@ -885,7 +886,7 @@ private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
             val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "runDot").animateFloat(
                 1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "runDotAlpha",
             ).value else 1f
-            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.secondary))
+            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.green))
             androidx.compose.animation.AnimatedContent(run.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
                 Text("$n steps", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             }

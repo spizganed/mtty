@@ -103,6 +103,8 @@ const val APP_STYLE_DEFAULT = "glass"
  * needs more work (see the plan in docs/LIQUID-GLASS.md, Part B).
  */
 object GlassTokens {
+    /** Ours: the alpha of the accent behind selected text. Light enough that the text stays legible. */
+    const val SELECTION_ALPHA = 0.35f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
     val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
@@ -237,7 +239,12 @@ fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable ()
         extraSmall = RoundedCornerShape(GlassTokens.fieldRadius), small = RoundedCornerShape(GlassTokens.fieldRadius),
     )
     MaterialTheme(colorScheme = cs, typography = type, shapes = shapes) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalGlassStyle provides true, content = content)
+        // The cursor handles and the selected text are in the accent everywhere in Glass (Apple: the tint color).
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalGlassStyle provides true,
+            androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
+            content = content,
+        )
     }
 }
 
@@ -427,8 +434,10 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
                             .graphicsLayer { alpha = 0.7f + 0.3f * (1f - kotlin.math.abs(i - position()).coerceAtMost(1f)) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(t.icon, null, Modifier.size(24.dp), tint = p.label)
-                        Text(t.label, style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // The tab on screen is in the accent (Apple: the selected tab takes the tint).
+                        val ink = if (selected == i) p.accent else p.label
+                        Icon(t.icon, null, Modifier.size(24.dp), tint = ink)
+                        Text(t.label, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -686,7 +695,7 @@ private fun GlassGroupRow(
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.accent, 24.dp); Spacer(Modifier.width(GlassTokens.gap)) }
+            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 24.dp); Spacer(Modifier.width(GlassTokens.gap)) }
             Column(Modifier.weight(1f)) {
                 Text(title, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -780,6 +789,7 @@ internal fun OutlinedTextField(
             focusedContainerColor = p.label.copy(alpha = 0.10f), unfocusedContainerColor = p.label.copy(alpha = 0.08f), disabledContainerColor = p.label.copy(alpha = 0.04f),
             focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, disabledBorderColor = Color.Transparent,
             errorBorderColor = MaterialTheme.colorScheme.error, cursorColor = p.accent, focusedLabelColor = p.secondary, unfocusedLabelColor = p.secondary,
+            selectionColors = androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
         ),
     )
 }
@@ -788,14 +798,16 @@ internal fun OutlinedTextField(
 @Composable
 internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: ImageVector?, onClick: () -> Unit) {
     val p = glassPaletteOf()
-    val bg by androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (selected) 0.22f else 0.08f), GlassMotion.fade(), label = "glassChip")
+    // Selected: an accent wash and accent text (the choice in use). Else grey.
+    val bg by androidx.compose.animation.animateColorAsState(if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.08f), GlassMotion.fade(), label = "glassChip")
+    val ink = if (selected) p.accentText else p.label
     Row(
         Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(bg)
             .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (hasBrandIcon(brand)) BrandIcon(brand!!, p.label, 16.dp) else if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = p.label)
-        Text(label, style = GlassTokens.subhead.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = p.label, maxLines = 1)
+        if (hasBrandIcon(brand)) BrandIcon(brand!!, ink, 16.dp) else if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = ink)
+        Text(label, style = GlassTokens.subhead.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = ink, maxLines = 1)
     }
 }
 

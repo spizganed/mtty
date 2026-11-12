@@ -334,7 +334,7 @@ fun GlassSpinner(size: Dp = 20.dp) {
             val a = Math.toRadians(i * 360.0 / GLASS_SPOKES - 90)
             val dx = kotlin.math.cos(a).toFloat(); val dy = kotlin.math.sin(a).toFloat()
             drawLine(
-                p.secondary.copy(alpha = 1f - age * 0.8f), Offset(center.x + dx * r * 0.45f, center.y + dy * r * 0.45f), Offset(center.x + dx * r, center.y + dy * r),
+                p.accent.copy(alpha = 1f - age * 0.8f), Offset(center.x + dx * r * 0.45f, center.y + dy * r * 0.45f), Offset(center.x + dx * r, center.y + dy * r),
                 strokeWidth = r * 0.18f, cap = StrokeCap.Round,
             )
         }

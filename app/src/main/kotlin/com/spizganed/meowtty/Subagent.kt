@@ -110,7 +110,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", onClose)
                 Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                     Text(steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" }, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull("Subagent", state).joinToString(" · "), style = GlassTokens.caption1, color = p.secondary, maxLines = 1)
+                    Text(listOfNotNull("Subagent", state).joinToString(" · "), style = GlassTokens.caption1, color = if (steps?.done == true && steps.found) p.green else p.secondary, maxLines = 1)
                 }
             }
         }

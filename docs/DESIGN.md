@@ -47,7 +47,8 @@ The Apple pages (`docs/APPLE-HIG.md`) give no spacing, radius, size or animation
 - Bars: the small-title bar 52 dp; the tab bar 80 dp with its padding. The large title (34 sp, Apple) scrolls under the bar.
 - Switch 51 x 31 dp, knob 4 dp smaller, 6 dp wider while touched. Alert width up to 300 dp. Activity indicator: 8 spokes, 800 ms a turn.
 - Colors: OLED ground 000000, groups 131315; Dark ground 1C1C1E, groups 2C2C2E (iOS elevated dark); Light ground F2F2F7, groups FFFFFF.
-  Labels and separators are the iOS label colors. Switch on: system green (30D158 dark, 34C759 light). Accent FF9F0A (dark), C77700 (light): the one prominent button only. Text accent (inline code, file names, links in replies): the accent on dark, 9A5C00 on light (4.5:1).
+  Labels and separators are the iOS label colors. Switch on: system green (30D158 dark, 34C759 light). Accent FF9F0A (dark), C77700 (light).
+  Color rule (user, 2026-11-12): orange is "you" and "act now": your bubbles, Send, the main button of a page, "Waiting for you", the cursor and the selection, the selected tab and chip, the check of the choice in use, and what works now (spinner, running tool). Green is done and on: switches, a finished tool, a finished subagent. Red is stop, close and error: Stop, the hold-to-close X, a failed tool, Delete. The rest (agent marks, icons, menus) is white or grey. Text accent (inline code, file names, links in replies): the accent on dark, 9A5C00 on light (4.5:1).
 - Motion: a push is a spring with damping 1 and stiffness 300, the old screen moves 30 % aside and dims to 60 %. Press: damping 0.6, stiffness 700. Settle: damping 0.75, stiffness 380. Collapse (a close): a 180 ms tween that speeds up, no overshoot.
   Reduce Motion (system animations off): a cross fade, no slide.
 - Text: title-style capitals for titles, section headers, buttons and menu items (Apple); sentence case for detail lines and footers. Names (files, models, chats) keep their spelling.

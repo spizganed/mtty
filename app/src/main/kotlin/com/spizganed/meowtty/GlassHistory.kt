@@ -54,7 +54,7 @@ fun GlassHistory(meowttyd: Meowttyd, onResume: (HistoryEntry) -> Unit) {
                         GlassRow(
                             e.title.ifBlank { "Chat" }, copy = false,
                             detail = "${agentLabel(e.harness)} · ${ago(e.modified)}",
-                            leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.accent, 24.dp) } },
+                            leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
                         ) { onResume(e) }
                         if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
                     }
