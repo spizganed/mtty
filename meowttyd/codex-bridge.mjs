@@ -197,7 +197,13 @@ function main() {
   const control = m => {
     const r = m.request || {};
     if (r.subtype === 'slash') slash(r.command, r.args || '');
-    if (r.subtype === 'interrupt' && state.turn) call('turn/interrupt', { threadId: state.thread, turnId: state.turn }).catch(() => {});
+    // An interrupt ends the turn but leaves its commands running as background terminals (Codex does that on purpose):
+    // Stop in the app must also end the command that runs, so the clean follows, as /stop does in the Codex terminal.
+    // It ends every background terminal of the chat. Was: Stop ended the turn and a long command ran on.
+    if (r.subtype === 'interrupt' && state.turn) {
+      call('turn/interrupt', { threadId: state.thread, turnId: state.turn }).catch(() => {});
+      call('thread/backgroundTerminals/clean', { threadId: state.thread }).catch(() => {});
+    }
     if (r.subtype === 'set_model' && r.model) state.model = r.model;
     if (r.subtype === 'set_effort' && r.effort) state.effort = r.effort;
     if (r.subtype === 'set_permission_mode') state.approval = APPROVAL_OF_MODE[r.mode] || 'on-request';
@@ -291,7 +297,8 @@ function main() {
     if (state.thread) handle(m); else backlog.push(m);
   });
 
-  call('initialize', { clientInfo: { name: 'meowtty', title: 'MeowTTY', version: '1' } })
+  // experimentalApi: for thread/backgroundTerminals/clean (Stop).
+  call('initialize', { clientInfo: { name: 'meowtty', title: 'MeowTTY', version: '1' }, capabilities: { experimentalApi: true } })
     .then(() => { write({ method: 'initialized' }); return startThread(); })
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
         .catch(e => {

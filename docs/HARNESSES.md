@@ -38,7 +38,7 @@ The source for each state is in the last column. Change a state only with a test
 | Resume from History | works | code (`cxResume`) | code (`ocResume`) | code (`piCommand` resume) | `harnessCommand`, `newSession` |
 | Sign-in card | works | code (`codexLogin`) | code (`opencode auth`) | ? | `server.js` |
 | Slash commands list | works | missing (empty list) | code (`OPENCODE_COMMANDS`) | code (`PI_COMMANDS`) | `commands()` in `server.js` |
-| Known bug | none open | a new window shows a dot picture that eats the first message until Esc | a new window can show an older chat; the chat read is slow after a fresh start | ? | `STATUS.md` |
+| Known bug | none open | none seen since the PTY host | a new window can show an older chat; the chat read is slow after a fresh start | ? | `STATUS.md` |
 
 ## Rules
 
