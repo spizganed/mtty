@@ -78,11 +78,12 @@ queue (`drainQueue`), which sends the text when the turn ends.
 - pi: the session JSONL (`piItems`). The pi extension `pi-bridge.ts` sends live deltas over a unix socket.
 
 Each line becomes chat items (`user`, `text`, `thinking`, `tool`, `result`, `image`, `error`), sent as `chat`.
-A transcript holds a text block only when it ends. So meowttyd also captures the screen (`tmux capture-pane`) every
-600 ms for the live reply and the spinner word (`liveClaude`, `screen.js`). The busy state is "a spinner in the last
-2.5 s" (`steadyBusy`): one capture with no spinner during a redraw does not end the turn.
+A transcript holds a text block only when it ends, so meowttyd also reads the screen every 600 ms for the live reply
+(`liveClaude`). Busy: OSC 7501 of a host session, else "a spinner in the last 2.5 s" (`steadyBusy`).
+Show Steps sends `subagent`: Claude Code's `subagents/` folder, OpenCode's child chat in its database, Oh My Pi's
+`<chat>/<agent>.jsonl`, Hermes's `state.db`.
 
-In the app, `Meowttyd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them in Classic, `GlassChat.kt` in Glass. Both use the image viewer and the text scale of `Chat.kt`. In compact mode, 2 or more tool cards
+In the app, `Meowttyd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them in Classic, `GlassChat.kt` in Glass. In compact mode, 2 or more tool cards
 in a row show as one card. A thinking card ends that run and shows open.
 
 **The terminal.** The app sends `attach` with the size. meowttyd spawns `tmux attach` in a node-pty and sends its output
