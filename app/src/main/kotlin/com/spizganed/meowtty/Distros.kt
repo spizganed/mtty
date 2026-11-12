@@ -83,7 +83,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     fun setFast(on: Boolean) {
         fast = on
         scope.launch {
-            withContext(Dispatchers.IO) { app.services.stopAll(); app.agentd.close(); userland.stopAll(); userland.fastrootChosen = on }
+            withContext(Dispatchers.IO) { app.services.stopAll(); app.meowttyd.close(); userland.stopAll(); userland.fastrootChosen = on }
             restartApp(context)
         }
     }
@@ -153,7 +153,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
         scope.launch {
             withContext(Dispatchers.IO) {
                 app.services.stopAll()
-                app.agentd.close()
+                app.meowttyd.close()
                 userland.stopAll()
                 userland.fastrootChosen = on
             }
@@ -283,7 +283,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         is DistroAsk.Use -> scope.launch {
                             withContext(Dispatchers.IO) {
                                 app.services.stopAll()
-                                app.agentd.close()
+                                app.meowttyd.close()
                                 userland.stopAll()
                                 userland.use(a.d)
                             }
@@ -348,7 +348,7 @@ internal fun PermissionsPanel() {
     val userland = app.userland
     val scope = rememberCoroutineScope()
     var storage by remember { mutableStateOf(userland.phoneStorage) }
-    if (LocalGlassStyle.current) GlassGroup(footer = "Shared Android storage at /sdcard: photos, downloads. The app restarts.") { row { PhoneStorageSwitch(storage) { storage = it; scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.agentd.close(); userland.stopAll(); userland.phoneStorage = it }; restartApp(context) } } } }
+    if (LocalGlassStyle.current) GlassGroup(footer = "Shared Android storage at /sdcard: photos, downloads. The app restarts.") { row { PhoneStorageSwitch(storage) { storage = it; scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.meowttyd.close(); userland.stopAll(); userland.phoneStorage = it }; restartApp(context) } } } }
     else SwitchRow(
         "Agents can use phone storage",
         "Shared Android storage at /sdcard: photos, downloads. The app restarts.",
@@ -358,7 +358,7 @@ internal fun PermissionsPanel() {
         scope.launch {
             withContext(Dispatchers.IO) {
                 app.services.stopAll()
-                app.agentd.close()
+                app.meowttyd.close()
                 userland.stopAll()
                 userland.phoneStorage = on
             }

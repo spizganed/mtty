@@ -1,11 +1,11 @@
 # Protocol: Settings, storage and Local AI messages
 
-This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from `agentd/server.js` (`handlers`) and the
-decoders in `Agentd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `agentd/protocol.test.js` fails when a message is missing here and in `PROTOCOL.md`.
+This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from `meowttyd/server.js` (`handlers`) and the
+decoders in `Meowttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `meowttyd/protocol.test.js` fails when a message is missing here and in `PROTOCOL.md`.
 
-## App to agentd
+## App to meowttyd
 
-| Message | Fields | What agentd does |
+| Message | Fields | What meowttyd does |
 | --- | --- | --- |
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
@@ -34,7 +34,7 @@ decoders in `Agentd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `agentd/
 | `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
 | `storage-delete` | `path` | Deletes a file or folder. Some folders never go: the home folder, `~/projects`, `~/.config`. Answers `storage-deleted`. |
 
-## agentd to the app
+## meowttyd to the app
 
 | Message | Fields |
 | --- | --- |
@@ -54,4 +54,4 @@ decoders in `Agentd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `agentd/
 
 ## Other
 
-`thinking` is a request from agentd to the pi extension of a window (`{ t: 'thinking', level }`), not a message to the app.
+`thinking` is a request from meowttyd to the pi extension of a window (`{ t: 'thinking', level }`), not a message to the app.

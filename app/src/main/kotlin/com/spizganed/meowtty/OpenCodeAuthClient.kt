@@ -13,10 +13,10 @@ data class OcAuth(
 )
 
 /**
- * The sign-in of OpenCode accounts: agentd runs a sign-in window and sends its step. The screen calls these functions.
- * agentd answers with "ocauth-state" and "ocauth-list", which [handle] reads.
+ * The sign-in of OpenCode accounts: meowttyd runs a sign-in window and sends its step. The screen calls these functions.
+ * meowttyd answers with "ocauth-state" and "ocauth-list", which [handle] reads.
  */
-class OpenCodeAuthClient(private val agentd: Agentd) {
+class OpenCodeAuthClient(private val meowttyd: Meowttyd) {
     /** The step of the sign-in (null until asked). */
     val step = MutableStateFlow<OcAuth?>(null)
 
@@ -26,16 +26,16 @@ class OpenCodeAuthClient(private val agentd: Agentd) {
     /** Starts a sign-in or a sign-out for a service. */
     fun start(target: String, signOut: Boolean) {
         step.value = null
-        agentd.send("oc-auth-start", "target" to target, "action" to if (signOut) "logout" else "login")
+        meowttyd.send("oc-auth-start", "target" to target, "action" to if (signOut) "logout" else "login")
     }
 
-    fun listAccounts() = agentd.send("oc-auth-list")
-    fun refresh() = agentd.send("oc-auth-state")
-    fun choose(index: Int) = agentd.send("oc-auth-choose", "index" to index)
-    fun enterText(text: String) = agentd.send("oc-auth-text", "text" to text)
-    fun cancel() = agentd.send("oc-auth-cancel")
+    fun listAccounts() = meowttyd.send("oc-auth-list")
+    fun refresh() = meowttyd.send("oc-auth-state")
+    fun choose(index: Int) = meowttyd.send("oc-auth-choose", "index" to index)
+    fun enterText(text: String) = meowttyd.send("oc-auth-text", "text" to text)
+    fun cancel() = meowttyd.send("oc-auth-cancel")
 
-    /** Reads a message of agentd. True when it was an OpenCode sign-in message. */
+    /** Reads a message of meowttyd. True when it was an OpenCode sign-in message. */
     fun handle(type: String, m: JSONObject): Boolean {
         when (type) {
             "ocauth-state" -> step.value = OcAuth(

@@ -373,13 +373,13 @@ internal fun groupShape(i: Int, n: Int) = when {
  */
 @Composable
 fun GlassShell(
-    agentd: Agentd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onClassic: (String) -> Unit, onDesktop: () -> Unit,
+    meowttyd: Meowttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onClassic: (String) -> Unit, onDesktop: () -> Unit,
     storage: @Composable (active: Boolean, onBack: () -> Unit) -> Unit,
     settings: @Composable (onDepth: (Boolean) -> Unit) -> Unit,
 ) {
     val p = glassPaletteOf()
     val hazeState = remember { HazeState() }
-    val sessions by agentd.sessions.collectAsState()
+    val sessions by meowttyd.sessions.collectAsState()
     // The open chat lives in the caller: it stays open while the terminal screen covers Glass.
     var newChat by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -391,28 +391,28 @@ fun GlassShell(
     LaunchedEffect(pager.settledPage) {
         onTab(pager.settledPage)
         // History asks again each time it shows: a chat that ended since then joins the list. The old list stays until the new one comes.
-        if (GLASS_TABS[pager.settledPage].id == "history") agentd.send("history")
+        if (GLASS_TABS[pager.settledPage].id == "history") meowttyd.send("history")
     }
     LaunchedEffect(tab) { if (pager.settledPage != tab) go(tab) }
     androidx.activity.compose.BackHandler(enabled = chat != null || newChat || pager.currentPage != 0) {
         if (newChat) newChat = false else if (chat != null) onChat(null) else go(0)
     }
     // A chat that closed (Close Chat, or the agent exited) leaves the screen.
-    val known by agentd.sessionsKnown.collectAsState()
-    LaunchedEffect(sessions, known, chat) { if (known && chat != null && sessions.none { it.name == chat }) { kotlinx.coroutines.delay(1500); if (agentd.sessions.value.none { it.name == chat }) onChat(null) } }
+    val known by meowttyd.sessionsKnown.collectAsState()
+    LaunchedEffect(sessions, known, chat) { if (known && chat != null && sessions.none { it.name == chat }) { kotlinx.coroutines.delay(1500); if (meowttyd.sessions.value.none { it.name == chat }) onChat(null) } }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
     // A shell has no chat: it opens in the terminal (the Classic session screen). An agent opens its chat.
     // [switchBack]: a switch from one chat to the chat before it in the order slides back, not forward.
     var switchBack by remember { mutableStateOf(false) }
-    fun open(s: Session) { switchBack = false; if (s.window == "shell") onClassic(s.name) else { agentd.attach(s.name); onChat(s.name) } }
+    fun open(s: Session) { switchBack = false; if (s.window == "shell") onClassic(s.name) else { meowttyd.attach(s.name); onChat(s.name) } }
     LaunchedEffect(sessions, before) {
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
     }
     val resume: (HistoryEntry) -> Unit = { e ->
         before = sessions.map { it.name }.toSet()
-        agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
+        meowttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
     }
     // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
     val blurContext = androidx.compose.ui.platform.LocalContext.current
@@ -422,17 +422,17 @@ fun GlassShell(
             androidx.compose.animation.AnimatedContent(
                 if (newChat && chat == null) NEW_CHAT else chat, Modifier.fillMaxSize(), transitionSpec = { GlassMotion.push(forward = targetState != null && !switchBack, reduced) }, label = "glassPush",
             ) { name ->
-                if (name == NEW_CHAT) GlassNewChat(agentd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
-                else if (name != null) GlassChat(agentd, name, onClassic = { onClassic(name) }, onSwitch = { other, back -> switchBack = back; agentd.attach(other); onChat(other) })
+                if (name == NEW_CHAT) GlassNewChat(meowttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
+                else if (name != null) GlassChat(meowttyd, name, onClassic = { onClassic(name) }, onSwitch = { other, back -> switchBack = back; meowttyd.attach(other); onChat(other) })
                 else Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(
                         pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep, key = { GLASS_TABS[it].id },
                     ) { i ->
                         when (GLASS_TABS[i].id) {
-                            "chats" -> GlassChatList(agentd, searching, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); agentd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
-                            "history" -> GlassHistory(agentd, onResume = resume)
+                            "chats" -> GlassChatList(meowttyd, searching, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); meowttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
+                            "history" -> GlassHistory(meowttyd, onResume = resume)
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
-                            "tools" -> GlassTools(agentd, onDesktop = onDesktop)
+                            "tools" -> GlassTools(meowttyd, onDesktop = onDesktop)
                             else -> {
                                 val foot by androidx.compose.animation.core.animateDpAsState(if (settingsDeep) 0.dp else GlassTabBarHeight, GlassMotion.settle(), label = "settingsFoot")
                                 Box(Modifier.fillMaxSize().background(p.content).padding(bottom = foot.coerceAtLeast(0.dp))) { settings { settingsDeep = it } } // the spring overshoots: padding must not go below 0
@@ -460,11 +460,11 @@ private const val NEW_CHAT = "\u0000new"
 
 /** The Chats page: a large title, the open chats, then the recent ones from History. */
 @Composable
-fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
+fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
     val p = glassPaletteOf()
-    val sessions by agentd.sessions.collectAsState()
-    val history by agentd.history.collectAsState()
-    LaunchedEffect(Unit) { if (agentd.history.value == null) agentd.send("history") }
+    val sessions by meowttyd.sessions.collectAsState()
+    val history by meowttyd.history.collectAsState()
+    LaunchedEffect(Unit) { if (meowttyd.history.value == null) meowttyd.send("history") }
     val list = rememberLazyListState()
     val hazeState = LocalGlassHaze.current ?: remember { HazeState() }
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
@@ -520,7 +520,7 @@ fun GlassChatList(agentd: Agentd, searching: Boolean, onNew: () -> Unit, onShell
                 // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
                 androidx.compose.material3.DropdownMenu(menuOf == s.name, { menuOf = null }) {
                     androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Close Chat", color = MaterialTheme.colorScheme.error) }, onClick = { menuOf = null; agentd.kill(s.name) },
+                        text = { Text("Close Chat", color = MaterialTheme.colorScheme.error) }, onClick = { menuOf = null; meowttyd.kill(s.name) },
                     )
                 }
                 }

@@ -59,7 +59,7 @@ object Backup {
                 val r = "./${d.name.lowercase()}"
                 // storage and sdcard: the mount points of the phone storage (proot binds), not files of the system.
                 skip += listOf("$r/tmp", "$r/var/cache", "$r/var/tmp", "$r/root/.cache", "$r/root/.npm", "$r/storage", "$r/sdcard") +
-                    listOf(".config/meowtty/token", ".config/meowtty/agentd.port").map { "$r/root/$it" }
+                    listOf(".config/meowtty/token", ".config/meowtty/meowttyd.port").map { "$r/root/$it" }
             }
             // A SQLite WAL and its shm file belong to the db file of the same moment. A copy of a live db pairs them wrongly
             // and the restored db is "malformed" (OpenCode). Without them the db opens at its last checkpoint.

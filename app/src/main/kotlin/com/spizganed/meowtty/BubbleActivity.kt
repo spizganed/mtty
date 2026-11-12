@@ -57,24 +57,24 @@ class BubbleActivity : ComponentActivity() {
         val app = application as App
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
         this.session = session
-        val agentd = app.bubbleLink(session)
+        val meowttyd = app.bubbleLink(session)
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
         val hiddenModels = HiddenModels(prefs)
-        val term = Term(this, agentd)
+        val term = Term(this, meowttyd)
         setContent {
             MeowTheme {
-                val connected by agentd.connected.collectAsState()
-                val chat by agentd.chat.collectAsState()
-                val chatAvailable by agentd.chatAvailable.collectAsState()
-                val usage by agentd.usage.collectAsState()
-                val sessions by agentd.sessions.collectAsState()
-                val current by agentd.current.collectAsState()
+                val connected by meowttyd.connected.collectAsState()
+                val chat by meowttyd.chat.collectAsState()
+                val chatAvailable by meowttyd.chatAvailable.collectAsState()
+                val usage by meowttyd.usage.collectAsState()
+                val sessions by meowttyd.sessions.collectAsState()
+                val current by meowttyd.current.collectAsState()
                 val snackbar = remember { SnackbarHostState() }
                 var terminalWanted by remember { mutableStateOf(false) }
                 var usageOpen by remember { mutableStateOf(false) }
                 var modelOpen by remember { mutableStateOf(false) }
-                val models by agentd.models.collectAsState()
+                val models by meowttyd.models.collectAsState()
                 val hidden by hiddenModels.map.collectAsState()
                 val bypassAllowed by launch.bypass.collectAsState()
                 // A new session starts in its own bubble: wait for its name in the list, then open the bubble.
@@ -88,11 +88,11 @@ class BubbleActivity : ComponentActivity() {
                     if (sessions.isNotEmpty() || connected) known = names
                 }
                 // An error of the agent (for example "Wait until Claude Code has finished its answer") shows as in the app.
-                LaunchedEffect(Unit) { agentd.events.collect { e -> if (e is Event.Failed) snackbar.showSnackbar(e.error) } }
+                LaunchedEffect(Unit) { meowttyd.events.collect { e -> if (e is Event.Failed) snackbar.showSnackbar(e.error) } }
                 // The terminal view attaches the session once the link is up, and again after a reconnect.
                 // The chat follows the session at once ("follow": no terminal, so no wait for the view to get its size).
                 // A Glass bubble has no terminal view at all: without this it stayed empty.
-                LaunchedEffect(connected) { if (connected) { agentd.send("follow", "session" to session); term.show(session) } }
+                LaunchedEffect(connected) { if (connected) { meowttyd.send("follow", "session" to session); term.show(session) } }
                 val terminal = terminalWanted || !chatAvailable
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
                 LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
@@ -103,8 +103,8 @@ class BubbleActivity : ComponentActivity() {
                 if (glass && !terminal) GlassTheme(true) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
-                        GlassChat(agentd, session, onClosed = ::closeBubble, onClassic = {
-                            if (current?.headless == true) agentd.send("interface", "session" to session, "to" to "terminal")
+                        GlassChat(meowttyd, session, onClosed = ::closeBubble, onClassic = {
+                            if (current?.headless == true) meowttyd.send("interface", "session" to session, "to" to "terminal")
                             terminalWanted = true
                         }, onOpenApp = {
                             startActivity(
@@ -120,7 +120,7 @@ class BubbleActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             var menu by remember { mutableStateOf(false) }
                             Row(Modifier.weight(1f).heightIn(min = 48.dp).sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
-                                SessionMenu(menu, { menu = false }, "Close session") { agentd.kill(session); closeBubble() }
+                                SessionMenu(menu, { menu = false }, "Close session") { meowttyd.kill(session); closeBubble() }
                                 brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
                                 Text(
                                     sessionTitle(current?.window, current?.path) ?: session, Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
@@ -137,7 +137,7 @@ class BubbleActivity : ComponentActivity() {
                                 )
                             }, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, MaterialTheme.colorScheme.primary) }
                             // A chat-only window has no terminal screen: this button starts the terminal in the same session, as in the app.
-                            if (current?.headless == true) IconButton({ agentd.send("interface", "session" to session, "to" to "terminal"); terminalWanted = false }) {
+                            if (current?.headless == true) IconButton({ meowttyd.send("interface", "session" to session, "to" to "terminal"); terminalWanted = false }) {
                                 Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = MaterialTheme.colorScheme.primary)
                             }
                             else if (chatAvailable) IconButton({ terminalWanted = !terminalWanted }) {
@@ -150,22 +150,22 @@ class BubbleActivity : ComponentActivity() {
                             if (chatAvailable || current?.headless == true || usage != null) UsageRing(usage ?: Usage.EMPTY) { usageOpen = true }
                         }
                         SessionPane(
-                            agentd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = { modelOpen = true },
+                            meowttyd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = { modelOpen = true },
                             empty = {},
                         )
                     }
                     // The same sheet as the app: model, effort and permission mode. The list can be old: ask again on open.
                     LaunchedEffect(modelOpen, current?.window) {
-                        if (modelOpen) current?.window?.let { agentd.send("models", "harness" to it) }
+                        if (modelOpen) current?.window?.let { meowttyd.send("models", "harness" to it) }
                     }
                     if (modelOpen) ModelSheet(
                         current?.window, models[current?.window], hidden[current?.window].orEmpty(), usage, current?.mode, bypassAllowed,
-                        onModel = { agentd.send("model", "model" to it); modelOpen = false },
-                        onEffort = { agentd.send("effort", "level" to it) },
-                        onMode = { agentd.send("mode", "mode" to it); modelOpen = false },
+                        onModel = { meowttyd.send("model", "model" to it); modelOpen = false },
+                        onEffort = { meowttyd.send("effort", "level" to it) },
+                        onMode = { meowttyd.send("mode", "mode" to it); modelOpen = false },
                         onDismiss = { modelOpen = false },
                     )
-                    if (usageOpen) UsageScreen(usage, current?.title?.ifBlank { null } ?: session, agentd.localAi.stats.collectAsState().value) { usageOpen = false }
+                    if (usageOpen) UsageScreen(usage, current?.title?.ifBlank { null } ?: session, meowttyd.localAi.stats.collectAsState().value) { usageOpen = false }
                 }
             }
         }

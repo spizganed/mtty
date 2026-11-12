@@ -163,7 +163,7 @@ import androidx.compose.ui.unit.TextUnit
 
 
 /** The link that loads images for the chat. */
-internal val LocalAgentd = staticCompositionLocalOf<Agentd?> { null }
+internal val LocalMeowttyd = staticCompositionLocalOf<Meowttyd?> { null }
 
 /** Opens the image viewer on one image source. */
 internal val LocalOpenImage =staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -180,8 +180,8 @@ internal fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
 
 /** The conversation as native UI. The newest item stays in view while the user is at the end. */
 @Composable
-fun ChatView(agentd: Agentd, items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null, scroll: ChatScroll = remember { ChatScroll() }) {
-    CompositionLocalProvider(LocalAgentd provides agentd) { Chat(items, busy, cwd, localStats, ready, working, scroll) }
+fun ChatView(meowttyd: Meowttyd, items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null, scroll: ChatScroll = remember { ChatScroll() }) {
+    CompositionLocalProvider(LocalMeowttyd provides meowttyd) { Chat(items, busy, cwd, localStats, ready, working, scroll) }
 }
 
 /**
@@ -198,12 +198,12 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
     val sources = remember(items) { imageSources(items) }
     var viewing by remember { mutableStateOf<String?>(null) }
     // A tap on a path in a reply opens it in the Files screen. Any other link goes to the browser.
-    val agentd = LocalAgentd.current
+    val meowttyd = LocalMeowttyd.current
     val system = androidx.compose.ui.platform.LocalUriHandler.current
-    val handler = remember(agentd, cwd, system) {
+    val handler = remember(meowttyd, cwd, system) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
-                if (uri.startsWith(FILE_SCHEME)) agentd?.send("open", "path" to uri.removePrefix(FILE_SCHEME), "cwd" to cwd)
+                if (uri.startsWith(FILE_SCHEME)) meowttyd?.send("open", "path" to uri.removePrefix(FILE_SCHEME), "cwd" to cwd)
                 else system.openUri(uri)
             }
         }
@@ -310,7 +310,7 @@ private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localSt
             Box(Modifier.animateItem(fadeInSpec = if (item is ChatItem.Tool) androidx.compose.animation.core.tween(Motion.SMALL) else null, fadeOutSpec = null, placementSpec = Motion.settle()).then(if (item is ChatItem.Tool) Modifier.animateContentSize(Motion.settle()) else Modifier).popIn(pop && (item is ChatItem.User || item is ChatItem.Reply), item is ChatItem.User) { pops -= item.key }) {
             ChatTextScale {
             when (item) {
-                is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING), queued = LocalAgentd.current?.let { a -> a.queue.collectAsState().value.let { a.queuedOf(item) } })
+                is ChatItem.User -> UserBubble(item.text, item.ts, pending = item.id.startsWith(PENDING), queued = LocalMeowttyd.current?.let { a -> a.queue.collectAsState().value.let { a.queuedOf(item) } })
                 is ChatItem.Reply -> REACTION.matchEntire(item.text.trim())?.let { ReactionMark(it.groupValues[1].trim()) }
                     ?: Reply(item.text, item.ts, item.speed, live = item.id == "live")
                 is ChatItem.Image -> imageRuns[item.key]?.let { srcs -> ImageRow(srcs) }
@@ -406,7 +406,7 @@ internal fun WorkingSpinner(size: Int = 18) {
 }
 
 /**
- * The line of a working Claude Code window: "Cascading… 1m 44s · ↓ 5.9k tokens". agentd sends the word, the time
+ * The line of a working Claude Code window: "Cascading… 1m 44s · ↓ 5.9k tokens". meowttyd sends the word, the time
  * and the tokens when they change; the app counts the time on from the moment of the message.
  */
 @Composable
@@ -539,11 +539,11 @@ private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false, 
     CountRedraws("UserBubble")
     val text = remember(raw) { cleanPaste(raw) }
     if (AppTheme.chatStyle == ChatStyle.Terminal) { TerminalUserLine(text, ts, pending); return }
-    val agentd = LocalAgentd.current
+    val meowttyd = LocalMeowttyd.current
     Box(Modifier.fillMaxWidth().padding(top = Space.lg, bottom = Space.sm), contentAlignment = Alignment.CenterEnd) {
         // A message that waits for the running turn: its bubble says "Queued", and a tap takes it back to the chat box.
         Column(
-            Modifier.let { m -> if (queued != null && agentd != null) m.clickable(onClickLabel = "Edit the queued message") { agentd.takeBack(queued) } else m },
+            Modifier.let { m -> if (queued != null && meowttyd != null) m.clickable(onClickLabel = "Edit the queued message") { meowttyd.takeBack(queued) } else m },
             horizontalAlignment = Alignment.End,
         ) {
             // On the accent bubble a selection is the dark text colour: the accent wash would vanish.
@@ -1182,10 +1182,10 @@ private fun ImageRow(srcs: List<String>) {
  */
 @Composable
 private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: Dp = 320.dp) {
-    val agentd = LocalAgentd.current ?: return
+    val meowttyd = LocalMeowttyd.current ?: return
     val open = LocalOpenImage.current
-    LaunchedEffect(src) { agentd.image(src) }
-    when (val pic = agentd.images[src] ?: Pic.Loading) {
+    LaunchedEffect(src) { meowttyd.image(src) }
+    when (val pic = meowttyd.images[src] ?: Pic.Loading) {
         Pic.Loading -> Box(
             (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
@@ -1217,7 +1217,7 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
  */
 @Composable
 internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) {
-    val agentd = LocalAgentd.current ?: return
+    val meowttyd = LocalMeowttyd.current ?: return
     val context = LocalView.current.context
     val pager = rememberPagerState(start) { sources.size }
     val scope = rememberCoroutineScope()
@@ -1225,9 +1225,9 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
                 val src = sources[page]
-                LaunchedEffect(src) { agentd.image(src) }
+                LaunchedEffect(src) { meowttyd.image(src) }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    when (val pic = agentd.images[src] ?: Pic.Loading) {
+                    when (val pic = meowttyd.images[src] ?: Pic.Loading) {
                         Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                         is Pic.Failed -> Text("Cannot show $src: ${pic.error}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         is Pic.Ready -> Image(pic.bitmap, src.substringAfterLast('/'), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -1238,7 +1238,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
-                val pic = agentd.images[sources[pager.currentPage]] as? Pic.Ready
+                val pic = meowttyd.images[sources[pager.currentPage]] as? Pic.Ready
                 ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) {
                     pic?.let { saveImage(context, it.bitmap, sources[pager.currentPage]) }
                 }

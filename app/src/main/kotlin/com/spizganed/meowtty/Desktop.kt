@@ -521,7 +521,7 @@ fun DesktopLaunch(onClose: () -> Unit) {
 
 /** The apps share the network of the phone, so each app takes its own ports and X display (release 0, Dev 10). */
 val DESKTOP_PORT = 5902 + BuildConfig.DESKTOP_SLOT
-/** Port of the desktop helper of the fast path (agentd/desktop/fb.py). */
+/** Port of the desktop helper of the fast path (meowttyd/desktop/fb.py). */
 val DESKTOP_FB_PORT = 5903 + BuildConfig.DESKTOP_SLOT
 /** The number of the X display of the desktop. */
 val DESKTOP_DISPLAY = 2 + BuildConfig.DESKTOP_SLOT

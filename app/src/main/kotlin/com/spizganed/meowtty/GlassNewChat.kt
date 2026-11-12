@@ -49,22 +49,22 @@ import androidx.compose.ui.unit.dp
  * (hold a folder) moves it to the trash or takes a saved folder off the list. A Go plan model of OpenCode asks for the Go key first.
  */
 @Composable
-fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, onCancel: () -> Unit, onStart: () -> Unit) {
+fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCancel: () -> Unit, onStart: () -> Unit) {
     val p = glassPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val hidden by remember { HiddenModels(context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)) }.map.collectAsState()
-    val agents by agentd.agentSetup.agents.collectAsState()
-    val harnesses by agentd.harness.collectAsState()
-    val projects by agentd.projects.collectAsState()
-    val models by agentd.models.collectAsState()
-    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
-    val branchInfo by agentd.branchInfo.collectAsState()
+    val agents by meowttyd.agentSetup.agents.collectAsState()
+    val harnesses by meowttyd.harness.collectAsState()
+    val projects by meowttyd.projects.collectAsState()
+    val models by meowttyd.models.collectAsState()
+    val claudeAccounts by meowttyd.accountSetup.claudeAccounts.collectAsState()
+    val branchInfo by meowttyd.branchInfo.collectAsState()
     val mode by launch.mode.collectAsState()
-    LaunchedEffect(Unit) { agentd.agentSetup.refreshAgents(); agentd.accountSetup.refreshClaude(); agentd.send("projects") }
-    LaunchedEffect(harnesses) { harnesses.forEach { agentd.send("models", "harness" to it) } }
+    LaunchedEffect(Unit) { meowttyd.agentSetup.refreshAgents(); meowttyd.accountSetup.refreshClaude(); meowttyd.send("projects") }
+    LaunchedEffect(harnesses) { harnesses.forEach { meowttyd.send("models", "harness" to it) } }
 
-    // Agent: only installed agents show. Before agentd answers, all show. The shell is no agent, but it starts here too.
+    // Agent: only installed agents show. Before meowttyd answers, all show. The shell is no agent, but it starts here too.
     val chips = listOf("claude", "opencode", "pi", "codex", "hermes", "antigravity").filter { c ->
         (agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true) && c in harnesses
     }
@@ -104,20 +104,20 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
     val workspace = if (other) null else projects.firstOrNull { it.path == project }
     LaunchedEffect(project, other, projects) {
         branchPick = null
-        if (workspace?.branch != null) agentd.send("branches", "path" to workspace.path)
+        if (workspace?.branch != null) meowttyd.send("branches", "path" to workspace.path)
     }
     val branches = branchInfo?.takeIf { it.path == project && !other }
 
     var held by remember { mutableStateOf<Project?>(null) }
     var cloning by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
-    val foundRepos by agentd.foundRepos.collectAsState()
+    val foundRepos by meowttyd.foundRepos.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
 
     fun startChat(at: String?) {
         Haptic.confirm(view)
         if (isShell) {
-            agentd.send("new", "harness" to SHELL, "cwd" to at, *launch.fields())
+            meowttyd.send("new", "harness" to SHELL, "cwd" to at, *launch.fields())
             onStart()
             return
         }
@@ -133,14 +133,14 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
         )
         // A Go plan model of OpenCode needs the Go key before the first chat: ask for it, then start.
         if (needsGoKey(real, choice.model, models)) { goKeyFor = fields; return }
-        agentd.send("new", *fields)
+        meowttyd.send("new", *fields)
         onStart()
     }
     fun useBranch(how: String) {
         waitBranch = true
-        agentd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to how)
+        meowttyd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to how)
     }
-    LaunchedEffect(Unit) { agentd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
+    LaunchedEffect(Unit) { meowttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
 
     GlassFrame(
         "New Chat",
@@ -175,12 +175,12 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
                 row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
                 row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
                 row { GlassActionRow("Clone from GitHub") { cloning = true } }
-                row { GlassActionRow("Find Repos") { finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") } }
+                row { GlassActionRow("Find Repos") { finding = true; meowttyd.foundRepos.value = null; meowttyd.send("workspace-find") } }
             }
             AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
                 Column(Modifier.padding(bottom = GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(otherPath, { otherPath = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder path") }, singleLine = true, isError = cwd == null)
-                    GlassButton("Save as Workspace", enabled = cwd != null) { agentd.send("workspace-add", "path" to cwd); agentd.send("projects") }
+                    GlassButton("Save as Workspace", enabled = cwd != null) { meowttyd.send("workspace-add", "path" to cwd); meowttyd.send("projects") }
                 }
             }
             if (branches != null && !isShell && branches.list.size > 1) {
@@ -255,7 +255,7 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
             },
             confirm = {
                 if (pr.saved || !busy) androidx.compose.material3.TextButton({
-                    if (pr.saved) agentd.send("workspace-remove", "path" to pr.path) else agentd.send("project-trash", "name" to pr.name)
+                    if (pr.saved) meowttyd.send("workspace-remove", "path" to pr.path) else meowttyd.send("project-trash", "name" to pr.name)
                     held = null
                 }) { Text(if (pr.saved) "Remove" else "Move to Trash", color = MaterialTheme.colorScheme.error) }
                 else androidx.compose.material3.TextButton({ held = null }) { Text("Close", color = p.label) }
@@ -274,7 +274,7 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
                     else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                         list.forEach { path ->
                             GlassRow(path.removePrefix("/root/"), copy = false, trailing = { Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", Modifier.size(22.dp), tint = p.label) }) {
-                                agentd.send("workspace-add", "path" to path); agentd.foundRepos.value = list - path
+                                meowttyd.send("workspace-add", "path" to path); meowttyd.foundRepos.value = list - path
                             }
                         }
                     }
@@ -283,11 +283,11 @@ fun GlassNewChat(agentd: Agentd, launch: LaunchPrefs, busyPaths: Set<String>, on
             confirm = { androidx.compose.material3.TextButton({ finding = false }) { Text("Done", color = p.label) } }, dismiss = null,
         )
     }
-    if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
+    if (cloning) RepoSheet(meowttyd, projects.map { it.name }.toSet()) { cloning = false }
     goKeyFor?.let { fields ->
         GoKeySheet(onSave = {
-            agentd.send("go-key", "key" to it)
-            agentd.send("new", *fields)
+            meowttyd.send("go-key", "key" to it)
+            meowttyd.send("new", *fields)
             goKeyFor = null
             onStart()
         }, onDismiss = { goKeyFor = null })

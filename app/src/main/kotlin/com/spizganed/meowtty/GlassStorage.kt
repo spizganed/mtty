@@ -47,7 +47,7 @@ private val STORAGE_TABS = listOf("Files", "Overview", "Cleanup")
  */
 @Composable
 internal fun GlassStorage(
-    tab: Int, onTab: (Int) -> Unit, agentd: Agentd, listing: DirListing?, system: Boolean, onSystem: (Boolean) -> Unit,
+    tab: Int, onTab: (Int) -> Unit, meowttyd: Meowttyd, listing: DirListing?, system: Boolean, onSystem: (Boolean) -> Unit,
     open: FileView?, onOpen: (FileEntry) -> Unit, busy: Boolean, message: String?, canEdit: Boolean,
     onNewFile: () -> Unit, onImport: () -> Unit, onExport: (FileEntry) -> Unit, onDelete: (FileEntry) -> Unit,
 ) {
@@ -72,8 +72,8 @@ internal fun GlassStorage(
             Spacer(Modifier.height(GlassTokens.margin))
             when (tab) {
                 0 -> GlassFilesList(listing, system, onSystem, onOpen, message, busy, canEdit && editing, canEdit, onExport, onDelete)
-                1 -> StorageOverview(agentd)
-                else -> StorageCleanup(agentd)
+                1 -> StorageOverview(meowttyd)
+                else -> StorageCleanup(meowttyd)
             }
         }
         }

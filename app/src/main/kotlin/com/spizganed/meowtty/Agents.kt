@@ -38,14 +38,14 @@ import androidx.compose.ui.text.font.FontFamily
 
 /** The agents page of Settings: each agent is installed or removed here. A new app has none installed. */
 @Composable
-fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
+fun AgentsPanel(meowttyd: Meowttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val system by agentd.agentSetup.system.collectAsState()
-    LaunchedEffect(Unit) { agentd.agentSetup.refreshSystem() }
+    val system by meowttyd.agentSetup.system.collectAsState()
+    LaunchedEffect(Unit) { meowttyd.agentSetup.refreshSystem() }
     var removing by remember { mutableStateOf<Agent?>(null) }
-    if (LocalGlassStyle.current) GlassAgents(agentd, agents, system, onOpen, onRemove = { removing = it }) else {
+    if (LocalGlassStyle.current) GlassAgents(meowttyd, agents, system, onOpen, onRemove = { removing = it }) else {
     Spacer(Modifier.height(Space.sm))
-    SystemUpdateCard(agentd, system)
+    SystemUpdateCard(meowttyd, system)
     Spacer(Modifier.height(Space.sm))
     agents.forEach { a ->
         Column(Modifier.fillMaxWidth().padding(top = Space.sm).clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.lg, vertical = Space.md)) {
@@ -65,7 +65,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
                         Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
                         IconButton({ removing = a }) { Icon(Icons.Rounded.Delete, "Remove ${a.name}", tint = muted) }
                     }
-                    else -> Button({ agentd.agentSetup.install(a.id) }) { Text("Install") }
+                    else -> Button({ meowttyd.agentSetup.install(a.id) }) { Text("Install") }
                 }
             }
             Text(a.about.substringBefore(". ").trimEnd('.') + ".", color = muted, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -80,7 +80,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name}?") },
             text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-            confirmButton = { TextButton({ agentd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton({ meowttyd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
@@ -91,7 +91,7 @@ fun AgentsPanel(agentd: Agentd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
  * steps, the step in work, and the output as a small terminal. The output of the last run stays below the button.
  */
 @Composable
-private fun SystemUpdateCard(agentd: Agentd, system: SystemUpdate) {
+private fun SystemUpdateCard(meowttyd: Meowttyd, system: SystemUpdate) {
     val cs = MaterialTheme.colorScheme
     var showLog by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
@@ -101,7 +101,7 @@ private fun SystemUpdateCard(agentd: Agentd, system: SystemUpdate) {
                 Text("The Linux system and every agent", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
             }
             if (system.running) WorkingSpinner()
-            else Button({ showLog = true; agentd.agentSetup.updateAll() }) { Text("Update all") }
+            else Button({ showLog = true; meowttyd.agentSetup.updateAll() }) { Text("Update all") }
         }
         androidx.compose.animation.AnimatedVisibility(system.running) {
             Column(Modifier.padding(top = Space.md)) {
@@ -153,7 +153,7 @@ private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencod
  * the agent has no accounts page (Codex): the page says how to sign in. [onRemoved] runs after a remove starts.
  */
 @Composable
-fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemoved: () -> Unit) {
+fun AgentPage(meowttyd: Meowttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemoved: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
     var version by remember(a.id) { mutableStateOf("…") }
@@ -167,7 +167,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         }
     }
     if (LocalGlassStyle.current) {
-        GlassAgentPage(agentd, a, launch, version, onAccounts, onModels, onRemove = { removing = true })
+        GlassAgentPage(meowttyd, a, launch, version, onAccounts, onModels, onRemove = { removing = true })
     } else {
     Spacer(Modifier.height(Space.sm))
     Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
@@ -178,7 +178,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         Spacer(Modifier.height(Space.md))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
             if (a.busy != null) WorkingSpinner()
-            else Button({ agentd.agentSetup.install(a.id) }) { Text(if (a.installed) "Update" else "Install") }
+            else Button({ meowttyd.agentSetup.install(a.id) }) { Text(if (a.installed) "Update" else "Install") }
             if (a.busy != null) Text(if (a.busy == "install") "Installing" else "Removing", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
         }
         androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(top = Space.sm)) }
@@ -186,7 +186,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
     }
     if (a.installed && a.id == "antigravity") {
         Spacer(Modifier.height(Space.md))
-        AntigravityCard(agentd, launch)
+        AntigravityCard(meowttyd, launch)
     }
     if (a.installed) {
         Spacer(Modifier.height(Space.md))
@@ -213,7 +213,7 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
         onDismissRequest = { removing = false },
         title = { Text("Remove ${a.name}?") },
         text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-        confirmButton = { TextButton({ agentd.agentSetup.remove(a.id); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
+        confirmButton = { TextButton({ meowttyd.agentSetup.remove(a.id); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
         dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
     )
 }
@@ -223,16 +223,16 @@ fun AgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> 
  * A Gemini key of Oh My Pi needs no sign-in. Check usage runs /usage in a hidden window (agy shows quotas only there): up to a minute.
  */
 @Composable
-private fun AntigravityCard(agentd: Agentd, launch: LaunchPrefs) {
+private fun AntigravityCard(meowttyd: Meowttyd, launch: LaunchPrefs) {
     val cs = MaterialTheme.colorScheme
-    val usage by agentd.agentSetup.agyUsage.collectAsState()
-    val loading by agentd.agentSetup.agyLoading.collectAsState()
+    val usage by meowttyd.agentSetup.agyUsage.collectAsState()
+    val loading by meowttyd.agentSetup.agyLoading.collectAsState()
     Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
         Text("Sign in and usage", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
         Text("Sign in with a Google account in a terminal chat, or add a Google Gemini key in Oh My Pi accounts.", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
         Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton({ agentd.send("new", "harness" to "antigravity", *launch.fields()) }) { Text("Sign in") }
-            if (loading) WorkingSpinner() else Button({ agentd.agentSetup.checkAgyUsage() }) { Text("Check usage") }
+            OutlinedButton({ meowttyd.send("new", "harness" to "antigravity", *launch.fields()) }) { Text("Sign in") }
+            if (loading) WorkingSpinner() else Button({ meowttyd.agentSetup.checkAgyUsage() }) { Text("Check usage") }
         }
         usage?.let { u ->
             u.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
@@ -254,14 +254,14 @@ private fun AntigravityCard(agentd: Agentd, launch: LaunchPrefs) {
 
 /** Agents in the Glass style: Updates as the first group, then one group of every agent with its state and its action. */
 @Composable
-private fun GlassAgents(agentd: Agentd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
+private fun GlassAgents(meowttyd: Meowttyd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
     var showLog by remember { mutableStateOf(false) }
     GlassGroup(header = "Updates", footer = "Updates the Linux system and every installed agent.") {
         row {
             GlassRow(
                 "Update all", detail = if (system.running) (if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting") else null,
                 trailing = if (system.running) ({ WorkingSpinner() }) else null, enabled = !system.running,
-            ) { showLog = true; agentd.agentSetup.updateAll() }
+            ) { showLog = true; meowttyd.agentSetup.updateAll() }
         }
         if (system.running) row { GlassBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(GlassTokens.margin)) }
     }
@@ -278,7 +278,7 @@ private fun GlassAgents(agentd: Agentd, agents: List<Agent>, system: SystemUpdat
                         onClick = if (a.installed && a.busy == null) ({ onOpen(a) }) else null,
                         trailing = when {
                             a.busy != null -> ({ WorkingSpinner() })
-                            !a.installed -> ({ GlassButton("Install") { agentd.agentSetup.install(a.id) } })
+                            !a.installed -> ({ GlassButton("Install") { meowttyd.agentSetup.install(a.id) } })
                             else -> null
                         },
                     )
@@ -292,18 +292,18 @@ private fun GlassAgents(agentd: Agentd, agents: List<Agent>, system: SystemUpdat
 
 /** The page of one agent in the Glass style: about and version, then account and models, then Remove in red at the end. */
 @Composable
-private fun GlassAgentPage(agentd: Agentd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemove: () -> Unit) {
+private fun GlassAgentPage(meowttyd: Meowttyd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onRemove: () -> Unit) {
     GlassGroup(footer = a.about) {
         row { GlassRow("Version", value = if (a.installed) version else "Not installed") }
         row {
             if (a.busy != null) GlassRow(if (a.busy == "install") "Installing" else "Removing", trailing = { WorkingSpinner() })
-            else GlassActionRow(if (a.installed) "Update" else "Install") { agentd.agentSetup.install(a.id) }
+            else GlassActionRow(if (a.installed) "Update" else "Install") { meowttyd.agentSetup.install(a.id) }
         }
     }
     androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
     a.error?.let { GlassNote(it, error = true) }
     if (!a.installed) return
-    if (a.id == "antigravity") GlassGroup(header = "Sign in and usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(agentd, launch) } } }
+    if (a.id == "antigravity") GlassGroup(header = "Sign in and usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(meowttyd, launch) } } }
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }
     GlassGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {

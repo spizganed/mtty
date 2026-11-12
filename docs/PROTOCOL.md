@@ -1,12 +1,12 @@
-# agentd protocol
+# meowttyd protocol
 
 The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the Dev app uses port 18766). The token is in `~/.config/meowtty/token`.
 A wrong token closes the socket with code 4001.
 
-Binary frames carry terminal bytes. From agentd: the output of `tmux attach`. To agentd: keys for that terminal.
+Binary frames carry terminal bytes. From meowttyd: the output of `tmux attach`. To meowttyd: keys for that terminal.
 Text frames carry JSON. Each message has a type in `t`. A message can have an `id`; an error echoes it.
 
-## App to agentd
+## App to meowttyd
 
 | `t` | Fields | Does |
 | --- | --- | --- |
@@ -16,11 +16,11 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
-| `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A permission request or a question that agentd holds (hook or headless `can_use_tool`): `index` picks a choice; for a question form `answers` carries the labels (many labels joined by a comma) or typed text, and no `answers` cancels it. A choice read from the screen: arrow keys from the selected option, then Enter; `text` is typed into a "Type something" row first |
+| `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A permission request or a question that meowttyd holds (hook or headless `can_use_tool`): `index` picks a choice; for a question form `answers` carries the labels (many labels joined by a comma) or typed text, and no `answers` cancels it. A choice read from the screen: arrow keys from the selected option, then Enter; `text` is typed into a "Type something" row first |
 | `interface` | `session`, `to` (`chat` or `terminal`) | Switches a Claude Code window between chat only (headless) and the terminal. Codex and OpenCode refuse it: they start chat only from the New chat screen. The chat stays (same session id). A turn that runs must end first. Replies `interface` |
 | `report` | `session` | Saves the screen, the hook log and the Claude Code version to `~/.local/share/meowtty/reports`. Replies `reported` with `path` |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
-| `send` | `text` | Pastes the text (bracketed paste), then Enter. Claude Code: the text goes in at once and Claude Code queues it; agentd lists it with `claude: true` until the screen shows no queued message. Other harnesses: a window that works gets the text in the agentd queue, sent when the turn ends |
+| `send` | `text` | Pastes the text (bracketed paste), then Enter. Claude Code: the text goes in at once and Claude Code queues it; meowttyd lists it with `claude: true` until the screen shows no queued message. Other harnesses: a window that works gets the text in the meowttyd queue, sent when the turn ends |
 | `unqueue` | `id` | Takes a message out of the queue of the session. Replies `queue`. For a Claude Code message: Up moves the queued messages into its input box, Ctrl+U clears it line by line (Esc would stop the turn), and the other queued messages go in again |
 | `stop` | | Sends Esc. The queue goes in when the turn ends. A prompt that comes back to the Claude Code input box replies `taken-back` |
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
@@ -60,7 +60,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
 
-## agentd to app
+## meowttyd to app
 
 | `t` | Fields |
 | --- | --- |
@@ -94,8 +94,8 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `error` | `error`, `id` |
 
 A session is `{ name, path, window, title, busy, mode, prompt, waiting, headless, attached }`. `headless` is true for a chat-only window (Claude Code, Codex or OpenCode). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal).
-`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when agentd holds the request: `form` is the list of questions with options) (a permission, the trust, a question), else null.
-A `done` alert comes from the Claude Code `Stop` hook: agentd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
+`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when meowttyd holds the request: `form` is the list of questions with options) (a permission, the trust, a question), else null.
+A `done` alert comes from the Claude Code `Stop` hook: meowttyd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
 
 A chat item is one of:
@@ -106,16 +106,16 @@ A chat item is one of:
 - `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
 - `{ id, kind: 'image', src }`: an image the user sent
 
-agentd reads the Claude Code transcript JSONL of the attached window every 200 ms and sends only the new items.
+meowttyd reads the Claude Code transcript JSONL of the attached window every 200 ms and sends only the new items.
 `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.
-The status line limits change only when a reply comes back. agentd reads no login file of an agent, so there is no other source. Was: a `limits` message from the `/usage` endpoint with the Claude login. Is: removed (2026-11-10).
+The status line limits change only when a reply comes back. meowttyd reads no login file of an agent, so there is no other source. Was: a `limits` message from the `/usage` endpoint with the Claude login. Is: removed (2026-11-10).
 
 ## Status line
 
-agentd starts each Claude Code window with `--settings ~/.config/meowtty/claude-settings.json` and `MEOWTTY_STATUS` in its environment.
-Claude Code also gets `--append-system-prompt-file`: the notes of `agentd/notes.js`, for example to show an image file with `![alt](path)`.
+meowttyd starts each Claude Code window with `--settings ~/.config/meowtty/claude-settings.json` and `MEOWTTY_STATUS` in its environment.
+Claude Code also gets `--append-system-prompt-file`: the notes of `meowttyd/notes.js`.
 That status line command saves the status JSON to `~/.cache/meowtty/status/<session>.<harness>.json`, then runs the user's own status line command.
-The status JSON gives the transcript path. A window from before agentd set this uses the newest transcript of its folder.
+The status JSON gives the transcript path. A window from before meowttyd set this uses the newest transcript of its folder.
 
 ## Models
 
@@ -123,22 +123,22 @@ The status JSON gives the transcript path. A window from before agentd set this 
 
 ## Harnesses
 
-`local` lists the Local AI models: the table `LOCAL_MODELS` in `server.js` (for example `lfm3` on port 8081). All models run on the CPU: the Linux system has no GPU access. Each runs on a llama.cpp server on the phone, with its own port. The first install builds llama.cpp, installs Oh My Pi (`omp`) and downloads the model (0.7 to 5.1 GB). agentd reads the omp session files for the chat view.
+`local` lists the Local AI models: the table `LOCAL_MODELS` in `server.js` (for example `lfm3` on port 8081). All models run on the CPU: the Linux system has no GPU access. Each runs on a llama.cpp server on the phone, with its own port. The first install builds llama.cpp, installs Oh My Pi (`omp`) and downloads the model (0.7 to 5.1 GB). meowttyd reads the omp session files for the chat view.
 `claude`, `opencode`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: it has its own login and chats, and shares `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
-agentd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
-A window starts clean, as a new login does: agentd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.
+meowttyd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
+A window starts clean, as a new login does: meowttyd removes `SSH_*`, `CLAUDE*` and `TMUX*` from its own environment and from the tmux server's.
 
 ## Shell hooks and the command log
 
-agentd starts bash, zsh and fish sessions with the hooks in `agentd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's rc file runs first. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end.  `clear` moves the lines: its output can be wrong.
+meowttyd starts bash, zsh and fish sessions with the hooks in `meowttyd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's rc file runs first. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end.  `clear` moves the lines: its output can be wrong.
 
 `meowtty-screen` (in `/usr/local/bin`) uses `screen` and `shell-commands` from a shell or an agent: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
 
 ## meowtty-api (CLI to the app)
 
-The CLI `meowtty-api <command>` (`agentd/meowtty-api.mjs`, installed in `/usr/local/bin`) sends `{t:'api', cmd, text}` to agentd.
-agentd passes it to the app links with `req`; the main link answers `{t:'api', req, ok, text?, data?, error?}` and agentd sends
+The CLI `meowtty-api <command>` (`meowttyd/meowtty-api.mjs`, installed in `/usr/local/bin`) sends `{t:'api', cmd, text}` to meowttyd.
+meowttyd passes it to the app links with `req`; the main link answers `{t:'api', req, ok, text?, data?, error?}` and meowttyd sends
 `api-res` to the CLI. The app does the call (`ApiCommand.kt`). A bubble link stays silent. After 12 s with no answer the CLI gets an error.
 
 | `cmd` | `text` | Answer |

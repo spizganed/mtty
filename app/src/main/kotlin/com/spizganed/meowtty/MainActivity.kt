@@ -245,7 +245,7 @@ private const val BACK_SHIFT = 0.08f
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
-    private val agentd get() = app.agentd
+    private val meowttyd get() = app.meowttyd
 
     /** Android 14 and newer: a shake starts the QA recording or saves a report (`QaReport.kt`). */
     private val qaCapture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -255,7 +255,7 @@ class MainActivity : ComponentActivity() {
         // The switch can change while the app shows: check it at each shake, not only at resume.
         if (!getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(QaShake.PREF, QaShake.DEFAULT)) return@Shake
         QaReport.onShake(this, { qaCapture.launch(it) }) {
-            agentd.sessions.value.joinToString("\n", postfix = "\n") { "${it.name}\t${it.window}\t${it.path}\tbusy=${it.busy}\t${it.title}" } +
+            meowttyd.sessions.value.joinToString("\n", postfix = "\n") { "${it.name}\t${it.window}\t${it.path}\tbusy=${it.busy}\t${it.title}" } +
                 "style=${getSharedPreferences("meowtty", MODE_PRIVATE).getString("app_style", APP_STYLE_DEFAULT)}\n"
         }
     } else null
@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         fastestDisplayMode()
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
-        val term = Term(this, agentd)
+        val term = Term(this, meowttyd)
         val hidden = HiddenModels(prefs)
         val launch = LaunchPrefs(prefs)
         openFrom(intent)
@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
                             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
                             LaunchedEffect(Unit) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
-                                app.userland.startAgentd()?.let { agentd.open(it) }
+                                app.userland.startMeowttyd()?.let { meowttyd.open(it) }
                                 if (prefs.getBoolean("ts", false)) {
                                     // SSH follows its own start choice. tailscaled needs a moment before it takes the setting.
                                     val ssh = prefs.getBoolean("ts.ssh", false)
@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
                                 ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                                 if (wanted.isNotEmpty()) ask.launch(wanted.toTypedArray())
                             }
-                            Main(agentd, term, hidden, launch, wantServices = wantServices, servicesOpened = { wantServices = false })
+                            Main(meowttyd, term, hidden, launch, wantServices = wantServices, servicesOpened = { wantServices = false })
                         }
                         else -> SetupScreen(
                             app.userland,
@@ -328,7 +328,7 @@ class MainActivity : ComponentActivity() {
 
     /** A tap on an alert opens its session; a tap on the services notification opens the Services screen. */
     private fun openFrom(intent: Intent?) {
-        intent?.getStringExtra(Notify.EXTRA_SESSION)?.let { agentd.attach(it) }
+        intent?.getStringExtra(Notify.EXTRA_SESSION)?.let { meowttyd.attach(it) }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
     }
 
@@ -348,7 +348,7 @@ class MainActivity : ComponentActivity() {
         // The app left the screen (Home, another app), not a rotation: the open sessions float as bubbles.
         if (!isChangingConfigurations && !isFinishing && Build.VERSION.SDK_INT >= 30 &&
             getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)
-        ) Notify.showBackgroundBubbles(this, agentd.sessions.value)
+        ) Notify.showBackgroundBubbles(this, meowttyd.sessions.value)
     }
 
     override fun onPause() {
@@ -375,20 +375,20 @@ internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSur
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Main(
-    agentd: Agentd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs,
+    meowttyd: Meowttyd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs,
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val connected by agentd.connected.collectAsState()
-    val sessions by agentd.sessions.collectAsState()
-    val current by agentd.current.collectAsState()
-    val wanted by agentd.wanted.collectAsState()
-    val chat by agentd.chat.collectAsState()
-    val chatAvailable by agentd.chatAvailable.collectAsState()
-    val usage by agentd.usage.collectAsState()
+    val connected by meowttyd.connected.collectAsState()
+    val sessions by meowttyd.sessions.collectAsState()
+    val current by meowttyd.current.collectAsState()
+    val wanted by meowttyd.wanted.collectAsState()
+    val chat by meowttyd.chat.collectAsState()
+    val chatAvailable by meowttyd.chatAvailable.collectAsState()
+    val usage by meowttyd.usage.collectAsState()
     var terminalWanted by remember { mutableStateOf(false) }
     var usageOpen by remember { mutableStateOf(false) }
-    val models by agentd.models.collectAsState()
+    val models by meowttyd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
     /** The new session that waits for the OpenCode Go key: the Go plan models of OpenCode need it before the first window. */
     val bypassAllowed by launch.bypass.collectAsState()
@@ -429,10 +429,10 @@ private fun Main(
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
-    val agentList by agentd.agentSetup.agents.collectAsState()
-    val recentChats by agentd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
-    val accounts by agentd.accountSetup.accounts.collectAsState()
-    LaunchedEffect(connected) { if (connected) { agentd.accountSetup.refresh(); agentd.agentSetup.refreshAgents(); agentd.send("history") } }
+    val agentList by meowttyd.agentSetup.agents.collectAsState()
+    val recentChats by meowttyd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
+    val accounts by meowttyd.accountSetup.accounts.collectAsState()
+    LaunchedEffect(connected) { if (connected) { meowttyd.accountSetup.refresh(); meowttyd.agentSetup.refreshAgents(); meowttyd.send("history") } }
     // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing.
     val screens = androidx.compose.animation.core.updateTransition(screen, label = "screen")
     val covered = screens.currentState != Screen.Main && screens.targetState != Screen.Main
@@ -442,7 +442,7 @@ private fun Main(
     // The services notification opens this screen.
     LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
     val hidden by hiddenModels.map.collectAsState()
-    val commands by agentd.commands.collectAsState()
+    val commands by meowttyd.commands.collectAsState()
     // A window with no transcript (the shell) has only the terminal.
     // A chat-only (headless) window has no terminal screen: the chat is all of it.
     val terminal = (terminalWanted && current?.headless != true) || !chatAvailable
@@ -459,20 +459,20 @@ private fun Main(
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
     // The session in front ended (the X button, or the agent exited): show another one, or the empty screen.
-    val sessionsKnown by agentd.sessionsKnown.collectAsState()
+    val sessionsKnown by meowttyd.sessionsKnown.collectAsState()
     LaunchedEffect(sessions, wanted, sessionsKnown) {
         if (!sessionsKnown || wanted == null || sessions.any { it.name == wanted }) return@LaunchedEffect
         // A new session reaches the list a moment after it starts: look again before it counts as gone.
         kotlinx.coroutines.delay(1500)
-        val now = agentd.sessions.value
-        if (agentd.wanted.value == wanted && now.none { it.name == wanted }) {
+        val now = meowttyd.sessions.value
+        if (meowttyd.wanted.value == wanted && now.none { it.name == wanted }) {
             // attach() drops the chat and usage of the ended session, as on every other switch.
             val next = now.firstOrNull()?.name
-            if (next != null) agentd.attach(next) else agentd.wanted.value = null
+            if (next != null) meowttyd.attach(next) else meowttyd.wanted.value = null
         }
     }
     LaunchedEffect(sessions, connected) {
-        if (connected && wanted == null && sessions.isNotEmpty()) agentd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
+        if (connected && wanted == null && sessions.isNotEmpty()) meowttyd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
     // Show the wanted session. A reconnect attaches it again.
     LaunchedEffect(wanted, connected) {
@@ -480,13 +480,13 @@ private fun Main(
         if (connected && name != null) term.show(name)
     }
     // The Go plan models of OpenCode need the key before the first window. The model list loads once.
-    LaunchedEffect(connected) { if (connected) agentd.send("models", "harness" to "opencode") }
+    LaunchedEffect(connected) { if (connected) meowttyd.send("models", "harness" to "opencode") }
     LaunchedEffect(current?.window, connected) {
         val w = current?.window
-        if (connected && w != null && w !in models) agentd.send("models", "harness" to w)
+        if (connected && w != null && w !in models) meowttyd.send("models", "harness" to w)
     }
     LaunchedEffect(Unit) {
-        agentd.events.collect { e ->
+        meowttyd.events.collect { e ->
             when (e) {
                 is Event.Failed -> snackbar.showSnackbar(e.error)
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
@@ -509,10 +509,10 @@ private fun Main(
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f),
         drawerContent = {
             SessionDrawer(sessions, wanted, recent = recentChats.take(6), onResume = { e ->
-                agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
+                meowttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
                 scope.launch { drawer.close() }
             }, onPick = {
-                agentd.attach(it)
+                meowttyd.attach(it)
                 scope.launch { drawer.close() }
             }, onNew = {
                 // A screen slides in over the drawer: the drawer goes at once, so two animations do not run together.
@@ -520,14 +520,14 @@ private fun Main(
                 scope.launch { drawer.snapTo(DrawerValue.Closed) }
             }, onShell = {
                 // A shell is not an agent: one tap starts it in the home folder of the Linux system (no cwd). `cd` goes on from there.
-                agentd.send("new", "harness" to "shell", *launch.fields())
+                meowttyd.send("new", "harness" to "shell", *launch.fields())
                 scope.launch { drawer.close() }
-            }, onKill = { agentd.kill(it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
+            }, onKill = { meowttyd.kill(it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
                 // The drawer stays open under the screen: Back comes back to it.
                 if (sc == Shortcut.Desktop && (appContext as App).userland.desktopReady()) { desktopOpen = true; return@SessionDrawer }
                 if (sc.screen == Screen.Settings) {
-                    agentd.send("shells")
-                    agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
+                    meowttyd.send("shells")
+                    meowttyd.harness.value.forEach { h -> meowttyd.send("models", "harness" to h) }
                 }
                 filesTarget = null
                 if (sc == Shortcut.Storage) filesTab = 1
@@ -539,15 +539,15 @@ private fun Main(
                 scope.launch { drawer.snapTo(DrawerValue.Closed) }
             }, onSettings = {
                 // The drawer stays open under the screen: Back comes back to it.
-                agentd.send("shells")
-                agentd.harness.value.forEach { h -> agentd.send("models", "harness" to h) }
+                meowttyd.send("shells")
+                meowttyd.harness.value.forEach { h -> meowttyd.send("models", "harness" to h) }
                 filesTarget = null
                 settingsStart = null
                 screen = Screen.Settings
             })
         },
     ) {
-        // The usage of a closed session stays in agentd's last message: show it only while a session is open.
+        // The usage of a closed session stays in meowttyd's last message: show it only while a session is open.
         val usage = usage.takeIf { current != null && wanted != null }
         // The terminal takes the end size of the keyboard at once: one resize, not one each frame of the keyboard
         // slide, so the program redraws once. The chat follows the keyboard frame by frame.
@@ -571,13 +571,13 @@ private fun Main(
                 headless = current?.headless == true,
                 onMenu = if (glassStyle) null else ({ scope.launch { drawer.open() } }),
                 onView = { if (glassStyle) screen = Screen.Glass else terminalWanted = !terminalWanted },
-                onTerminal = { agentd.send("interface", "session" to current?.name, "to" to "terminal"); terminalWanted = false },
+                onTerminal = { meowttyd.send("interface", "session" to current?.name, "to" to "terminal"); terminalWanted = false },
                 onUsage = { usageOpen = true },
                 // The session menu of the title: Close ends the agent. Glass returns to its screens; the chat stays in History.
-                onClose = { current?.name?.let(agentd::kill); if (glassStyle) screen = Screen.Glass },
+                onClose = { current?.name?.let(meowttyd::kill); if (glassStyle) screen = Screen.Glass },
             )
             SessionPane(
-                agentd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
+                meowttyd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
                 covered = covered,
                 onModel = { modelOpen = true },
                 onAccounts = { settingsStart = "opencode"; screen = Screen.Settings },
@@ -588,9 +588,9 @@ private fun Main(
                         showAgents = connected && agentList.isNotEmpty() && agentList.none { it.installed },
                         onAgents = { settingsStart = "agents"; screen = Screen.Settings },
                         recent = recentChats.take(3),
-                        onResume = { e -> agentd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray())) },
+                        onResume = { e -> meowttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray())) },
                         onHistory = { screen = Screen.History },
-                        onShell = { agentd.send("new", "harness" to "shell", *launch.fields()) },
+                        onShell = { meowttyd.send("new", "harness" to "shell", *launch.fields()) },
                     ) { screen = Screen.NewSession }
                 },
             )
@@ -598,11 +598,11 @@ private fun Main(
         }
     }
 
-    if (usageOpen && wanted != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: "", agentd.localAi.stats.collectAsState().value) { usageOpen = false }
+    if (usageOpen && wanted != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: "", meowttyd.localAi.stats.collectAsState().value) { usageOpen = false }
     run {
         // The list can be old: a harness that was installed or signed in since the start adds its models now.
         LaunchedEffect(modelOpen, current?.window) {
-            if (modelOpen) current?.window?.let { agentd.send("models", "harness" to it) }
+            if (modelOpen) current?.window?.let { meowttyd.send("models", "harness" to it) }
         }
         if (modelOpen) ModelSheet(
             current?.window,
@@ -612,12 +612,12 @@ private fun Main(
             current?.mode,
             bypassAllowed,
             onModel = {
-                agentd.send("model", "model" to it)
+                meowttyd.send("model", "model" to it)
                 modelOpen = false
             },
-            onEffort = { agentd.send("effort", "level" to it) },
+            onEffort = { meowttyd.send("effort", "level" to it) },
             onMode = {
-                agentd.send("mode", "mode" to it)
+                meowttyd.send("mode", "mode" to it)
                 modelOpen = false
             },
             onDismiss = { modelOpen = false },
@@ -625,8 +625,8 @@ private fun Main(
     }
     goKeyFor?.let { fields ->
         GoKeySheet(onSave = {
-            agentd.send("go-key", "key" to it)
-            agentd.send("new", *fields)
+            meowttyd.send("go-key", "key" to it)
+            meowttyd.send("new", *fields)
             goKeyFor = null
         }, onDismiss = { goKeyFor = null })
     }
@@ -638,26 +638,26 @@ private fun Main(
     if (desktopOpen) DesktopLaunch { desktopOpen = false }
     AccessReminder { settingsStart = "Guide"; screen = Screen.Settings }
     // Settings and New session cover Main and slide in from the right, as screens.
-    val order = agentd.harness.collectAsState().value
-    val shells by agentd.shells.collectAsState()
+    val order = meowttyd.harness.collectAsState().value
+    val shells by meowttyd.shells.collectAsState()
     // One Settings for both styles. Glass shows it as its Settings tab, Classic as a screen.
     val settingsScreen: @Composable ((Boolean) -> Unit) -> Unit = { onDepth ->
         SettingsScreen(
-            agentd = agentd,
+            meowttyd = meowttyd,
             startPage = settingsStart,
             launch,
             shells,
             order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
             hidden,
             hiddenModels::toggle,
-            local = agentd.localAi.models.collectAsState().value,
-            onLocalInstall = { agentd.localAi.install(it) },
-            pi = agentd.localAi.pi.collectAsState().value,
-            onPiInstall = { agentd.localAi.installPi() },
-            onPiKey = { provider, key -> agentd.localAi.setPiKey(provider, key) },
-            onOpenRouterKey = { agentd.localAi.setOpenRouterKey(it) },
-            localStats = agentd.localAi.stats.collectAsState().value,
-            onPollLocalStats = { agentd.localAi.pollStats() },
+            local = meowttyd.localAi.models.collectAsState().value,
+            onLocalInstall = { meowttyd.localAi.install(it) },
+            pi = meowttyd.localAi.pi.collectAsState().value,
+            onPiInstall = { meowttyd.localAi.installPi() },
+            onPiKey = { provider, key -> meowttyd.localAi.setPiKey(provider, key) },
+            onOpenRouterKey = { meowttyd.localAi.setOpenRouterKey(it) },
+            localStats = meowttyd.localAi.stats.collectAsState().value,
+            onPollLocalStats = { meowttyd.localAi.pollStats() },
             onAbout = { screen = Screen.About },
             onServices = { screen = Screen.Services },
             onStorage = { if (glassStyle) glassTab = GLASS_STORAGE_TAB else { filesTarget = null; filesTab = 1; screen = Screen.Files } },
@@ -695,26 +695,26 @@ private fun Main(
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> GlassShell(
-                agentd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it },
+                meowttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it },
                 onClassic = { name ->
                     // A chat-only window has no terminal: it switches to one, as the terminal button of Classic does.
-                    if (sessions.firstOrNull { it.name == name }?.headless == true) agentd.send("interface", "session" to name, "to" to "terminal")
-                    agentd.attach(name); terminalWanted = true; screen = Screen.Main
+                    if (sessions.firstOrNull { it.name == name }?.headless == true) meowttyd.send("interface", "session" to name, "to" to "terminal")
+                    meowttyd.attach(name); terminalWanted = true; screen = Screen.Main
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
-                storage = { active, back -> FilesScreen(agentd, start = null, active = active, onBack = back) },
+                storage = { active, back -> FilesScreen(meowttyd, start = null, active = active, onBack = back) },
             ) { onDepth -> settingsScreen(onDepth) }
             Screen.Settings -> settingsScreen {}
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = settingsHome })
             Screen.About -> AboutScreen(onBack = { screen = settingsHome })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = settingsHome })
             Screen.Guides -> GuidesScreen(onBack = { screen = settingsHome })
-            Screen.History -> HistoryScreen(agentd, launch, onBack = { screen = home }, onResumed = { screen = home })
+            Screen.History -> HistoryScreen(meowttyd, launch, onBack = { screen = home }, onResumed = { screen = home })
             Screen.Files -> {
                 val t = filesTarget
                 // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
                 FilesScreen(
-                    agentd,
+                    meowttyd,
                     start = if (t == null) current?.path else if (t.dir) t.path else t.path.substringBeforeLast('/').ifEmpty { "/" },
                     openFile = t?.takeIf { !it.dir }?.path,
                     fromLink = t != null,
@@ -722,11 +722,11 @@ private fun Main(
                     onBack = { filesTarget = null; filesTab = 0; screen = home },
                 )
             }
-            Screen.NewSession -> NewSessionScreen(agentd, launch, hidden, sessions.map { it.path }.toSet(), onStart = { fields ->
+            Screen.NewSession -> NewSessionScreen(meowttyd, launch, hidden, sessions.map { it.path }.toSet(), onStart = { fields ->
                 // The Go plan models of opencode need the Go key before the first session.
                 val f = fields.toMap()
                 if (needsGoKey(f["harness"], f["model"], models)) goKeyFor = fields
-                else agentd.send("new", *fields)
+                else meowttyd.send("new", *fields)
                 screen = home
             }, onBack = { screen = home })
         }
@@ -843,7 +843,7 @@ internal fun shortPath(path: String?): String = when {
 
 /**
  * The state of a session as a ring around its mark: no ring while it is idle, a turning arc in the accent while the agent
- * works, a full ring in the accent while it waits for you, and a full red ring when agentd is not connected. With reduced
+ * works, a full ring in the accent while it waits for you, and a full red ring when meowttyd is not connected. With reduced
  * motion the arc does not turn. The label says the same for screen readers.
  */
 @Composable
@@ -1011,7 +1011,7 @@ internal fun Composer(
     onDraft: (String) -> Unit,
     commands: List<Command>,
     attachments: MutableList<String>,
-    agentd: Agentd? = null,
+    meowttyd: Meowttyd? = null,
     busy: Boolean,
     enabled: Boolean,
     onUpload: (String, ByteArray) -> Unit,
@@ -1052,15 +1052,15 @@ internal fun Composer(
         AnimatedVisibility(attachments.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
-                    // agentd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
+                    // meowttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
                     val name = path.substringAfterLast('/').replace(Regex("^[0-9a-f]{6}-"), "")
                     if (path.substringAfterLast('.', "").lowercase() in IMAGE_EXT) {
-                        ImageTile(path, agentd, enabled = agentd != null, onOpen = { preview = path }, onRemove = { attachments.remove(path) })
+                        ImageTile(path, meowttyd, enabled = meowttyd != null, onOpen = { preview = path }, onRemove = { attachments.remove(path) })
                         return@forEach
                     }
                     Row(
                         Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable(enabled = agentd != null) { preview = path }.padding(start = Space.md),
+                            .clickable(enabled = meowttyd != null) { preview = path }.padding(start = Space.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AttachmentMark(path)
@@ -1073,7 +1073,7 @@ internal fun Composer(
                 }
             }
         }
-        preview?.let { path -> agentd?.let { AttachmentPreview(it, path) { preview = null } } }
+        preview?.let { path -> meowttyd?.let { AttachmentPreview(it, path) { preview = null } } }
         Row(
             Modifier.fillMaxWidth().clip(Corners.extraLarge).background(MaterialTheme.colorScheme.surface),
             verticalAlignment = Alignment.Bottom,
@@ -1091,7 +1091,7 @@ internal fun Composer(
                     onDraft(it.text)
                 },
                 // The field stays enabled: a disabled field loses its focus and the keyboard closes, for example when
-                // the link to agentd drops for a moment. Only Send needs the link.
+                // the link to meowttyd drops for a moment. Only Send needs the link.
                 Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp).padding(vertical = 14.dp),
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1183,7 +1183,7 @@ internal fun Composer(
     }
 }
 
-/** The extensions that agentd shows as an image. Every other file is text or a name only. */
+/** The extensions that meowttyd shows as an image. Every other file is text or a name only. */
 private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
 
 /** The icon of a file attachment: a sheet. Images get an [ImageTile] instead. */
@@ -1199,12 +1199,12 @@ private fun AttachmentMark(path: String) {
 
 /**
  * A picture in the chat box: a small square thumbnail, next to the others. Tap opens it; the X removes it.
- * Shows a plain tile until agentd sends the picture.
+ * Shows a plain tile until meowttyd sends the picture.
  */
 @Composable
-private fun ImageTile(path: String, agentd: Agentd?, enabled: Boolean, onOpen: () -> Unit, onRemove: () -> Unit) {
-    if (agentd != null) LaunchedEffect(path) { agentd.image(path) }
-    val pic = agentd?.images?.get(path)
+private fun ImageTile(path: String, meowttyd: Meowttyd?, enabled: Boolean, onOpen: () -> Unit, onRemove: () -> Unit) {
+    if (meowttyd != null) LaunchedEffect(path) { meowttyd.image(path) }
+    val pic = meowttyd?.images?.get(path)
     val name = path.substringAfterLast('/')
     Box(Modifier.padding(top = Space.xs, end = Space.xs)) {
         Box(
@@ -1231,19 +1231,19 @@ private fun ImageTile(path: String, agentd: Agentd?, enabled: Boolean, onOpen: (
  * An image shows as a picture, a text file as its text, and any other file as its name and its size.
  */
 @Composable
-private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit) {
+private fun AttachmentPreview(meowttyd: Meowttyd, path: String, onClose: () -> Unit) {
     val name = path.substringAfterLast('/')
     val ext = path.substringAfterLast('.', "").lowercase()
     val image = ext in IMAGE_EXT
-    val file by agentd.files.file.collectAsState()
+    val file by meowttyd.files.file.collectAsState()
     // The text of this file only. A file that the Files screen read before must not show here.
     LaunchedEffect(path) {
         if (!image) {
-            agentd.files.file.value = null
-            agentd.send("cat", "path" to path)
+            meowttyd.files.file.value = null
+            meowttyd.send("cat", "path" to path)
         }
     }
-    if (image) LaunchedEffect(path) { agentd.image(path) }
+    if (image) LaunchedEffect(path) { meowttyd.image(path) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = Space.xs, top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -1253,7 +1253,7 @@ private fun AttachmentPreview(agentd: Agentd, path: String, onClose: () -> Unit)
             val text = file?.takeUnless { image }
             when {
                 image -> Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
-                    when (val pic = agentd.images[path] ?: Pic.Loading) {
+                    when (val pic = meowttyd.images[path] ?: Pic.Loading) {
                         Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                         is Pic.Failed -> PreviewNote("Cannot show this image: ${pic.error}")
                         is Pic.Ready -> Image(pic.bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -1299,7 +1299,7 @@ private fun EmptyState(
         // The top bar has no mark when no session is open: the empty screen carries it.
         LogoHead(56, MaterialTheme.colorScheme.primary)
         Text("MeowTTY", Modifier.padding(top = Space.md, bottom = Space.xl), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
-        if (!connected) Text("Waiting for agentd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!connected) Text("Waiting for meowttyd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             // A new app has no agent: one button opens the list, and a chat needs one.
             if (!showAgents) OutlinedButton(onHistory) { Text("History") }
@@ -1424,7 +1424,7 @@ private fun SessionDrawer(
                   val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
                       if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); onKill(s.name); true } else false
                   })
-                  // The row leaves when agentd removes the session. A session that is still here after 2 s did not close:
+                  // The row leaves when meowttyd removes the session. A session that is still here after 2 s did not close:
                   // the row springs back, so no red block stays in the list.
                   LaunchedEffect(dismiss.currentValue) {
                       if (dismiss.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
@@ -1504,10 +1504,10 @@ private fun SessionDrawer(
 /** The user's GitHub repos from `gh repo list`. A tap clones the repo into ~/projects. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit) {
-    val repos by agentd.repos.collectAsState()
+internal fun RepoSheet(meowttyd: Meowttyd, have: Set<String>, onDismiss: () -> Unit) {
+    val repos by meowttyd.repos.collectAsState()
     var filter by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { agentd.send("repos") }
+    LaunchedEffect(Unit) { meowttyd.send("repos") }
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xl)) {
             Text("Clone from GitHub", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -1525,7 +1525,7 @@ internal fun RepoSheet(agentd: Agentd, have: Set<String>, onDismiss: () -> Unit)
                             Modifier.fillMaxWidth().padding(vertical = Space.xs).clip(Corners.large)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable(enabled = !cloned) {
-                                    agentd.send("project-clone", "repo" to r.name)
+                                    meowttyd.send("project-clone", "repo" to r.name)
                                     onDismiss()
                                 }.padding(horizontal = Space.lg, vertical = Space.md),
                         ) {

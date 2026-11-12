@@ -28,7 +28,7 @@ import java.util.Locale
 
 /**
  * The QA report (both builds). A shake starts a screen recording that keeps the last 15 s.
- * The next shake asks for a note and saves the video, the logcat, the errors of agentd, the sessions and the note
+ * The next shake asks for a note and saves the video, the logcat, the errors of meowttyd, the sessions and the note
  * to `Download/meowTTY/reports/<time>/`. `pt report` copies the newest report to the agent.
  */
 /** The switch in Settings, Developer tools. On until the user turns it off. Outside [QaReport]: it needs no Android 14. */

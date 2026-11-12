@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- agentd talks plain ws:// on loopback only. The Arch Linux ARM mirrors serve plain HTTP: a signature check covers the tarball. -->
+<!-- meowttyd talks plain ws:// on loopback only. The Arch Linux ARM mirrors serve plain HTTP: a signature check covers the tarball. -->
 <network-security-config>
   <domain-config cleartextTrafficPermitted="true">
     <domain includeSubdomains="false">127.0.0.1</domain>

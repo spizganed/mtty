@@ -23,7 +23,7 @@ MeowTTY adds them:
 
 - **Userland.** This word means "all the programs above the kernel". MeowTTY downloads a real ARM64 Linux system (Ubuntu, Debian or Fedora) into the app. You get `apt` or `dnf`, `git`, `node`, `tmux`, `gh` and `glab`. Nothing is faked.
 - **fastroot.** Our own small program that makes the Linux system think it is a normal computer. It needs **no root** on your phone and no unlocked bootloader. It patches the system calls instead of tracing them, so it is many times faster on file work. **proot** is only the fallback for the few systems fastroot cannot run yet. The app is built so proot can go in the future.
-- **agentd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
+- **meowttyd.** The app's own helper program. It runs inside the Linux system, starts the agents, watches what they do and tells the app.
 
 **Speed.** proot stops each file call of the Linux system, which is slow on many files. fastroot (on by default; Settings, Linux systems, "Fast files")
 does the same job with no tracing. Benchmark on the phone (one clean run, 2026-11-07; the table with the method is in
@@ -120,8 +120,8 @@ The list of what works and what does not is in [docs/STATUS.md](docs/STATUS.md).
 
 ```text
 app/      Android app, Kotlin + Compose, OLED black
-agentd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
-setup/    pack-agentd.sh (packs agentd into the app)
+meowttyd/   Node daemon: tmux sessions, the transcript reader, alerts; runs inside the userland
+setup/    pack-meowttyd.sh (packs meowttyd into the app)
 tools/    fastroot/ (submodule), libghostty/ (builds the VT core), fetch-proot.sh (proot, the fallback: our fork build, GPL-2,
           source in each release), fetch-xvfb.sh (the native X server of the desktop), build-node-pty.sh (how the prebuilt
           node-pty was made), gen-width.py and gen-box.py (the terminal's tables from the Unicode data), meowtty-demo (test output)
@@ -130,7 +130,7 @@ docs/     the plan, the protocol, the handoff notes
 art/      the cat logo: sources, SVGs, and trace.py, which also makes the Android icons
 ```
 
-Read [docs/PLAN.md](docs/PLAN.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the messages between app and agentd, and [docs/HANDOFF.md](docs/HANDOFF.md) for the newest state.
+Read [docs/PLAN.md](docs/PLAN.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the messages between app and meowttyd, and [docs/HANDOFF.md](docs/HANDOFF.md) for the newest state.
 
 ## Build
 
@@ -142,7 +142,7 @@ sh tools/fetch-proot.sh                # proot (the fallback) into app/src/main/
 sh tools/fetch-xvfb.sh                 # the native X server of the desktop into app/src/main/jniLibs
 bash tools/libghostty/build.sh android # the VT core (libghostty-vt, about 7 min) into app/src/main/jniLibs
 make -C tools/fastroot install-app     # fastroot libraries into app/src/main/jniLibs
-sh setup/pack-agentd.sh                # packs agentd into the app assets
+sh setup/pack-meowttyd.sh                # packs meowttyd into the app assets
 sh gradlew assembleRelease             # APK: app/build/outputs/apk/release/
 ```
 

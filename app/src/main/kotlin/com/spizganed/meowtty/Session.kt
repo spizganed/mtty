@@ -50,26 +50,26 @@ import androidx.compose.ui.viewinterop.AndroidView
  */
 @Composable
 internal fun ColumnScope.SessionPane(
-    agentd: Agentd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
+    meowttyd: Meowttyd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
     usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
     onAccounts: (() -> Unit)? = null,
     onTerminal: (() -> Unit)? = null,
     covered: Boolean = false,
 ) {
-    val commands by agentd.commands.collectAsState()
-    // The bubble shows this body too and has no other code that asks: each session asks agentd for its slash hints.
-    LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) agentd.send("commands") }
+    val commands by meowttyd.commands.collectAsState()
+    // The bubble shows this body too and has no other code that asks: each session asks meowttyd for its slash hints.
+    LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) meowttyd.send("commands") }
     // The draft and the attached files survive a rebuild of the activity (a rotation of the bubble, a font change).
     var draft by rememberSaveable { mutableStateOf("") }
-    // A tap on a queued bubble takes the message back here (Agentd.takeBack).
-    LaunchedEffect(agentd) { agentd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
+    // A tap on a queued bubble takes the message back here (Meowttyd.takeBack).
+    LaunchedEffect(meowttyd) { meowttyd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box;
     // the app moves the text from its bubble to its chat box, so the user can edit it there.
-    val takenBack by agentd.takenBack.collectAsState()
+    val takenBack by meowttyd.takenBack.collectAsState()
     LaunchedEffect(takenBack) {
         val text = takenBack ?: return@LaunchedEffect
-        if (draft.isBlank()) { draft = text; agentd.restore(text) }
-        agentd.takenBack.value = null
+        if (draft.isBlank()) { draft = text; meowttyd.restore(text) }
+        meowttyd.takenBack.value = null
     }
     // The shells that run in the background now. The footer of Claude Code gives the count, as the terminal shows it:
     // the chat keeps every background call, also the ones that ended. The newest calls are the ones that still run.
@@ -81,8 +81,8 @@ internal fun ColumnScope.SessionPane(
     }.let { all -> if (shellIds.isNotEmpty()) all.filter { it.id in shellIds } else all.takeLast(running) }
     var shellsOpen by remember { mutableStateOf(false) }
     val attachments = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
-    // An upload that agentd stored comes back as a path: it becomes a chip of the chat box.
-    LaunchedEffect(agentd) { agentd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
+    // An upload that meowttyd stored comes back as a path: it becomes a chip of the chat box.
+    LaunchedEffect(meowttyd) { meowttyd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     // Dictation with no dialog: the words go into the message box while the user speaks, after the text already there.
@@ -123,7 +123,7 @@ internal fun ColumnScope.SessionPane(
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                     .requiredHeight(underHeight).padding(horizontal = Space.sm, vertical = Space.xs),
             )
-            if (terminal) TermSlider(agentd, term, Modifier.align(Alignment.CenterEnd))
+            if (terminal) TermSlider(meowttyd, term, Modifier.align(Alignment.CenterEnd))
             if (terminal) ZoomLock(term, Modifier.align(Alignment.TopEnd))
             // The switch to the terminal: the chat sinks back while the terminal rolls down from the top, as an old
             // screen that warms up, with a glowing line at its lower edge. The switch back: the chat comes forward.
@@ -160,8 +160,8 @@ internal fun ColumnScope.SessionPane(
                     // One list for each session: the rows of the session before do not stay on screen.
                     androidx.compose.runtime.key(current?.name) {
                         ChatView(
-                            agentd, chat, current?.busy == true, current?.path, agentd.localAi.stats.collectAsState().value,
-                            current?.ready == true, agentd.working.collectAsState().value, scroll,
+                            meowttyd, chat, current?.busy == true, current?.path, meowttyd.localAi.stats.collectAsState().value,
+                            current?.ready == true, meowttyd.working.collectAsState().value, scroll,
                         )
                     }
                 }
@@ -171,22 +171,22 @@ internal fun ColumnScope.SessionPane(
     }
     val login = current?.login
     AnimatedVisibility(login != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-        login?.let { LoginCard(it, { agentd.send("back") }) { code -> agentd.send("send", "text" to code) } }
+        login?.let { LoginCard(it, { meowttyd.send("back") }) { code -> meowttyd.send("send", "text" to code) } }
     }
     val prompt = current?.prompt
     AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
         prompt?.let {
             PromptCard(
-                it, { i -> agentd.send("answer", "index" to i) },
-                { answers -> agentd.send("answer", "index" to -1, "answers" to answers?.let { m -> org.json.JSONObject(m) }) },
-                { i, text -> agentd.send("answer", "index" to i, "text" to text) },
+                it, { i -> meowttyd.send("answer", "index" to i) },
+                { answers -> meowttyd.send("answer", "index" to -1, "answers" to answers?.let { m -> org.json.JSONObject(m) }) },
+                { i, text -> meowttyd.send("answer", "index" to i, "text" to text) },
                 onTerminal,
             )
         }
     }
     val waiting = current?.waiting
     AnimatedVisibility(waiting != null && prompt == null && login == null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-        waiting?.let { WaitingCard(it, onTerminal) { agentd.send("report", "session" to current?.name) } }
+        waiting?.let { WaitingCard(it, onTerminal) { meowttyd.send("report", "session" to current?.name) } }
     }
     // The keys row belongs to a shown terminal: the empty screen has none (a window with no session counts as terminal).
     // Only a fade: a height animation would resize the terminal on each frame, and tmux would redraw each time.
@@ -214,12 +214,12 @@ internal fun ColumnScope.SessionPane(
         onDraft = { draft = it },
         commands = commands,
         attachments = attachments,
-        agentd = agentd,
+        meowttyd = meowttyd,
         suggestion = current?.suggestion,
         busy = busy,
         enabled = connected && wanted != null && (current?.ready == true),
         onUpload = { name, bytes ->
-            agentd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
+            meowttyd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
         },
         onSend = {
             val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
@@ -230,14 +230,14 @@ internal fun ColumnScope.SessionPane(
                 val shown = (attachments.filterNot { IMAGE_NAME.containsMatchIn(it) }.map { "@$it" } + draft)
                     .filter { it.isNotBlank() }.joinToString(" ")
                 // The bubble shows at once, also while the agent works: the message waits in the queue chip, not in the chat.
-                if (cleanPaste(shown).isNotBlank()) agentd.echo(shown)
-                // agentd pastes each image alone first, so the agent attaches it as an image (as a dropped file).
-                agentd.send("send", "text" to draft, "files" to org.json.JSONArray(attachments.toList()))
+                if (cleanPaste(shown).isNotBlank()) meowttyd.echo(shown)
+                // meowttyd pastes each image alone first, so the agent attaches it as an image (as a dropped file).
+                meowttyd.send("send", "text" to draft, "files" to org.json.JSONArray(attachments.toList()))
             }
             draft = ""
             attachments.clear()
         },
-        onStop = { agentd.send("stop") },
+        onStop = { meowttyd.send("stop") },
         onVoice = if (voice) {
             {
                 when {
@@ -253,7 +253,7 @@ internal fun ColumnScope.SessionPane(
     )
 }
 
-/** The image files that agentd pastes as images (IMAGE_FILE in agentd/server.js). */
+/** The image files that meowttyd pastes as images (IMAGE_FILE in meowttyd/server.js). */
 private val IMAGE_NAME = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
 /** The zoom lock: a small chip that shows for 3 s after a pinch (also one that the lock ignored), and is gone the rest of the time. */

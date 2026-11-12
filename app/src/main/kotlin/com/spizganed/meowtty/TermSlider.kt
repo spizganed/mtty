@@ -45,13 +45,13 @@ private const val JUMP_GAP_MS = 33L
 
 /**
  * A position indicator at the right edge of the terminal: where the view is in the scrollback of the pane.
- * tmux keeps the history, so the indicator reads the position from agentd (`scrollbar`) during a scroll, at most
+ * tmux keeps the history, so the indicator reads the position from meowttyd (`scrollbar`) during a scroll, at most
  * every [READ_GAP_MS], and keeps reading while the pane is scrolled back.
  * A drag on the thumb jumps through the history (`scroll-to`). Touches on the rest of the track go to the terminal.
  */
 @Composable
-fun TermSlider(agentd: Agentd, term: Term, modifier: Modifier = Modifier) {
-    val bar by agentd.scrollbar.collectAsState()
+fun TermSlider(meowttyd: Meowttyd, term: Term, modifier: Modifier = Modifier) {
+    val bar by meowttyd.scrollbar.collectAsState()
     LaunchedEffect(Unit) {
         var last = 0L
         term.wheel.collectLatest {
@@ -59,13 +59,13 @@ fun TermSlider(agentd: Agentd, term: Term, modifier: Modifier = Modifier) {
             val wait = READ_GAP_MS - (System.currentTimeMillis() - last)
             if (wait > 0) delay(wait)
             last = System.currentTimeMillis()
-            agentd.send("scrollbar")
-            do { delay(POLL_MS); agentd.send("scrollbar") } while (agentd.scrollbar.value.mode)
+            meowttyd.send("scrollbar")
+            do { delay(POLL_MS); meowttyd.send("scrollbar") } while (meowttyd.scrollbar.value.mode)
         }
     }
     // The line that a thumb drag asks for. A state flow keeps only the newest one.
     val jump = remember { MutableStateFlow<Int?>(null) }
-    LaunchedEffect(Unit) { jump.filterNotNull().collect { agentd.send("scroll-to", "pos" to it); delay(JUMP_GAP_MS) } }
+    LaunchedEffect(Unit) { jump.filterNotNull().collect { meowttyd.send("scroll-to", "pos" to it); delay(JUMP_GAP_MS) } }
     // While the finger is on the thumb, the thumb follows the finger, not the replies.
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     AnimatedVisibility(
@@ -92,7 +92,7 @@ fun TermSlider(agentd: Agentd, term: Term, modifier: Modifier = Modifier) {
                             onDragStart = { dragFraction = fraction },
                             onDragEnd = {
                                 // At the bottom the pane leaves the scrollback, so the keys go to the program again.
-                                if (dragFraction == 1f) agentd.send("scroll-end")
+                                if (dragFraction == 1f) meowttyd.send("scroll-end")
                                 dragFraction = null
                             },
                             onDragCancel = { dragFraction = null },

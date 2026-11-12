@@ -11,22 +11,22 @@ data class HfFiles(val repo: String, val files: List<HfFile>, val ram: Long)
 
 /**
  * Adding a local model from Hugging Face: search, the files of a repo, and the add. The screen calls these functions.
- * agentd answers with "hf-results", "hf-files", "hf-added" and "hf-error", which [handle] reads.
+ * meowttyd answers with "hf-results", "hf-files", "hf-added" and "hf-error", which [handle] reads.
  */
-class HuggingFaceClient(private val agentd: Agentd) {
+class HuggingFaceClient(private val meowttyd: Meowttyd) {
     val results = MutableStateFlow<List<HfModel>?>(null)
     val files = MutableStateFlow<HfFiles?>(null)
     val error = MutableStateFlow<String?>(null)
 
-    /** Searches by text. A link to a repo or a file works too: agentd reads it. */
+    /** Searches by text. A link to a repo or a file works too: meowttyd reads it. */
     fun search(query: String) {
         files.value = null
-        agentd.send("hf-search", "q" to query.trim())
+        meowttyd.send("hf-search", "q" to query.trim())
     }
 
-    fun listFiles(repo: String) = agentd.send("hf-files", "repo" to repo)
+    fun listFiles(repo: String) = meowttyd.send("hf-files", "repo" to repo)
 
-    fun add(repo: String, file: String, size: Long) = agentd.send("hf-add", "repo" to repo, "file" to file, "size" to size)
+    fun add(repo: String, file: String, size: Long) = meowttyd.send("hf-add", "repo" to repo, "file" to file, "size" to size)
 
     /** Back from the files of a repo to the search results. */
     fun closeFiles() { files.value = null }
@@ -34,7 +34,7 @@ class HuggingFaceClient(private val agentd: Agentd) {
     /** Forgets what the screen showed. */
     fun clear() { results.value = null; files.value = null; error.value = null }
 
-    /** Reads a message of agentd. True when it was a Hugging Face message. */
+    /** Reads a message of meowttyd. True when it was a Hugging Face message. */
     fun handle(type: String, m: JSONObject): Boolean {
         when (type) {
             "hf-results" -> {

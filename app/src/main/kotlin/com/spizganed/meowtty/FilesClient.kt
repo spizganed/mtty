@@ -6,23 +6,23 @@ import org.json.JSONObject
 /** One row of a folder listing in the Files screen. */
 data class FileEntry(val name: String, val dir: Boolean, val size: Long)
 
-/** A folder as agentd lists it. [parent] is null at the root. */
+/** A folder as meowttyd lists it. [parent] is null at the root. */
 data class DirListing(val path: String, val parent: String?, val entries: List<FileEntry>)
 
-/** A text file for the viewer. [text] is empty for a binary file; [truncated] means agentd cut it at 256 KB. */
+/** A text file for the viewer. [text] is empty for a binary file; [truncated] means meowttyd cut it at 256 KB. */
 data class FileView(val path: String, val size: Long, val binary: Boolean, val truncated: Boolean, val text: String)
 
 /**
  * The file browser: the listing of a folder and the view of a file. The screen asks with [list];
- * agentd answers with "dir" and "file", which [handle] reads.
+ * meowttyd answers with "dir" and "file", which [handle] reads.
  */
-class FilesClient(private val agentd: Agentd) {
+class FilesClient(private val meowttyd: Meowttyd) {
     val dir = MutableStateFlow<DirListing?>(null)
     val file = MutableStateFlow<FileView?>(null)
 
-    fun list(path: String) = agentd.send("ls", "path" to path)
+    fun list(path: String) = meowttyd.send("ls", "path" to path)
 
-    /** Reads a message of agentd. True when this client owns it. */
+    /** Reads a message of meowttyd. True when this client owns it. */
     fun handle(type: String, m: JSONObject): Boolean {
         when (type) {
             "dir" -> {

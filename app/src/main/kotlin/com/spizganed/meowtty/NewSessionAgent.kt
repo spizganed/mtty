@@ -71,7 +71,7 @@ internal class AgentChoice(harness: String, account: String, model: String?, mod
 
 /**
  * The Agent part of the New chat screen: the agent chips, the Claude Code account, the model list, the effort, the default of the agent
- * and the permission mode. It reads and changes [choice]; the models come from agentd (via the screen).
+ * and the permission mode. It reads and changes [choice]; the models come from meowttyd (via the screen).
  */
 @Composable
 internal fun AgentSection(

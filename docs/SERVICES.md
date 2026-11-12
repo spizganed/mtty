@@ -59,7 +59,7 @@ How a service starts and stops:
 
 ## The CLI
 
-`meowtty-svc` runs in the same Linux system and asks the app through agentd.
+`meowtty-svc` runs in the same Linux system and asks the app through meowttyd.
 
 ```sh
 meowtty-svc list                 # id, state, name
@@ -71,7 +71,7 @@ meowtty-svc restart report
 meowtty-svc logs report 50      # the last 50 lines (200 by default)
 ```
 
-Exit code 0 on success, 1 when the app says no, 3 when agentd does not answer.
+Exit code 0 on success, 1 when the app says no, 3 when meowttyd does not answer.
 
 The CLI waits until the service started or stopped, then prints the real state. It starts and stops a service now. It does not change the file: an agent that wants a lasting change edits
 `services.toml`.

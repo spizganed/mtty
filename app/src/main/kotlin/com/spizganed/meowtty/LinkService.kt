@@ -10,8 +10,8 @@ import android.os.IBinder
 import android.os.PowerManager
 
 /**
- * Keeps the app process alive in the background: the agentd link (so alerts reach the user), the install, and
- * agentd in the userland. A wakelock keeps the CPU on with the screen off. Exit closes the link, stops agentd
+ * Keeps the app process alive in the background: the meowttyd link (so alerts reach the user), the install, and
+ * meowttyd in the userland. A wakelock keeps the CPU on with the screen off. Exit closes the link, stops meowttyd
  * in the userland and stops the service.
  */
 class LinkService : Service() {
@@ -26,8 +26,8 @@ class LinkService : Service() {
             val app = application as App
             Thread {
                 app.services.stopAll()
-                app.agentd.close()
-                app.userland.stopAgentd()
+                app.meowttyd.close()
+                app.userland.stopMeowttyd()
             }.start()
             stopSelf()
             return START_NOT_STICKY

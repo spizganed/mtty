@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun WorkspaceSection(
-    agentd: Agentd,
+    meowttyd: Meowttyd,
     projects: List<Project>,
     project: String?,
     onProject: (String?) -> Unit,
@@ -80,7 +80,7 @@ internal fun WorkspaceSection(
                 OutlinedTextField(name, { name = it.trim() }, Modifier.weight(1f), label = { Text("New project name") }, singleLine = true)
                 Spacer(Modifier.width(Space.sm))
                 Button({
-                    agentd.send("project-new", "name" to name)
+                    meowttyd.send("project-new", "name" to name)
                     name = ""
                     creating = false
                 }, enabled = name.isNotEmpty()) { Text("Create") }
@@ -127,7 +127,7 @@ internal fun WorkspaceSection(
                         )
                     }
                     if (p.path == project) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
-                    if (p.saved) IconButton({ agentd.send("workspace-remove", "path" to p.path) }) { Icon(Icons.Rounded.Close, "Remove ${p.name} from the list", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (p.saved) IconButton({ meowttyd.send("workspace-remove", "path" to p.path) }) { Icon(Icons.Rounded.Close, "Remove ${p.name} from the list", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     else IconButton({ onTrash(p) }) { Icon(Icons.Rounded.Delete, "Move ${p.name} to trash", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
@@ -145,7 +145,7 @@ internal fun WorkspaceSection(
             otherPath, { onOtherPath(it.trim()); if (it.isNotBlank()) onProject(it.trim()) },
             Modifier.fillMaxWidth().padding(top = Space.xs), label = { Text("Folder path") }, singleLine = true, shape = Corners.large,
         )
-        TextButton({ agentd.send("workspace-add", "path" to otherPath) }, enabled = otherPath.startsWith("/")) { Text("Save as a workspace") }
+        TextButton({ meowttyd.send("workspace-add", "path" to otherPath) }, enabled = otherPath.startsWith("/")) { Text("Save as a workspace") }
     }
     // The branch. A pick other than the checked-out one changes the folder at Start.
     if (branches != null && branches.list.size > 1) {

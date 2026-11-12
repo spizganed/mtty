@@ -1,20 +1,20 @@
 # Code map
 
 This file says where things are in the big files. `ARCHITECTURE.md` says how the parts connect and why.
-Names below are symbols: find one with `rg -n "fun Name"` (app) or `rg -n "function name"` (agentd).
+Names below are symbols: find one with `rg -n "fun Name"` (app) or `rg -n "function name"` (meowttyd).
 Line numbers are not listed, because they go stale.
 
 ## Where to change what
 
 - **A chat row** (message, tool card, diff, table, image): `Chat.kt`, `ChatList` and the `Reply`, `UserBubble`, `ToolCard`, `Diff`, `Markdown` functions.
 - **The usage ring and the usage screen**: `Chat.kt`, `usageBars`, `UsageRing`, `UsageScreen` (Classic: `GlassUsage` in a full-screen window). Order is in `UsageOrder`.
-- **What agentd sends as usage**: `server.js`, `reader` (Claude status line), `headlessContext`, `headlessCache`, `codexUsage` and `piUsage`.
+- **What meowttyd sends as usage**: `server.js`, `reader` (Claude status line), `headlessContext`, `headlessCache`, `codexUsage` and `piUsage`.
 - **The top bar, the drawer, the key tray, the composer**: `MainActivity.kt`, `TopBar`, `SessionDrawer`, `KeysTray`, `Composer`.
 - **Switch between chat and terminal, the scroll place of a chat**: `Session.kt`, `SessionPane`.
 - **New session screen** (folders, branch, agent, model): `Screens.kt`, `NewSessionScreen`, `FolderRow`, `ModelRow`. Its parts: `WorkspaceSection` (`NewSessionWorkspace.kt`), `AgentSection` and the `AgentChoice` holder (`NewSessionAgent.kt`); the rules (effort, model source) are in `NewSessionRules.kt`, with tests.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, and one `...Settings` function for each page.
 - **Model sheet, permission mode, slash hints, prompt and login cards**: `Picker.kt`.
-- **A new message between agentd and the app**: `server.js`, the `handlers` object in `serve` (app to agentd), `send({ t: ... })` calls (agentd to app), and the `when` in `Agentd.kt` (the app side). Document it in `PROTOCOL.md` (Settings, storage and Local AI messages: `PROTOCOL-SETTINGS.md`).
+- **A new message between meowttyd and the app**: `server.js`, the `handlers` object in `serve` (app to meowttyd), `send({ t: ... })` calls (meowttyd to app), and the `when` in `Meowttyd.kt` (the app side). Document it in `PROTOCOL.md` (Settings, storage and Local AI messages: `PROTOCOL-SETTINGS.md`).
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 
 ## App (`app/src/main/kotlin/com/spizganed/meowtty/`)
@@ -27,16 +27,16 @@ Largest files first.
   `Markdown` (blocks, tables, inline), `ImageViewer`, and the usage rings and sheet at the end of the file.
 - `MainActivity.kt`: `MainActivity`, `Main` (the screen that holds all others), `Motion`, `TopBar`, `StateRing`, `SessionDrawer`,
   `KeysRow`/`KeysTray`, `Composer`, the attachment preview, `RepoSheet`.
-- `Userland.kt`: install, start and stop of the Linux system (distro image, proot or fastroot, agentd start, the Syncthing port).
+- `Userland.kt`: install, start and stop of the Linux system (distro image, proot or fastroot, meowttyd start, the Syncthing port).
 - `Desktop.kt`: the desktop screen (landscape) and its input. `DesktopFb.kt` (VNC or mapped-screen link), `DesktopGl.kt`, `DesktopAudio.kt`.
-- `Agentd.kt`: the WebSocket client. The shared data classes of the protocol (`Session`, `Usage`, `ChatItem`, `Model`, ...; each feature client holds its own) and class `Agentd`
-  with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before, and `settling` ignores late messages of that session until agentd answers.
+- `Meowttyd.kt`: the WebSocket client. The shared data classes of the protocol (`Session`, `Usage`, `ChatItem`, `Model`, ...; each feature client holds its own) and class `Meowttyd`
+  with its state flows (`chat`, `usage`, `current`, `wanted`, ...). `attach(name)` drops the chat and the usage of the session before, and `settling` ignores late messages of that session until meowttyd answers.
 - `Picker.kt`: `ModelSheet`, `ModelPill`, `ModeButton`, `LaunchPrefs` (last choices), `HiddenModels`, `SlashHints`, `PromptCard`, `WaitingCard`, `LoginCard`.
 - `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: background programs from `services.toml`.
-- `AgentSetupClient.kt` (agents, system update), `AccountSetupClient.kt` (git and Claude accounts), `LocalAiClient.kt` (Local AI models, stats, pi providers), `FilesClient.kt` (file browser): feature clients like the three below. Each owns its flows, its sends and the decode of its messages; `Agentd.handle` offers a message to each.
+- `AgentSetupClient.kt` (agents, system update), `AccountSetupClient.kt` (git and Claude accounts), `LocalAiClient.kt` (Local AI models, stats, pi providers), `FilesClient.kt` (file browser): feature clients like the three below. Each owns its flows, its sends and the decode of its messages; `Meowttyd.handle` offers a message to each.
 - `OpenCodeAuthClient.kt`: the OpenCode sign-in step and accounts list (third feature client). The screen is `OpenCodeAuth.kt`.
 - `HuggingFaceClient.kt`: the Hugging Face search flows and messages (second feature client). The screen is `HuggingFaceSearch` in `Screens.kt`.
-- `StorageClient.kt`: the storage screen's flows, messages and decode (the first feature client taken out of `Agentd.kt`). `Storage.kt` is the screen.
+- `StorageClient.kt`: the storage screen's flows, messages and decode (the first feature client taken out of `Meowttyd.kt`). `Storage.kt` is the screen.
 - `Keys.kt`, `Shortcuts.kt`: the extra keys of the terminal and the drawer shortcuts.
 - `Files.kt`, `FilesOps.kt`: the file browser and its actions.
 - `Setup.kt`, `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, Linux systems page, package search, image unpack and check.
@@ -56,7 +56,7 @@ Largest files first.
 - `GlassTerminal.kt`: `GlassTerminalBar`, the top of the terminal screen in Glass. The title of every session screen opens `SessionMenu` (`MainActivity.kt`): Close.
 - `GlassKit.kt`: the Glass page kit (`GlassPage`, `GlassGroup`, `GlassRow`, `GlassToggleRow`, `GlassActionRow`, `GlassButton`). `GlassStorage.kt`: Storage in Glass. Shared screens branch on `LocalGlassStyle`.
 
-## agentd (`agentd/`)
+## meowttyd (`meowttyd/`)
 
 - `server.js`: everything that runs in the Linux system. It is one file, in this order (search the function names):
   1. Files and set-up: `listDir`, `readTextFile`, `ensure...` (git, npm, shell, tools), `harnessCommand`.
@@ -73,7 +73,7 @@ Largest files first.
 - `livestate.js`: the rules for the live state of a window (busy hold, screen state, dialog rules, `liveStep`: the live text and spinner rule of `reader`). Pure, with a clock parameter. Tests: `livestate.test.js`.
 - `harness.js`: what each agent can do (Claude Code, pi, chat-only, chat source). Tests: `harness.test.js`.
 - `sessionstate.js`: the Maps of per-session state. `forget(session)` clears them all when a session has ended.
-- `protocol.test.js`: keeps `server.js`, `Agentd.kt` and `docs/PROTOCOL.md` from drifting (the known gaps are listed in it).
+- `protocol.test.js`: keeps `server.js`, `Meowttyd.kt` and `docs/PROTOCOL.md` from drifting (the known gaps are listed in it).
 - `usage.js`: the usage message of each agent as pure functions (status line, chat-only, Codex, pi). `transcript.js`: `createTail`, the chat file follower of `reader`. Tests beside them.
 - `huggingface.js`: Hugging Face search, links and model entries. The network call is a parameter. Tests: `huggingface.test.js`.
 - `system-update.js`: the script of the system update. `adapters` (command, models, slash hints for each agent) are in `server.js`, `ADAPTERS` and `adapterOf`.
@@ -89,8 +89,8 @@ Largest files first.
 
 - `term/`: terminal core (own repo, Gradle module `:term`). See `term/docs/ARCHITECTURE.md`.
 - `tools/fastroot/`: the proot replacement (own repo). See `tools/fastroot/docs/ARCHITECTURE.md`.
-- `setup/`: scripts (`pack-agentd.sh` copies agentd into the app). `docs/`: this documentation.
-- Tests of agentd: `node --test` in `agentd/`.
+- `setup/`: scripts (`pack-meowttyd.sh` copies meowttyd into the app). `docs/`: this documentation.
+- Tests of meowttyd: `node --test` in `meowttyd/`.
 
 ## Keep this file true
 

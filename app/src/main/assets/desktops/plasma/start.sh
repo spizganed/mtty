@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts KDE Plasma (X11). The app starts and stops this.
-# The screen: Xvfb with its screen in a file that the app maps, and the helper agentd/desktop/fb.py on 127.0.0.1:5903
+# The screen: Xvfb with its screen in a file that the app maps, and the helper meowttyd/desktop/fb.py on 127.0.0.1:5903
 # (docs/DESKTOP.md). Without Xvfb or python3-xlib (an older install): Xvnc on 127.0.0.1:5902.
 # Debian has startplasma-x11. Ubuntu 26.04 (Plasma 6.6) has only kwin_x11 and plasmashell: start those two.
 . /root/.config/meowtty/desktops/screen.sh

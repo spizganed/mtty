@@ -51,7 +51,7 @@ data class DesktopDef(val id: String, val label: String, val line: String, val s
 
 /**
  * An optional module: a big install that the user picks at setup or later in Settings. The script is
- * assets/modules/<id>.sh (copied from agentd/modules by setup/pack-agentd.sh). [probe] is a path from the root of the
+ * assets/modules/<id>.sh (copied from meowttyd/modules by setup/pack-meowttyd.sh). [probe] is a path from the root of the
  * system that exists when the module is installed. [distros] lists the distro ids it supports.
  */
 data class ModuleDef(val id: String, val label: String, val line: String, val sizeMb: Int, val probe: String, val distros: Set<Distro>)
@@ -78,7 +78,7 @@ data class Step(val name: String, val state: State = State.Waiting, val progress
 }
 
 /**
- * The Linux userland under proot: install (download, check, unpack, set up, packages, Claude Code) and agentd.
+ * The Linux userland under proot: install (download, check, unpack, set up, packages, Claude Code) and meowttyd.
  * The distro lives in files/<distro>; its /root is the user's home. Each finished step leaves a mark file, so a
  * new start after a failure goes on from the failed step.
  */
@@ -157,12 +157,12 @@ class Userland(private val context: Context) {
             // Every entry of the home folder. The caches are not part of a setup.
             CopyWhat.Everything -> "$(ls -A | grep -vx -e .cache -e .npm -e .gradle)"
         }
-        // The token and the port of the running agentd stay those of the target: the app holds them.
+        // The token and the port of the running meowttyd stay those of the target: the app holds them.
         val script = """
             what=${what.name}
             cd /root
             keep=/tmp/meowtty-keep; mkdir -p ${'$'}keep
-            for k in token agentd.port; do
+            for k in token meowttyd.port; do
               if [ -e /mnt/meowtty-to/.config/meowtty/${'$'}k ]; then cp -p /mnt/meowtty-to/.config/meowtty/${'$'}k ${'$'}keep/; fi
             done
             set --
@@ -183,7 +183,7 @@ class Userland(private val context: Context) {
             if [ -d .claude/projects ] && [ "$what" != Everything ]; then
               tar --exclude='.l2s.*' -chvf - .claude/projects | tar -xpf - -C /mnt/meowtty-to
             fi
-            for k in token agentd.port; do
+            for k in token meowttyd.port; do
               if [ -e ${'$'}keep/${'$'}k ]; then cp -p ${'$'}keep/${'$'}k /mnt/meowtty-to/.config/meowtty/; fi
             done
             ${if (what == CopyWhat.Everything) """
@@ -551,12 +551,12 @@ class Userland(private val context: Context) {
         "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
         "-b", "${files.path}/shm:/dev/shm",
     ) + (if (phoneStorage) listOf("-b", "/storage", "-b", "/storage/emulated/0:/sdcard") else emptyList()) + fakeProc.flatMap { (guest, host) -> listOf("-b", "$host:$guest") } + binds.flatMap { listOf("-b", it) } + listOf(
-        "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
+        "/usr/bin/env", "-i", "HOME=/root", "MEOWTTY_PORT=${BuildConfig.MEOWTTYD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ) + cmd
 
     private val env = listOf(
-        "HOME=/root", "MEOWTTY_PORT=${BuildConfig.AGENTD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
+        "HOME=/root", "MEOWTTY_PORT=${BuildConfig.MEOWTTYD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     )
 
@@ -574,8 +574,8 @@ class Userland(private val context: Context) {
         set(v) { val f = File(files, "phone-storage"); if (v) f.createNewFile() else f.delete() }
 
     /**
-     * "Quick reactions": the file `~/.config/meowtty/reactions` in the Linux system. agentd reads it when it starts a Claude Code window and
-     * adds a few lines to the prompt (see REACT_NOTES in agentd). It costs tokens, so it is off by default. New chats use a change.
+     * "Quick reactions": the file `~/.config/meowtty/reactions` in the Linux system. meowttyd reads it when it starts a Claude Code window and
+     * adds a few lines to the prompt (see REACT_NOTES in meowttyd). It costs tokens, so it is off by default. New chats use a change.
      */
     var quickReactions: Boolean
         get() = installed.value?.let { File(root(it), "root/.config/meowtty/reactions").exists() } ?: false
@@ -584,7 +584,7 @@ class Userland(private val context: Context) {
             if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
         }
 
-    /** The lines of `errors.log` of agentd (a line starts with an ISO time), newest last. */
+    /** The lines of `errors.log` of meowttyd (a line starts with an ISO time), newest last. */
     fun errorLines(): List<String> = installed.value?.let { File(root(it), "root/.config/meowtty/errors.log") }
         ?.takeIf { it.exists() }?.readLines()?.filter { it.length > 24 && it[4] == '-' }.orEmpty()
 
@@ -603,7 +603,7 @@ class Userland(private val context: Context) {
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
 
-    /** Set when agentd died at start under fastroot: proot runs everything until the app restarts. */
+    /** Set when meowttyd died at start under fastroot: proot runs everything until the app restarts. */
     @Volatile private var fastrootFailed = false
 
     private fun fastroot(d: Distro) = fastrootChosen && !fastrootFailed && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
@@ -803,45 +803,47 @@ class Userland(private val context: Context) {
         """.trimIndent()
     }
 
-    // agentd ----------------------------------------------------------------------------------------------------
+    // meowttyd ----------------------------------------------------------------------------------------------------
 
-    private var agentd: Process? = null
+    private var meowttyd: Process? = null
 
-    /** True when agentd answers on its port. agentd of a previous run of the app keeps the port open. */
+    /** True when meowttyd answers on its port. meowttyd of a previous run of the app keeps the port open. */
     private fun portOpen(): Boolean = runCatching {
-        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", BuildConfig.AGENTD_PORT), 250) }
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", BuildConfig.MEOWTTYD_PORT), 250) }
         true
     }.getOrDefault(false)
 
     /**
-     * Starts agentd in the installed userland, if it does not run. The app's agentd (server.js and node_modules,
-     * node-pty built for arm64 glibc) is assets/agentd.tar; each start unpacks it again, so an app update updates it.
-     * Returns agentd's token when agentd answers on its port, or null if it does not answer in 15 s.
+     * Starts meowttyd in the installed userland, if it does not run. The app's meowttyd (server.js and node_modules,
+     * node-pty built for arm64 glibc) is assets/meowttyd.tar; each start unpacks it again, so an app update updates it.
+     * Returns meowttyd's token when meowttyd answers on its port, or null if it does not answer in 15 s.
      */
-    suspend fun startAgentd(): String? = agentdLock.withLock { startAgentdOnce() }
+    suspend fun startMeowttyd(): String? = meowttydLock.withLock { startMeowttydOnce() }
 
-    /** The app and the restart watch can both start agentd: one start at a time, or two nodes race for the port. */
-    private val agentdLock = kotlinx.coroutines.sync.Mutex()
+    /** The app and the restart watch can both start meowttyd: one start at a time, or two nodes race for the port. */
+    private val meowttydLock = kotlinx.coroutines.sync.Mutex()
 
-    private suspend fun startAgentdOnce(): String? = withContext(Dispatchers.IO) {
+    private suspend fun startMeowttydOnce(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
         val tokenFile = File(root(d), "root/.config/meowtty/token")
-        val versionFile = File(files, "agentd.version")
+        val versionFile = File(files, "meowttyd.version")
+        // The daemon keeps one version file and one log here. Others are from its older name: they go.
+        files.listFiles()?.filter { it.isFile && (it.name.endsWith(".version") || it.name.endsWith(".log")) && it.name !in setOf("meowttyd.version", "meowttyd.log") }?.forEach { it.delete() }
         try {
-            val tarBytes = context.assets.open("agentd.tar").use { it.readBytes() }
-            // A folder ~/.config/meowtty/agentd in the userland overrides the packed files, so agentd changes with no
-            // reinstall: edit the files there, then `pkill -f "node server.js"`; the app starts agentd again within 10 s.
+            val tarBytes = context.assets.open("meowttyd.tar").use { it.readBytes() }
+            // A folder ~/.config/meowtty/meowttyd in the userland overrides the packed files, so meowttyd changes with no
+            // reinstall: edit the files there, then `pkill -f "node server.js"`; the app starts meowttyd again within 10 s.
             // The tmux sessions keep running. node_modules stays the packed one.
-            val overlay = File(root(d), "root/.config/meowtty/agentd")
+            val overlay = File(root(d), "root/.config/meowtty/meowttyd")
             val overlayFiles = if (overlay.isDirectory) overlay.walkTopDown().filter { it.isFile && "node_modules" !in it.path }.toList() else emptyList()
             val sha = java.security.MessageDigest.getInstance("SHA-1").apply {
                 update(tarBytes)
                 overlayFiles.sortedBy { it.path }.forEach { update("${it.path}:${it.length()}:${it.lastModified()}".toByteArray()) }
             }
             val version = sha.digest().joinToString("") { "%02x".format(it) }
-            // An agentd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
-            // old code and holds the port: when the packed agentd changed, stop the old one first.
+            // A meowttyd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
+            // old code and holds the port: when the packed meowttyd changed, stop the old one first.
             val changed = versionFile.takeIf { it.exists() }?.readText() != version
             if (changed) {
                 runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
@@ -851,53 +853,55 @@ class Userland(private val context: Context) {
                 while (portOpen() && waited < 20) { Thread.sleep(250); waited++ }
                 versionFile.writeText(version)
             }
-            // An agentd of the same version that still answers is the one to use: a second node could not bind anyway.
-            if (agentd?.isAlive != true && !portOpen()) {
-                val dir = File(root(d), "opt/meowtty/agentd").apply { deleteRecursively(); mkdirs() }
-                val tar = File(context.cacheDir, "agentd.tar")
+            // A meowttyd of the same version that still answers is the one to use: a second node could not bind anyway.
+            if (meowttyd?.isAlive != true && !portOpen()) {
+                val dir = File(root(d), "opt/meowtty/meowttyd").apply { deleteRecursively(); mkdirs() }
+                // /opt/meowtty holds only the daemon: a folder of an older name (before the rename to meowttyd) goes.
+                dir.parentFile?.listFiles()?.filter { it.name != dir.name }?.forEach { it.deleteRecursively() }
+                val tar = File(context.cacheDir, "meowttyd.tar")
                 tar.writeBytes(tarBytes)
                 ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).start().waitFor()
                 tar.delete()
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
-                agentd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/agentd && exec node server.js")))
-                    .redirectErrorStream(true).redirectOutput(File(files, "agentd.log")).start()
-                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "agentd.log").appendText("agentd ended with code $c\n") } }.start() }
+                meowttyd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/meowttyd && exec node server.js")))
+                    .redirectErrorStream(true).redirectOutput(File(files, "meowttyd.log")).start()
+                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "meowttyd.log").appendText("meowttyd ended with code $c\n") } }.start() }
             }
         } catch (e: Exception) {
-            File(files, "agentd.log").writeText("agentd did not start: $e\n")
+            File(files, "meowttyd.log").writeText("meowttyd did not start: $e\n")
             return@withContext null
         }
-        // The token file is there before the new node listens: the port is the sign that agentd is ready.
+        // The token file is there before the new node listens: the port is the sign that meowttyd is ready.
         repeat(30) {
             if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
             Thread.sleep(500)
         }
         // fastroot is the engine. If node died under it, proot runs the system until the app restarts.
-        if (agentd?.isAlive == false && fastroot(d)) {
+        if (meowttyd?.isAlive == false && fastroot(d)) {
             fastrootFailed = true
-            runCatching { File(files, "agentd.log").appendText("fastroot failed: agentd uses proot now\n") }
-            return@withContext startAgentdOnce()
+            runCatching { File(files, "meowttyd.log").appendText("fastroot failed: meowttyd uses proot now\n") }
+            return@withContext startMeowttydOnce()
         }
         null
     }
 
     /**
-     * Stops agentd and its tmux sessions. proot does not stop on SIGTERM, so stop node, the first process:
+     * Stops meowttyd and its tmux sessions. proot does not stop on SIGTERM, so stop node, the first process:
      * --kill-on-exit then stops the rest. pkill reaches only the app's own processes.
      */
-    fun stopAgentd() {
-        val p = agentd ?: return
+    fun stopMeowttyd() {
+        val p = meowttyd ?: return
         ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor()
         if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
-        agentd = null
+        meowttyd = null
     }
 
     /**
-     * Stops everything this app runs in the userland: agentd, tmux and the agents. Unlike [stopAgentd] it also stops an
-     * agentd that outlived the app. pkill reaches only the app's own processes.
+     * Stops everything this app runs in the userland: meowttyd, tmux and the agents. Unlike [stopMeowttyd] it also stops an
+     * meowttyd that outlived the app. pkill reaches only the app's own processes.
      */
     fun stopAll() {
-        agentd = null
+        meowttyd = null
         for (pattern in listOf("node server.js", "libproot.so", "libfastroot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
     }

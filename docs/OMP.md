@@ -6,12 +6,12 @@ Was: pi (npm packages). Is: Oh My Pi, done 2026-11-03. The harness id stays `pi`
 ## What works
 
 - Install: `curl -fsSL https://omp.sh/install | sh -s -- --binary`. The script fetches `omp-linux-arm64`, checks its SHA-256 and puts it in `~/.local/bin/omp`. One file of 237 MB. Pin a version with `--ref v<version>`. It was tested under proot; fastroot is the default engine now.
-- Our bridge `agentd/pi-bridge.ts` loads with `omp -e`. The events have the same shape as in pi: `start`, `thinking`, `agent_start`, `delta` (text and thinking), `message_end`, `tool_execution_*`, `agent_end`, with `getContextUsage()`, the model and the thinking level.
+- Our bridge `meowttyd/pi-bridge.ts` loads with `omp -e`. The events have the same shape as in pi: `start`, `thinking`, `agent_start`, `delta` (text and thinking), `message_end`, `tool_execution_*`, `agent_end`, with `getContextUsage()`, the model and the thinking level.
 - `--session-dir`, `--model provider/id`, `--thinking` and `-c` exist. `PI_CODING_AGENT_DIR` sets the agent folder.
 - The session JSONL has the same `message` entries as pi (`user`, `assistant`, `toolResult`; `text`, `thinking`, `toolCall`). `piItems` in `server.js` reads it. A tool call has one more argument, `i` (the intent).
 - `~/.config/meowtty/omp.sh` starts omp. It loads `opencode.env` and `omp.env`, sets `OMP_SKIP_SETUP=1` and `PI_CODING_AGENT_DIR`, and adds `--allow-home` (else omp moves a session that starts in `~` to a temp folder).
 - The model list comes from `omp models --json`. omp reads our `models.json`, so the local models work too.
-- `local-lfm.sh pi install` installs omp and removes the pi npm packages. agentd runs it once on a system that still has pi.
+- `local-lfm.sh pi install` installs omp and removes the pi npm packages. meowttyd runs it once on a system that still has pi.
 - The system update runs the omp install script again.
 
 ## Open

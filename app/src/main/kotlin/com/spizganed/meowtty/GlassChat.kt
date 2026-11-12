@@ -108,45 +108,45 @@ import dev.chrisbanes.haze.hazeSource
  */
 @Composable
 fun GlassChat(
-    agentd: Agentd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
+    meowttyd: Meowttyd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
     onSwitch: ((String, Boolean) -> Unit)? = null,
 ) {
     val p = glassPalette()
-    val items by agentd.chat.collectAsState()
-    val sessions by agentd.sessions.collectAsState()
+    val items by meowttyd.chat.collectAsState()
+    val sessions by meowttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
-    // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of agentd.
+    // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of meowttyd.
     val chats = sessions.filter { it.window != "shell" }
     val here = chats.indexOfFirst { it.name == name }
     var strip by remember { mutableStateOf(false) }
     fun switchTo(target: Session) { if (target.name != name) { strip = false; onSwitch?.invoke(target.name, chats.indexOf(target) < here) } }
     fun switchBy(step: Int) { chats.getOrNull(here + step)?.let(::switchTo) }
     androidx.activity.compose.BackHandler(enabled = strip) { strip = false }
-    val working by agentd.working.collectAsState()
+    val working by meowttyd.working.collectAsState()
     val list = rememberLazyListState()
     val haze = LocalGlassHaze.current
     var draft by remember { mutableStateOf("") }
-    val commands by agentd.commands.collectAsState()
-    val usage by agentd.usage.collectAsState()
-    val models by agentd.models.collectAsState()
+    val commands by meowttyd.commands.collectAsState()
+    val usage by meowttyd.usage.collectAsState()
+    val models by meowttyd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
     val attachments = remember { mutableStateListOf<String>() }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(session?.name, session?.window) {
-        agentd.send("commands")
-        session?.window?.let { agentd.send("models", "harness" to it) }
+        meowttyd.send("commands")
+        session?.window?.let { meowttyd.send("models", "harness" to it) }
     }
-    LaunchedEffect(agentd) { agentd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
-    // A tap on a queued bubble takes the message back here (Agentd.takeBack).
-    LaunchedEffect(agentd) { agentd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
-    // The picker takes many files: each becomes an attachment chip. agentd pastes an image as an image.
+    LaunchedEffect(meowttyd) { meowttyd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
+    // A tap on a queued bubble takes the message back here (Meowttyd.takeBack).
+    LaunchedEffect(meowttyd) { meowttyd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
+    // The picker takes many files: each becomes an attachment chip. meowttyd pastes an image as an image.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         for (uri in uris) {
             val file = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
-            agentd.send("upload", "name" to file, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
+            meowttyd.send("upload", "name" to file, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
         }
     }
     // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule. Same rule as Classic.
@@ -239,8 +239,8 @@ fun GlassChat(
     // Usage is a screen of its own: a push over the chat, with the same motion as every Glass push.
     val reducedMotion = Motion.reduced()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
-    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, agentd.localAi.stats.collectAsState().value) else
-    CompositionLocalProvider(LocalAgentd provides agentd, LocalOpenImage provides { viewing = it }) {
+    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, meowttyd.localAi.stats.collectAsState().value) else
+    CompositionLocalProvider(LocalMeowttyd provides meowttyd, LocalOpenImage provides { viewing = it }) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     // Was: the bottom bar grew with the keyboard, the list padding changed on each frame and the chat flashed.
     Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
@@ -256,16 +256,16 @@ fun GlassChat(
                     ChatTextScale {
                     val run = runs[item.key]
                     val popped = item.id == items.lastOrNull()?.id
-                    if (item is ChatItem.Image) GlassImageRow(imageRuns[item.key].orEmpty(), agentd)
+                    if (item is ChatItem.Image) GlassImageRow(imageRuns[item.key].orEmpty(), meowttyd)
                     else if (item is ChatItem.Tool) {
                         // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:
                         // Was: the key was the run, so each tool call faded the whole pill out and in (a flash). Is: the pill updates in place.
                         val lastRun = remember { arrayOfNulls<List<ChatItem.Tool>>(1) }
                         if (run != null) lastRun[0] = run
                         androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
-                            if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, agentd, popped = popped)
+                            if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, meowttyd, popped = popped)
                         }
-                    } else GlassChatItem(item, p, agentd, popped = popped, reaction = reactions[item.key])
+                    } else GlassChatItem(item, p, meowttyd, popped = popped, reaction = reactions[item.key])
                     }
                 }
             }
@@ -381,16 +381,16 @@ fun GlassChat(
                 session?.prompt != null,
                 enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
-            ) { lastPrompt?.let { PermissionCard(it, agentd) } }
+            ) { lastPrompt?.let { PermissionCard(it, meowttyd) } }
             // Attachments: one chip each; the cross removes it.
             if (attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
-                    if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, agentd, { viewing = path }) { attachments.remove(path) }; return@forEach }
+                    if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, meowttyd, { viewing = path }) { attachments.remove(path) }; return@forEach }
                     Row(
                         Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).clickable { attachments.remove(path) }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // agentd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
+                        // meowttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
                         Text(path.substringAfterLast('/').replace(UPLOAD_PREFIX, ""), style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
                         Icon(Icons.Rounded.Close, "Remove the attachment", Modifier.size(14.dp), tint = p.secondary)
                     }
@@ -447,13 +447,13 @@ fun GlassChat(
                     Box(
                         Modifier.padding(2.dp).size(36.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.9f))
                             .clickable(role = Role.Button) {
-                                if (stop) agentd.send("stop") else {
+                                if (stop) meowttyd.send("stop") else {
                                     // As in Classic: a message for a working agent waits in the queue; otherwise the bubble shows at once.
                                     // The early bubble shows no image: no tag. The picture shows in the transcript when it arrives.
                                     val shown = (attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
                                     pinned = true
-                                    if (shown.isNotBlank()) agentd.echo(shown)
-                                    agentd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
+                                    if (shown.isNotBlank()) meowttyd.echo(shown)
+                                    meowttyd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
                                     draft = ""; attachments.clear()
                                 }
                             }.semantics { contentDescription = if (stop) "Stop" else "Send" },
@@ -464,9 +464,9 @@ fun GlassChat(
         }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(
-                agentd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode,
+                meowttyd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode,
                 chats = if (onSwitch != null && chats.size > 1) chats else emptyList(), current = name, onPick = { modelOpen = false; switchTo(it) },
-                onClose = { modelOpen = false; agentd.kill(name); onClosed() },
+                onClose = { modelOpen = false; meowttyd.kill(name); onClosed() },
             ) { modelOpen = false }
         }
     }
@@ -483,15 +483,15 @@ fun GlassChat(
 internal fun glassPalette() = glassPaletteOf()
 
 @Composable
-private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd, popped: Boolean = false, reaction: String? = null) {
+private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meowttyd, popped: Boolean = false, reaction: String? = null) {
     CountRedraws("GlassChatItem")
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
         is ChatItem.User -> {
             // A message that waits for the running turn: its bubble says "Queued", and a tap takes it back to the box.
-            val queuedNow = agentd.queue.collectAsState().value.let { agentd.queuedOf(item) }
+            val queuedNow = meowttyd.queue.collectAsState().value.let { meowttyd.queuedOf(item) }
             Column(
-                Modifier.fillMaxWidth().let { m -> queuedNow?.let { q -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { agentd.takeBack(q) } } ?: m },
+                Modifier.fillMaxWidth().let { m -> queuedNow?.let { q -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { meowttyd.takeBack(q) } } ?: m },
                 horizontalAlignment = Alignment.End,
             ) {
             val text = remember(item.text) { cleanPaste(item.text) }
@@ -564,7 +564,7 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, agentd: Agentd
         is ChatItem.Notice -> Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             Text(item.text, style = GlassTokens.subhead, color = p.secondary)
         } }
-        is ChatItem.Image -> GlassImageRow(listOf(item.src), agentd)
+        is ChatItem.Image -> GlassImageRow(listOf(item.src), meowttyd)
     }
 }
 
@@ -597,17 +597,17 @@ private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(20.dp
  * prominent one; no "OK"). A form of questions needs the terminal: this card says so.
  */
 @Composable
-private fun PermissionCard(prompt: Prompt, agentd: Agentd) {
+private fun PermissionCard(prompt: Prompt, meowttyd: Meowttyd) {
     val p = glassPalette()
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (prompt.question.isNotBlank()) Text(prompt.question, style = GlassTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (prompt.detail.isNotBlank()) Text(prompt.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        if (prompt.kind == "form") GlassForm(prompt, agentd)
+        if (prompt.kind == "form") GlassForm(prompt, meowttyd)
         else shownOptions(prompt.options).forEach { (i, label) ->
             Box(
                 Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
                     .background(if (i == 0) p.accent.copy(alpha = 0.9f) else p.label.copy(alpha = 0.10f))
-                    .clickable(role = Role.Button) { agentd.send("answer", "index" to i) },
+                    .clickable(role = Role.Button) { meowttyd.send("answer", "index" to i) },
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = GlassTokens.headline, color = if (i == 0) Color.Black else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = GlassTokens.margin)) }
         }
@@ -618,20 +618,20 @@ private fun PermissionCard(prompt: Prompt, agentd: Agentd) {
 private fun shownOptions(options: List<String>): List<Pair<Int, String>> =
     if (options.size <= 3) options.mapIndexed { i, l -> i to l } else listOf(0 to options[0], 1 to options[1], options.lastIndex to options.last())
 
-/** An image the user sent: right-aligned, rounded, at most 240 dp. It loads through agentd; a box holds its place while it loads. */
+/** An image the user sent: right-aligned, rounded, at most 240 dp. It loads through meowttyd; a box holds its place while it loads. */
 /** The images of one message: one image up to 240 dp high, two or more as square thumbnails in a row at the right. A tap opens the viewer. */
 @Composable
-private fun GlassImageRow(srcs: List<String>, agentd: Agentd) {
+private fun GlassImageRow(srcs: List<String>, meowttyd: Meowttyd) {
     val open = LocalOpenImage.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), reverseScrolling = true),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
     ) {
         srcs.forEach { src ->
-            LaunchedEffect(src) { agentd.image(src) }
+            LaunchedEffect(src) { meowttyd.image(src) }
             val thumb = srcs.size > 1
             val box = if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)
-            when (val pic = agentd.images[src] ?: Pic.Loading) {
+            when (val pic = meowttyd.images[src] ?: Pic.Loading) {
                 Pic.Loading -> Box(box.clip20().background(glassPalette().label.copy(alpha = 0.08f)))
                 is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = glassPalette().secondary)
                 is Pic.Ready -> androidx.compose.foundation.Image(
@@ -647,10 +647,10 @@ private fun GlassImageRow(srcs: List<String>, agentd: Agentd) {
 
 /** An image in the composer: a small square thumbnail. A tap opens it; the X removes it. */
 @Composable
-private fun GlassAttachedImage(path: String, agentd: Agentd, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun GlassAttachedImage(path: String, meowttyd: Meowttyd, onOpen: () -> Unit, onRemove: () -> Unit) {
     val p = glassPalette()
-    LaunchedEffect(path) { agentd.image(path) }
-    val pic = agentd.images[path]
+    LaunchedEffect(path) { meowttyd.image(path) }
+    val pic = meowttyd.images[path]
     Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(p.label.copy(alpha = 0.12f)).clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen)) {
             if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
@@ -668,7 +668,7 @@ private fun GlassAttachedImage(path: String, agentd: Agentd, onOpen: () -> Unit,
  * multi-select question. "Send" is prominent and needs an answer for every question. "Skip" closes the form with no answer.
  */
 @Composable
-private fun GlassForm(prompt: Prompt, agentd: Agentd) {
+private fun GlassForm(prompt: Prompt, meowttyd: Meowttyd) {
     val p = glassPalette()
     var picks by remember(prompt.question) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     val ready = prompt.form.all { picks[it.question].orEmpty().isNotEmpty() }
@@ -696,13 +696,13 @@ private fun GlassForm(prompt: Prompt, agentd: Agentd) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
-                .clickable(role = Role.Button) { agentd.send("answer", "index" to -1) },
+                .clickable(role = Role.Button) { meowttyd.send("answer", "index" to -1) },
             contentAlignment = Alignment.Center,
         ) { Text("Skip", style = GlassTokens.headline, color = p.label) }
         Box(
             Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = if (ready) 0.9f else 0.35f))
                 .clickable(enabled = ready, role = Role.Button) {
-                    agentd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
+                    meowttyd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
                 },
             contentAlignment = Alignment.Center,
         ) { Text("Send", style = GlassTokens.headline, color = Color.Black) }
@@ -715,7 +715,7 @@ private fun GlassForm(prompt: Prompt, agentd: Agentd) {
  */
 @Composable
 private fun GlassModels(
-    agentd: Agentd, window: String, usage: Usage?, models: Models?, mode: String?,
+    meowttyd: Meowttyd, window: String, usage: Usage?, models: Models?, mode: String?,
     chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onDone: () -> Unit,
 ) {
     val p = glassPalette()
@@ -753,7 +753,7 @@ private fun GlassModels(
                 row {
                     val on = selected(m, usage.modelId)
                     GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
-                        if (!on) { agentd.send("model", "model" to m.id); onDone() }
+                        if (!on) { meowttyd.send("model", "model" to m.id); onDone() }
                     }
                 }
             }
@@ -762,7 +762,7 @@ private fun GlassModels(
         if ((pi || window == "opencode" || window == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
             val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { window == "codex" && it.isNotEmpty() } ?: models.efforts
             Text(if (pi) "Thinking" else "Effort", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
-            GlassSegmented(levels, usage.effort ?: if (window == "opencode") "default" else null, copy = false) { agentd.send("effort", "level" to it) }
+            GlassSegmented(levels, usage.effort ?: if (window == "opencode") "default" else null, copy = false) { meowttyd.send("effort", "level" to it) }
             Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
         }
         if (mode != null) {
@@ -770,7 +770,7 @@ private fun GlassModels(
                 PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
                     row {
                         GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
-                            if (id != mode) { agentd.send("mode", "mode" to id); onDone() }
+                            if (id != mode) { meowttyd.send("mode", "mode" to id); onDone() }
                         }
                     }
                 }
@@ -823,10 +823,10 @@ private fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
 /** Ours: the most text one argument or result shows in an open tool call. A longer text is cut. */
 private const val TOOL_TEXT_MAX = 4000
 
-/** The prefix that agentd puts before an uploaded file name (server.js, `upload`). */
+/** The prefix that meowttyd puts before an uploaded file name (server.js, `upload`). */
 private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
 
-/** A file name that agentd pastes as an image. */
+/** A file name that meowttyd pastes as an image. */
 private val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
 /** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */

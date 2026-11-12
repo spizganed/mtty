@@ -14,34 +14,34 @@ import android.content.pm.PackageManager
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
-private const val AGENTD_URL = "ws://127.0.0.1:${BuildConfig.AGENTD_PORT}"
+private const val MEOWTTYD_URL = "ws://127.0.0.1:${BuildConfig.MEOWTTYD_PORT}"
 
-/** Owns the agentd link and the userland, so they live on while the app is in the background. */
+/** Owns the meowttyd link and the userland, so they live on while the app is in the background. */
 /** How long the link of a closed bubble stays open. */
 private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
 
 class App : Application() {
-    val agentd by lazy { Agentd(AGENTD_URL) }
+    val meowttyd by lazy { Meowttyd(MEOWTTYD_URL) }
     val userland by lazy { Userland(this) }
     val services by lazy { Services(this, userland) }
 
-    /** A link of its own to agentd. A bubble follows one session; the shared link follows the one in the app. */
-    fun newLink() = Agentd(AGENTD_URL)
+    /** A link of its own to meowttyd. A bubble follows one session; the shared link follows the one in the app. */
+    fun newLink() = Meowttyd(MEOWTTYD_URL)
 
     /** Opens [link] with the token of the userland. */
-    suspend fun connectLink(link: Agentd) {
-        val token = userland.startAgentd()
+    suspend fun connectLink(link: Meowttyd) {
+        val token = userland.startMeowttyd()
         if (!token.isNullOrEmpty()) link.open(token)
     }
     val scope = MainScope()
 
     // The links of the bubbles, one for each session. A bubble that opens again gets its link back with the chat and
     // the usage already loaded, so it shows at once. A link closes BUBBLE_KEEP_MS after its bubble closed.
-    private val bubbleLinks = mutableMapOf<String, Agentd>()
+    private val bubbleLinks = mutableMapOf<String, Meowttyd>()
     private val bubbleClose = mutableMapOf<String, kotlinx.coroutines.Job>()
 
     /** The link for the bubble of [session]. Call on the main thread. */
-    fun bubbleLink(session: String): Agentd {
+    fun bubbleLink(session: String): Meowttyd {
         bubbleClose.remove(session)?.cancel()
         return bubbleLinks.getOrPut(session) { newLink().also { it.attach(session); scope.launch { connectLink(it) } } }
     }
@@ -75,20 +75,20 @@ class App : Application() {
         Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
-        agentd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
+        meowttyd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
         ScriptsWidget.update(this)
-        agentd.onApi = { cmd, text -> ApiCommand.run(this, cmd, text) }
-        agentd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
-        // agentd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts agentd. Start it again
-        // after 10 s with no link. startAgentd does nothing while an agentd still holds the port.
+        meowttyd.onApi = { cmd, text -> ApiCommand.run(this, cmd, text) }
+        meowttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
+        // meowttyd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts meowttyd. Start it again
+        // after 10 s with no link. startMeowttyd does nothing while a meowttyd still holds the port.
         scope.launch {
-            agentd.connected.collectLatest { up ->
+            meowttyd.connected.collectLatest { up ->
                 if (up) return@collectLatest
                 while (true) {
                     kotlinx.coroutines.delay(10_000)
                     // A closed link (Exit in the notification) stays closed.
-                    if (!agentd.linkWanted || userland.installed.value == null || userland.running.value) continue
-                    userland.startAgentd()?.let { agentd.open(it) }
+                    if (!meowttyd.linkWanted || userland.installed.value == null || userland.running.value) continue
+                    userland.startMeowttyd()?.let { meowttyd.open(it) }
                 }
             }
         }
@@ -96,9 +96,9 @@ class App : Application() {
         scope.launch { kotlinx.coroutines.flow.combine(services.list, services.states) { l, st -> l to st }.collect { ServicesWidget.update(this@App) } }
         // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
         scope.launch {
-            agentd.events.collect { e ->
+            meowttyd.events.collect { e ->
                 if (e is Event.Alert && !foreground) {
-                    val s = agentd.sessions.value.firstOrNull { it.name == e.session }
+                    val s = meowttyd.sessions.value.firstOrNull { it.name == e.session }
                     Notify.alert(this@App, e, s?.window, s?.prompt, s?.path)
                 }
             }

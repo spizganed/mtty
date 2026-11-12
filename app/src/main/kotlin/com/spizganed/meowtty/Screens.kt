@@ -316,7 +316,7 @@ private fun SettingsRow(icon: ImageVector?, title: String, summary: String, onCl
  */
 @Composable
 fun SettingsScreen(
-    agentd: Agentd,
+    meowttyd: Meowttyd,
     startPage: String?,
     launch: LaunchPrefs,
     shells: List<String>,
@@ -347,7 +347,7 @@ fun SettingsScreen(
     var showErrors by remember { mutableStateOf(false) }
     if (showErrors) AlertDialog(
         onDismissRequest = { showErrors = false },
-        title = { Text("Errors of agentd") },
+        title = { Text("Errors of meowttyd") },
         text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, fontSize = TextSize.caption, fontFamily = FontFamily.Monospace) },
         confirmButton = { TextButton({ showErrors = false }) { Text("Close") } },
     )
@@ -366,10 +366,10 @@ fun SettingsScreen(
     LaunchedEffect(page) { onDepth(page != null) } // Glass hides its tab bar while a page shows
     val glass = LocalGlassStyle.current
     val reduced = Motion.reduced()
-    val accounts by agentd.accountSetup.accounts.collectAsState()
-    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
-    val agents by agentd.agentSetup.agents.collectAsState()
-    LaunchedEffect(Unit) { agentd.accountSetup.refresh(); agentd.agentSetup.refreshAgents(); agentd.accountSetup.refreshClaude() }
+    val accounts by meowttyd.accountSetup.accounts.collectAsState()
+    val claudeAccounts by meowttyd.accountSetup.claudeAccounts.collectAsState()
+    val agents by meowttyd.agentSetup.agents.collectAsState()
+    LaunchedEffect(Unit) { meowttyd.accountSetup.refresh(); meowttyd.agentSetup.refreshAgents(); meowttyd.accountSetup.refreshClaude() }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
     // Each page starts at its top. A page slides in from the right; Back slides it out.
     androidx.compose.animation.AnimatedContent(
@@ -446,18 +446,18 @@ fun SettingsScreen(
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()
-                    if ("claude" in installedAgents || agents.isEmpty()) { SectionTitle("Claude Code"); ClaudeAccountsPanel(agentd, claudeAccounts) }
-                    if ("opencode" in installedAgents) { SectionTitle("OpenCode"); OpenCodeAccounts(agentd) }
+                    if ("claude" in installedAgents || agents.isEmpty()) { SectionTitle("Claude Code"); ClaudeAccountsPanel(meowttyd, claudeAccounts) }
+                    if ("opencode" in installedAgents) { SectionTitle("OpenCode"); OpenCodeAccounts(meowttyd) }
                     SectionTitle("OpenRouter")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
                     if ("pi" in installedAgents) { SectionTitle("Oh My Pi providers"); PiProvidersSettings(pi, onPiInstall, onPiKey) }
                     val git = accounts.filter { it.installed }
-                    if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(agentd, git) }
+                    if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(meowttyd, git) }
                 }
-                SettingsPage.Agents -> AgentsPanel(agentd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
+                SettingsPage.Agents -> AgentsPanel(meowttyd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
                     AgentPage(
-                        agentd, a, launch,
+                        meowttyd, a, launch,
                         onAccounts = when (a.id) {
                             "claude" -> { { openFrom(SettingsPage.Agent, SettingsPage.Claude) } }
                             "opencode" -> { { openFrom(SettingsPage.Agent, SettingsPage.OpenCode) } }
@@ -469,9 +469,9 @@ fun SettingsScreen(
                     )
                 }
                 SettingsPage.Pi -> PiProvidersSettings(pi, onPiInstall, onPiKey)
-                SettingsPage.Accounts -> AccountsPanel(agentd, accounts)
-                SettingsPage.Claude -> ClaudeAccountsPanel(agentd, claudeAccounts)
-                SettingsPage.OpenCode -> OpenCodeAccounts(agentd)
+                SettingsPage.Accounts -> AccountsPanel(meowttyd, accounts)
+                SettingsPage.Claude -> ClaudeAccountsPanel(meowttyd, claudeAccounts)
+                SettingsPage.OpenCode -> OpenCodeAccounts(meowttyd)
                 SettingsPage.Windows -> if (glass) {
                     val shell by launch.shell.collectAsState()
                     if (shells.isNotEmpty()) GlassGroup(header = "Shell", footer = "For your own terminal windows. Agents always use bash.") {
@@ -607,7 +607,7 @@ fun SettingsScreen(
                     }
 
                 }
-                SettingsPage.Local -> LocalAiSettings(agentd, local, onLocalInstall, localStats, onPollLocalStats)
+                SettingsPage.Local -> LocalAiSettings(meowttyd, local, onLocalInstall, localStats, onPollLocalStats)
                 SettingsPage.Providers -> {
                     SectionTitle("OpenRouter")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
@@ -736,7 +736,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
     var keyFor by remember { mutableStateOf<PiProvider?>(null) }
     if (LocalGlassStyle.current) GlassGroup(footer = "Add an API key to use the models of a provider in Oh My Pi. Tap a provider to set its key.") {
         when {
-            pi == null -> row { GlassRow("Waiting for agentd", enabled = false) }
+            pi == null -> row { GlassRow("Waiting for meowttyd", enabled = false) }
             pi.installing -> row { GlassRow("Installing Oh My Pi", detail = pi.line, trailing = { WorkingSpinner() }) }
             !pi.installed -> row { GlassActionRow("Install Oh My Pi", onClick = onInstall) }
             else -> pi.list.forEach { p ->
@@ -756,7 +756,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
     )
     Spacer(Modifier.height(Space.sm))
     when {
-        pi == null -> Text("Waiting for agentd", color = muted)
+        pi == null -> Text("Waiting for meowttyd", color = muted)
         pi.installing -> {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Spacer(Modifier.height(Space.sm))
@@ -802,27 +802,27 @@ private val RECOMMENDED_LOCAL = setOf("qwen3.5-4b", "lfm3")
 
 @Composable
 private fun LocalAiSettings(
-    agentd: Agentd,
+    meowttyd: Meowttyd,
     local: Map<String, LocalAi>,
     onInstall: (String) -> Unit,
     stats: Map<String, LocalStats>,
     onPoll: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    // Live stats: ask agentd every 2 s while Settings is open.
+    // Live stats: ask meowttyd every 2 s while Settings is open.
     LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
     if (!LocalGlassStyle.current) Text(
         "Models that run on this phone, with Oh My Pi.",
         color = muted, fontSize = TextSize.small, modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.sm),
     )
-    HuggingFaceSearch(agentd)
+    HuggingFaceSearch(meowttyd)
     var removing by remember { mutableStateOf<String?>(null) }
     removing?.let { id ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${local[id]?.name ?: id}?") },
             text = { Text(if (local[id]?.custom == true) "The model file is deleted and the model leaves the list." else "The model file is deleted. You can install it again.") },
-            confirmButton = { TextButton({ agentd.localAi.remove(id); removing = null }) { Text("Remove") } },
+            confirmButton = { TextButton({ meowttyd.localAi.remove(id); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
@@ -912,28 +912,28 @@ private fun LocalAiSettings(
  * downloads it and adds it to the list below. A file bigger than half the memory of the phone is marked.
  */
 @Composable
-private fun HuggingFaceSearch(agentd: Agentd) {
+private fun HuggingFaceSearch(meowttyd: Meowttyd) {
     val cs = MaterialTheme.colorScheme
-    val results by agentd.hf.results.collectAsState()
-    val files by agentd.hf.files.collectAsState()
-    val error by agentd.hf.error.collectAsState()
+    val results by meowttyd.hf.results.collectAsState()
+    val files by meowttyd.hf.files.collectAsState()
+    val error by meowttyd.hf.error.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(results, files, error) { searching = false }
-    DisposableEffect(Unit) { onDispose { agentd.hf.clear() } }
+    DisposableEffect(Unit) { onDispose { meowttyd.hf.clear() } }
     SectionTitle("Add from Hugging Face")
     OutlinedTextField(
         query, { query = it }, Modifier.fillMaxWidth(),
         placeholder = { Text("Search, or paste a link") }, singleLine = true,
         trailingIcon = {
             if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else IconButton({ if (query.isNotBlank()) { searching = true; agentd.hf.search(query) } }) {
+            else IconButton({ if (query.isNotBlank()) { searching = true; meowttyd.hf.search(query) } }) {
                 Icon(Icons.Rounded.Search, "Search")
             }
         },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
-            if (query.isNotBlank()) { searching = true; agentd.hf.search(query) }
+            if (query.isNotBlank()) { searching = true; meowttyd.hf.search(query) }
         }),
     )
     error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
@@ -941,14 +941,14 @@ private fun HuggingFaceSearch(agentd: Agentd) {
     if (LocalGlassStyle.current) {
         Spacer(Modifier.height(GlassTokens.gap))
         if (f != null) GlassGroup(header = f.repo, footer = if (f.files.isEmpty()) "This repo has no GGUF file." else "A Q4 file is the usual pick: small and still good.") {
-            row { GlassActionRow("Back to the results") { agentd.hf.closeFiles() } }
+            row { GlassActionRow("Back to the results") { meowttyd.hf.closeFiles() } }
             f.files.forEach { file ->
                 val big = f.ram > 0 && file.size > f.ram / 2
                 row {
                     GlassRow(
                         file.name.substringAfterLast('/'), copy = false, detail = "%.1f GB".format(file.size / 1e9) + if (big) " · too big for this phone" else "",
                         trailing = { Icon(Icons.Rounded.Download, "Download ${file.name}", tint = glassPaletteOf().label) },
-                    ) { agentd.hf.add(f.repo, file.name, file.size) }
+                    ) { meowttyd.hf.add(f.repo, file.name, file.size) }
                 }
             }
         } else results?.let { list ->
@@ -959,7 +959,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
                         GlassRow(
                             res.repo.substringAfter('/'), copy = false, detail = "${res.repo.substringBefore('/')} · ${compactCount(res.downloads)} downloads", chevron = true,
                             leading = { if (hasBrandIcon(brand)) BrandIcon(brand!!, glassPaletteOf().secondary, 20.dp) else Icon(Icons.Rounded.Memory, null, Modifier.size(20.dp), tint = glassPaletteOf().secondary) },
-                        ) { searching = true; agentd.hf.listFiles(res.repo) }
+                        ) { searching = true; meowttyd.hf.listFiles(res.repo) }
                     }
                 }
             }
@@ -969,7 +969,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
     if (f != null) {
         Row(Modifier.padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text(f.repo, Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            TextButton({ agentd.hf.closeFiles() }) { Text("Back") }
+            TextButton({ meowttyd.hf.closeFiles() }) { Text("Back") }
         }
         if (f.files.isEmpty()) Text("This repo has no GGUF file.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
         Text("A Q4 file is the usual pick: small and still good.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
@@ -977,7 +977,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
             val big = f.ram > 0 && file.size > f.ram / 2
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
-                    .clickable { agentd.hf.add(f.repo, file.name, file.size) }.padding(horizontal = 14.dp),
+                    .clickable { meowttyd.hf.add(f.repo, file.name, file.size) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -996,7 +996,7 @@ private fun HuggingFaceSearch(agentd: Agentd) {
         list.forEach { r ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(Corners.medium).background(cs.surface)
-                    .clickable { searching = true; agentd.hf.listFiles(r.repo) }.padding(horizontal = 14.dp),
+                    .clickable { searching = true; meowttyd.hf.listFiles(r.repo) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val brand = brandOfModel(r.repo)
@@ -1023,12 +1023,12 @@ private fun compactCount(n: Long) = when {
 
 /**
  * New session: the project folder, the harness, the model and the effort. "Start" makes the session.
- * "+" makes a project folder or clones a GitHub repo. The trash icon moves a folder to agentd's trash.
+ * "+" makes a project folder or clones a GitHub repo. The trash icon moves a folder to meowttyd's trash.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun NewSessionScreen(
-    agentd: Agentd,
+    meowttyd: Meowttyd,
     launch: LaunchPrefs,
     hidden: Map<String, Set<String>>,
     busyPaths: Set<String>,
@@ -1036,17 +1036,17 @@ fun NewSessionScreen(
     onBack: () -> Unit,
 ) {
     val startView = androidx.compose.ui.platform.LocalView.current
-    val harnesses by agentd.harness.collectAsState()
-    val projects by agentd.projects.collectAsState()
-    val models by agentd.models.collectAsState()
+    val harnesses by meowttyd.harness.collectAsState()
+    val projects by meowttyd.projects.collectAsState()
+    val models by meowttyd.models.collectAsState()
     // The screen opens with the choices of the last session.
-    LaunchedEffect(Unit) { agentd.agentSetup.refreshAgents(); agentd.accountSetup.refreshClaude() }
+    LaunchedEffect(Unit) { meowttyd.agentSetup.refreshAgents(); meowttyd.accountSetup.refreshClaude() }
     var project by remember { mutableStateOf(launch.lastProject) }
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
-    val agents by agentd.agentSetup.agents.collectAsState()
+    val agents by meowttyd.agentSetup.agents.collectAsState()
     // A shell is not an agent: the drawer and the empty screen have their own Shell button.
     val chips = listOf("claude", "opencode", "pi", "codex", "hermes", "antigravity").filter { c ->
-        // A chip shows only for an agent that is installed. Before agentd answers, all show.
+        // A chip shows only for an agent that is installed. Before meowttyd answers, all show.
         val installed = agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
         installed && c in harnesses
     }
@@ -1054,7 +1054,7 @@ fun NewSessionScreen(
     val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
     var harness by choice::harness
     // The Claude Code account of a "claude" session: the harness "claude" is the main one. The last choice stays.
-    val claudeAccounts by agentd.accountSetup.claudeAccounts.collectAsState()
+    val claudeAccounts by meowttyd.accountSetup.claudeAccounts.collectAsState()
     var account by choice::account
     LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == account }) account = "claude" }
     LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) harness = chips.first() }
@@ -1070,8 +1070,8 @@ fun NewSessionScreen(
     var trash by remember { mutableStateOf<Project?>(null) }
     var cloning by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        agentd.send("projects")
-        harnesses.forEach { agentd.send("models", "harness" to it) }
+        meowttyd.send("projects")
+        harnesses.forEach { meowttyd.send("models", "harness" to it) }
     }
     // The last folder stays picked while it exists. A project that is gone from ~/projects gives way to the newest one.
     // "/" (the Linux system) and a folder outside ~/projects stay as they are.
@@ -1083,8 +1083,8 @@ fun NewSessionScreen(
     }
     val mode by launch.mode.collectAsState()
     // The branch of the picked workspace. A pick other than the checked-out branch changes the folder when the chat starts.
-    val branchInfo by agentd.branchInfo.collectAsState()
-    val foundRepos by agentd.foundRepos.collectAsState()
+    val branchInfo by meowttyd.branchInfo.collectAsState()
+    val foundRepos by meowttyd.foundRepos.collectAsState()
     var branchPick by remember { mutableStateOf<String?>(null) }
     var branchOpen by remember { mutableStateOf(false) }
     var askDirty by remember { mutableStateOf(false) }
@@ -1093,7 +1093,7 @@ fun NewSessionScreen(
     LaunchedEffect(project, projects) {
         branchPick = null
         val p = projects.firstOrNull { it.path == project }
-        if (p?.branch != null) agentd.send("branches", "path" to p.path)
+        if (p?.branch != null) meowttyd.send("branches", "path" to p.path)
     }
     val branches = branchInfo?.takeIf { it.path == project }
 
@@ -1103,23 +1103,23 @@ fun NewSessionScreen(
         // Claude models run on the account that the chips picked. The Go and OpenRouter sources have their own login.
         val source = modelSource ?: realHarness(harness, model, models)
         val real = if (source == "claude") account else source
-        // A level kept from another harness is not valid here: agentd would refuse it.
+        // A level kept from another harness is not valid here: meowttyd would refuse it.
         val level = effort?.takeIf { it in effortsFor(real, model, models) }
         Haptic.confirm(startView)
         onStart(arrayOf("cwd" to cwd, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if ((harness == "claude" || real == "codex" || real == "opencode") && launch.chatOnly.value) arrayOf("headless" to true) else emptyArray())))
     }
     fun useBranch(mode: String) {
         waitBranch = true
-        agentd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to mode)
+        meowttyd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to mode)
     }
-    LaunchedEffect(Unit) { agentd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
+    LaunchedEffect(Unit) { meowttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
 
     ScreenFrame("New chat", onBack, icon = Icons.Rounded.Add) {
         Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {
             WorkspaceSection(
-                agentd, projects, project, { project = it }, otherPath, { otherPath = it }, branches, branchPick, { branchOpen = true }, busyPaths,
+                meowttyd, projects, project, { project = it }, otherPath, { otherPath = it }, branches, branchPick, { branchOpen = true }, busyPaths,
                 onTrash = { trash = it }, onClone = { cloning = true },
-                onFind = { finding = true; agentd.foundRepos.value = null; agentd.send("workspace-find") },
+                onFind = { finding = true; meowttyd.foundRepos.value = null; meowttyd.send("workspace-find") },
             )
             AgentSection(choice, chips, claudeAccounts, models, hidden, launch)
             Spacer(Modifier.height(Space.xl))
@@ -1179,7 +1179,7 @@ fun NewSessionScreen(
                     list.isEmpty() -> Text("No new repos found.")
                     else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                         list.forEach { path ->
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { agentd.send("workspace-add", "path" to path); agentd.foundRepos.value = list - path }, verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { meowttyd.send("workspace-add", "path" to path); meowttyd.foundRepos.value = list - path }, verticalAlignment = Alignment.CenterVertically) {
                                 Text(path.removePrefix("/root/"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
                                 Icon(Icons.Rounded.Add, "Add ${path.substringAfterLast('/')}", tint = MaterialTheme.colorScheme.primary)
                             }
@@ -1191,7 +1191,7 @@ fun NewSessionScreen(
         )
     }
 
-    if (cloning) RepoSheet(agentd, projects.map { it.name }.toSet()) { cloning = false }
+    if (cloning) RepoSheet(meowttyd, projects.map { it.name }.toSet()) { cloning = false }
 
     trash?.let { p ->
         AlertDialog(
@@ -1200,7 +1200,7 @@ fun NewSessionScreen(
             text = { Text("The folder moves to ~/.local/share/meowtty/trash. Nothing is deleted. You can move it back from there.") },
             confirmButton = {
                 TextButton({
-                    agentd.send("project-trash", "name" to p.name)
+                    meowttyd.send("project-trash", "name" to p.name)
                     trash = null
                 }) { Text("Move to trash", color = MaterialTheme.colorScheme.error) }
             },

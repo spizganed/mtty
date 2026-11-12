@@ -37,7 +37,7 @@ FAST=$(for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do c
 ( while sleep 4; do for p in $(pgrep -x firefox-bin) $(pgrep -x vlc) $(pgrep -f 'Xvfb|libmeowtty-xvfb'); do
     for t in /proc/$p/task/*; do renice -n -8 -p "${t##*/}" >/dev/null 2>&1; done; done; done ) &
 W=${MEOWTTY_W:-2400}; H=${MEOWTTY_H:-1080}
-# The terminal of the desktop gives the same setup as a MeowTTY window: PATH, IS_SANDBOX and the shell (agentd writes meowtty-shell).
+# The terminal of the desktop gives the same setup as a MeowTTY window: PATH, IS_SANDBOX and the shell (meowttyd writes meowtty-shell).
 export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
 [ -x /usr/local/bin/meowtty-shell ] && export SHELL=/usr/local/bin/meowtty-shell
 # VLC: under proot it does not find its plugins by itself, and it stops when it runs as root (the desktop runs as root).
@@ -66,12 +66,12 @@ if command -v pulseaudio >/dev/null; then
   echo $PAPORT > /tmp/meowtty-pulse-port; export PULSE_SERVER=tcp:127.0.0.1:$PAPORT
 fi
 if [ -n "${MEOWTTY_NATIVE_X:-}" ] && python3 -c 'import Xlib' 2>/dev/null; then
-  python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
+  python3 /opt/meowtty/meowttyd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
 elif [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
   rm -rf /tmp/meowtty-fb; mkdir -p /tmp/meowtty-fb
   "$XVFB" ":$DN" -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
   for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X$DN ] && break; sleep 0.5; done
-  python3 /opt/meowtty/agentd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
+  python3 /opt/meowtty/meowttyd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
 else
   Xvnc ":$DN" -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport "${MEOWTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
   sleep 3

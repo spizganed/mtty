@@ -39,10 +39,10 @@ private fun tokenPage(id: String) = when (id) {
 
 /** The accounts page of Settings: GitHub and GitLab, each with its state and the way to connect. */
 @Composable
-fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
+fun AccountsPanel(meowttyd: Meowttyd, accounts: List<Account>) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var tokenFor by remember { mutableStateOf<Account?>(null) }
-    if (LocalGlassStyle.current) GlassGitAccounts(agentd, accounts) { tokenFor = it } else {
+    if (LocalGlassStyle.current) GlassGitAccounts(meowttyd, accounts) { tokenFor = it } else {
     Spacer(Modifier.height(Space.sm))
     Text(
         "Agents can then clone, push and open pull requests.",
@@ -59,7 +59,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 Text("Installing gh and glab…", color = muted, fontSize = TextSize.small)
             } else {
                 Text("gh and glab are not installed here yet.", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
-                Button({ agentd.accountSetup.installGit() }) { Text("Install") }
+                Button({ meowttyd.accountSetup.installGit() }) { Text("Install") }
             }
         }
     }
@@ -74,7 +74,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 !a.installed -> Text("Not available until gh and glab are installed.", color = muted, fontSize = TextSize.small)
                 a.user != null -> {
                     Text("Signed in as ${a.user}", color = MaterialTheme.colorScheme.onSurface)
-                    TextButton({ agentd.accountSetup.logout(a.id) }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+                    TextButton({ meowttyd.accountSetup.logout(a.id) }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
                 }
                 a.state == "waiting" -> {
                     val uri = LocalUriHandler.current
@@ -101,7 +101,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                             Text("Waiting for you…", color = muted, fontSize = TextSize.small)
                         }
                     }
-                    TextButton({ agentd.accountSetup.cancel(a.id) }) { Text("Cancel") }
+                    TextButton({ meowttyd.accountSetup.cancel(a.id) }) { Text("Cancel") }
                 }
                 a.state == "working" -> Row(verticalAlignment = Alignment.CenterVertically) {
                     WorkingSpinner()
@@ -109,7 +109,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                     Text("Signing in…", color = muted, fontSize = TextSize.small)
                 }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    if (a.id == "github") Button({ agentd.accountSetup.login(a.id) }) { Text("Connect with a code") }
+                    if (a.id == "github") Button({ meowttyd.accountSetup.login(a.id) }) { Text("Connect with a code") }
                     if (a.id == "github") OutlinedButton({ tokenFor = a }) { Text("Use a token") }
                     else Button({ tokenFor = a }) { Text("Connect with a token") }
                 }
@@ -149,7 +149,7 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
                 }
             },
             confirmButton = {
-                TextButton({ agentd.accountSetup.loginWithToken(a.id, token); tokenFor = null }, enabled = token.length >= 8) { Text("Connect") }
+                TextButton({ meowttyd.accountSetup.loginWithToken(a.id, token); tokenFor = null }, enabled = token.length >= 8) { Text("Connect") }
             },
             dismissButton = { TextButton({ tokenFor = null }) { Text("Cancel") } },
         )
@@ -158,12 +158,12 @@ fun AccountsPanel(agentd: Agentd, accounts: List<Account>) {
 
 /** GitHub and GitLab in the Glass style: one group for each, with its state and its actions as rows. */
 @Composable
-private fun GlassGitAccounts(agentd: Agentd, accounts: List<Account>, onToken: (Account) -> Unit) {
+private fun GlassGitAccounts(meowttyd: Meowttyd, accounts: List<Account>, onToken: (Account) -> Unit) {
     val uri = LocalUriHandler.current
     if (accounts.any { !it.installed }) GlassGroup(footer = "Agents can then clone, push and open pull requests.") {
         row {
             if (accounts.any { it.state == "installing" }) GlassRow("Installing gh and glab", trailing = { WorkingSpinner() })
-            else GlassRow("gh and glab are not installed", trailing = { GlassButton("Install") { agentd.accountSetup.installGit() } })
+            else GlassRow("gh and glab are not installed", trailing = { GlassButton("Install") { meowttyd.accountSetup.installGit() } })
         }
     }
     accounts.forEach { a ->
@@ -172,7 +172,7 @@ private fun GlassGitAccounts(agentd: Agentd, accounts: List<Account>, onToken: (
                 !a.installed -> row { GlassRow("Not available until gh and glab are installed", enabled = false) }
                 a.user != null -> {
                     row { GlassRow("Signed in", value = a.user) }
-                    row { GlassActionRow("Sign out", destructive = true) { agentd.accountSetup.logout(a.id) } }
+                    row { GlassActionRow("Sign out", destructive = true) { meowttyd.accountSetup.logout(a.id) } }
                 }
                 a.state == "waiting" -> {
                     if (a.code == null) row { GlassRow("Asking ${a.name} for a code", trailing = { WorkingSpinner() }) }
@@ -189,11 +189,11 @@ private fun GlassGitAccounts(agentd: Agentd, accounts: List<Account>, onToken: (
                         }
                         row { GlassRow("Waiting for you", trailing = { WorkingSpinner() }) }
                     }
-                    row { GlassActionRow("Cancel") { agentd.accountSetup.cancel(a.id) } }
+                    row { GlassActionRow("Cancel") { meowttyd.accountSetup.cancel(a.id) } }
                 }
                 a.state == "working" -> row { GlassRow("Signing in", trailing = { WorkingSpinner() }) }
                 else -> {
-                    if (a.id == "github") row { GlassActionRow("Connect with a code") { agentd.accountSetup.login(a.id) } }
+                    if (a.id == "github") row { GlassActionRow("Connect with a code") { meowttyd.accountSetup.login(a.id) } }
                     row { GlassActionRow(if (a.id == "github") "Use a token" else "Connect with a token") { onToken(a) } }
                 }
             }

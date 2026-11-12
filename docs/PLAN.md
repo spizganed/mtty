@@ -9,9 +9,9 @@
   - The engine starts the distro's own glibc loader, so glibc programs run with no glibc-runner.
   - Packages come from the distro's official repositories. Agents install with their official install scripts.
   - Was: our own Termux build, and Termux's bootstrap as the core. Is: a normal distro under fastroot.
-- `agentd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
-- The UI talks to `agentd` over a loopback WebSocket inside the app.
-- Android tools come from the app: clipboard, open a link or file, share, notifications. agentd asks the app over its link.
+- `meowttyd` runs inside the userland. It owns one tmux session for each project, with one window for each harness.
+- The UI talks to `meowttyd` over a loopback WebSocket inside the app.
+- Android tools come from the app: clipboard, open a link or file, share, notifications. meowttyd asks the app over its link.
 - `/sdcard` shows in the userland only when Settings, Permissions, "Agents can use phone storage" is on (off by default).
 
 ## Proot findings (2026-10-27, Android 16; proot is the fallback)
@@ -35,7 +35,7 @@ Downloads and images (now `Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 
 One screen with steps and a progress bar for each download and install. The work goes on in the foreground service when the user leaves the screen.
 
-Now: the user picks a distro (Ubuntu by default, or Debian or Fedora). The app downloads it, unpacks it, sets up the package manager, runs a full system upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and tools for agents. agentd starts. Nothing else is installed.
+Now: the user picks a distro (Ubuntu by default, or Debian or Fedora). The app downloads it, unpacks it, sets up the package manager, runs a full system upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and tools for agents. meowttyd starts. Nothing else is installed.
 
 After the first connect, the empty main screen shows cards: **Choose your agents** (Settings, Agents: Claude Code, pi, OpenCode, Codex, each on its own) and **Connect GitHub and GitLab** (Settings, Accounts).
 
@@ -55,7 +55,7 @@ Planned (not built):
 - Ports: no port below 1024 (Android gives no app that right). Dev servers use 8080 and up. `tailscale serve` can map 443 to a local port.
 - All apps share one network: a port that another app uses is not free. The app shows "port in use" with the program that holds it, if it can see it.
 - LAN access is a separate switch. Default: key login only.
-- No `ping` (no raw sockets), no `systemd` (agentd starts the services), no Docker.
+- No `ping` (no raw sockets), no `systemd` (meowttyd starts the services), no Docker.
 
 ## Guides in the app
 
@@ -98,7 +98,7 @@ Planned:
 ## Projects
 
 - Every project lives in `~/projects`. The app reads only that folder.
-- agentd watches `~/projects`. A folder that an agent or a shell makes shows in the app at once.
+- meowttyd watches `~/projects`. A folder that an agent or a shell makes shows in the app at once.
 - The project list shows the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones one of the user's repos with `gh repo clone`.
 - Trash moves a folder to `~/.local/share/meowtty/trash`. Nothing is deleted.
@@ -108,8 +108,8 @@ Planned:
 - A session is one tmux session: one project folder and its harness. Many sessions can run at the same time.
 - The drawer has a card for each session (name, harness, title, folder, busy dot, close), then the New session card, and a Settings gear.
 - Sessions keep running when the app closes. The app attaches again when it opens. A notification comes when an agent finishes or waits.
-- A host is a machine that runs `agentd`. The phone userland is the first host.
-- Planned: a remote host is a PC on Tailscale. The app opens an SSH tunnel to the `agentd` on that PC; the protocol is the same, so every screen works the same. The PC runs `agentd` with Node and tmux.
+- A host is a machine that runs `meowttyd`. The phone userland is the first host.
+- Planned: a remote host is a PC on Tailscale. The app opens an SSH tunnel to the `meowttyd` on that PC; the protocol is the same, so every screen works the same. The PC runs `meowttyd` with Node and tmux.
 - Planned: a swipe on the terminal goes to the next session; a long press on a card renames it.
 - Claude Remote Control in the official Claude app is a separate path. MeowTTY does not use its private protocol.
 
@@ -128,7 +128,7 @@ Ideas, not built: a cursor pad key, a swipe up for a second key, a full PC panel
 
 ## Keep alive
 
-- Now: `LinkService`, a foreground service of type `specialUse`, keeps the agentd link and the alerts alive. Its notification has an Exit action.
+- Now: `LinkService`, a foreground service of type `specialUse`, keeps the meowttyd link and the alerts alive. Its notification has an Exit action.
 - Planned: the same service owns the userland processes, as `EngineService` in Misa. A partial wakelock is on by default; a notification action turns it off.
 - First start asks for the battery optimisation exemption and explains the phantom process killer (see First start).
 
@@ -143,7 +143,7 @@ The black cat: `art/source` (the drawings), `art/*.svg` (traced), `art/trace.py`
 ## Publish rules
 
 - Do not use "Termux" or "Claude" in the app name or logo.
-- The app never stores credentials. Each user signs in with each CLI's own flow. agentd puts a key the user gives (OpenCode Go) into the tool's own config. It never reads, exports or imports a login file of an agent: each agent CLI signs in with its own flow and keeps its own files (decision 2026-11-10).
+- The app never stores credentials. Each user signs in with each CLI's own flow. meowttyd puts a key the user gives (OpenCode Go) into the tool's own config. It never reads, exports or imports a login file of an agent: each agent CLI signs in with its own flow and keeps its own files (decision 2026-11-10).
 - The app runs the unmodified `claude` binary. It adds only `--settings` (status line, hooks) and `--append-system-prompt-file`. It types into the terminal, or runs `claude -p` for chat only.
 - Licenses: the app is AGPL-3.0 with Section 7 conditions in `NOTICE`. No commercial license (2026-11-06). proot (GPL-2) ships in the APK with a source link.
 
@@ -158,8 +158,8 @@ Goal: an agent can hand a part of its work to an agent in another harness (for e
 Now (done): the environment note for every agent says it can start other agents from the shell (`claude -p`, `pi -p`, `opencode run`, `codex exec`) and must say what it started. Such a run is invisible to the app: it is a plain child process of the parent's shell.
 
 Plan:
-1. A small `meowtty` command in the userland that talks to agentd over its socket: `meowtty spawn <harness> "<task>"` starts a new tmux window for that harness in the same project, with the task as the first message, and prints the window id. `meowtty list` shows the child windows and their state. `meowtty read <id>` prints the last reply of a child. `meowtty send <id> "<text>"` sends it a message.
-2. agentd records the parent of each child (session and window). The drawer shows children under their parent, with the busy dot, and a count on the parent card.
+1. A small `meowtty` command in the userland that talks to meowttyd over its socket: `meowtty spawn <harness> "<task>"` starts a new tmux window for that harness in the same project, with the task as the first message, and prints the window id. `meowtty list` shows the child windows and their state. `meowtty read <id>` prints the last reply of a child. `meowtty send <id> "<text>"` sends it a message.
+2. meowttyd records the parent of each child (session and window). The drawer shows children under their parent, with the busy dot, and a count on the parent card.
 3. The agent note then names `meowtty spawn` instead of the raw CLIs, so every subagent is visible. A guide in the app explains the feature to the person.
 4. Open: how a child returns its result to the parent (the parent polls `meowtty read`, or the child writes a file); limits on how many children run at once on a phone with little memory; cost warnings when a child uses a paid model.
 

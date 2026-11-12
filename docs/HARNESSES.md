@@ -44,10 +44,10 @@ The source for each state is in the last column. Change a state only with a test
 
 1. A chat fix for one harness adds or changes a row in this list.
 2. Then check the same row for the other harnesses and write the result in the list.
-3. A state `works` needs a fixture test in `agentd/*.test.js` or a smoke run. A state `code` does not.
+3. A state `works` needs a fixture test in `meowttyd/*.test.js` or a smoke run. A state `code` does not.
 
 ## Next steps
 
 1. Fill each `?` with a code read.
-2. Fixtures: real transcripts and screen captures of each harness in `agentd/fixtures/<harness>/`, with tests in `agentd/fixtures.test.js`. Done (2026-11-05): OpenCode export and Codex rollout. Open: Oh My Pi (its chat data is the JSON lines of `pi-bridge.ts` on a socket, not a file: agentd needs a debug switch that writes them to a file; models: `opencode-zen/deepseek-v4.1-flash-free` needs no key), screen captures (busy, idle, approval) for all.
+2. Fixtures: real transcripts and screen captures of each harness in `meowttyd/fixtures/<harness>/`, with tests in `meowttyd/fixtures.test.js`. Done (2026-11-05): OpenCode export and Codex rollout. Open: Oh My Pi (its chat data is the JSON lines of `pi-bridge.ts` on a socket, not a file: meowttyd needs a debug switch that writes them to a file; models: `opencode-zen/deepseek-v4.1-flash-free` needs no key), screen captures (busy, idle, approval) for all.
 3. Smoke run: `node ~/projects/whiskerADB-meowtty/tests/run.mjs --harness codex|opencode|omp` sends the same steps with `pt` in the Dev app and checks the chat items. Use cheap models.

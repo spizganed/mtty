@@ -25,11 +25,11 @@ import dev.chrisbanes.haze.hazeSource
  * Same rules as the Chats screen: a large title, one list on solid black, and a scroll edge fade. Back is the system Back.
  */
 @Composable
-fun GlassHistory(agentd: Agentd, onResume: (HistoryEntry) -> Unit) {
+fun GlassHistory(meowttyd: Meowttyd, onResume: (HistoryEntry) -> Unit) {
     val p = glassPalette()
-    val list by agentd.history.collectAsState()
+    val list by meowttyd.history.collectAsState()
     val haze = LocalGlassHaze.current
-    LaunchedEffect(Unit) { if (agentd.history.value == null) agentd.send("history") }
+    LaunchedEffect(Unit) { if (meowttyd.history.value == null) meowttyd.send("history") }
     GlassFrame("History") {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },

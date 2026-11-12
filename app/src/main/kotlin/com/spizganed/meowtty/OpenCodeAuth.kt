@@ -65,29 +65,29 @@ private fun copy(view: android.view.View, label: String, text: String) {
 
 /**
  * The OpenCode accounts page: the accounts that are connected, a tile for each service, and the steps of a sign-in as cards.
- * OpenCode itself asks the questions (`opencode auth login`): agentd turns its prompts into the cards here.
+ * OpenCode itself asks the questions (`opencode auth login`): meowttyd turns its prompts into the cards here.
  */
 @Composable
-fun OpenCodeAccounts(agentd: Agentd) {
-    val step by agentd.ocAuth.step.collectAsState()
-    val accounts by agentd.ocAuth.accounts.collectAsState()
+fun OpenCodeAccounts(meowttyd: Meowttyd) {
+    val step by meowttyd.ocAuth.step.collectAsState()
+    val accounts by meowttyd.ocAuth.accounts.collectAsState()
     var target by rememberSaveable { mutableStateOf<String?>(null) }
     var other by rememberSaveable { mutableStateOf("") }
     var signOut by rememberSaveable { mutableStateOf(false) }
     fun start(name: String, out: Boolean = false) {
-        agentd.ocAuth.start(name, out)
+        meowttyd.ocAuth.start(name, out)
         signOut = out
         target = name
     }
-    LaunchedEffect(Unit) { agentd.ocAuth.listAccounts() }
+    LaunchedEffect(Unit) { meowttyd.ocAuth.listAccounts() }
     // While a sign-in shows, ask for its step every second: the page of the browser sign-in finishes by itself.
     LaunchedEffect(target) {
         while (target != null) {
-            agentd.ocAuth.refresh()
+            meowttyd.ocAuth.refresh()
             delay(1000)
         }
     }
-    LaunchedEffect(step?.kind) { if (step?.kind == "done") agentd.ocAuth.listAccounts() }
+    LaunchedEffect(step?.kind) { if (step?.kind == "done") meowttyd.ocAuth.listAccounts() }
 
     // The Settings page scrolls: this column does not.
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -96,9 +96,9 @@ fun OpenCodeAccounts(agentd: Agentd) {
         if (current != null) {
             SignInCard(
                 current, step, SERVICES.firstOrNull { it.name == current }?.keyPage,
-                onChoose = { agentd.ocAuth.choose(it) },
-                onText = { agentd.ocAuth.enterText(it) },
-                onCancel = { agentd.ocAuth.cancel(); target = null },
+                onChoose = { meowttyd.ocAuth.choose(it) },
+                onText = { meowttyd.ocAuth.enterText(it) },
+                onCancel = { meowttyd.ocAuth.cancel(); target = null },
                 onAgain = { start(current, signOut) },
                 signOut = signOut,
             )

@@ -97,5 +97,5 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
     }
 }
 
-/** The harness id of a plain shell (agentd: "new" with harness "shell"). */
+/** The harness id of a plain shell (meowttyd: "new" with harness "shell"). */
 internal const val SHELL = "shell"

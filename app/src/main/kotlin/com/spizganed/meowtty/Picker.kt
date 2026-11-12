@@ -125,7 +125,7 @@ fun ModelSheet(
                         OptionRow(m.name, m.id, selected(m, usage.modelId), brandOfModel(m.id + " " + m.name) ?: "") { onModel(m.id) }
                     }
                 }
-                // Claude has effort levels, pi has thinking levels (agentd sets them through the pi bridge), OpenCode has variants (agentd drives its /variants list).
+                // Claude has effort levels, pi has thinking levels (meowttyd sets them through the pi bridge), OpenCode has variants (meowttyd drives its /variants list).
                 val pi = harness == "pi" || harness == "local"
                 if ((pi || harness == "opencode" || harness == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
                     SheetTitle(if (pi) "Thinking" else "Effort")
@@ -200,7 +200,7 @@ private fun SheetTitle(text: String) {
     Text(text, Modifier.padding(top = Space.lg, bottom = Space.sm), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
 }
 
-/** The OpenCode Go key. agentd saves it in opencode.env. */
+/** The OpenCode Go key. meowttyd saves it in opencode.env. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
@@ -301,7 +301,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val mode = MutableStateFlow(prefs.getString(MODE, "bypassPermissions"))
     /** Bypass stays in the Shift+Tab cycle, so a window can go back to it after another mode. */
     val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, true))
-    /** The program of the shell harness. Null: agentd uses its own default. */
+    /** The program of the shell harness. Null: meowttyd uses its own default. */
     val shell = MutableStateFlow(prefs.getString(SHELL, null))
 
     /** A microphone button in the message box: the speech comes back as text. Off by default. */
@@ -384,7 +384,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(BYPASS, on).apply()
     }
 
-    /** The fields for the agentd `new` and `window` messages. */
+    /** The fields for the meowttyd `new` and `window` messages. */
     fun fields(): Array<Pair<String, Any?>> = arrayOf("mode" to mode.value, "bypass" to bypass.value, "shell" to shell.value)
 
     private companion object {

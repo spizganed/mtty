@@ -1,0 +1,3 @@
+# The rc file of the bash shells that meowttyd starts: the user's ~/.bashrc, then the MeowTTY integration.
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+. "${BASH_SOURCE[0]%/*}/integration.bash"

@@ -17,7 +17,7 @@ import java.util.zip.GZIPInputStream
 
 /**
  * File operations of the Files screen, on the folders of the Linux system as the app sees them (files/<distro>/).
- * The Files screen lists with agentd; these functions change files on disk, and the screen lists again after.
+ * The Files screen lists with meowttyd; these functions change files on disk, and the screen lists again after.
  */
 object FilesOps {
     /** The file in the app's storage for the path [path] of the Linux system. */

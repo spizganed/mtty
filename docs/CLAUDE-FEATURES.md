@@ -1,7 +1,7 @@
 # Claude Code features in MeowTTY
 
 What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The rule: the app is native for the daily loop and
-sends the rest to the terminal. A dialog the app cannot show sets `waiting` in agentd, and the app shows a card with "Open terminal".
+sends the rest to the terminal. A dialog the app cannot show sets `waiting` in meowttyd, and the app shows a card with "Open terminal".
 `tests/claude-canary.mjs` in whiskerADB-meowtty runs a real Claude Code through the first four rows after each update.
 
 ## Native in the app
@@ -17,12 +17,12 @@ sends the rest to the terminal. A dialog the app cannot show sets `waiting` in a
 | Model, effort, permission mode | status line JSON, the screen (mode line) | Mode change sends Shift+Tab |
 | Usage screen and cache bar | status line JSON (`rate_limits`, `context_window`, `prompt_cache`) | |
 | Sign-in | the screen | Link, code field |
-| First-run screens (theme, security notes, trust) | the screen | agentd answers them |
+| First-run screens (theme, security notes, trust) | the screen | meowttyd answers them |
 | Alerts, queue, stop | Stop hook, the screen | |
 
 ## Chat only mode
 
-The same cards, with no terminal screen: Claude Code runs headless (`claude -p`, stream-json). Approvals and questions come from its own protocol, not from a hook. The reply streams token by token. Slash commands: `claude -p` runs `/context`, `/cost`, `/usage`, `/model`, `/effort`, `/config`, `/mcp`, `/agents`, `/output-style`, `/compact` and `/clear`, and its answer is a reply in the chat. For the rest it says "isn't available in this environment" (checked on 2.1.319), so agentd answers them in `agentd/local-commands.js`, from files and its own state: `/help`, `/status`, `/memory`, `/permissions`, `/hooks`, `/skills`, `/plugin`, `/diff`, `/export`, `/doctor`, `/plan` (sets plan mode). Others get a one-line pointer: `/rewind`, `/theme`, `/resume`, `/add-dir`, `/tasks`, `/login`, `/logout`, `/exit`, `/ide`, `/terminal-setup`, `/remote-control`. A local answer is not in the transcript: a reload of the chat drops it. `/rewind` of files needs the terminal button.
+The same cards, with no terminal screen: Claude Code runs headless (`claude -p`, stream-json). Approvals and questions come from its own protocol, not from a hook. The reply streams token by token. Slash commands: `claude -p` runs `/context`, `/cost`, `/usage`, `/model`, `/effort`, `/config`, `/mcp`, `/agents`, `/output-style`, `/compact` and `/clear`, and its answer is a reply in the chat. For the rest it says "isn't available in this environment" (checked on 2.1.319), so meowttyd answers them in `meowttyd/local-commands.js`, from files and its own state: `/help`, `/status`, `/memory`, `/permissions`, `/hooks`, `/skills`, `/plugin`, `/diff`, `/export`, `/doctor`, `/plan` (sets plan mode). Others get a one-line pointer: `/rewind`, `/theme`, `/resume`, `/add-dir`, `/tasks`, `/login`, `/logout`, `/exit`, `/ide`, `/terminal-setup`, `/remote-control`. A local answer is not in the transcript: a reload of the chat drops it. `/rewind` of files needs the terminal button.
 
 ## Terminal only
 
@@ -45,7 +45,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 
 ## Chat only for Codex
 
-`agentd/codex-bridge.mjs` runs `codex app-server` and speaks the Claude stream to agentd, so the headless code is shared. It writes a Claude-format transcript to `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`. Checked on Codex 0.166 in the Dev app, with the bridge alone (a script as the client) and through agentd (`pt`).
+`meowttyd/codex-bridge.mjs` runs `codex app-server` and speaks the Claude stream to meowttyd, so the headless code is shared. It writes a Claude-format transcript to `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`. Checked on Codex 0.166 in the Dev app, with the bridge alone (a script as the client) and through meowttyd (`pt`).
 
 | Feature | State |
 |---|---|

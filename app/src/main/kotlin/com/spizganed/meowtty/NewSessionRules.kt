@@ -16,7 +16,7 @@ internal fun sourceLabel(harness: String, m: Model) = when (harness) {
     else -> m.group.ifEmpty { harnessLabel(harness) }
 }
 
-/** The harness that agentd starts: the chip names the agent, the model says which source runs it. */
+/** The harness that meowttyd starts: the chip names the agent, the model says which source runs it. */
 internal fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
     val sources = when (chip) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
     val found = sources.filter { h -> models[h]?.list.orEmpty().any { it.id == model } }

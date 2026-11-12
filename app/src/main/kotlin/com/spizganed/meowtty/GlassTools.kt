@@ -30,10 +30,10 @@ import kotlinx.coroutines.launch
  * Same actions as Settings, Agents and Developer tools; the layout is Glass: a large title and grouped rows with one capsule button each.
  */
 @Composable
-fun GlassTools(agentd: Agentd, onDesktop: () -> Unit) {
+fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
     val p = glassPalette()
     val haze = LocalGlassHaze.current
-    val agents by agentd.agentSetup.agents.collectAsState()
+    val agents by meowttyd.agentSetup.agents.collectAsState()
     val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
     val distro by userland.installed.collectAsState()
     val scope = rememberCoroutineScope()
@@ -42,7 +42,7 @@ fun GlassTools(agentd: Agentd, onDesktop: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet()) }
     var removing by remember { mutableStateOf<Agent?>(null) }
-    LaunchedEffect(Unit) { agentd.agentSetup.refreshAgents() }
+    LaunchedEffect(Unit) { meowttyd.agentSetup.refreshAgents() }
     fun install(m: ModuleDef) {
         error = null; busy = m.id; line = "Starting"
         scope.launch { error = userland.installModule(m) { line = it.take(60) }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
@@ -63,7 +63,7 @@ fun GlassTools(agentd: Agentd, onDesktop: () -> Unit) {
                                 when {
                                     a.busy != null -> GlassSpinner()
                                     a.installed -> GlassButton("Remove") { removing = a }
-                                    else -> GlassButton("Install") { agentd.agentSetup.install(a.id) }
+                                    else -> GlassButton("Install") { meowttyd.agentSetup.install(a.id) }
                                 }
                             },
                         )
@@ -97,7 +97,7 @@ fun GlassTools(agentd: Agentd, onDesktop: () -> Unit) {
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name}?") },
             text = { Text("The program goes. Your chats and logins stay.") },
-            confirmButton = { androidx.compose.material3.TextButton({ agentd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { androidx.compose.material3.TextButton({ meowttyd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { androidx.compose.material3.TextButton({ removing = null }) { Text("Cancel") } },
         )
     }

@@ -15,7 +15,7 @@ import com.spizganed.meowtty.term.TerminalHost
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * The terminal view and the session it shows. A session attaches to agentd when the view first
+ * The terminal view and the session it shows. A session attaches to meowttyd when the view first
  * reports its size, so tmux starts at the right size.
  */
 /** How long a new terminal size must hold before tmux gets it. */
@@ -26,7 +26,7 @@ private const val HOLD_MAX_BYTES = 4 shl 20
 
 private val LINK = Regex("""https?://[^\s<>"\x60]+""")
 
-class Term(private val context: Context, private val agentd: Agentd) : TermView.Client {
+class Term(private val context: Context, private val meowttyd: Meowttyd) : TermView.Client {
     /**
      * The view for a Compose host. There is one terminal view. When the screen tree changes (a style switch), the new host asks for
      * it before the old host lets go: Android then throws "The specified child already has a parent". Take it from the old parent first.
@@ -64,7 +64,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
 
     private val host = object : TerminalHost {
-        override fun write(text: String) = agentd.keys(text.toByteArray())
+        override fun write(text: String) = meowttyd.keys(text.toByteArray())
         override fun clipboard(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
         override fun colorsChanged() = view.invalidateAll()
     }
@@ -77,7 +77,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         view.isFocusableInTouchMode = true
         view.contentDescription = "Terminal"
         view.onWheel = { wheel.value++ }
-        agentd.onBytes = { bytes ->
+        meowttyd.onBytes = { bytes ->
             // While a selection shows, the text holds still: the output waits, and the selection end feeds it.
             // Was: a program that redraws in place (Claude Code, tmux) moved the text under the selection.
             if (view.hasSelection && terminal != null) {
@@ -116,11 +116,11 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
     /** Types a key combo of the keys row ("ctrl+shift+t"), encoded for the key modes of the program. */
     fun combo(combo: String) {
         val t = terminal ?: return
-        Combo.encode(t, combo)?.let { agentd.keys(it.toByteArray()) }
+        Combo.encode(t, combo)?.let { meowttyd.keys(it.toByteArray()) }
     }
 
     /** Sends bytes as if typed. Ctrl, Alt and Shift stay latched for the next typed key only. */
-    fun type(bytes: ByteArray) = agentd.keys(bytes)
+    fun type(bytes: ByteArray) = meowttyd.keys(bytes)
 
     private fun sp(context: Context, v: Float) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, context.resources.displayMetrics).toInt()
@@ -150,14 +150,14 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
         t.cellHeight = view.cellHeight
         view.invalidateAll()
         if (attached == n) {
-            agentd.send("resize", "cols" to columns, "rows" to rows)
+            meowttyd.send("resize", "cols" to columns, "rows" to rows)
         } else {
             attached = n
-            agentd.send("attach", "session" to n, "cols" to columns, "rows" to rows)
+            meowttyd.send("attach", "session" to n, "cols" to columns, "rows" to rows)
         }
     }
 
-    override fun write(text: String) = agentd.keys(text.toByteArray())
+    override fun write(text: String) = meowttyd.keys(text.toByteArray())
 
     override fun zoomSize(scale: Float): Int {
         zoomStamp.value = System.currentTimeMillis()
@@ -178,7 +178,7 @@ class Term(private val context: Context, private val agentd: Agentd) : TermView.
             return
         }
         // A tap leaves the scroll-back (tmux copy mode): in it, the keys would go to tmux, not to the program.
-        agentd.send("scroll-end")
+        meowttyd.send("scroll-end")
         view.requestFocus()
         if (!onTestDisplay(view)) view.context.getSystemService(InputMethodManager::class.java).showSoftInput(view, 0)
     }

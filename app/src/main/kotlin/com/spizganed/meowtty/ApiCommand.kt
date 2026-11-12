@@ -17,7 +17,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * The calls of `meowtty-api` (agentd/meowtty-api.mjs): the phone from a shell. [run] answers {ok, text?, data?, error?}.
+ * The calls of `meowtty-api` (meowttyd/meowtty-api.mjs): the phone from a shell. [run] answers {ok, text?, data?, error?}.
  * Android lets an app read the clipboard only while it is in front, so `clipboard-get` can fail with MeowTTY in the background.
  */
 object ApiCommand {

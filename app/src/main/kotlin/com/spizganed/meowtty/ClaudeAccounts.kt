@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
  * project memory of the main one. New session picks the account for a session. An account signs in at its first session.
  */
 @Composable
-fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
+fun ClaudeAccountsPanel(meowttyd: Meowttyd, accounts: List<ClaudeAccount>) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var name by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
@@ -48,7 +48,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
                 Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
                     Spacer(Modifier.width(8.dp))
-                    GlassButton("Add", enabled = name.isNotBlank()) { agentd.accountSetup.addClaude(name.trim()); name = "" }
+                    GlassButton("Add", enabled = name.isNotBlank()) { meowttyd.accountSetup.addClaude(name.trim()); name = "" }
                 }
             }
         }
@@ -79,7 +79,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
         shape = Corners.large,
     )
     Button(
-        { agentd.accountSetup.addClaude(name.trim()); name = "" },
+        { meowttyd.accountSetup.addClaude(name.trim()); name = "" },
         Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 52.dp), enabled = name.isNotBlank(),
     ) { Text("Add account") }
     }
@@ -90,7 +90,7 @@ fun ClaudeAccountsPanel(agentd: Agentd, accounts: List<ClaudeAccount>) {
             title = { Text("Remove ${a.name}?") },
             text = { Text("This signs the account out of this phone and deletes its chats here. Your subscription stays. Close its sessions first.") },
             confirmButton = {
-                TextButton({ agentd.accountSetup.removeClaude(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                TextButton({ meowttyd.accountSetup.removeClaude(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )

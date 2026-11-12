@@ -84,20 +84,20 @@ internal fun sizeText(bytes: Long) = when {
  * It starts in the folder of the open session, or in the home folder.
  */
 @Composable
-fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, onBack: () -> Unit) {
+fun FilesScreen(meowttyd: Meowttyd, start: String?, openFile: String? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(startTab) } // 0 Files, 1 Overview, 2 Cleanup
-    val listing by agentd.files.dir.collectAsState()
-    val file by agentd.files.file.collectAsState()
+    val listing by meowttyd.files.dir.collectAsState()
+    val file by meowttyd.files.file.collectAsState()
     var viewing by remember { mutableStateOf(false) }
     // Two tabs: the projects folder, and the whole Linux system. The screen opens on the tab that holds the start folder.
     var system by remember { mutableStateOf(start != null && !start.contains("/projects")) }
     LaunchedEffect(Unit) {
         val folder = start?.takeIf { it.isNotBlank() } ?: PROJECTS_ROOT
-        agentd.files.list(folder)
+        meowttyd.files.list(folder)
         if (openFile != null) {
-            agentd.files.file.value = null
+            meowttyd.files.file.value = null
             viewing = true
-            agentd.send("cat", "path" to openFile)
+            meowttyd.send("cat", "path" to openFile)
         }
     }
 
@@ -119,7 +119,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
     var exporting by remember { mutableStateOf<FileEntry?>(null) }
     var incoming by remember { mutableStateOf<List<Uri>>(emptyList()) }
     fun hostOf(path: String) = FilesOps.host(userland.root(distro!!), path)
-    fun refresh() = listing?.let { agentd.files.list(it.path) }
+    fun refresh() = listing?.let { meowttyd.files.list(it.path) }
     fun work(label: String, job: () -> Unit) {
         busy = true; message = label
         scope.launch {
@@ -148,7 +148,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
             // Opened from a path in a chat: Back returns to the chat at once.
             fromLink -> onBack()
             viewing -> viewing = false
-            up != null -> agentd.files.list(up)
+            up != null -> meowttyd.files.list(up)
             else -> onBack()
         }
     }
@@ -156,10 +156,10 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
     if (LocalGlassStyle.current) {
         if (distro != null) listing?.let { FileDialogs(it, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work) }
         GlassStorage(
-            tab, { tab = it }, agentd, listing, system, { sys -> system = sys; agentd.send("ls", "path" to if (sys) "/" else PROJECTS_ROOT) },
+            tab, { tab = it }, meowttyd, listing, system, { sys -> system = sys; meowttyd.send("ls", "path" to if (sys) "/" else PROJECTS_ROOT) },
             open, onOpen = { e ->
                 val path = listing!!.path.trimEnd('/') + "/" + e.name
-                if (e.dir) agentd.files.list(path) else { agentd.files.file.value = null; viewing = true; agentd.send("cat", "path" to path) }
+                if (e.dir) meowttyd.files.list(path) else { meowttyd.files.file.value = null; viewing = true; meowttyd.send("cat", "path" to path) }
             },
             busy, message, canEdit = distro != null, onNewFile = { newFile = true }, onImport = { importPicker.launch(arrayOf("*/*")) },
             onExport = { e -> exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) }, onDelete = { deleting = it },
@@ -181,7 +181,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
             Chip("Cleanup", tab == 2) { tab = 2 }
         }
         if (tab != 0) {
-            Column(Modifier.weight(1f).padding(horizontal = Space.lg)) { if (tab == 1) StorageOverview(agentd) else StorageCleanup(agentd) }
+            Column(Modifier.weight(1f).padding(horizontal = Space.lg)) { if (tab == 1) StorageOverview(meowttyd) else StorageCleanup(meowttyd) }
             return@ScreenFrame
         }
         // One row: the two places at the left, the file actions as icons at the right.
@@ -189,7 +189,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
             // Plain text toggles: the tabs above are the chips, so only one thing looks selected.
             for ((label, isSystem) in listOf("Projects" to false, "System" to true)) {
                 Text(
-                    label, Modifier.heightIn(min = 48.dp).clip(Corners.medium).clickable { system = isSystem; agentd.send("ls", "path" to if (isSystem) "/" else PROJECTS_ROOT) }
+                    label, Modifier.heightIn(min = 48.dp).clip(Corners.medium).clickable { system = isSystem; meowttyd.send("ls", "path" to if (isSystem) "/" else PROJECTS_ROOT) }
                         .padding(horizontal = Space.md).wrapContentHeight(Alignment.CenterVertically),
                     color = if (system == isSystem) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (system == isSystem) FontWeight.Bold else FontWeight.Normal,
@@ -207,7 +207,7 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
         message?.let { Text(it, Modifier.padding(horizontal = Space.lg, vertical = Space.xs), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs).heightIn(min = 48.dp)
-                .clip(Corners.large).clickable(enabled = up != null) { up?.let { agentd.files.list(it) } },
+                .clip(Corners.large).clickable(enabled = up != null) { up?.let { meowttyd.files.list(it) } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (up != null) "Up one folder" else null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (up != null) 1f else 0.38f))
@@ -227,10 +227,10 @@ fun FilesScreen(agentd: Agentd, start: String?, openFile: String? = null, fromLi
                         .background(MaterialTheme.colorScheme.surface)
                         .clickable {
                             val path = dir.path.trimEnd('/') + "/" + e.name
-                            if (e.dir) agentd.files.list(path) else {
-                                agentd.files.file.value = null
+                            if (e.dir) meowttyd.files.list(path) else {
+                                meowttyd.files.file.value = null
                                 viewing = true
-                                agentd.send("cat", "path" to path)
+                                meowttyd.send("cat", "path" to path)
                             }
                         }.padding(horizontal = Space.lg),
                     verticalAlignment = Alignment.CenterVertically,

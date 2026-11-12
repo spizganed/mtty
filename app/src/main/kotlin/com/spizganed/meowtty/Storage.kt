@@ -48,7 +48,7 @@ internal fun bytesText(b: Long): String = when {
     else -> "$b B"
 }
 
-/** The folders that agentd never deletes (see storageDelete in agentd). */
+/** The folders that meowttyd never deletes (see storageDelete in meowttyd). */
 
 /** "Scanned 5 min ago": the sizes come from the last scan until the user scans again. */
 internal fun scannedText(at: Long): String {
@@ -66,14 +66,14 @@ internal fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 // Storage has three tabs on the Files screen (Files.kt): Files, Overview and Cleanup. Every delete asks first.
 /** The free space, then the folders of one place by size. A tap on a folder goes into it. */
 @Composable
-internal fun StorageOverview(agentd: Agentd) {
+internal fun StorageOverview(meowttyd: Meowttyd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scan by agentd.storage.scan.collectAsState()
+    val scan by meowttyd.storage.scan.collectAsState()
     var path by remember { mutableStateOf("") } // "" is the home folder of the Linux system
     var fresh by remember { mutableStateOf(0) }
     LaunchedEffect(path, fresh) {
-        agentd.storage.scanFolder(path, fresh > 0)
+        meowttyd.storage.scanFolder(path, fresh > 0)
     }
     val disk = remember(scan?.done) { android.os.StatFs(context.filesDir.path) }
     if (LocalGlassStyle.current) { GlassOverview(scan, disk, onPath = { path = it }, onScan = { fresh++ }); return }
@@ -106,16 +106,16 @@ internal fun StorageOverview(agentd: Agentd) {
 
 /** The build caches. */
 @Composable
-internal fun StorageCleanup(agentd: Agentd) {
+internal fun StorageCleanup(meowttyd: Meowttyd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
-    val caches by agentd.storage.caches.collectAsState()
+    val caches by meowttyd.storage.caches.collectAsState()
     var deleting by remember { mutableStateOf<Pair<String, List<String>>?>(null) } // the question, the paths
 
-    LaunchedEffect(Unit) { agentd.storage.scanCaches() }
+    LaunchedEffect(Unit) { meowttyd.storage.scanCaches() }
     if (LocalGlassStyle.current) {
-        GlassCleanup(caches, onAsk = { q, paths -> deleting = q to paths }, onScan = { agentd.storage.scanCaches(fresh = true) })
-        deleting?.let { (question, paths) -> DeleteAsk(question, onDelete = { agentd.storage.delete(paths); deleting = null }, onCancel = { deleting = null }) }
+        GlassCleanup(caches, onAsk = { q, paths -> deleting = q to paths }, onScan = { meowttyd.storage.scanCaches(fresh = true) })
+        deleting?.let { (question, paths) -> DeleteAsk(question, onDelete = { meowttyd.storage.delete(paths); deleting = null }, onCancel = { deleting = null }) }
         return
     }
 
@@ -138,7 +138,7 @@ internal fun StorageCleanup(agentd: Agentd) {
         if (c != null && c.done && c.items.isNotEmpty()) {
             Row(Modifier.padding(vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Button({ deleting = "Delete all ${c.items.size} caches (${bytesText(total)})?" to c.items.map { it.path } }) { Text("Delete all") }
-                TextButton({ agentd.storage.scanCaches(fresh = true) }) { Text("Scan again") }
+                TextButton({ meowttyd.storage.scanCaches(fresh = true) }) { Text("Scan again") }
             }
         }
         c?.items?.forEach { item ->
@@ -156,7 +156,7 @@ internal fun StorageCleanup(agentd: Agentd) {
             onDismissRequest = { deleting = null },
             title = { Text(question) },
             text = { Text("This cannot be undone.") },
-            confirmButton = { TextButton({ agentd.storage.delete(paths); deleting = null }) { Text("Delete") } },
+            confirmButton = { TextButton({ meowttyd.storage.delete(paths); deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
         )
     }

@@ -51,7 +51,7 @@ interface DesktopLink {
 
 /**
  * The fast picture path of the desktop (docs/DESKTOP.md). Xvfb keeps the screen in [file] (an XWD image, -fbdir). The app
- * maps the same file, so no pixel goes over a socket. The helper agentd/desktop/fb.py on [port] tells which areas changed
+ * maps the same file, so no pixel goes over a socket. The helper meowttyd/desktop/fb.py on [port] tells which areas changed
  * and the pointer shape, and takes the input. The changed areas add up in [takeDamage]; [FbRenderer] uploads only that
  * area from the mapped file into a GPU texture, once for each display frame. The bytes stay B G R X: the texture has
  * that format, so no copy and no colour swap runs on the CPU.

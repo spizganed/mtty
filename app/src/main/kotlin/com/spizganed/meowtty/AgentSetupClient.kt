@@ -21,27 +21,27 @@ data class SystemUpdate(
 )
 
 /**
- * The agents (installed or not) and the update of the Linux system. The screens call these functions. agentd answers with
+ * The agents (installed or not) and the update of the Linux system. The screens call these functions. meowttyd answers with
  * "agents" and "system", which [handle] reads.
  */
-class AgentSetupClient(private val agentd: Agentd) {
+class AgentSetupClient(private val meowttyd: Meowttyd) {
     val agents = MutableStateFlow<List<Agent>>(emptyList())
     val system = MutableStateFlow(SystemUpdate())
     val agyUsage = MutableStateFlow<AgyUsage?>(null)
     val agyLoading = MutableStateFlow(false)
 
-    /** Asks agentd to read the quotas of Antigravity. It takes up to a minute: [agyLoading] is true until the answer. */
-    fun checkAgyUsage() { agyLoading.value = true; agentd.send("agy-usage") }
+    /** Asks meowttyd to read the quotas of Antigravity. It takes up to a minute: [agyLoading] is true until the answer. */
+    fun checkAgyUsage() { agyLoading.value = true; meowttyd.send("agy-usage") }
 
-    fun refreshAgents() = agentd.send("agents")
-    fun refreshSystem() = agentd.send("system")
-    fun install(id: String) = agentd.send("agent-install", "id" to id)
-    fun remove(id: String) = agentd.send("agent-remove", "id" to id)
+    fun refreshAgents() = meowttyd.send("agents")
+    fun refreshSystem() = meowttyd.send("system")
+    fun install(id: String) = meowttyd.send("agent-install", "id" to id)
+    fun remove(id: String) = meowttyd.send("agent-remove", "id" to id)
 
     /** Updates the Linux system, then each installed agent. Progress comes as "system". */
-    fun updateAll() = agentd.send("system-update")
+    fun updateAll() = meowttyd.send("system-update")
 
-    /** Reads a message of agentd. True when this client owns it. */
+    /** Reads a message of meowttyd. True when this client owns it. */
     fun handle(type: String, m: JSONObject): Boolean {
         when (type) {
             "system" -> system.value = SystemUpdate(

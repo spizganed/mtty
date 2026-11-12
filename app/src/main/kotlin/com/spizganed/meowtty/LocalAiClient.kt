@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * Local AI: the models that run on this phone, their live stats, and the pi harness with its providers. The screens call
- * these functions. agentd answers with "local", "local-gone", "local-stats" and "pi-providers", which [handle] reads.
+ * these functions. meowttyd answers with "local", "local-gone", "local-stats" and "pi-providers", which [handle] reads.
  */
 data class LocalAi(val name: String, val size: String, val state: String, val line: String = "", val custom: Boolean = false)
 
@@ -17,42 +17,42 @@ data class PiProviders(val installed: Boolean, val installing: Boolean, val line
 
 data class PiProvider(val id: String, val name: String, val hasKey: Boolean)
 
-class LocalAiClient(private val agentd: Agentd) {
-    /** The models by id, in the order agentd sends them. */
+class LocalAiClient(private val meowttyd: Meowttyd) {
+    /** The models by id, in the order meowttyd sends them. */
     val models = MutableStateFlow<Map<String, LocalAi>>(emptyMap())
 
     /** The live stats by model id. */
     val stats = MutableStateFlow<Map<String, LocalStats>>(emptyMap())
 
-    /** The state of the pi harness; null until agentd answers. */
+    /** The state of the pi harness; null until meowttyd answers. */
     val pi = MutableStateFlow<PiProviders?>(null)
 
     /** Asks for the state of the models and of pi. */
-    fun refresh() { agentd.send("local-status"); agentd.send("pi-status") }
-    fun install(model: String) = agentd.send("local-install", "model" to model)
-    fun remove(model: String) = agentd.send("local-remove", "model" to model)
-    fun pollStats() = agentd.send("local-stats")
-    fun installPi() = agentd.send("pi-install")
-    fun setPiKey(provider: String, key: String) = agentd.send("pi-key", "provider" to provider, "key" to key)
-    fun setOpenRouterKey(key: String) = agentd.send("openrouter-key", "key" to key)
+    fun refresh() { meowttyd.send("local-status"); meowttyd.send("pi-status") }
+    fun install(model: String) = meowttyd.send("local-install", "model" to model)
+    fun remove(model: String) = meowttyd.send("local-remove", "model" to model)
+    fun pollStats() = meowttyd.send("local-stats")
+    fun installPi() = meowttyd.send("pi-install")
+    fun setPiKey(provider: String, key: String) = meowttyd.send("pi-key", "provider" to provider, "key" to key)
+    fun setOpenRouterKey(key: String) = meowttyd.send("openrouter-key", "key" to key)
 
-    /** Reads a message of agentd. True when this client owns it. */
+    /** Reads a message of meowttyd. True when this client owns it. */
     fun handle(type: String, m: JSONObject): Boolean {
         when (type) {
             "local" -> {
                 models.value += m.getString("model") to LocalAi(
                     m.getString("name"), m.getString("size"), m.getString("state"), m.optString("line"), m.optBoolean("custom"),
                 )
-                if (m.getString("state") == "ready") agentd.send("models", "harness" to "local")
+                if (m.getString("state") == "ready") meowttyd.send("models", "harness" to "local")
             }
-            "local-gone" -> { models.value -= m.getString("model"); agentd.send("models", "harness" to "local") }
+            "local-gone" -> { models.value -= m.getString("model"); meowttyd.send("models", "harness" to "local") }
             "pi-providers" -> {
                 val l = m.getJSONArray("list")
                 pi.value = PiProviders(
                     m.getBoolean("installed"), m.getBoolean("installing"), m.optString("line"),
                     (0 until l.length()).map { l.getJSONObject(it).let { o -> PiProvider(o.getString("id"), o.getString("name"), o.getBoolean("hasKey")) } },
                 )
-                if (m.getBoolean("installed")) agentd.send("models", "harness" to "pi")
+                if (m.getBoolean("installed")) meowttyd.send("models", "harness" to "pi")
             }
             "local-stats" -> stats.value += m.getString("model") to LocalStats(
                 m.getBoolean("running"), m.optDouble("promptTps"), m.optDouble("genTps"), m.optInt("busy") > 0, m.optInt("rssMb"),
