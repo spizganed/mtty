@@ -9,7 +9,8 @@ import { frame, reader, data, parseData, connect, ensureHost, keyBytes } from '.
 
 // The host is an arm64 binary (tools/ptyhost/build.sh): the tests that need it run only where it runs.
 const HOST = fileURLToPath(new URL('./prebuilt/meowtty-ptyhost', import.meta.url));
-const hasHost = existsSync(HOST) && spawnSync(HOST, ['/dev/null/x'], { timeout: 3000 }).error == null;
+// On another CPU the exec fails, and the shell fallback of execvp hides that error: the host's own bind message is the sign.
+const hasHost = existsSync(HOST) && /^bind:/.test(spawnSync(HOST, ['/dev/null/x'], { timeout: 3000, encoding: 'utf8' }).stderr || '');
 const skip = !hasHost && 'the meowtty-ptyhost binary does not run here';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(f, ms = 5000) { for (const end = Date.now() + ms; Date.now() < end; await sleep(30)) if (await f()) return true; return false; }
