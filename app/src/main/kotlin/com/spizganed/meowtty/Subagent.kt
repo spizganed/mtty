@@ -20,7 +20,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
-/** The tools that start a subagent: Claude Code names it Agent (Task in older versions). */
+/** The tools that start a subagent: Claude Code names it Agent (Task in older versions); meowttyd names the OpenCode subagent tool Task. */
 internal fun startsSubagent(tool: ChatItem.Tool) = tool.name == "Agent" || tool.name == "Task"
 
 /** How often the steps of a working subagent are read again. */

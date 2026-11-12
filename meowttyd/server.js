@@ -1239,13 +1239,17 @@ function rememberTitle(s) {
   try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeFileSync(TITLES_FILE, JSON.stringify(titles)); } catch {}
 }
 
+// The database of OpenCode. 2.x renamed the table of chats from `session` to `session_v2`.
+const ocDb = () => new DatabaseSync(join(HOME, '.local', 'share', 'opencode', 'opencode.db'), { readOnly: true });
+const ocSessionTable = db => (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'").get() ? 'session_v2' : 'session');
+
 // OpenCode keeps its chats in its own database. Read it directly: `opencode session list` starts a server and takes about 20 s
 // (it fails when another app holds the port 49374 of the OpenCode service).
 function withOpenCodeChats(list, limit = 60) {
   let db;
   try {
-    db = new DatabaseSync(join(HOME, '.local', 'share', 'opencode', 'opencode.db'), { readOnly: true });
-    const chats = db.prepare('SELECT id, directory, title, time_updated, time_created FROM session WHERE parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT ?').all(limit)
+    db = ocDb();
+    const chats = db.prepare(`SELECT id, directory, title, time_updated, time_created FROM ${ocSessionTable(db)} WHERE parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT ?`).all(limit)
       .filter(x => /^ses_[A-Za-z0-9]+$/.test(x.id || '') && x.directory && x.title)
       .map(x => ({ id: x.id, harness: 'opencode', cwd: x.directory, title: String(x.title).replace(/\s+/g, ' ').slice(0, 120), modified: x.time_updated || x.time_created || 0 }));
     return [...list, ...chats].sort((a, b) => b.modified - a.modified).slice(0, limit);
@@ -1619,6 +1623,24 @@ function subagentSteps(transcript, tool, images) {
     return { found: true, title: meta.description || meta.agentType || 'Subagent', done: !!(meta.finished || meta.stoppedByUser), items: items.slice(-MAX_HISTORY) };
   }
   return { found: false, title: 'Subagent', done: true, items: [] };
+}
+
+// The steps of one OpenCode subagent (its `subagent` tool, `task` before 2.x). The tool call names the child chat
+// (state.metadata.sessionID); the database holds its messages in the shape of `opencode session export`. Returns as subagentSteps.
+function opencodeSubagent(tool) {
+  if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
+  let db;
+  try {
+    db = ocDb();
+    const row = db.prepare("SELECT data FROM session_message WHERE type = 'assistant' AND data LIKE ? ORDER BY time_created DESC LIMIT 1").get(`%"id":"${tool}"%`);
+    const call = row && JSON.parse(row.data).content?.find(c => c.id === tool);
+    const child = call?.state?.metadata?.sessionID || call?.state?.metadata?.sessionId;
+    if (!child) return { found: false, title: 'Subagent', done: true, items: [] };
+    const messages = db.prepare('SELECT id, type, data FROM session_message WHERE session_id = ? ORDER BY seq').all(child)
+      .map(r => ({ ...JSON.parse(r.data), id: r.id, type: r.type }));
+    const done = call.state.status !== 'running' && call.state.metadata?.status !== 'running';
+    return { found: true, title: call.state.input?.description || 'Subagent', done, items: opencodeItems({ messages }).slice(-MAX_HISTORY) };
+  } catch { return { found: false, title: 'Subagent', done: true, items: [] }; } finally { try { db?.close(); } catch {} }
 }
 
 // Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: the app knows the Claude Code names.
@@ -4031,7 +4053,7 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
-      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...subagentSteps(readChat.file(), m.tool, images) }),
+      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...(window === 'opencode' ? opencodeSubagent(m.tool) : subagentSteps(readChat.file(), m.tool, images)) }),
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),

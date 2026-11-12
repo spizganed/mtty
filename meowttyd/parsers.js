@@ -334,7 +334,7 @@ export function ocFooterModel(text, names = new Map()) {
 export const OC_PROVIDER_LABEL = { 'opencode-go': 'OpenCode Go', opencode: 'OpenCode' };
 
 // OpenCode keeps its sessions in SQLite. `opencode session export <id>` gives a JSON document we can turn into chat items.
-const OC_TOOL_NAMES = { write: 'Write', bash: 'Bash', shell: 'Bash', read: 'Read', edit: 'Edit', glob: 'Glob', grep: 'Grep', webfetch: 'WebFetch', websearch: 'WebSearch' };
+const OC_TOOL_NAMES = { write: 'Write', bash: 'Bash', shell: 'Bash', read: 'Read', edit: 'Edit', glob: 'Glob', grep: 'Grep', webfetch: 'WebFetch', websearch: 'WebSearch', task: 'Task', subagent: 'Task' };
 export function opencodeItems(data) {
   const items = [];
   for (const m of data.messages || []) {

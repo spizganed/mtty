@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { expandSlash, personalHints, personalSkills } from './skills.mjs';
 
 /** Names of OpenCode tools in the names that the app knows (it draws a card for each). */
-const TOOL_NAMES = { shell: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', grep: 'Grep', glob: 'Glob', websearch: 'WebSearch', webfetch: 'WebFetch', task: 'Task', todowrite: 'TodoWrite' };
+const TOOL_NAMES = { shell: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', grep: 'Grep', glob: 'Glob', websearch: 'WebSearch', webfetch: 'WebFetch', task: 'Task', subagent: 'Task', todowrite: 'TodoWrite' };
 
 /** Pure: the tool name and input for the Claude format. A path argument is called file_path there. */
 export function toolUse(name, input = {}) {
