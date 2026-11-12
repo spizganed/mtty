@@ -10,6 +10,7 @@ Syncthing stays in the app until the new sync works better. Then Syncthing goes.
   - the memories and the transcripts (chats);
   - the settings: skills, hooks, default model and effort, permissions, MCP servers, plugins.
 - Logins and keys are a separate choice. They are off by default.
+- **The config of any program.** A user can add any program: its config files sync between machines, and a change syncs by itself. The agent harnesses are only the built-in profiles of this general feature.
 
 ## What never syncs
 
@@ -20,7 +21,9 @@ Syncthing stays in the app until the new sync works better. Then Syncthing goes.
 
 - **No broken repos.** Two machines that change one repo at the same time must not corrupt `.git`. The sync must handle git objects, refs and the index safely. A plain file copy of a live `.git` folder is not safe.
 - **Paths differ between machines.** A project is `C:\Users\<name>\Projects\x` on Windows, `/home/<name>/Projects/x` on Linux and `/root/projects/x` in MeowTTY or Termux. The sync maps each project between machines. It also maps the paths inside agent data: Claude Code names a project memory folder after the path (`-root-projects-x`), and transcripts and settings hold absolute paths.
-- **Conflicts** are rare and visible. The user sees them and picks a side in the app. No silent `.sync-conflict` files.
+- **No fights.** Two machines can write the same file or repo at the same time. The sync merges the changes, or picks one result by a clear rule, and the machines do not overwrite each other in a loop.
+- **Conflicts** that the sync cannot merge are rare and visible. The user sees them and picks a side in the app. No silent `.sync-conflict` files.
+- **No fork.** Do not fork Syncthing, Mutagen or another sync tool. Our own code, small, fast and easy to use. Libraries are fine.
 - **Fast.** Changes reach the other machine in seconds. A start after a long time offline catches up quickly.
 
 ## Where it runs
