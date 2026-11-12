@@ -140,6 +140,30 @@ object Notify {
     /** Notifications that a script posts with `meowtty-api notify`. */
     const val SCRIPTS = "scripts"
     private const val SERVICES_ID = 2
+    /** Android stopped a process of the Linux system (the child process limit). */
+    const val STOPPED = "stopped"
+    private const val STOPPED_ID = 3
+    private const val STOPPED_AT = "stopped.at"
+
+    /**
+     * meowttyd ended by SIGKILL while the app ran on: Android's child process limit is the likely cause (low memory ends the
+     * whole app). One notice a day; a tap opens Developer options ("Disable child process restrictions", Android 14 and up).
+     */
+    fun stopped(context: Context) {
+        if (Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - prefs.getLong(STOPPED_AT, 0L) < 24 * 3600_000L) return
+        prefs.edit().putLong(STOPPED_AT, System.currentTimeMillis()).apply()
+        val target = if (Build.VERSION.SDK_INT >= 34) Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) else Intent(context, MainActivity::class.java)
+        val tap = PendingIntent.getActivity(context, STOPPED_ID, target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val text = if (Build.VERSION.SDK_INT >= 34) "MeowTTY started it again. Turn on \"Disable child process restrictions\" in Developer options, so agents keep running."
+            else "MeowTTY started it again. Lift the child process limit with adb: see Settings, Permissions."
+        context.getSystemService(NotificationManager::class.java).notify(
+            STOPPED_ID,
+            Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setContentTitle("Android stopped the Linux system")
+                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build(),
+        )
+    }
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -150,6 +174,7 @@ object Notify {
                 NotificationChannel(OPENED, "Bubble of a new session", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SCRIPTS, "From your scripts (meowtty-api notify)", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(STOPPED, "Android stopped the Linux system", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_SECRET

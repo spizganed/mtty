@@ -806,6 +806,8 @@ class Userland(private val context: Context) {
     // meowttyd ----------------------------------------------------------------------------------------------------
 
     private var meowttyd: Process? = null
+    /** The meowttyd processes that the app ends itself: their SIGKILL is no sign of Android's child process limit. */
+    private val ownStops: MutableSet<Process> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
     /** True when meowttyd answers on its port. meowttyd of a previous run of the app keeps the port open. */
     private fun portOpen(): Boolean = runCatching {
@@ -846,6 +848,7 @@ class Userland(private val context: Context) {
             // old code and holds the port: when the packed meowttyd changed, stop the old one first.
             val changed = versionFile.takeIf { it.exists() }?.readText() != version
             if (changed) {
+                meowttyd?.let { ownStops += it }
                 runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
                 // A new node that binds before the old one let go of the port stops with "address in use", and the app
                 // stays unconnected. Wait for the port itself, not for a fixed time.
@@ -865,7 +868,7 @@ class Userland(private val context: Context) {
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
                 meowttyd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/meowttyd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "meowttyd.log")).start()
-                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "meowttyd.log").appendText("meowttyd ended with code $c\n") } }.start() }
+                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "meowttyd.log").appendText("meowttyd ended with code $c\n") }; if (c == 137 && !ownStops.remove(pr)) Notify.stopped(context) }.start() }
             }
         } catch (e: Exception) {
             File(files, "meowttyd.log").writeText("meowttyd did not start: $e\n")
@@ -891,6 +894,7 @@ class Userland(private val context: Context) {
      */
     fun stopMeowttyd() {
         val p = meowttyd ?: return
+        ownStops += p
         ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor()
         if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
         meowttyd = null
@@ -901,6 +905,7 @@ class Userland(private val context: Context) {
      * meowttyd that outlived the app. pkill reaches only the app's own processes.
      */
     fun stopAll() {
+        meowttyd?.let { ownStops += it }
         meowttyd = null
         for (pattern in listOf("node server.js", "libproot.so", "libfastroot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
