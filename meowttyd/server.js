@@ -561,6 +561,15 @@ function exactTargets(args) {
 }
 
 let sessionsCache = null; // see sessions()
+// A change that the app must see now (an agent state, a hook event, an action of the user): every link checks its session at
+// once, not at its next 1 s tick. At most one check in each POKE_MS. Was: the app saw a change up to 1.5 s late.
+const pokes = new Set(); // the status checks of the open links
+const POKE_MS = 150;
+let pokeTimer = null;
+function poke() {
+  if (pokeTimer) return;
+  pokeTimer = setTimeout(() => { pokeTimer = null; sessionsCache = null; for (const p of pokes) p().catch(() => {}); }, POKE_MS);
+}
 const TMUX_CHANGES = new Set(['new-session', 'kill-session', 'new-window', 'kill-window', 'respawn-window', 'rename-session', 'rename-window', 'select-window']);
 function tmux(...args) {
   if (args.some(a => TMUX_CHANGES.has(a))) sessionsCache = null;
@@ -615,7 +624,7 @@ const isHosted = name => hostList.some(x => x.id === name);
 // A desktop notification (OSC 9, 99, 777) of an agent is an alert; Claude Code has its Stop hook for that.
 function hostEvent(m) {
   const x = hostList.find(h => h.id === m.id);
-  if (m.op === 'status') { if (x) x.status = m.status; sessionsCache = null; }
+  if (m.op === 'status') { if (x) x.status = m.status; poke(); }
   if (m.op === 'notify' && x && x.name !== 'claude' && x.name !== 'shell') {
     alert({ session: m.id, kind: 'done', title: m.title || x.name, text: m.body || `${x.name} finished in ${basename(x.cwd || HOME)}` });
   }
@@ -3803,7 +3812,17 @@ async function hostCommands(session, last, outputs) {
   return out;
 }
 
+// The messages after which the state of a session changes.
+const ACTIONS = new Set(['send', 'answer', 'mode', 'interface', 'kill', 'new', 'window', 'back', 'model', 'effort', 'stop', 'unqueue']);
+// The files of a session that change its state: the status line (.json), the Stop hook (.events), a permission request and
+// its answer, a notification. Other files (the stream of a chat-only window) change all the time and are left out.
+const POKE_FILE = /\.(json|events|answer|notify)$/;
+function watchStatus() {
+  try { mkdirSync(STATUS, { recursive: true }); watch(STATUS, (_e, f) => { if (f && POKE_FILE.test(f)) poke(); }).on('error', () => {}); } catch {}
+}
+
 function serve(key) {
+  watchStatus();
   // Any app on the phone, and a web page in a browser, can reach a loopback port: the token is the gate. A browser always sends
   // Origin and our clients (the app, pt, the meowtty-* commands) never do, so a request with Origin is refused before the upgrade.
   // The token compare takes the same time for every wrong token.
@@ -3839,6 +3858,7 @@ function serve(key) {
       if (status !== lastStatus) { lastStatus = status; reply({ t: 'status', session: s || null }); }
     };
     const tick = setInterval(statusTick, 1000);
+    pokes.add(statusTick);
 
     // The transcript changes fast while Claude works: check it more often than the session status.
     const images = new Map(); // image blocks of this connection's transcript, by id
@@ -4223,8 +4243,9 @@ function serve(key) {
       const h = handlers[m.t];
       if (!h) return reply({ t: 'error', id: m.id, error: `unknown message: ${m.t}` });
       try { await h(m); } catch (e) { logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
+      if (ACTIONS.has(m.t)) poke();
     });
-    ws.on('close', () => { clients.delete(reply); clearInterval(tick); clearInterval(chatTick); detach(); });
+    ws.on('close', () => { clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); clearInterval(chatTick); detach(); });
   });
   ensureNpmPrefix();
   ensureGitDefaults();
