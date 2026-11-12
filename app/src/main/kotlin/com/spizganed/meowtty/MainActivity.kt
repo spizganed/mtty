@@ -1303,7 +1303,7 @@ private fun EmptyState(
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         // The top bar has no mark when no session is open: the empty screen carries it.
-        LogoHead(56, MaterialTheme.colorScheme.primary)
+        LogoHead(56, MaterialTheme.colorScheme.onSurface)
         Text("MeowTTY", Modifier.padding(top = Space.md, bottom = Space.xl), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
         if (!connected) Text("Waiting for meowttyd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {

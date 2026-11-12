@@ -135,7 +135,7 @@ class BubbleActivity : ComponentActivity() {
                                     Intent(this@BubbleActivity, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session)
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                                 )
-                            }, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, MaterialTheme.colorScheme.primary) }
+                            }, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, MaterialTheme.colorScheme.onSurface) }
                             // A chat-only window has no terminal screen: this button starts the terminal in the same session, as in the app.
                             if (current?.headless == true) IconButton({ meowttyd.send("interface", "session" to session, "to" to "terminal"); terminalWanted = false }) {
                                 Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = MaterialTheme.colorScheme.primary)

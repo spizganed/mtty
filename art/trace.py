@@ -110,15 +110,13 @@ def whiskers(shape, tips, face_x=SIZE // 2, root=75, width=4):
     return out | (np.asarray(canvas) > 0)
 
 
-def wedge_whiskers(shape, tips, face_x=SIZE // 2, root=75, up=4, root_w=10.0, tip_w=2.0):
-    """The whiskers as clean wedges, drawn `up` times larger than the picture: (mask, up).
+def wedge_path(tips, face_x=SIZE // 2, root=75, root_w=10.0, tip_w=2.0):
+    """The whiskers as exact vector shapes: one SVG path, in picture px. Each is a wedge with a round tip.
 
-    The traced pixel whiskers were about 4 px wide and wavy. On a phone that is 1 px or less, so the edges broke into steps.
-    Each wedge runs straight from the tip of a whisker (`tip_w` wide, round) to `root` px from the face centre line (`root_w` wide).
-    """
-    canvas = Image.new("L", (shape[1] * up, shape[0] * up), 0)
-    draw = ImageDraw.Draw(canvas)
+    Was: the wedges drawn into pixels 4 times larger and traced with potrace; large icons still showed steps on the edges.
+    Is: the outline itself, so it is smooth at every size."""
     seen = np.zeros_like(tips)
+    parts = []
     for y, x in zip(*np.nonzero(tips)):
         if seen[y, x]:
             continue
@@ -135,15 +133,14 @@ def wedge_whiskers(shape, tips, face_x=SIZE // 2, root=75, up=4, root_w=10.0, ti
         t = (pts - mid) @ axis
         tip = mid + axis * t.min()
         inner = mid + axis * t.max()
-        reach = max(0.0, (abs(inner[0] - face_x) - root) / abs(axis[0]))
-        base = inner + axis * reach
-        normal = np.array([-axis[1], axis[0]])
-        a, b = tip * up, base * up
-        poly = [a + normal * tip_w * up / 2, b + normal * root_w * up / 2, b - normal * root_w * up / 2, a - normal * tip_w * up / 2]
-        draw.polygon([tuple(p) for p in poly], fill=255)
-        r = tip_w * up / 2
-        draw.ellipse([a[0] - r, a[1] - r, a[0] + r, a[1] + r], fill=255)
-    return np.asarray(canvas) > 0
+        base = inner + axis * max(0.0, (abs(inner[0] - face_x) - root) / abs(axis[0]))
+        n = np.array([-axis[1], axis[0]])
+        a1, a2 = tip + n * tip_w / 2, tip - n * tip_w / 2
+        b1, b2 = base + n * root_w / 2, base - n * root_w / 2
+        f = lambda p: f"{p[0]:.2f},{p[1]:.2f}"
+        r = tip_w / 2
+        parts.append(f"M{f(a1)} L{f(b1)} L{f(b2)} L{f(a2)} A{r:g},{r:g} 0 0,1 {f(a1)} Z")
+    return " ".join(parts)
 
 
 def trace(mask):
@@ -182,8 +179,9 @@ def to_svg(name, rgb, fg, white=None):
     print(name, len(layers), "layers", len(svg) // 1024, "KB")
 
 
-def silhouette(name, *layers):
-    """Black shapes, one path for each (mask, up) layer. A mask `up` times larger traces finer: its transform scales back."""
+def silhouette(name, *layers, extra=None):
+    """Black shapes, one path for each (mask, up) layer. A mask `up` times larger traces finer: its transform scales back.
+    `extra`: a path in picture px (the vector whiskers)."""
     out = []
     for mask, up in layers:
         transform, d = trace(mask)
@@ -191,6 +189,8 @@ def silhouette(name, *layers):
             tx, ty, sx, sy = [float(v) for v in re.findall(r"-?[\d.]+", transform)]
             transform = f"translate({tx / up:g},{ty / up:g}) scale({sx / up:g},{sy / up:g})"
         out.append(f'  <path fill="#000000" transform="{transform}" d="{d}"/>\n')
+    if extra:
+        out.append(f'  <path fill="#000000" transform="translate(0,0) scale(1,1)" d="{extra}"/>\n')
     (ART / f"{name}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}">\n' + "".join(out) + "</svg>\n")
 
 
@@ -203,7 +203,7 @@ def svg_paths(name):
     return re.findall(r'<path fill="([^"]+)" transform="([^"]+)" d="([^"]+)"', text)
 
 
-def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None):
+def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None, backdrop=None):
     """An Android vector drawable. The 1024 px picture goes to `scale` and `shift` in the viewport.
 
     `crop` = (x, y, w, h) in picture px: the viewport shows only that part and `size_dp` is the height."""
@@ -214,7 +214,7 @@ def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None):
         vw = vh = viewport
         sx, sy = shift if isinstance(shift, tuple) else (shift, shift)
         wdp = size_dp
-    groups = []
+    groups = [f'  <path android:fillColor="{backdrop[0]}" android:pathData="{backdrop[1]}" />'] if backdrop else []
     for color, transform, d in paths:
         t = [float(v) for v in re.findall(r"-?[\d.]+", transform)]  # translate(x,y) scale(sx,sy)
         groups.append(
@@ -239,14 +239,24 @@ def drawables():
     hx, hy, hw, hh = 170, 120, 684, 580
     scale = 74 / hw
     centre = (54 - scale * (hx + hw / 2), 54 - scale * (hy + hh / 2))
-    vector("ic_launcher_foreground", mono, 108, 108, scale, centre, "#FF171918")
+    # The mark is white on black (was: black on cat orange). The eyes are holes, so the black shows through them.
+    vector("ic_launcher_foreground", mono, 108, 108, scale, centre, "#FFFFFFFF")
     vector("ic_launcher_monochrome", mono, 108, 108, scale, centre, "#FFFFFFFF")
     # The notification icon is the same head, 20 dp wide and centred in 24 dp, so the ears and the
     # eyes show. The whole picture scaled down sat high and small.
     ns = 20 / hw
     vector("ic_notify", mono, 24, 24, ns, (12 - ns * (hx + hw / 2), 12 - ns * (hy + hh / 2)), "#FFFFFFFF")
+    # The splash: the launcher head, 0.72 of its size and 4 dp low, on a black disc of radius 36 (the 2/3 circle that a splash icon shows).
+    vector("splash_head", mono, 108, 108, scale * 0.72, (54 - 0.72 * (54 - centre[0]), 58 - 0.72 * (54 - centre[1])), "#FFFFFFFF",
+           backdrop=("@color/cat_black", "M54,18 A36,36 0 1,1 53.99,18 Z"))
     # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.
     vector("logo_head_cut", mono, 28, SIZE, 1, 0, "#FF000000", crop=(170, 120, 684, 580))
+    # art/icon.svg: the launcher icon as one SVG (the README, GitHub, the web): the white head on a black rounded square.
+    k = 1024 / 108 * scale
+    ox, oy = 1024 / 108 * centre[0], 1024 / 108 * centre[1]
+    body = "".join(f'<g transform="translate({ox:.2f},{oy:.2f}) scale({k:.5f})"><path fill="#ffffff" transform="{t}" d="{d}"/></g>' for _, t, d in mono)
+    (ART / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
+                                  f'<rect width="1024" height="1024" rx="230" fill="{"#%02x%02x%02x" % PALETTE["black"]}"/>{body}</svg>\n')
     (RES / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by art/trace.py. Do not edit. -->\n<resources>\n'
         + "".join(f'  <color name="cat_{n}">#%02x%02x%02x</color>\n' % c for n, c in PALETTE.items())
@@ -296,9 +306,8 @@ def main():
     cat_white = whiskers(cat_fg.shape, cat_fg & ~body & cat_band)
     to_svg("cat", cat, cat_fg, cat_white)
     # The head alone, without the disc: the cat pixels inside the disc, for the monochrome icon.
-    # The mark of the app: the head as traced, and the whiskers as wedges traced 4 times larger, so they stay smooth at every size.
-    up = 4
-    silhouette("head-mono", (shape & ~head_tips, 1), (wedge_whiskers(head_fg.shape, head_tips, up=up), up))
+    # The mark of the app: the head as traced, and the whiskers as exact vector wedges, so they stay smooth at every size.
+    silhouette("head-mono", (shape & ~head_tips, 1), extra=wedge_path(head_tips))
     drawables()
 
 

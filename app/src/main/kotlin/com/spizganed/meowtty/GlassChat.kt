@@ -347,7 +347,7 @@ fun GlassChat(
                 Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open MeowTTY", onClick = onOpenApp)
                     .semantics { contentDescription = "Open MeowTTY" },
                 contentAlignment = Alignment.Center,
-            ) { LogoHead(20, p.accent) }
+            ) { LogoHead(20, p.label) }
             GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
             // The usage ring comes last, after the terminal button.
             GlassUsageButton(usage, onClick = { usageOpen = true })

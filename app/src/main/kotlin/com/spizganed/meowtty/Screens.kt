@@ -699,7 +699,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Box(
                 Modifier.size(120.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(androidx.compose.foundation.shape.CircleShape).background(cs.surface),
                 contentAlignment = Alignment.Center,
-            ) { LogoHead(58, cs.primary) }
+            ) { LogoHead(58, cs.onSurface) }
             Text("MeowTTY", Modifier.padding(top = Space.md), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
             Text("Version ${build.version} (${build.code})", color = muted)
             Text(

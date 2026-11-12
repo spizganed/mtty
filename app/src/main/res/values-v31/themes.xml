@@ -1,5 +1,5 @@
 <resources>
-  <!-- The splash shows the cat head of the top pill on its orange disc (splash_head), on the ground of the theme. -->
+  <!-- The splash shows the white cat head on its black disc (splash_head), on the ground of the theme. -->
   <style name="Theme.MeowTTY" parent="android:Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/ground_oled</item>
     <item name="android:statusBarColor">@android:color/transparent</item>
