@@ -28,7 +28,8 @@ function usage() {
 }
 if (args.includes('-h') || args.includes('--help')) { usage(); process.exit(0); }
 
-// No session named: the tmux session of this shell.
+// No session named: the session of this shell (a PTY host session names itself, a tmux one asks tmux).
+if (!session && cmd !== 'list') session = process.env.MEOWTTY_SESSION;
 if (!session && cmd !== 'list') {
   try { session = execFileSync('tmux', ['display', '-p', '#S'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
   if (!session) { console.error('meowtty-screen: name a session (meowtty-screen list shows them)'); process.exit(1); }

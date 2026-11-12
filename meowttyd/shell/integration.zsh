@@ -5,7 +5,7 @@ zmodload zsh/datetime 2>/dev/null
 autoload -Uz add-zsh-hook
 typeset -gi __mt_running=0
 
-__mt_line() { tmux display -p '#{e|+:#{history_size},#{cursor_y}}' 2>/dev/null || print -- -1 }
+__mt_line() { [[ -n $TMUX ]] && tmux display -p '#{e|+:#{history_size},#{cursor_y}}' 2>/dev/null || print -- -1 }
 
 __mt_json() {
   local s=${1//\\/\\\\}

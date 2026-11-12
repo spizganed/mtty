@@ -43,3 +43,7 @@ test('osc 8 link', () => {
 test('other escapes are skipped', () => {
   assert.equal(rowText(parseStyled('a\x1b[2Kb\x1b(Bc')[0]), 'abc');
 });
+
+test('a cursor forward is a gap of spaces (the PTY host writes gaps this way)', () => {
+  assert.equal(rowText(parseStyled('a\x1b[7Cb\x1b[Cc')[0]), 'a       b c');
+});

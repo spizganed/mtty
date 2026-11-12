@@ -44,14 +44,19 @@ private const val POLL_MS = 250L
 private const val JUMP_GAP_MS = 33L
 
 /**
- * A position indicator at the right edge of the terminal: where the view is in the scrollback of the pane.
- * tmux keeps the history, so the indicator reads the position from meowttyd (`scrollbar`) during a scroll, at most
- * every [READ_GAP_MS], and keeps reading while the pane is scrolled back.
- * A drag on the thumb jumps through the history (`scroll-to`). Touches on the rest of the track go to the terminal.
+ * A position indicator at the right edge of the terminal: where the view is in the scrollback.
+ * A tmux session keeps the history in tmux, so the indicator reads the position from meowttyd (`scrollbar`) during a scroll,
+ * at most every [READ_GAP_MS], and keeps reading while the pane is scrolled back; a thumb drag jumps there (`scroll-to`).
+ * A PTY host session scrolls the history of the view itself: the indicator follows [Term.localScroll] and a drag scrolls the view.
+ * Touches on the rest of the track go to the terminal.
  */
 @Composable
 fun TermSlider(meowttyd: Meowttyd, term: Term, modifier: Modifier = Modifier) {
-    val bar by meowttyd.scrollbar.collectAsState()
+    val tmuxBar by meowttyd.scrollbar.collectAsState()
+    val local by term.localScroll.collectAsState()
+    // The view's own history wins while it is scrolled back: a tmux session never scrolls it (tmux has the mouse).
+    val bar = if (local.first > 0) Scrollbar(true, local.first, local.second, 0) else tmuxBar
+    val isLocal = local.first > 0
     LaunchedEffect(Unit) {
         var last = 0L
         term.wheel.collectLatest {
@@ -68,6 +73,7 @@ fun TermSlider(meowttyd: Meowttyd, term: Term, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { jump.filterNotNull().collect { meowttyd.send("scroll-to", "pos" to it); delay(JUMP_GAP_MS) } }
     // While the finger is on the thumb, the thumb follows the finger, not the replies.
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    var dragLocal by remember { mutableStateOf(false) }
     AnimatedVisibility(
         (bar.mode && bar.hist > 0) || dragFraction != null, modifier.fillMaxHeight(),
         enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.SCREEN)),
@@ -89,10 +95,10 @@ fun TermSlider(meowttyd: Meowttyd, term: Term, modifier: Modifier = Modifier) {
                     .semantics { contentDescription = "Scroll position" }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
-                            onDragStart = { dragFraction = fraction },
+                            onDragStart = { dragFraction = fraction; dragLocal = isLocal },
                             onDragEnd = {
                                 // At the bottom the pane leaves the scrollback, so the keys go to the program again.
-                                if (dragFraction == 1f) meowttyd.send("scroll-end")
+                                if (dragFraction == 1f) { if (dragLocal) term.scrollTo(0) else meowttyd.send("scroll-end") }
                                 dragFraction = null
                             },
                             onDragCancel = { dragFraction = null },
@@ -100,7 +106,9 @@ fun TermSlider(meowttyd: Meowttyd, term: Term, modifier: Modifier = Modifier) {
                             change.consume()
                             val f = ((dragFraction ?: fraction) + dy / room).coerceIn(0f, 1f)
                             dragFraction = f
-                            jump.value = ((1f - f) * bar.hist).roundToInt()
+                            // At the bottom the view is live again (rows 0), so a local drag keeps the size of the view's history.
+                            val rows = ((1f - f) * (if (dragLocal) local.second else bar.hist)).roundToInt()
+                            if (dragLocal) term.scrollTo(rows) else jump.value = rows
                         }
                     },
             ) {

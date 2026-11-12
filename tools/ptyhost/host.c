@@ -1,0 +1,759 @@
+// meowtty-ptyhost: the PTY host of MeowTTY in C. It owns the terminals of the sessions, apart from meowttyd, so the programs
+// keep running when meowttyd stops, crashes or updates. Each session has a libghostty-vt terminal (the parser of the app):
+// an attach gets a snapshot of the screen and its history, `screen` reads lines, `commands` gives the OSC 133 command marks,
+// and the OSC 7501, OSC 9;4 and notification sequences of a program come out as events. Plan: docs/PTYHOST.md.
+//
+// Protocol on a Unix socket, frames of [type: 1 byte][length: 4 bytes, big endian][payload]:
+//   J  a JSON object. Client to host: {op, rid?, ...}; the host answers with the same rid.
+//   D  terminal bytes: [id length: 1 byte][id][bytes]. Client to host: input for that session. Host to client: its output.
+// Ops: hello, spawn, list, attach, detach, resize, screen, commands, kill, forget, quit. Events: exit, status, progress, notify.
+// Start: meowtty-ptyhost <socket path>. A second host on the same socket exits at once.
+#define _GNU_SOURCE
+#include <ghostty/vt.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+
+#define VERSION 3
+#define HISTORY 5000          // history lines of each session (about 1.5 KB each at 80 columns)
+#define MAX_CLIENTS 64
+#define MAX_SESSIONS 128
+#define MAX_CMDS 200          // the newest command marks of each session
+#define MAX_OUT (16 << 20)    // a client that falls this far behind is dropped
+#define BATCH_MS 4            // output of a session waits this long for more before it goes out
+
+extern char** environ;
+
+// ---- growable buffer ----
+
+typedef struct { char* p; size_t n, cap; } Buf;
+static void b_need(Buf* b, size_t more) {
+  if (b->n + more <= b->cap) return;
+  size_t c = b->cap ? b->cap : 256;
+  while (c < b->n + more) c *= 2;
+  char* p = realloc(b->p, c); if (!p) abort();
+  b->p = p; b->cap = c;
+}
+static void b_put(Buf* b, const void* d, size_t n) { b_need(b, n); memcpy(b->p + b->n, d, n); b->n += n; }
+static void b_cat(Buf* b, const char* s) { b_put(b, s, strlen(s)); }
+static void b_fmt(Buf* b, const char* f, ...) {
+  va_list a; va_start(a, f); char t[256]; int n = vsnprintf(t, sizeof t, f, a); va_end(a);
+  if (n > 0) b_put(b, t, (size_t)n < sizeof t ? (size_t)n : sizeof t - 1);
+}
+static void b_drop(Buf* b, size_t n) { memmove(b->p, b->p + n, b->n - n); b->n -= n; }
+// A JSON string. Bytes of 0x80 and up pass as they are (UTF-8).
+static void b_jstr(Buf* b, const char* s, size_t n) {
+  b_need(b, n + 2); b->p[b->n++] = '"';
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c == '"' || c == '\\') { char e[2] = { '\\', (char)c }; b_put(b, e, 2); }
+    else if (c == '\n') b_cat(b, "\\n");
+    else if (c == '\r') b_cat(b, "\\r");
+    else if (c == '\t') b_cat(b, "\\t");
+    else if (c < 0x20 || c == 0x7f) b_fmt(b, "\\u%04x", c);
+    else { b_need(b, 1); b->p[b->n++] = (char)c; }
+  }
+  b_need(b, 1); b->p[b->n++] = '"';
+}
+static void b_jcstr(Buf* b, const char* s) { if (s) b_jstr(b, s, strlen(s)); else b_cat(b, "null"); }
+
+// ---- a small JSON reader: objects, arrays, strings, numbers, true, false, null ----
+
+enum { JNULL, JBOOL, JNUM, JSTR, JARR, JOBJ };
+typedef struct Jv { int t; double n; char* s; int len; struct Jv* v; char** k; } Jv;
+
+static void j_free(Jv* j) {
+  if (j->t == JSTR) free(j->s);
+  if (j->t == JARR || j->t == JOBJ) {
+    for (int i = 0; i < j->len; i++) { j_free(&j->v[i]); if (j->k) free(j->k[i]); }
+    free(j->v); free(j->k);
+  }
+}
+static void j_ws(const char** p) { while (**p == ' ' || **p == '\n' || **p == '\r' || **p == '\t') (*p)++; }
+static int j_str(const char** p, char** out) {
+  if (**p != '"') return -1;
+  (*p)++;
+  Buf b = { 0 };
+  while (**p && **p != '"') {
+    if (**p != '\\') { b_put(&b, *p, 1); (*p)++; continue; }
+    (*p)++;
+    char c = **p; if (!c) break;
+    (*p)++;
+    if (c == 'n') b_cat(&b, "\n"); else if (c == 'r') b_cat(&b, "\r"); else if (c == 't') b_cat(&b, "\t");
+    else if (c == 'b') b_cat(&b, "\b"); else if (c == 'f') b_cat(&b, "\f");
+    else if (c == 'u') {
+      unsigned u = 0;
+      for (int i = 0; i < 4 && **p; i++, (*p)++) { char h = **p; u = u * 16 + (unsigned)(h <= '9' ? h - '0' : (h | 32) - 'a' + 10); }
+      // A surrogate pair: the second half follows as \uDC00..\uDFFF.
+      if (u >= 0xd800 && u < 0xdc00 && (*p)[0] == '\\' && (*p)[1] == 'u') {
+        unsigned l = 0; const char* q = *p + 2;
+        for (int i = 0; i < 4 && *q; i++, q++) { char h = *q; l = l * 16 + (unsigned)(h <= '9' ? h - '0' : (h | 32) - 'a' + 10); }
+        if (l >= 0xdc00 && l < 0xe000) { u = 0x10000 + ((u - 0xd800) << 10) + (l - 0xdc00); *p = q; }
+      }
+      char e[4]; int n;
+      if (u < 0x80) { e[0] = (char)u; n = 1; }
+      else if (u < 0x800) { e[0] = (char)(0xc0 | u >> 6); e[1] = (char)(0x80 | (u & 63)); n = 2; }
+      else if (u < 0x10000) { e[0] = (char)(0xe0 | u >> 12); e[1] = (char)(0x80 | (u >> 6 & 63)); e[2] = (char)(0x80 | (u & 63)); n = 3; }
+      else { e[0] = (char)(0xf0 | u >> 18); e[1] = (char)(0x80 | (u >> 12 & 63)); e[2] = (char)(0x80 | (u >> 6 & 63)); e[3] = (char)(0x80 | (u & 63)); n = 4; }
+      b_put(&b, e, (size_t)n);
+    } else b_put(&b, &c, 1);
+  }
+  if (**p != '"') { free(b.p); return -1; }
+  (*p)++;
+  b_put(&b, "", 1);
+  *out = b.p;
+  return 0;
+}
+static int j_parse(const char** p, Jv* j, int depth) {
+  memset(j, 0, sizeof *j);
+  if (depth > 16) return -1;
+  j_ws(p);
+  char c = **p;
+  if (c == '"') { j->t = JSTR; return j_str(p, &j->s); }
+  if (c == '{' || c == '[') {
+    j->t = c == '{' ? JOBJ : JARR; (*p)++;
+    j_ws(p);
+    if (**p == (c == '{' ? '}' : ']')) { (*p)++; return 0; }
+    for (;;) {
+      char* key = NULL;
+      if (j->t == JOBJ) { j_ws(p); if (j_str(p, &key)) return -1; j_ws(p); if (**p != ':') { free(key); return -1; } (*p)++; }
+      j->v = realloc(j->v, sizeof(Jv) * (size_t)(j->len + 1));
+      if (j->t == JOBJ) j->k = realloc(j->k, sizeof(char*) * (size_t)(j->len + 1));
+      if (j->t == JOBJ) j->k[j->len] = key;
+      if (j_parse(p, &j->v[j->len], depth + 1)) { j->len++; return -1; }
+      j->len++;
+      j_ws(p);
+      if (**p == ',') { (*p)++; continue; }
+      if (**p == (j->t == JOBJ ? '}' : ']')) { (*p)++; return 0; }
+      return -1;
+    }
+  }
+  if (!strncmp(*p, "true", 4)) { j->t = JBOOL; j->n = 1; *p += 4; return 0; }
+  if (!strncmp(*p, "false", 5)) { j->t = JBOOL; *p += 5; return 0; }
+  if (!strncmp(*p, "null", 4)) { *p += 4; return 0; }
+  char* end; j->n = strtod(*p, &end);
+  if (end == *p) return -1;
+  j->t = JNUM; *p = end;
+  return 0;
+}
+static Jv* j_get(Jv* o, const char* key) {
+  if (!o || o->t != JOBJ) return NULL;
+  for (int i = 0; i < o->len; i++) if (!strcmp(o->k[i], key)) return &o->v[i];
+  return NULL;
+}
+static const char* j_s(Jv* o, const char* key) { Jv* v = j_get(o, key); return v && v->t == JSTR ? v->s : NULL; }
+static double j_n(Jv* o, const char* key, double def) { Jv* v = j_get(o, key); return v && (v->t == JNUM || v->t == JBOOL) ? v->n : def; }
+static int j_has(Jv* o, const char* key) { Jv* v = j_get(o, key); return v && v->t != JNULL; }
+
+// ---- sessions and clients ----
+
+typedef struct { GhosttyTrackedGridRef start, end; int exit; } Cmd;
+
+typedef struct Session {
+  char id[81];
+  pid_t pid;
+  int fd;                   // the PTY master, -1 once the program ended and its output is read
+  GhosttyTerminal term;
+  char* file; char* cwd;
+  int64_t created;          // ms
+  int cols, rows;
+  int exited, code, sig;
+  int attached[MAX_CLIENTS];  // 1 for each client that follows the output
+  int nattached;
+  Cmd cmds[MAX_CMDS]; int ncmds;
+  Buf pending;              // output not yet sent (BATCH_MS)
+  int64_t pending_since;
+  // The last OSC 7501 report: the exact state of an agent that sends it.
+  int st_state, st_kind, st_progress; char* st_title; char* st_message;
+} Session;
+
+typedef struct { int fd; Buf in, out; } Client;
+
+static Session* sessions[MAX_SESSIONS];
+static Client clients[MAX_CLIENTS];
+static int listen_fd = -1;
+static char* sock_path;
+
+static int64_t now_ms(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
+static int64_t mono_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
+
+static Session* find(const char* id) {
+  if (!id) return NULL;
+  for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && !strcmp(sessions[i]->id, id)) return sessions[i];
+  return NULL;
+}
+static int live(void) { int n = 0; for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && !sessions[i]->exited) n++; return n; }
+
+// ---- frames ----
+
+static void drop_client(int c);
+static void send_frame(int c, char type, const void* p, size_t n) {
+  Client* k = &clients[c];
+  if (k->fd < 0) return;
+  if (k->out.n + n + 5 > MAX_OUT) { drop_client(c); return; }
+  unsigned char h[5] = { (unsigned char)type, (unsigned char)(n >> 24), (unsigned char)(n >> 16), (unsigned char)(n >> 8), (unsigned char)n };
+  b_put(&k->out, h, 5); b_put(&k->out, p, n);
+}
+static void send_json(int c, Buf* j) { send_frame(c, 'J', j->p, j->n); }
+static void send_data(int c, const char* id, const char* d, size_t n) {
+  size_t idn = strlen(id);
+  Buf b = { 0 };
+  unsigned char l = (unsigned char)idn;
+  b_put(&b, &l, 1); b_put(&b, id, idn); b_put(&b, d, n);
+  send_frame(c, 'D', b.p, b.n);
+  free(b.p);
+}
+static void broadcast_json(Buf* j) { for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) send_json(c, j); }
+
+static void flush_pending(Session* s) {
+  if (!s->pending.n) return;
+  for (int c = 0; c < MAX_CLIENTS; c++) if (s->attached[c]) send_data(c, s->id, s->pending.p, s->pending.n);
+  s->pending.n = 0;
+}
+
+static void exit_event(Session* s, int c) {
+  Buf j = { 0 };
+  b_cat(&j, "{\"op\":\"exit\",\"id\":"); b_jcstr(&j, s->id); b_fmt(&j, ",\"code\":%d,\"signal\":%d}", s->code, s->sig);
+  if (c >= 0) send_json(c, &j); else for (int k = 0; k < MAX_CLIENTS; k++) if (s->attached[k]) send_json(k, &j);
+  free(j.p);
+}
+
+// ---- terminal callbacks ----
+
+// The answer to a query of the program (fish asks for the device attributes at start) goes to the program while no view is
+// attached. An attached view answers by itself.
+static void on_write(GhosttyTerminal t, void* ud, const uint8_t* d, size_t n) {
+  (void)t; Session* s = ud;
+  if (s->nattached || s->fd < 0) return;
+  while (n) { ssize_t w = write(s->fd, d, n); if (w <= 0) { if (errno == EINTR) continue; return; } d += w; n -= (size_t)w; }
+}
+static bool on_da(GhosttyTerminal t, void* ud, GhosttyDeviceAttributes* o) {
+  (void)t; (void)ud;
+  memset(o, 0, sizeof *o);
+  o->primary.conformance_level = 62; o->primary.features[0] = GHOSTTY_DA_FEATURE_ANSI_COLOR; o->primary.num_features = 1;
+  o->secondary.device_type = 1; o->secondary.firmware_version = 10;
+  return true;
+}
+static bool on_size(GhosttyTerminal t, void* ud, GhosttySizeReportSize* o) {
+  (void)ud; uint16_t c = 0, r = 0;
+  ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &c); ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ROWS, &r);
+  o->columns = c; o->rows = r; o->cell_width = 10; o->cell_height = 20;
+  return true;
+}
+static GhosttyTrackedGridRef track_cursor(GhosttyTerminal t) {
+  uint16_t cy = 0; ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
+  GhosttyPoint p; memset(&p, 0, sizeof p); p.tag = GHOSTTY_POINT_TAG_ACTIVE; p.value.coordinate.y = cy;
+  GhosttyTrackedGridRef r = NULL; ghostty_terminal_grid_ref_track(t, p, &r);
+  return r;
+}
+// OSC 133: C starts the output of a command, D;exit ends it. Each mark is a tracked row, so it stays right while the history scrolls.
+static void on_prompt(GhosttyTerminal t, void* ud, const GhosttyTerminalSemanticPrompt* ev) {
+  Session* s = ud;
+  if (ev->kind == GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START) {
+    if (s->ncmds == MAX_CMDS) {
+      ghostty_tracked_grid_ref_free(s->cmds[0].start); ghostty_tracked_grid_ref_free(s->cmds[0].end);
+      memmove(s->cmds, s->cmds + 1, sizeof(Cmd) * (MAX_CMDS - 1)); s->ncmds--;
+    }
+    Cmd* c = &s->cmds[s->ncmds++]; c->start = track_cursor(t); c->end = NULL; c->exit = -1;
+  } else if (ev->kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END && s->ncmds && !s->cmds[s->ncmds - 1].end) {
+    Cmd* c = &s->cmds[s->ncmds - 1]; c->end = track_cursor(t); c->exit = ev->has_exit_code ? ev->exit_code : -1;
+  }
+}
+static char* dup_gs(GhosttyString g) { char* c = malloc(g.len + 1); if (c) { memcpy(c, g.ptr, g.len); c[g.len] = 0; } return c; }
+static const char* const STATES[] = { "idle", "working", "done", "blocked", "error", "clear" };
+static const char* const KINDS[] = { "", "permission", "question", "auth" };
+static void status_json(Buf* j, Session* s) {
+  b_fmt(j, "{\"state\":\"%s\"", STATES[s->st_state]);
+  if (s->st_kind > 0 && s->st_kind < 4) b_fmt(j, ",\"kind\":\"%s\"", KINDS[s->st_kind]);
+  if (s->st_progress >= 0) b_fmt(j, ",\"progress\":%d", s->st_progress);
+  if (s->st_title) { b_cat(j, ",\"title\":"); b_jcstr(j, s->st_title); }
+  if (s->st_message) { b_cat(j, ",\"message\":"); b_jcstr(j, s->st_message); }
+  b_cat(j, "}");
+}
+// OSC 7501 (Program Status Protocol): the program says idle, working, done, blocked or error. Every client gets it as an event.
+static void on_status(GhosttyTerminal t, void* ud, const GhosttyTerminalProgramStatus* r) {
+  (void)t; Session* s = ud;
+  if (r->state > GHOSTTY_PROGRAM_STATUS_STATE_CLEAR) return;
+  s->st_state = r->state; s->st_kind = r->kind; s->st_progress = r->progress;
+  free(s->st_title); free(s->st_message);
+  s->st_title = r->title.len ? dup_gs(r->title) : NULL;
+  s->st_message = r->message.len ? dup_gs(r->message) : NULL;
+  Buf j = { 0 };
+  b_cat(&j, "{\"op\":\"status\",\"id\":"); b_jcstr(&j, s->id); b_cat(&j, ",\"status\":"); status_json(&j, s); b_cat(&j, "}");
+  broadcast_json(&j); free(j.p);
+}
+// OSC 9;4: a progress bar of the program.
+static void on_progress(GhosttyTerminal t, void* ud, const GhosttyTerminalProgressReport* r) {
+  (void)t; Session* s = ud;
+  static const char* const P[] = { "remove", "set", "error", "indeterminate", "pause" };
+  if (r->state > GHOSTTY_TERMINAL_PROGRESS_STATE_PAUSE) return;
+  Buf j = { 0 };
+  b_cat(&j, "{\"op\":\"progress\",\"id\":"); b_jcstr(&j, s->id); b_fmt(&j, ",\"state\":\"%s\",\"progress\":%d}", P[r->state], r->progress);
+  broadcast_json(&j); free(j.p);
+}
+// OSC 9, 99 and 777: a desktop notification of the program.
+static void on_notify(GhosttyTerminal t, void* ud, const GhosttyTerminalDesktopNotification* n) {
+  (void)t; Session* s = ud;
+  Buf j = { 0 };
+  b_cat(&j, "{\"op\":\"notify\",\"id\":"); b_jcstr(&j, s->id);
+  b_cat(&j, ",\"title\":"); b_jstr(&j, (const char*)n->title.ptr, n->title.len);
+  b_cat(&j, ",\"body\":"); b_jstr(&j, (const char*)n->body.ptr, n->body.len); b_cat(&j, "}");
+  broadcast_json(&j); free(j.p);
+}
+
+// ---- reading the terminal ----
+
+static size_t get_size(GhosttyTerminal t, GhosttyTerminalData d) { size_t v = 0; ghostty_terminal_get(t, d, &v); return v; }
+static uint16_t get_u16(GhosttyTerminal t, GhosttyTerminalData d) { uint16_t v = 0; ghostty_terminal_get(t, d, &v); return v; }
+static int alternate(GhosttyTerminal t) { int v = 0; ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &v); return v == GHOSTTY_TERMINAL_SCREEN_ALTERNATE; }
+static int history_rows(GhosttyTerminal t) { return alternate(t) ? 0 : (int)get_size(t, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS); }
+
+// Formats rows [y0, y1] (screen coordinates: 0 is the oldest history row) as plain text or VT. Returns malloc'd bytes.
+static uint8_t* format_rows(Session* s, int y0, int y1, int vt, int unwrap, GhosttyFormatterExtras extras, size_t* len) {
+  GhosttyFormatter f = NULL; *len = 0;
+  if (ghostty_formatter_terminal_new(NULL, &f, s->term) != GHOSTTY_SUCCESS) return NULL;
+  GhosttyFormatterFormat emit = vt ? GHOSTTY_FORMATTER_FORMAT_VT : GHOSTTY_FORMATTER_FORMAT_PLAIN;
+  bool uw = unwrap;
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EMIT, &emit);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &uw);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras);
+  if (y0 >= 0) {
+    GhosttySelection sel; memset(&sel, 0, sizeof sel);
+    GhosttyPoint a; memset(&a, 0, sizeof a); a.tag = GHOSTTY_POINT_TAG_SCREEN; a.value.coordinate.y = (uint32_t)y0;
+    GhosttyPoint b = a; b.value.coordinate.y = (uint32_t)y1; b.value.coordinate.x = (uint16_t)(s->cols - 1);
+    if (ghostty_terminal_grid_ref(s->term, a, &sel.start) != GHOSTTY_SUCCESS || ghostty_terminal_grid_ref(s->term, b, &sel.end) != GHOSTTY_SUCCESS) {
+      ghostty_formatter_free(f); return NULL;
+    }
+    ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, &sel);
+  }
+  uint8_t* out = NULL;
+  if (ghostty_formatter_format_alloc(f, NULL, &out, len) != GHOSTTY_SUCCESS) out = NULL;
+  ghostty_formatter_free(f);
+  if (!out) return NULL;
+  uint8_t* copy = malloc(*len + 1);
+  if (copy) { memcpy(copy, out, *len); copy[*len] = 0; }
+  ghostty_free(NULL, out, *len);
+  return copy;
+}
+
+static void info_json(Buf* j, Session* s) {
+  b_cat(j, "\"id\":"); b_jcstr(j, s->id);
+  b_fmt(j, ",\"pid\":%d,\"file\":", (int)s->pid); b_jcstr(j, s->file);
+  b_cat(j, ",\"cwd\":"); b_jcstr(j, s->cwd);
+  b_fmt(j, ",\"cols\":%d,\"rows\":%d,\"created\":%lld,\"exit\":", s->cols, s->rows, (long long)s->created);
+  if (s->exited) b_fmt(j, "{\"code\":%d,\"signal\":%d}", s->code, s->sig); else b_cat(j, "null");
+  b_fmt(j, ",\"clients\":%d,\"status\":", s->nattached);
+  if (s->st_state != GHOSTTY_PROGRAM_STATUS_STATE_CLEAR) status_json(j, s); else b_cat(j, "null");
+}
+
+// ---- spawn, end ----
+
+static void set_size(int fd, int cols, int rows) {
+  struct winsize w = { (unsigned short)rows, (unsigned short)cols, 0, 0 };
+  ioctl(fd, TIOCSWINSZ, &w);
+}
+
+static const char* spawn_session(Jv* m, Session** out) {
+  const char* id = j_s(m, "id");
+  if (!id || !*id || strlen(id) > 80) return "bad session id";
+  for (const char* c = id; *c; c++) if (!(*c == '_' || *c == '.' || *c == ':' || *c == '-' || (*c >= '0' && *c <= '9') || ((*c | 32) >= 'a' && (*c | 32) <= 'z'))) return "bad session id";
+  Session* old = find(id);
+  if (old && !old->exited) return "session exists";
+  const char* file = j_s(m, "file");
+  if (!file) return "no file";
+  int slot = -1;
+  for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] == old && old) { slot = i; break; }
+  if (slot < 0) for (int i = 0; i < MAX_SESSIONS; i++) if (!sessions[i]) { slot = i; break; }
+  if (slot < 0) return "too many sessions";
+  int cols = (int)j_n(m, "cols", 80), rows = (int)j_n(m, "rows", 24);
+  if (cols < 1 || cols > 1000) cols = 80;
+  if (rows < 1 || rows > 500) rows = 24;
+  const char* cwd = j_s(m, "cwd");
+
+  // The argument and environment lists, built before the fork.
+  Jv* args = j_get(m, "args"); Jv* env = j_get(m, "env");
+  int na = args && args->t == JARR ? args->len : 0;
+  char** argv = calloc((size_t)na + 2, sizeof(char*));
+  argv[0] = (char*)file;
+  for (int i = 0; i < na; i++) argv[i + 1] = args->v[i].t == JSTR ? args->v[i].s : "";
+  char** envp = NULL;
+  Buf store = { 0 };
+  if (env && env->t == JOBJ) {
+    envp = calloc((size_t)env->len + 1, sizeof(char*));
+    size_t* offs = calloc((size_t)env->len, sizeof(size_t)); int ne = 0;
+    for (int i = 0; i < env->len; i++) {
+      if (env->v[i].t != JSTR) continue;
+      offs[ne++] = store.n;
+      b_cat(&store, env->k[i]); b_cat(&store, "="); b_cat(&store, env->v[i].s); b_put(&store, "", 1);
+    }
+    for (int i = 0; i < ne; i++) envp[i] = store.p + offs[i];
+    free(offs);
+  }
+  const char* tname = j_s(m, "term");
+  if (!tname) tname = "xterm-256color";
+
+  int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+  if (master < 0 || grantpt(master) || unlockpt(master)) { if (master >= 0) close(master); free(argv); free(envp); free(store.p); return "no PTY"; }
+  char* slave_name = ptsname(master);
+  set_size(master, cols, rows);
+  pid_t pid = fork();
+  if (pid < 0) { close(master); free(argv); free(envp); free(store.p); return "fork failed"; }
+  if (pid == 0) {
+    setsid();
+    int sl = open(slave_name, O_RDWR);
+    if (sl < 0) _exit(127);
+    ioctl(sl, TIOCSCTTY, 0);
+    dup2(sl, 0); dup2(sl, 1); dup2(sl, 2);
+    if (sl > 2) close(sl);
+    for (int fd = 3; fd < 1024; fd++) close(fd);
+    signal(SIGPIPE, SIG_DFL); signal(SIGHUP, SIG_DFL); signal(SIGCHLD, SIG_DFL);
+    if (envp) environ = envp;
+    if (!getenv("TERM") || !envp) setenv("TERM", tname, 1);
+    if (cwd && chdir(cwd)) { const char* h = getenv("HOME"); if (h && chdir(h)) {} }
+    else if (!cwd) { const char* h = getenv("HOME"); if (h && chdir(h)) {} }
+    execvp(file, argv);
+    _exit(127);
+  }
+  free(argv); free(envp); free(store.p);
+  fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK);
+
+  if (old) { // the slot of an ended session with the same id: free it first
+    for (int i = 0; i < old->ncmds; i++) { ghostty_tracked_grid_ref_free(old->cmds[i].start); ghostty_tracked_grid_ref_free(old->cmds[i].end); }
+    ghostty_terminal_free(old->term); free(old->file); free(old->cwd); free(old->pending.p); free(old->st_title); free(old->st_message); free(old);
+    sessions[slot] = NULL;
+  }
+  Session* s = calloc(1, sizeof *s);
+  snprintf(s->id, sizeof s->id, "%s", id);
+  s->pid = pid; s->fd = master; s->cols = cols; s->rows = rows; s->created = now_ms();
+  s->file = strdup(file); s->cwd = cwd ? strdup(cwd) : NULL;
+  s->st_state = GHOSTTY_PROGRAM_STATUS_STATE_CLEAR; s->st_progress = -1;
+  ghostty_terminal_new(NULL, &s->term, (uint16_t)cols, (uint16_t)rows);
+  size_t sb = SIZE_MAX, lines = HISTORY;
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &sb);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_USERDATA, s);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void*)on_write);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_DEVICE_ATTRIBUTES, (const void*)on_da);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SIZE, (const void*)on_size);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, (const void*)on_prompt);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, (const void*)on_status);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, (const void*)on_progress);
+  ghostty_terminal_set(s->term, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, (const void*)on_notify);
+  sessions[slot] = s;
+  *out = s;
+  return NULL;
+}
+
+static void session_read(Session* s) {
+  char buf[65536];
+  for (;;) {
+    ssize_t n = read(s->fd, buf, sizeof buf);
+    if (n > 0) {
+      ghostty_terminal_vt_write(s->term, (const uint8_t*)buf, (size_t)n);
+      if (s->nattached) { if (!s->pending.n) s->pending_since = mono_ms(); b_put(&s->pending, buf, (size_t)n); }
+      if (s->pending.n >= 65536) flush_pending(s);
+      continue;
+    }
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
+    // EIO: the program and all its children closed the terminal.
+    flush_pending(s);
+    close(s->fd); s->fd = -1;
+    return;
+  }
+}
+
+static void reap(void) {
+  int st; pid_t pid;
+  while ((pid = waitpid(-1, &st, WNOHANG)) > 0) {
+    for (int i = 0; i < MAX_SESSIONS; i++) {
+      Session* s = sessions[i];
+      if (!s || s->pid != pid || s->exited) continue;
+      if (s->fd >= 0) session_read(s); // the last output first
+      flush_pending(s);
+      s->exited = 1;
+      s->code = WIFEXITED(st) ? WEXITSTATUS(st) : 0;
+      s->sig = WIFSIGNALED(st) ? WTERMSIG(st) : 0;
+      exit_event(s, -1);
+    }
+  }
+}
+
+static void free_session(int i) {
+  Session* s = sessions[i];
+  if (s->fd >= 0) close(s->fd);
+  for (int k = 0; k < s->ncmds; k++) { ghostty_tracked_grid_ref_free(s->cmds[k].start); ghostty_tracked_grid_ref_free(s->cmds[k].end); }
+  ghostty_terminal_free(s->term);
+  free(s->file); free(s->cwd); free(s->pending.p); free(s->st_title); free(s->st_message); free(s);
+  sessions[i] = NULL;
+}
+
+static int signal_of(const char* name) {
+  if (!name) return SIGHUP;
+  static const struct { const char* n; int s; } S[] = { { "SIGHUP", SIGHUP }, { "SIGINT", SIGINT }, { "SIGTERM", SIGTERM }, { "SIGKILL", SIGKILL }, { "SIGQUIT", SIGQUIT } };
+  for (size_t i = 0; i < sizeof S / sizeof *S; i++) if (!strcmp(name, S[i].n)) return S[i].s;
+  return SIGHUP;
+}
+
+// ---- requests ----
+
+static int quitting = 0;
+
+static void begin(Buf* j, Jv* m, const char* op) {
+  b_cat(j, "{");
+  Jv* rid = j_get(m, "rid");
+  if (rid && rid->t == JNUM) b_fmt(j, "\"rid\":%.0f,", rid->n);
+  b_fmt(j, "\"op\":\"%s\"", op);
+}
+static void answer_error(int c, Jv* m, const char* e) {
+  Buf j = { 0 }; begin(&j, m, "error"); b_cat(&j, ",\"error\":"); b_jcstr(&j, e); b_cat(&j, "}"); send_json(c, &j); free(j.p);
+}
+static void answer_id(int c, Jv* m, const char* op) {
+  Buf j = { 0 }; begin(&j, m, op); b_cat(&j, ",\"id\":"); b_jcstr(&j, j_s(m, "id")); b_cat(&j, "}"); send_json(c, &j); free(j.p);
+}
+
+static void request(int c, Jv* m) {
+  const char* op = j_s(m, "op");
+  if (!op) return;
+  Session* s = find(j_s(m, "id"));
+  Buf j = { 0 };
+  if (!strcmp(op, "hello")) {
+    begin(&j, m, "hello"); b_fmt(&j, ",\"version\":%d,\"pid\":%d,\"live\":%d,\"engine\":\"ghostty\"}", VERSION, (int)getpid(), live());
+  } else if (!strcmp(op, "spawn")) {
+    Session* n = NULL; const char* e = spawn_session(m, &n);
+    if (e) { answer_error(c, m, !strcmp(e, "session exists") ? "session exists" : e); return; }
+    begin(&j, m, "spawned"); b_cat(&j, ",\"id\":"); b_jcstr(&j, n->id); b_fmt(&j, ",\"pid\":%d}", (int)n->pid);
+  } else if (!strcmp(op, "list")) {
+    begin(&j, m, "sessions"); b_cat(&j, ",\"list\":[");
+    int first = 1;
+    for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i]) { b_cat(&j, first ? "{" : ",{"); info_json(&j, sessions[i]); b_cat(&j, "}"); first = 0; }
+    b_cat(&j, "]}");
+  } else if (!strcmp(op, "attach")) {
+    if (!s) { answer_error(c, m, "no session"); return; }
+    flush_pending(s);
+    // A snapshot first (the history and the screen as escape codes, with the modes and the cursor), then the live bytes.
+    size_t n = 0;
+    // No palette: the app keeps its own theme colors.
+    uint8_t* shot = format_rows(s, -1, -1, 1, 0, GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PALETTE, &n);
+    if (shot && n) send_data(c, s->id, (const char*)shot, n);
+    free(shot);
+    if (!s->attached[c]) { s->attached[c] = 1; s->nattached++; }
+    begin(&j, m, "attached"); b_cat(&j, ","); info_json(&j, s); b_cat(&j, "}");
+    send_json(c, &j); free(j.p);
+    if (s->exited) exit_event(s, c);
+    return;
+  } else if (!strcmp(op, "detach")) {
+    if (s && s->attached[c]) { s->attached[c] = 0; s->nattached--; }
+    answer_id(c, m, "detached"); return;
+  } else if (!strcmp(op, "resize")) {
+    int cols = (int)j_n(m, "cols", 0), rows = (int)j_n(m, "rows", 0);
+    if (s && !s->exited && cols > 0 && cols <= 1000 && rows > 0 && rows <= 500 && (cols != s->cols || rows != s->rows)) {
+      set_size(s->fd, cols, rows);
+      ghostty_terminal_resize(s->term, (uint16_t)cols, (uint16_t)rows, 10, 20);
+      s->cols = cols; s->rows = rows;
+    }
+    answer_id(c, m, "resized"); return;
+  } else if (!strcmp(op, "screen")) {
+    // Lines [from, to] as tmux counts them: 0 is the top row of the screen, a negative number a row of the history.
+    // joined: a wrapped line comes as one line. styled: each line has its SGR codes (capture-pane -e).
+    if (!s) { answer_error(c, m, "no session"); return; }
+    int hist = history_rows(s->term);
+    int from = j_has(m, "from") ? (int)j_n(m, "from", 0) : 0;
+    int to = j_has(m, "to") ? (int)j_n(m, "to", 0) : s->rows - 1;
+    int y0 = hist + from, y1 = hist + to;
+    if (y0 < 0) y0 = 0;
+    if (y1 > hist + s->rows - 1) y1 = hist + s->rows - 1;
+    begin(&j, m, "screen"); b_cat(&j, ",\"id\":"); b_jcstr(&j, s->id); b_cat(&j, ",\"lines\":[");
+    if (y0 <= y1) {
+      size_t n = 0;
+      uint8_t* text = format_rows(s, y0, y1, j_n(m, "styled", 0) != 0, j_n(m, "joined", 0) != 0, GHOSTTY_FORMATTER_EXTRAS_NONE, &n);
+      if (text) {
+        const char* p = (const char*)text; const char* end = p + n; int first = 1;
+        while (p <= end) {
+          const char* nl = memchr(p, '\n', (size_t)(end - p));
+          const char* e = nl ? nl : end;
+          size_t len = (size_t)(e - p);
+          if (len && p[len - 1] == '\r') len--;
+          if (!(nl == NULL && len == 0 && !first)) { if (!first) b_cat(&j, ","); b_jstr(&j, p, len); first = 0; }
+          if (!nl) break;
+          p = nl + 1;
+        }
+      }
+      free(text);
+    }
+    GhosttyString title; memset(&title, 0, sizeof title);
+    ghostty_terminal_get(s->term, GHOSTTY_TERMINAL_DATA_TITLE, &title);
+    bool vis = true; ghostty_terminal_get(s->term, GHOSTTY_TERMINAL_DATA_CURSOR_VISIBLE, &vis);
+    b_fmt(&j, "],\"cursor\":{\"x\":%d,\"y\":%d,\"visible\":%s},\"cols\":%d,\"rows\":%d,\"history\":%d,\"alternate\":%s,\"title\":",
+          get_u16(s->term, GHOSTTY_TERMINAL_DATA_CURSOR_X), get_u16(s->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y), vis ? "true" : "false",
+          s->cols, s->rows, hist, alternate(s->term) ? "true" : "false");
+    b_jstr(&j, (const char*)title.ptr, title.len);
+    b_cat(&j, "}");
+  } else if (!strcmp(op, "commands")) {
+    // The OSC 133 command marks, oldest first: start and end in tmux lines (0 = the top row of the screen, negative =
+    // history), null for a mark that left the history or a command that still runs.
+    if (!s) { answer_error(c, m, "no session"); return; }
+    int hist = history_rows(s->term);
+    begin(&j, m, "commands"); b_cat(&j, ",\"id\":"); b_jcstr(&j, s->id); b_fmt(&j, ",\"history\":%d,\"list\":[", hist);
+    for (int i = 0; i < s->ncmds; i++) {
+      GhosttyPointCoordinate a, b;
+      int ha = ghostty_tracked_grid_ref_point(s->cmds[i].start, GHOSTTY_POINT_TAG_SCREEN, &a) == GHOSTTY_SUCCESS;
+      int hb = s->cmds[i].end && ghostty_tracked_grid_ref_point(s->cmds[i].end, GHOSTTY_POINT_TAG_SCREEN, &b) == GHOSTTY_SUCCESS;
+      b_cat(&j, i ? ",{" : "{");
+      if (ha) b_fmt(&j, "\"start\":%d", (int)a.y - hist); else b_cat(&j, "\"start\":null");
+      if (hb) b_fmt(&j, ",\"end\":%d", (int)b.y - hist); else b_cat(&j, ",\"end\":null");
+      b_fmt(&j, ",\"running\":%s,\"exit\":%d}", s->cmds[i].end ? "false" : "true", s->cmds[i].exit);
+    }
+    b_cat(&j, "]}");
+  } else if (!strcmp(op, "kill")) {
+    if (s && !s->exited) kill(s->pid, signal_of(j_s(m, "signal")));
+    answer_id(c, m, "killed"); return;
+  } else if (!strcmp(op, "forget")) {
+    for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && sessions[i] == s && s->exited) free_session(i);
+    answer_id(c, m, "forgot"); return;
+  } else if (!strcmp(op, "quit")) {
+    // An update of the host: meowttyd asks the old one to go only when no program runs in it (force ends them).
+    if (live() && !j_n(m, "force", 0)) {
+      char e[64]; snprintf(e, sizeof e, "%d sessions still run", live()); answer_error(c, m, e); return;
+    }
+    begin(&j, m, "quit"); b_cat(&j, "}");
+    for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && !sessions[i]->exited) kill(sessions[i]->pid, SIGHUP);
+    quitting = 1;
+  } else {
+    char e[96]; snprintf(e, sizeof e, "unknown op %.60s", op); answer_error(c, m, e); return;
+  }
+  send_json(c, &j); free(j.p);
+}
+
+static void drop_client(int c) {
+  Client* k = &clients[c];
+  if (k->fd < 0) return;
+  close(k->fd); k->fd = -1;
+  free(k->in.p); free(k->out.p); memset(&k->in, 0, sizeof k->in); memset(&k->out, 0, sizeof k->out);
+  for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && sessions[i]->attached[c]) { sessions[i]->attached[c] = 0; sessions[i]->nattached--; }
+}
+
+static void client_input(int c) {
+  Client* k = &clients[c];
+  char buf[65536];
+  ssize_t n = read(k->fd, buf, sizeof buf);
+  if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) { drop_client(c); return; }
+  if (n < 0) return;
+  b_put(&k->in, buf, (size_t)n);
+  while (k->in.n >= 5 && clients[c].fd >= 0) {
+    unsigned char* h = (unsigned char*)k->in.p;
+    size_t len = (size_t)h[1] << 24 | (size_t)h[2] << 16 | (size_t)h[3] << 8 | h[4];
+    if (len > (64u << 20)) { drop_client(c); return; }
+    if (k->in.n < 5 + len) break;
+    char type = (char)h[0];
+    char* p = k->in.p + 5;
+    if (type == 'D' && len >= 1) {
+      size_t idn = (unsigned char)p[0];
+      if (1 + idn <= len) {
+        char id[256]; memcpy(id, p + 1, idn); id[idn] = 0;
+        Session* s = find(id);
+        const char* d = p + 1 + idn; size_t dn = len - 1 - idn;
+        if (s && !s->exited && s->fd >= 0) while (dn) { ssize_t w = write(s->fd, d, dn); if (w <= 0) { if (errno == EINTR) continue; if (errno == EAGAIN) { usleep(1000); continue; } break; } d += w; dn -= (size_t)w; }
+      }
+    } else if (type == 'J') {
+      char* text = malloc(len + 1); memcpy(text, p, len); text[len] = 0;
+      const char* q = text; Jv m;
+      if (!j_parse(&q, &m, 0) && m.t == JOBJ) request(c, &m);
+      j_free(&m); free(text);
+    }
+    if (clients[c].fd >= 0) b_drop(&k->in, 5 + len);
+  }
+}
+
+static void client_output(int c) {
+  Client* k = &clients[c];
+  while (k->out.n) {
+    ssize_t w = write(k->fd, k->out.p, k->out.n);
+    if (w > 0) { b_drop(&k->out, (size_t)w); continue; }
+    if (w < 0 && (errno == EAGAIN || errno == EINTR)) return;
+    drop_client(c); return;
+  }
+}
+
+static void on_term(int sig) { (void)sig; }
+
+int main(int argc, char** argv) {
+  char def[512];
+  if (argc > 1) sock_path = argv[1];
+  else { snprintf(def, sizeof def, "%s/.config/meowtty/ptyhost.sock", getenv("HOME") ? getenv("HOME") : "/root"); sock_path = def; }
+  if (strlen(sock_path) >= sizeof(((struct sockaddr_un*)0)->sun_path)) { fprintf(stderr, "socket path too long\n"); return 2; }
+  struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX; strcpy(a.sun_path, sock_path);
+  // One host for each socket: a socket that answers belongs to a running host. A dead one (a host that was killed) is removed.
+  int probe = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (connect(probe, (struct sockaddr*)&a, sizeof a) == 0) { close(probe); return 0; }
+  close(probe);
+  unlink(sock_path);
+  listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  mode_t um = umask(077);
+  if (bind(listen_fd, (struct sockaddr*)&a, sizeof a) || listen(listen_fd, 16)) { perror("bind"); return 1; }
+  umask(um);
+  { char pp[600]; snprintf(pp, sizeof pp, "%s.pid", sock_path); FILE* f = fopen(pp, "w"); if (f) { fprintf(f, "%d", (int)getpid()); fclose(f); } }
+  // The host lives on when meowttyd and its terminal go.
+  signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
+  struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_handler = on_term; sigaction(SIGCHLD, &sa, NULL);
+  for (int i = 0; i < MAX_CLIENTS; i++) clients[i].fd = -1;
+
+  struct pollfd pf[1 + MAX_CLIENTS + MAX_SESSIONS];
+  int who[1 + MAX_CLIENTS + MAX_SESSIONS]; // >= 0 client, < 0: -(session + 1)
+  int64_t quit_at = 0;
+  for (;;) {
+    reap();
+    if (quitting && !quit_at) quit_at = mono_ms() + 100;
+    if (quit_at && mono_ms() >= quit_at) {
+      for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { fcntl(clients[c].fd, F_SETFL, 0); client_output(c); }
+      unlink(sock_path); return 0;
+    }
+    int n = 0, timeout = 1000;
+    pf[n].fd = listen_fd; pf[n].events = POLLIN; who[n++] = MAX_CLIENTS;
+    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = POLLIN | (clients[c].out.n ? POLLOUT : 0); who[n++] = c; }
+    int64_t t = mono_ms();
+    for (int i = 0; i < MAX_SESSIONS; i++) {
+      Session* s = sessions[i]; if (!s) continue;
+      if (s->pending.n) { int left = (int)(s->pending_since + BATCH_MS - t); if (left < 1) left = 0; if (left < timeout) timeout = left; }
+      if (s->fd >= 0) { pf[n].fd = s->fd; pf[n].events = POLLIN; who[n++] = -(i + 1); }
+    }
+    if (quit_at) timeout = 20;
+    int r = poll(pf, (nfds_t)n, timeout);
+    if (r < 0 && errno != EINTR) return 1;
+    for (int i = 0; r > 0 && i < n; i++) {
+      if (!pf[i].revents) continue;
+      if (who[i] == MAX_CLIENTS) {
+        int fd = accept4(listen_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        if (fd < 0) continue;
+        int c = 0; while (c < MAX_CLIENTS && clients[c].fd >= 0) c++;
+        if (c == MAX_CLIENTS) { close(fd); continue; }
+        clients[c].fd = fd;
+      } else if (who[i] >= 0) {
+        int c = who[i];
+        if (clients[c].fd < 0) continue;
+        if (pf[i].revents & POLLOUT) client_output(c);
+        if (clients[c].fd >= 0 && pf[i].revents & (POLLIN | POLLHUP | POLLERR)) client_input(c);
+      } else {
+        Session* s = sessions[-who[i] - 1];
+        if (s && s->fd >= 0) session_read(s);
+      }
+    }
+    // Output that waited BATCH_MS goes out now; then each client gets what it can take.
+    t = mono_ms();
+    for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && sessions[i]->pending.n && t - sessions[i]->pending_since >= BATCH_MS) flush_pending(sessions[i]);
+    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0 && clients[c].out.n) client_output(c);
+  }
+}

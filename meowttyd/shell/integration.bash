@@ -8,7 +8,8 @@
 __MEOWTTY_SI=1
 __mt_run="${MEOWTTY_STATUS:-${TMPDIR:-/tmp}/meowtty-si.$$}.run"
 
-__mt_line() { tmux display -p '#{e|+:#{history_size},#{cursor_y}}' 2>/dev/null || echo -1; }
+# Only inside tmux: a PTY host session keeps the lines itself (OSC 133 marks), and tmux outside would name another pane.
+__mt_line() { [ -n "$TMUX" ] && tmux display -p '#{e|+:#{history_size},#{cursor_y}}' 2>/dev/null || echo -1; }
 
 __mt_json() {
   local s=${1//\\/\\\\}

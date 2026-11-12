@@ -12,9 +12,14 @@ tmux parses all output with its own terminal code and draws it again for our cli
 
 ## Parts
 
-- `meowttyd/ptyhost.mjs`: the host. One process for each socket (`~/.config/meowtty/ptyhost.sock`). It owns the PTYs (`node-pty`), keeps the newest 2 MB of output of each session, and sends the output to each attached client.
-- `meowttyd/ptyhost-client.mjs`: the meowttyd side. `ensureHost` connects, or starts the host as a detached process (a new session leader) and connects.
-- Protocol: frames of `[type][length][payload]` on the Unix socket. `J` is a JSON request or answer (`rid` matches them). `D` is terminal bytes of one session. Ops: `hello`, `spawn`, `list`, `attach`, `detach`, `resize`, `kill`, `forget`, `quit`; event `exit`.
+- `tools/ptyhost/host.c`: the host, the binary `meowtty-ptyhost` (`tools/ptyhost/build.sh`, arm64, glibc 2.28 or newer, into `meowttyd/prebuilt`). One process for each socket (`~/.config/meowtty/ptyhost.sock`). It owns the PTYs, parses each session with libghostty-vt (the parser of the app, 5000 history lines) and sends the output to each attached client, in batches of at most 4 ms.
+- `meowttyd/ptyhost-client.mjs`: the meowttyd side and the frame code. `ensureHost` connects, or starts the host as a detached process (a new session leader) and connects. An older host with no session is asked to `quit` and replaced.
+- Protocol: frames of `[type][length][payload]` on the Unix socket. `J` is a JSON request or answer (`rid` matches them). `D` is terminal bytes of one session. Ops: `hello`, `spawn`, `list`, `attach`, `detach`, `resize`, `screen`, `commands`, `kill`, `forget`, `quit`. Events to every client: `exit`, `status` (OSC 7501), `progress` (OSC 9;4), `notify` (OSC 9, 99, 777).
+- `attach` sends a snapshot first (history, screen, modes and cursor as escape codes, no palette: the app keeps its theme), then the live bytes.
+- `screen {from, to, joined, styled}`: lines as `capture-pane` counts them (0 is the top row of the screen, negative is history), wrapped lines joined (`-J`), SGR codes (`-e`). With the cursor, size, history rows, alternate screen and title.
+- `commands`: the OSC 133 marks (C starts the output, D;exit ends it) as tracked rows, so they stay right while the history scrolls. meowttyd pairs them with the command log of the shell for `meowtty-screen last` and `commands`.
+
+Was: a Node host with `@xterm/headless` (63 MB at start, 144 MB for 5 full sessions). Is: C with libghostty-vt: one parser for the app and the host, and much less memory.
 
 ## Persistence (phase 1, done)
 
@@ -29,10 +34,10 @@ tmux parses all output with its own terminal code and draws it again for our cli
 - `sessions()` lists the host sessions with the tmux ones (`hosted: true`). `attach` gives each view its own host connection: the kept output, then the live bytes. Input, `resize`, `kill` and `send` go to the host. No tmux key (`LATEST_KEY`) goes to a host session.
 - The app scrolls its own history: a shell has no mouse mode, so there is no tmux copy mode.
 - Seen in the Dev app (2026-11-12): typed input, a meowttyd restart, reattach with the old output, the app screen, Close.
-- Gaps: `meowtty-screen` and the screen check read nothing from a host session (no `capture-pane`). The scroll slider has no data for it. Agents stay in tmux.
+- Agents stay in tmux until phase 3.
 
 ## Next phases
 
-2b. On attach the host sends a screen snapshot, not the raw tail. Done: the host parses each session with `@xterm/headless` (Node; was: libghostty, which needs a C or Rust build for each ABI), sends a snapshot on attach and answers `screen`. Left: The host answers screen reads, so `meowtty-screen` works. Each client keeps its own size. Then the switch goes on by default.
-3. `meowtty-screen`, the busy check and `send` read the host screen, not `capture-pane`. Agents move to the host. Agents that use tmux on their own keep it.
-4. meowttyd reads OSC 7501 (the Program Status Protocol of Rex): an agent that sends it gives exact idle, working, waiting, done and failed states. The screen check stays as the fallback.
+2b. Done (2026-11-12): the C host, screen reads, command marks, `MEOWTTY_SESSION` for `meowtty-screen`, a size for each view (a tap gives the session the size of that view), the slider follows the history of the view. Left: the switch goes on by default after the user check.
+3. `send`, the busy check and screen reads for agents through the host. Agents move to the host. Agents that use tmux on their own keep it.
+4. meowttyd uses the `status` events (OSC 7501) for exact idle, working, waiting, done and failed states. The screen check stays as the fallback.

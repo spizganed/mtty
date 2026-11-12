@@ -100,6 +100,8 @@ export function parseStyled(text) {
           const body = line.slice(i + 2, j);
           style = applySgr(style, body === '' ? [] : body.split(';'));
         }
+        // Cursor forward: the PTY host writes a gap of empty cells this way. The gap is spaces in the current style.
+        else if (line[j] === 'C') buf += ' '.repeat(Math.min(Number(line.slice(i + 2, j)) || 1, 1000));
         i = j;
       } else if (line[i + 1] === ']') {
         // OSC, to BEL or ST. OSC 8 sets or ends a link.

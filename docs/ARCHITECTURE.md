@@ -87,6 +87,7 @@ in a row show as one card. A thinking card ends that run and shows open.
 
 **The terminal.** The app sends `attach` with the size. meowttyd spawns `tmux attach` in a node-pty and sends its output
 as binary frames. Keys go back as binary frames. `Term.kt` feeds the bytes to the `TermCore` of the `term` module (`GhosttyTerminal`).
+A PTY host session skips tmux: the C host `meowtty-ptyhost` (`tools/ptyhost/host.c`, libghostty-vt) owns its PTY and screen (`docs/PTYHOST.md`).
 
 **meowtty-api.** The CLI sends `{t:'api', cmd, text}` to meowttyd. meowttyd gives it to the app links with a request number; the
 main link runs `ApiCommand.run` and answers once; meowttyd sends `api-res` to the CLI (12 s time out). A bubble link stays silent.
@@ -144,8 +145,8 @@ last request and the plan limits (`rate_limit_event`). Sessions, kill, alerts an
 The chat is the transcript file of Claude Code, which meowttyd follows; the stream adds the text that grows now. `interface` (`switchInterface`) swaps the window between
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 
-**Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
-`~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which meowttyd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
+**Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into the stream of `claude -p` and writes a Claude-format transcript to
+`~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which meowttyd follows. So the chat code is shared. `slash`
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
 **Agent notes.** `notes.js` builds them from facts (distro, engine, tools, modules) at each session start; each agent gets them in the file it reads (Hermes: a marked block in its SOUL.md).
 

@@ -400,6 +400,7 @@ function ensureTools() {
 
 // The scroll state of a pane for the slider of the app: in copy mode or not, lines up from the bottom, lines of history, rows.
 async function paneScrollbar(session) {
+  if (isHosted(session)) return { t: 'scrollbar', session, mode: false, pos: 0, hist: 0, rows: 0 };
   try {
     const [mode, pos, hist, rows] = (await tmux('display', '-p', '-t', session, '#{pane_in_mode} #{scroll_position} #{history_size} #{pane_height}')).trim().split(' ').map(Number);
     return { t: 'scrollbar', session, mode: mode === 1, pos: pos || 0, hist: hist || 0, rows: rows || 0 };
@@ -851,7 +852,10 @@ async function sessionsNow() {
     login: null, waiting: null, headless: false, attached: x.clients > 0, hosted: true,
   }));
   return [...hosted, ...await Promise.all(out.trim().split('\n').filter(l => l && !l.startsWith(OC_AUTH)).map(async line => {
-    const [name, path, window, title, attached, created] = line.split('\t');
+    const [name, path, win, title, attached, created] = line.split('\t');
+    // A tmux session that meowttyd did not start (an agent or the user ran `tmux new -s job`) has a window name of no
+    // agent: it is a shell. Was: the app showed it as an empty agent chat with the fallback mark.
+    const window = HARNESS[win] ? win : 'shell';
     createdAt.set(name, Number(created) * 1000);
     const sf = statusFile(name, window);
     // A chat-only window has no screen to read: its state comes from the stream (no capture-pane).
@@ -946,7 +950,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
   if (harness === 'shell' && !resume && hostShells()) {
     const [k, v] = freshStatus(id, harness).split('=');
-    await (await host()).request('spawn', { id, file: '/bin/sh', args: ['-c', command], cwd: dir, env: { ...process.env, TERM: 'xterm-256color', [k]: v }, cols: 80, rows: 24 });
+    await (await host()).request('spawn', { id, file: '/bin/sh', args: ['-c', command], cwd: dir, env: { ...process.env, TERM: 'xterm-256color', MEOWTTY_SESSION: id, [k]: v }, cols: 80, rows: 24 });
     sessionsCache = null;
     await hostSessions();
     return id;
@@ -3603,6 +3607,15 @@ const MAX_OUTPUT = 64 * 1024;
  * history: also that many rows of tmux history above the screen.
  */
 async function paneScreen(session, history = 0) {
+  if (await hostedNow(session)) {
+    const n = Math.max(0, Math.min(Number(history) || 0, 10000));
+    const r = await (await host()).request('screen', { id: session, from: -n, styled: true });
+    return {
+      session, cols: r.cols, rows: r.rows, history: Math.min(n, r.history), cursor: r.cursor,
+      alternate: r.alternate, copyMode: false, command: '', title: r.title,
+      lines: parseStyled(r.lines.join('\n')).map(row => ({ text: rowText(row).trimEnd(), runs: row })),
+    };
+  }
   const fmt = ['pane_width', 'pane_height', 'cursor_x', 'cursor_y', 'cursor_flag', 'alternate_on', 'pane_in_mode', 'history_size', 'pane_current_command', 'pane_title']
     .map(f => `#{${f}}`).join('\t');
   const info = (await tmux('display', '-p', '-t', session, fmt)).replace(/\n$/, '').split('\t');
@@ -3633,6 +3646,7 @@ async function paneCommands(session, count = 20, outputs = 1) {
     else if ('end' in e && list.length && !('end' in list[list.length - 1])) Object.assign(list[list.length - 1], { end: e.end, exit: e.exit, seconds: e.time - list[list.length - 1].time });
   }
   const last = list.slice(-Math.max(1, Math.min(Number(count) || 20, 500)));
+  if (await hostedNow(session)) return hostCommands(session, last, outputs);
   const hist = Number((await tmux('display', '-p', '-t', session, '#{history_size}').catch(() => '0')).trim());
   const withOutput = Math.max(0, Math.min(Number(outputs) || 0, last.length));
   for (const c of last.slice(last.length - withOutput)) {
@@ -3648,6 +3662,31 @@ async function paneCommands(session, count = 20, outputs = 1) {
     } catch { c.output = null; }
   }
   return last.map(({ start, end, ...rest }) => ({ ...rest, running: end === undefined }));
+}
+
+// The commands of a host session: the command log gives the text and the times, the OSC 133 marks of the host give the lines.
+// The newest marks belong to the newest log entries.
+async function hostCommands(session, last, outputs) {
+  const c = await host();
+  const marks = (await c.request('commands', { id: session }).catch(() => ({ list: [] }))).list;
+  const withOutput = Math.max(0, Math.min(Number(outputs) || 0, last.length));
+  const out = [];
+  for (let i = 0; i < last.length; i++) {
+    const { start, end, ...rest } = last[i];
+    const m = marks[marks.length - last.length + i];
+    const e = { ...rest, running: end === undefined };
+    if (i >= last.length - withOutput) {
+      if (!m || m.start == null) e.output = null;
+      else {
+        const r = await c.request('screen', { id: session, from: m.start, to: m.end == null ? 100000 : m.end - 1, joined: true });
+        const text = r.lines.join('\n').replace(/\s+$/, '');
+        e.output = text.length > MAX_OUTPUT ? text.slice(-MAX_OUTPUT) : text;
+        if (text.length > MAX_OUTPUT) e.cut = true;
+      }
+    }
+    out.push(e);
+  }
+  return out;
 }
 
 function serve(key) {
@@ -3720,8 +3759,14 @@ function serve(key) {
             onData: (id, b) => { if (id === s && ws.readyState === ws.OPEN) ws.send(b, { binary: true }); },
             onEvent: e => { if (e.op === 'exit' && e.id === s && term === t) { term = null; reply({ t: 'detached', session: s }); } },
           });
-          t = term = { hosted: true, write: d => c.write(s, d), resize: (cols, rows) => c.request('resize', { id: s, cols, rows }).catch(() => {}), kill: () => c.close() };
-          await c.request('resize', { id: s, cols: m.cols || 80, rows: m.rows || 24 });
+          // Each view keeps its size. The session takes the size of the view that the user touched last (attach, resize, tap).
+          const size = { cols: m.cols || 80, rows: m.rows || 24 };
+          t = term = {
+            hosted: true, write: d => c.write(s, d), kill: () => c.close(),
+            resize: (cols, rows) => { Object.assign(size, { cols, rows }); c.request('resize', { id: s, cols, rows }).catch(() => {}); },
+            claim: () => c.request('resize', { id: s, ...size }).catch(() => {}),
+          };
+          await c.request('resize', { id: s, ...size });
           await c.request('attach', { id: s });
           return;
         }
@@ -3804,7 +3849,8 @@ function serve(key) {
       // A tap on the terminal: leave copy mode, so the keys go to the program again and the view is back at the bottom.
       'scroll-end': async m => {
         const s = m.session || session;
-        if (!term?.hosted) term?.write(LATEST_KEY); // a tap on the terminal: this view takes the window size again (tmux only)
+        if (term?.hosted) { term.claim(); return reply(await paneScrollbar(s)); } // a tap: this view takes the session size again
+        term?.write(LATEST_KEY); // the same for tmux
         const mode = (await tmux('display', '-p', '-t', s, '#{pane_in_mode}').catch(() => '0')).trim();
         if (mode === '1') await tmux('send-keys', '-t', s, '-X', 'cancel').catch(() => {});
         reply(await paneScrollbar(s));
@@ -3826,10 +3872,13 @@ function serve(key) {
         try { reply({ t: 'shell-commands', session: m.session || session, list: await paneCommands(m.session || session, m.count, m.outputs) }); }
         catch (e) { reply({ t: 'shell-commands', session: m.session || session, error: e.message }); }
       },
-      capture: async m => reply({
-        t: 'capture',
-        text: (await tmux('capture-pane', '-p', '-J', '-S', `-${m.lines || 2000}`, '-t', m.session || session)).trimEnd(),
-      }),
+      capture: async m => {
+        const s = m.session || session;
+        const text = await hostedNow(s)
+          ? (await (await host()).request('screen', { id: s, from: -(m.lines || 2000), joined: true })).lines.join('\n')
+          : await tmux('capture-pane', '-p', '-J', '-S', `-${m.lines || 2000}`, '-t', s);
+        reply({ t: 'capture', text: text.trimEnd() });
+      },
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),

@@ -14,7 +14,11 @@ end
 set -g __mt_running 0
 
 function __mt_line
-    tmux display -p '#{e|+:#{history_size},#{cursor_y}}' 2>/dev/null; or echo -1
+    # Only inside tmux: a PTY host session keeps the lines itself (OSC 133 marks).
+    if set -q TMUX
+        tmux display -p '#{e|+:#{history_size},#{cursor_y}}' 2>/dev/null; and return
+    end
+    echo -1
 end
 
 function __mt_json

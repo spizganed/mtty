@@ -44,6 +44,10 @@ class Term(private val context: Context, private val meowttyd: Meowttyd) : TermV
     /** Counts wheel events sent to the program: the slider of the terminal reads the scroll position after each. */
     val wheel = kotlinx.coroutines.flow.MutableStateFlow(0)
 
+    /** The scroll state of the view's own history (rows up from the bottom, history size). A PTY host session scrolls here, not in tmux. */
+    val localScroll = MutableStateFlow(0 to 0)
+    fun scrollTo(rows: Int) = view.scrollTo(rows)
+
     private var terminal: TermCore? = null
 
     /** The output that arrived during a selection (see [onSelectionEnd]). */
@@ -77,6 +81,7 @@ class Term(private val context: Context, private val meowttyd: Meowttyd) : TermV
         view.isFocusableInTouchMode = true
         view.contentDescription = "Terminal"
         view.onWheel = { wheel.value++ }
+        view.onScroll = { rows, history -> localScroll.value = rows to history }
         meowttyd.onBytes = { bytes ->
             // While a selection shows, the text holds still: the output waits, and the selection end feeds it.
             // Was: a program that redraws in place (Claude Code, tmux) moved the text under the selection.
