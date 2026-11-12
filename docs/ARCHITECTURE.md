@@ -88,6 +88,9 @@ in a row show as one card. A thinking card ends that run and shows open.
 as binary frames. Keys go back as binary frames. `Term.kt` feeds the bytes to the `TermCore` of the `term` module (`GhosttyTerminal`).
 `tmux()` routes the calls for a host session to `hostTmux()`. The C host `meowtty-ptyhost` (`tools/ptyhost/host.c`, libghostty-vt) owns its PTY and screen (`docs/PTYHOST.md`).
 
+**A usage limit.** `limitOf()` marks a Claude Code window at 100 % or with the limit line. The Glass card offers the other
+accounts; `account` runs `switchAccount()`: `--resume` of the same chat under the other config folder.
+
 **meowtty-api.** The CLI sends `{t:'api', cmd, text}` to meowttyd. meowttyd gives it to the app links with a request number; the
 main link runs `ApiCommand.run` and answers once; meowttyd sends `api-res` to the CLI (12 s time out). A bubble link stays silent.
 

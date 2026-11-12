@@ -40,7 +40,14 @@ data class Session(
     val shellTools: List<String> = emptyList(),
     /** Claude Code: the id of the chat that runs here. A resume of it opens this session. */
     val chat: String? = null,
+    /** Claude Code at a plan limit: the reset and the other accounts. Null when no limit stops it. */
+    val limit: UsageLimit? = null,
 )
+
+/** A plan limit that stops a chat. [resetsAt] and [LimitAccount.resetsAt] are seconds since 1970. */
+data class UsageLimit(val resetsAt: Long?, val accounts: List<LimitAccount>)
+/** Another Claude Code account: [used] is the last seen use in percent (null: never seen), [resetsAt] is set while it is at a limit. */
+data class LimitAccount(val harness: String, val name: String, val signedIn: Boolean, val used: Int?, val resetsAt: Long?)
 
 /** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
 data class Waiting(val type: String, val message: String)
@@ -670,6 +677,16 @@ class Meowttyd(private val url: String) {
         o.optBoolean("headless"),
         o.optJSONArray("shellTools")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         o.text("chat"),
+        o.optJSONObject("limit")?.let { l ->
+            val a = l.optJSONArray("accounts")
+            UsageLimit(
+                l.optLong("resetsAt").takeIf { it > 0 },
+                (0 until (a?.length() ?: 0)).map { i ->
+                    val x = a!!.getJSONObject(i)
+                    LimitAccount(x.getString("harness"), x.getString("name"), x.optBoolean("signedIn"), if (x.isNull("used")) null else x.optInt("used"), x.optLong("resetsAt").takeIf { it > 0 })
+                },
+            )
+        },
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */

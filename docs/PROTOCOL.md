@@ -18,6 +18,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
 | `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A request that meowttyd holds (hook or `can_use_tool`): `index` picks; a question form takes `answers` (labels joined by a comma, or typed text), none cancels. A choice on the screen: arrow keys, then Enter; `text` goes into a "Type something" row |
 | `interface` | `session`, `to` (`chat` or `terminal`) | Switches a Claude Code window between chat only (headless) and the terminal. Codex and OpenCode refuse it: they start chat only from the New chat screen. The chat stays (same session id). A turn that runs must end first. Replies `interface` |
+| `account` | `session`, `to` (a Claude Code harness) | Restarts the window on another Claude Code account with `--resume` of the same chat. Copies the transcript when the folders are not linked. An account with no login gets the terminal. Replies `interface` |
 | `report` | `session` | Saves the screen, the hook log and the Claude Code version to `~/.local/share/meowtty/reports`. Replies `reported` with `path` |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
 | `send` | `text` | Pastes the text (bracketed paste), then Enter. Claude Code: the text goes in at once and Claude Code queues it; meowttyd lists it with `claude: true` until the screen shows no queued message. Other harnesses: a window that works gets the text in the meowttyd queue, sent when the turn ends |
@@ -94,7 +95,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`: to every app |
 | `error` | `error`, `id` |
 
-A session is `{ name, path, window, title, busy, mode, prompt, waiting, headless, attached }`. `headless` is true for a chat-only window (Claude Code, Codex or OpenCode). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal).
+A session is `{ name, path, window, chat, limit, title, busy, mode, prompt, waiting, headless, attached }`. `chat` is the Claude Code chat id: a `new` with `resume` of a running chat replies with its session. `limit` is `{ resetsAt, accounts: [{ harness, name, signedIn, used, resetsAt }] }` while a plan limit stops the window. `headless` is true for a chat-only window (Claude Code, Codex or OpenCode). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal).
 `mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (`kind` is `permission` or `form` when meowttyd holds the request: `form` is the list of questions with options) (a permission, the trust, a question), else null.
 A `done` alert comes from the Claude Code `Stop` hook: meowttyd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.

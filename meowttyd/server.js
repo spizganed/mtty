@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { writeSync, appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { writeSync, appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -715,7 +715,7 @@ async function hostTmux(id, args) {
   if (cmd === 'respawn-window') {
     // -k: the new program replaces the old one; the terminal, its views and its size stay.
     const env = args.filter((a, i) => args[i - 1] === '-e').reduce((o, kv) => ({ ...o, ...envPair(kv) }), {});
-    await c.request('spawn', { id, replace: true, name: info().name, file: '/bin/sh', args: ['-c', args[args.length - 1]], cwd: opt('-c') || info().cwd, env: hostEnv(id, env) });
+    await c.request('spawn', { id, replace: true, name: opt('-n') || info().name, file: '/bin/sh', args: ['-c', args[args.length - 1]], cwd: opt('-c') || info().cwd, env: hostEnv(id, env) });
     sessionsCache = null;
     return '';
   }
@@ -992,7 +992,9 @@ async function sessionsNow() {
     const plain = (title || '').replace(/^[\p{So}·*\s]+/u, '');
     // The chat id: a resume of a chat that is open already opens this session (see chatOpenIn).
     const chat = isClaude(window) ? (hl ? readJson(`${sf}.headless`).sessionId : readJson(sf).session_id) || null : null;
-    return { name, path, window, chat, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    const rl = isClaude(window) && !hl ? readJson(sf).rate_limits : null;
+    const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text) : null;
+    return { name, path, window, chat, limit, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1346,6 +1348,84 @@ async function switchInterface(session, to) {
   const env = fresh(session, win, undefined, sessionId, mode, model, effort); // the old window files go, the marker of the new mode comes
   await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
   if (to === 'terminal') settleClaude(session);
+}
+
+// The same chat on another Claude Code account: a usage limit card offers it (limitOf). The window restarts with
+// `--resume <chat id>` under the other config folder and gets the name of that account; chat only, mode, model and
+// effort stay. A chat folder that the two accounts do not share gets a copy of the transcript first.
+async function switchAccount(session, to) {
+  const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
+  if (!isClaude(win) || !isClaude(to) || !HARNESS[to]) throw new Error('Only Claude Code accounts can switch');
+  if (win === to) return;
+  const sf = statusFile(session, win);
+  const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
+  const hl = headlessFor(sf);
+  let id, mode, model, effort;
+  if (hl) {
+    const st = headlessSync(hl).parser.state;
+    if (st.busy || st.pending.size) throw new Error('Wait until Claude Code has finished its answer');
+    id = st.sessionId || readJson(`${sf}.headless`).sessionId;
+    mode = HL_MODES[st.permissionMode]; model = st.model; effort = st.effort;
+  } else {
+    const shown = screenState(await screen(session), win);
+    const status = readJson(sf);
+    // A window that has not started its chat yet (the sign-in or the first-start screens after a switch) can switch back.
+    id = status.session_id || switchedChat.get(session);
+    if (shown.busy || (shown.prompt && status.session_id)) throw new Error('Wait until Claude Code has finished its answer');
+    mode = shown.mode; model = status.model?.id; effort = status.effort?.level;
+  }
+  const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+  const from = id && join(CONFIG_DIR(win), 'projects', slug, `${id}.jsonl`);
+  if (!from || !existsSync(from)) throw new Error('This chat has no saved messages yet');
+  const dest = join(CONFIG_DIR(to), 'projects', slug);
+  if (realpathOr(join(CONFIG_DIR(win), 'projects', slug)) !== realpathOr(dest)) {
+    mkdirSync(dest, { recursive: true });
+    copyFileSync(from, join(dest, `${id}.jsonl`));
+    const extra = join(CONFIG_DIR(win), 'projects', slug, id); // subagent chats and big tool results
+    if (existsSync(extra)) cpSync(extra, join(dest, id), { recursive: true });
+  }
+  claudeOnboard(to, cwd);
+  if (model && !/^[\w./:-]{1,100}$/.test(model)) model = undefined;
+  if (effort && !EFFORTS.includes(effort)) effort = undefined;
+  // `claude -p` cannot sign in: a chat only window goes to the terminal of an account with no login.
+  const headless = !!hl && claudeSignedIn(to);
+  const sessionId = headless ? id : undefined;
+  const command = withShell(to, harnessCommand(to, { mode, bypass: mode === 'bypassPermissions', model, effort, resume: id, cwd, headless, sessionId }));
+  for (const x of safeList(STATUS)) if (x.startsWith(`${session}.${win}.json`)) rmSync(join(STATUS, x), { recursive: true, force: true });
+  const env = fresh(session, to, undefined, sessionId, mode, model, effort);
+  if (await hostedNow(session)) await tmux('respawn-window', '-k', '-n', to, '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
+  else {
+    await tmux('rename-window', '-t', `${session}:${win}`, to);
+    await tmux('respawn-window', '-k', '-t', `${session}:${to}`, '-c', cwd, '-e', env, command);
+  }
+  switchedChat.set(session, id);
+  if (!headless) settleClaude(session);
+}
+const switchedChat = new Map(); // session -> the chat id of the last account switch, until the new window names it
+const realpathOr = p => { try { return realpathSync(p); } catch { return p; } };
+
+// The last plan limits seen for each Claude Code account (harness): the limit card compares the accounts with them.
+const seenLimits = new Map();
+// The limit line of Claude Code ("⎿ 5-hour limit reached ∙ resets 3pm", "You've hit your limit · resets 6pm"). Anchored to the
+// line start: a chat about limits must not count.
+const LIMIT_TEXT = /^[\s⎿]*(?:You['’]ve hit your (?:usage )?limit|(?:5-hour|weekly|Opus weekly|session) limit reached|Claude AI usage limit reached)/im;
+const full = w => (w?.used_percentage ?? 0) >= 100 && (!w.resets_at || w.resets_at * 1000 > Date.now());
+const resetOf = l => Math.max(...[l?.fiveHour, l?.sevenDay].filter(full).map(w => w.resets_at || 0), 0) || null;
+
+/**
+ * A Claude Code window at a plan limit: when it resets, and the other accounts with their last known use.
+ * Null when no limit stops the window. [error]: the last error of a chat only window, [text]: the screen.
+ */
+function limitOf(win, limits, error, text) {
+  if (limits) seenLimits.set(win, { ...limits, at: Date.now() });
+  const hit = full(limits?.fiveHour) || full(limits?.sevenDay) || LIMIT_TEXT.test(error || '') || LIMIT_TEXT.test((text || '').split('\n').slice(-12).join('\n'));
+  if (!hit) return null;
+  const accounts = claudeAccountList().filter(a => a.harness !== win).map(a => {
+    const l = seenLimits.get(a.harness) || accountLimits(a.harness);
+    const used = l ? Math.max(l.fiveHour?.used_percentage ?? 0, l.sevenDay?.used_percentage ?? 0) : null;
+    return { harness: a.harness, name: a.name, signedIn: a.signedIn, used, resetsAt: resetOf(l) };
+  });
+  return { resetsAt: resetOf(limits), accounts };
 }
 
 async function selectWindow(session, harness, opts) {
@@ -3992,7 +4072,7 @@ async function hostCommands(session, last, outputs) {
 }
 
 // The messages after which the state of a session changes.
-const ACTIONS = new Set(['send', 'answer', 'mode', 'interface', 'kill', 'new', 'window', 'back', 'model', 'effort', 'stop', 'unqueue']);
+const ACTIONS = new Set(['send', 'answer', 'mode', 'interface', 'account', 'kill', 'new', 'window', 'back', 'model', 'effort', 'stop', 'unqueue']);
 // The files of a session that change its state: the status line (.json), the Stop hook (.events), a permission request and
 // its answer, a notification. Other files (the stream of a chat-only window) change all the time and are left out.
 const POKE_FILE = /\.(json|events|answer|notify)$/;
@@ -4106,6 +4186,7 @@ function serve(key) {
       window: m => selectWindow(m.session || session, m.harness, m),
       answer: m => answer(m.session || session, m.index, m.answers, m.text),
       interface: async m => { await switchInterface(m.session || session, m.to); reply({ t: 'interface', session: m.session || session, to: m.to }); },
+      account: async m => { await switchAccount(m.session || session, String(m.to || '')); reply({ t: 'interface', session: m.session || session, to: m.to }); },
       report: async m => reply({ t: 'reported', path: await glitchReport(m.session || session) }),
       back: m => tmux('send-keys', '-t', m.session || session, 'Escape'), // a screen that has a Back: the Codex sign-in
       mode: m => setMode(m.session || session, m.mode),

@@ -372,6 +372,10 @@ fun GlassChat(
         ) {
             // The sign-in of the agent: the link, then the code box. Was: no card here, so a chat could not sign in.
             session?.login?.let { login -> LoginCard(login, { meowttyd.send("back") }) { code -> meowttyd.send("send", "text" to code) } }
+            // A plan limit: go on with the same chat on another account. A tap on "Not now" hides it until the limit changes.
+            val limit = session?.limit
+            var limitHidden by remember(limit?.resetsAt, session?.window) { mutableStateOf(false) }
+            if (limit != null && !limitHidden && session.busy != true) LimitCard(limit, session, meowttyd) { limitHidden = true }
             // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
             AnimatedVisibility(session?.waiting != null && session.prompt == null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
                 Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -624,6 +628,58 @@ private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(20.dp
  * The agent asks for permission (Apple: an alert gives critical information needed now; at most 3 buttons; the first choice is the
  * prominent one; no "OK"). A form of questions needs the terminal: this card says so.
  */
+/** "18:00" today, "Mon 18:00" on another day. [at]: seconds since 1970. */
+private fun limitTime(at: Long): String {
+    val ms = at * 1000
+    val sameDay = android.text.format.DateUtils.isToday(ms)
+    return java.text.SimpleDateFormat(if (sameDay) "HH:mm" else "EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
+}
+
+/**
+ * Claude Code hit a plan limit. The card names the reset and offers each other account: its last seen use, or its own
+ * reset when it is at a limit too. One account only: the reset and where to add one.
+ */
+@Composable
+private fun LimitCard(limit: UsageLimit, session: Session, meowttyd: Meowttyd, onHide: () -> Unit) {
+    val p = glassPaletteOf()
+    val here = ClaudeAccountNames.byHarness[session.window] ?: if (session.window == "claude") "Main" else session.window.removePrefix("claude_")
+    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Usage Limit Reached", style = GlassTokens.headline, color = p.label)
+        Text(
+            limit.resetsAt?.let { "$here can work again at ${limitTime(it)}." } ?: "$here is at its plan limit.",
+            style = GlassTokens.footnote, color = p.secondary,
+        )
+        if (limit.accounts.isEmpty()) {
+            Text("Add a second account in Settings, Claude Code accounts, to go on with this chat now.", style = GlassTokens.footnote, color = p.secondary)
+        }
+        // A restart ends the shells and subagents that run in the background.
+        if (session.shells > 0) Text("A switch stops the shells that run in the background.", style = GlassTokens.footnote, color = p.secondary)
+        limit.accounts.forEach { a ->
+            val blocked = a.resetsAt != null
+            val note = when {
+                blocked -> "At its limit until ${limitTime(a.resetsAt!!)}"
+                !a.signedIn -> "Not signed in yet"
+                a.used == null -> "Usage unknown"
+                else -> "${a.used} % used"
+            }
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(GlassTokens.groupRadius))
+                    .background(if (blocked) p.label.copy(alpha = 0.08f) else p.accent.copy(alpha = 0.9f))
+                    .then(if (blocked) Modifier else Modifier.clickable(role = Role.Button) { meowttyd.send("account", "session" to session.name, "to" to a.harness) })
+                    .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Continue on ${a.name}", style = GlassTokens.headline, color = if (blocked) p.secondary else p.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(note, style = GlassTokens.footnote, color = if (blocked) p.secondary else p.onAccent.copy(alpha = 0.8f), maxLines = 1)
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onHide),
+            contentAlignment = Alignment.Center,
+        ) { Text("Not Now", style = GlassTokens.headline, color = p.label) }
+    }
+}
+
 @Composable
 private fun PermissionCard(prompt: Prompt, meowttyd: Meowttyd) {
     val p = glassPalette()
