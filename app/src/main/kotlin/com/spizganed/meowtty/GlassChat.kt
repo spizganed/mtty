@@ -376,6 +376,30 @@ fun GlassChat(
             val limit = session?.limit
             var limitHidden by remember(limit?.resetsAt, session?.window) { mutableStateOf(false) }
             if (limit != null && !limitHidden && session.busy != true) LimitCard(limit, session, meowttyd) { limitHidden = true }
+            // A newer agent (chat only: the terminal asks on its own screen). Update runs the install of the agent; the
+            // chat goes on with the old version until it starts again. Not Now hides it until the next version.
+            val update = session?.update
+            var updateHidden by remember(update?.version) { mutableStateOf(false) }
+            val agents by meowttyd.agentSetup.agents.collectAsState()
+            val updating = update != null && agents.firstOrNull { it.id == update.agent }?.busy != null
+            if (update != null && !updateHidden) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${update.name} ${update.version} Is Ready", style = GlassTokens.headline, color = p.label)
+                Text(
+                    if (updating) "Updating. The next chat uses the new version." else "This chat runs ${update.have}. The update applies to the next chat.",
+                    style = GlassTokens.footnote, color = p.secondary,
+                )
+                if (!updating) Row(horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
+                    Box(
+                        Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f))
+                            .clickable(role = Role.Button) { meowttyd.agentSetup.install(update.agent) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Update", style = GlassTokens.headline, color = p.onAccent) }
+                    Box(
+                        Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { updateHidden = true },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Not Now", style = GlassTokens.headline, color = p.label) }
+                }
+            }
             // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
             AnimatedVisibility(session?.waiting != null && session.prompt == null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
                 Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {

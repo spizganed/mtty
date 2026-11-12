@@ -42,7 +42,12 @@ data class Session(
     val chat: String? = null,
     /** Claude Code at a plan limit: the reset and the other accounts. Null when no limit stops it. */
     val limit: UsageLimit? = null,
+    /** Chat only: a newer version of the agent is out (Codex checks it itself). The terminal asks on its own screen. */
+    val update: AgentUpdate? = null,
 )
+
+/** A newer agent: [agent] is the id for agent-install, [have] the installed version. */
+data class AgentUpdate(val agent: String, val name: String, val version: String, val have: String)
 
 /** A plan limit that stops a chat. [resetsAt] and [LimitAccount.resetsAt] are seconds since 1970. */
 data class UsageLimit(val resetsAt: Long?, val accounts: List<LimitAccount>)
@@ -687,6 +692,7 @@ class Meowttyd(private val url: String) {
                 },
             )
         },
+        o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */

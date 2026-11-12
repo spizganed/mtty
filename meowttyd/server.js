@@ -994,7 +994,8 @@ async function sessionsNow() {
     const chat = isClaude(window) ? (hl ? readJson(`${sf}.headless`).sessionId : readJson(sf).session_id) || null : null;
     const rl = isClaude(window) && !hl ? readJson(sf).rate_limits : null;
     const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text) : null;
-    return { name, path, window, chat, limit, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    const update = window === 'codex' && hl ? codexUpdate() : null;
+    return { name, path, window, chat, limit, update, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1322,7 +1323,9 @@ async function switchInterface(session, to) {
     const st = headlessSync(hl).parser.state;
     if (st.busy) throw new Error('Wait until Codex has finished its answer');
     const model = st.model && codexOwnModels().some(m => m.id === st.model) ? st.model : undefined;
-    const command = withShell(win, harnessCommand(win, { mode: st.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : undefined, model, effort: st.effort || undefined, resume: st.sessionId, cwd }));
+    // A thread with no message has no rollout yet: `codex resume <id>` would stop with "No saved session". Start a new one.
+    const resume = st.sessionId && codexRolloutExists(st.sessionId) ? st.sessionId : undefined;
+    const command = withShell(win, harnessCommand(win, { mode: st.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : undefined, model, effort: st.effort || undefined, resume, cwd }));
     const env = fresh(session, win);
     await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
     return;
@@ -1426,6 +1429,26 @@ function limitOf(win, limits, error, text) {
     return { harness: a.harness, name: a.name, signedIn: a.signedIn, used, resetsAt: resetOf(l) };
   });
   return { resetsAt: resetOf(limits), accounts };
+}
+
+/** True when Codex saved a rollout for this thread id: sessions/Y/M/D/rollout-<time>-<id>.jsonl. */
+function codexRolloutExists(id) {
+  const walk = (d, depth) => safeList(d).some(f => (depth < 3 ? walk(join(d, f), depth + 1) : f.endsWith(`${id}.jsonl`)));
+  return walk(join(HOME, '.codex', 'sessions'), 0);
+}
+
+/**
+ * A newer Codex: Codex checks it itself and writes ~/.codex/version.json. Its terminal asks; a chat only window has no
+ * screen, so the chat gets the notice. Null when the installed version is the latest or the user skipped this one in Codex.
+ */
+function codexUpdate() {
+  const v = readJson(join(HOME, '.codex', 'version.json'));
+  const have = readJson(join(NPM_ROOT, '@openai', 'codex', 'package.json')).version;
+  if (!v.latest_version || !have || v.dismissed_version === v.latest_version) return null;
+  const n = x => x.split(/[.-]/).slice(0, 3).map(Number);
+  const [a, b] = [n(v.latest_version), n(have)];
+  const newer = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return newer > 0 ? { agent: 'codex', name: 'Codex', version: v.latest_version, have } : null;
 }
 
 async function selectWindow(session, harness, opts) {

@@ -14,9 +14,16 @@ export const ART = /[█▓▒░▀▄▌▐▖▗▘▝▚▞▙▛▜▟▮�
 export const indent = line => line.search(/\S/);
 
 /** Joins the lines that the screen width cut: a line near the longest length goes on in the next one. */
-export function joinWrapped(list, width) {
+export function joinWrapped(list, width, lens = list.map(x => x.length)) {
   const out = [];
-  list.forEach((l, i) => (i && list[i - 1].length >= width - 14 ? (out[out.length - 1] += ' ' + l) : out.push(l)));
+  list.forEach((raw, i) => {
+    const l = raw.trim(), prev = { length: lens[i - 1] };
+    // The terminal cuts a row that fills the whole width anywhere, even in a word, and goes on at column 0. Claude Code
+    // wraps at a word and indents its next row. So: a full row and a next row at column 0 join with no space.
+    // Was: always a space, and words broke apart ("t he", "GlassT okens").
+    if (i && prev.length >= width - 14) out[out.length - 1] += (prev.length >= width && /^\S/.test(raw) ? '' : ' ') + l;
+    else out.push(l);
+  });
   return out;
 }
 
@@ -222,7 +229,14 @@ export function liveReply(text) {
   // A diff block: a line with a line number at indent 4 or more ("  221      }", "  125 +  code"), and the wrapped rest of a long line.
   // Its header ("⎿  Updated …") can be above the screen.
   let tool = false, user = false, tip = false, spin = false, note = false, diff = false;
-  const kind = lines.map(l => {
+  const width = Math.max(0, ...lines.map(l => l.length));
+  const kind = [];
+  lines.forEach((l, k) => { kind.push(kindOf(l, k)); });
+  function kindOf(l, k) {
+    // The rest of a row that the terminal cut at the full width (it goes on at column 0) is the same kind as that row.
+    // Was: a long tool output row went on at column 0, ended the tool block, and its rest showed as the answer.
+    // A rule line or a row with a marker of its own (❯, ●, ⎿) is no rest.
+    if (k > 0 && width > 20 && lines[k - 1].length >= width && /^[^\s❯●⏺⎿─━]/.test(l) && !/^\s*[─━]{20,}\s*$/.test(lines[k - 1]) && kind[k - 1] !== 'blank') return kind[k - 1];
     if (!l.trim()) { tool = false; tip = false; spin = false; note = false; diff = false; return 'blank'; }
     if (user && /^ {2}\S/.test(l) && !/^\s*[⎿●⏺]/.test(l)) return 'user';
     user = false;
@@ -245,7 +259,7 @@ export function liveReply(text) {
     diff = false;
     if (LIVE_NOISE.test(l) || THOUGHT.test(l) || SPINNER_TEXT.test(l) || SPINNER_DONE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
     return 'text';
-  });
+  }
   // The notice row sits on the top rule of the input box: "✔ Update installed · /restart to apply", "You've used 78% of…".
   const rule = lines.findLastIndex((l, k) => k < cut && /^\s*[─━]{20,}\s*$/.test(l));
   if (rule > 0 && kind[rule - 1] !== 'blank') kind[rule - 1] = 'noise';
@@ -260,6 +274,7 @@ export function liveReply(text) {
   for (; i >= 0 && kind[i] === 'text'; i--) block.unshift(lines[i]);
   // A Markdown table shows as a box drawing that wraps its cells: the chat waits for the transcript copy.
   if (block.some(l => /[│┌├└┬┼┴]/.test(l))) return null;
+  const lens = block.map(l => l.length); // the screen widths, before the marker goes
   // The first line carries the marker and the timer: "● Write the parser · 12s".
   block[0] = block[0]
     .replace(/^\s*[●⏺]\s?/, '')
@@ -267,8 +282,7 @@ export function liveReply(text) {
     .replace(/\s*\(esc to interrupt\)\s*$/, '');
   // A tool call has no marker: its name comes first, in front of a parenthesis.
   if (/^\s*(?:Bash|Read|Edit|Write|Grep|Glob|WebFetch|WebSearch|Task|NotebookEdit)\(/.test(block[0])) return null;
-  const width = Math.max(0, ...lines.map(l => l.length));
-  const out = joinWrapped(block.map(l => l.trim()), width).join('\n').trim();
+  const out = joinWrapped(block, width, lens).join('\n').trim(); // the length of a row tells a word cut
   return out || null;
 }
 

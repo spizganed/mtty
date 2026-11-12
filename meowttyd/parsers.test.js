@@ -446,3 +446,13 @@ test('acpModelLabel turns Hermes model names into names people use', async () =>
   assert.deepEqual(acpModelLabel('Sub · haiku', 'Hermes'), { name: 'Haiku', group: 'Sub', note: '' });
   assert.deepEqual(acpModelLabel('Gemini 3 Pro (High)', 'Antigravity'), { name: 'Gemini 3 Pro (High)', group: 'Antigravity', note: '' });
 });
+
+test('a live reply cut at the full width joins with no space; a word wrap keeps the space', () => {
+  const w = 30, rule = '─'.repeat(w);
+  const box = ['', rule, '❯ ', rule];
+  assert.equal(liveReply(['● ' + 'a'.repeat(w - 2), 'bc and more', ...box].join('\n')), `${'a'.repeat(w - 2)}bc and more`);
+  assert.equal(liveReply(['● ' + 'a'.repeat(w - 2), '  bc and more', ...box].join('\n')), `${'a'.repeat(w - 2)} bc and more`);
+  assert.equal(liveReply(['● the agent waits for some', '  thing more', ...box].join('\n')), 'the agent waits for some thing more');
+  // A tool output row cut at the full width: its rest at column 0 stays in the tool block.
+  assert.equal(liveReply(['● An answer', '', '● Bash(grep)', '  ⎿  403  // The agent waits for t', 'he terminal', ...box].join('\n')), null);
+});
