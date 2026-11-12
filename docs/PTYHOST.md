@@ -47,4 +47,4 @@ Was: a Node host with `@xterm/headless` (63 MB at start, 144 MB for 5 full sessi
 
 2b. Done (2026-11-12): the C host, screen reads, command marks, `MEOWTTY_SESSION` for `meowtty-screen`, a size for each view, the slider follows the history of the view.
 3. Done (2026-11-12): agents in the host (section above). Left: the user check on the real screen.
-4. meowttyd uses the `status` events (OSC 7501) for exact idle, working, waiting, done and failed states. The screen check stays as the fallback.
+4. Done (2026-11-12): busy comes from the OSC 7501 state (`working`); a session with no state uses the screen check. A notification of an agent other than Claude Code is an alert.

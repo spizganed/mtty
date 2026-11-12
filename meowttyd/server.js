@@ -595,7 +595,7 @@ const hostNew = () => !existsSync(join(CONF, 'ptyhost-off'));
 let hostClient = null;
 async function host() {
   if (hostClient && !hostClient.socket.destroyed) return hostClient;
-  const c = await ensureHost(PTYHOST_SOCK);
+  const c = await ensureHost(PTYHOST_SOCK, { onEvent: hostEvent });
   c.socket.on('close', () => { if (hostClient === c) hostClient = null; });
   return (hostClient = c);
 }
@@ -611,6 +611,15 @@ async function hostSessions() {
   } catch { return (hostList = []); }
 }
 const isHosted = name => hostList.some(x => x.id === name);
+// The events of the host. A new OSC 7501 state ends the cache of the list, so the app sees it at the next poll.
+// A desktop notification (OSC 9, 99, 777) of an agent is an alert; Claude Code has its Stop hook for that.
+function hostEvent(m) {
+  const x = hostList.find(h => h.id === m.id);
+  if (m.op === 'status') { if (x) x.status = m.status; sessionsCache = null; }
+  if (m.op === 'notify' && x && x.name !== 'claude' && x.name !== 'shell') {
+    alert({ session: m.id, kind: 'done', title: m.title || x.name, text: m.body || `${x.name} finished in ${basename(x.cwd || HOME)}` });
+  }
+}
 // The environment of a host session: the one of meowttyd without the variables of an SSH login or a parent agent.
 const hostEnv = (id, extra) => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !STRIP_ENV.test(k))),
@@ -924,7 +933,9 @@ async function sessionsNow() {
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
     const state = screenState(hl ? '' : text, window);
-    state.busy = hl ? headlessSync(hl).parser.state.busy : steadyBusy(name, state.busy);
+    // OSC 7501 of the program (PTY host only) is exact; the screen check stays for a program that does not send it.
+    const st = hostList.find(x => x.id === name)?.status?.state;
+    state.busy = hl ? headlessSync(hl).parser.state.busy : st && st !== 'clear' ? st === 'working' : steadyBusy(name, state.busy);
     if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
     if (hl) { state.shells = hl.parser.state.bg.size; state.shellTools = [...hl.parser.state.bg.values()]; } // chat only has no footer to count them
     const perm = isClaude(window) || hl ? pendingPermission(sf, text) : null;
