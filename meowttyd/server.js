@@ -2336,7 +2336,7 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
 fi
 # Oh My Pi replaces pi (they share one agent folder): the user picks one. Local AI uses the one that is there.
 # "pi install" (the Oh My Pi install) removes pi; a model install adds Oh My Pi only when neither is there.
-if [ $ONLYPI = 1 ] && [ -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ]; then
+if [ $ONLYPI = 1 ] && { [ -e "$HOME/.local/bin/pi" ] || [ -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ]; }; then
   echo "Removing pi: Oh My Pi replaces it."
   PATH="$D/node/bin:$PATH" npm uninstall -g @earendil-works/pi-coding-agent >/dev/null 2>&1 || true
   rm -f "$HOME/.local/bin/pi"
@@ -2733,7 +2733,8 @@ function savePiKey(provider, key) {
 }
 
 function installPi() {
-  if (piInstall || piInstalled()) return;
+  // Oh My Pi and pi can both be there (an old install): the job then only removes pi.
+  if (piInstall || (piInstalled() && !pimonoInstalled())) return;
   piInstall = { line: 'Starting' };
   runInstall('pi', piInstall, tellPi, () => { piInstall = null; tellPi(); });
 }
