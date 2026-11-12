@@ -837,7 +837,11 @@ private fun GlassModels(
         val footer = listOfNotNull(
             "Claude Code also saves the model as the default for new chats.".takeIf { part == "model" && !pi && window != "opencode" && window != "codex" },
             "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one.".takeIf { part == "mode" && !bypassAllowed },
+            "The chat goes on with its history under the other account. It waits until the answer ends.".takeIf { part == "account" },
         ).joinToString(" ").ifEmpty { null }
+        val accounts by meowttyd.accountSetup.claudeAccounts.collectAsState()
+        val claude = window == "claude" || window.startsWith("claude_")
+        if (claude) LaunchedEffect(Unit) { meowttyd.accountSetup.refreshClaude() }
         GlassGroup(header = "This chat", footer = footer) {
             row {
                 GlassExpandRow("Model", choices.firstOrNull { selected(it, usage.modelId) }?.name ?: usage.model, part == "model", { toggle("model") }) {
@@ -857,6 +861,17 @@ private fun GlassModels(
                 GlassExpandRow(if (pi) "Thinking" else "Effort", effort, part == "effort", { toggle("effort") }) {
                     Box(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) {
                         GlassSegmented(levels, effort, copy = false) { meowttyd.send("effort", "level" to it) }
+                    }
+                }
+            }
+            // Claude Code with more than one account: the same chat goes on under another account (meowttyd switchAccount).
+            if (claude && accounts.size > 1) row {
+                GlassExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }) {
+                    accounts.forEach { a ->
+                        val on = a.harness == window
+                        GlassRow(a.name, detail = if (a.signedIn) null else "Not signed in yet", copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                            if (!on) { meowttyd.send("account", "to" to a.harness); onDone() }
+                        }
                     }
                 }
             }

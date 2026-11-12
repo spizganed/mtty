@@ -139,6 +139,8 @@ object Notify {
     const val SERVICES = "services"
     /** Notifications that a script posts with `meowtty-api notify`. */
     const val SCRIPTS = "scripts"
+    /** Questions that a script asks with `meowtty-api dialog`: heads-up, because the script waits. */
+    const val QUESTIONS = "questions"
     private const val SERVICES_ID = 2
     /** Android stopped a process of the Linux system (the child process limit). */
     const val STOPPED = "stopped"
@@ -174,6 +176,7 @@ object Notify {
                 NotificationChannel(OPENED, "Bubble of a new session", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SCRIPTS, "From your scripts (meowtty-api notify)", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(QUESTIONS, "Questions from your scripts (meowtty-api dialog)", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(STOPPED, "Android stopped the Linux system", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
@@ -276,6 +279,9 @@ object Notify {
 
     const val ACTION_REPLY = "com.spizganed.meowtty.REPLY"
     const val ACTION_ANSWER = "com.spizganed.meowtty.ANSWER"
+    const val ACTION_DIALOG = "com.spizganed.meowtty.DIALOG"
+    const val EXTRA_DIALOG = "dialog"
+    const val EXTRA_PICK = "pick"
     const val KEY_REPLY = "reply"
     const val EXTRA_INDEX = "index"
 

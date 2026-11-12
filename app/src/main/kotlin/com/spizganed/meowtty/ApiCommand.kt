@@ -26,6 +26,56 @@ object ApiCommand {
     /** The ids of script notifications: each `notify` call is its own notification. They start above the ids of the app. */
     private val SCRIPT_IDS = java.util.concurrent.atomic.AtomicInteger(1000)
 
+    /** The questions of `dialog` that wait for the user: notification id to the answer (null: dismissed). */
+    private val asked = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.CompletableFuture<String?>>()
+
+    /** From [NotifyReceiver]: the answer to the question with notification id [id]. */
+    fun answer(id: Int, text: String?) { asked.remove(id)?.complete(text) }
+
+    /**
+     * `dialog`: a heads-up notification that asks, and waits up to 5 minutes. A notification works with the app in the
+     * background too; Android does not let a background app open a window. [spec]: {kind: confirm|choice|text, question, options}.
+     */
+    private fun dialog(context: Context, spec: JSONObject): JSONObject {
+        val id = SCRIPT_IDS.getAndIncrement()
+        val kind = spec.optString("kind", "confirm")
+        val question = spec.optString("question").ifBlank { return JSONObject().put("ok", false).put("error", "dialog needs a question") }
+        fun pending(code: Int, pick: String?, mutable: Boolean = false): android.app.PendingIntent {
+            val i = Intent(context, NotifyReceiver::class.java).setAction(Notify.ACTION_DIALOG).putExtra(Notify.EXTRA_DIALOG, id)
+            if (pick != null) i.putExtra(Notify.EXTRA_PICK, pick)
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) android.app.PendingIntent.FLAG_MUTABLE else android.app.PendingIntent.FLAG_IMMUTABLE
+            return android.app.PendingIntent.getBroadcast(context, id * 8 + code, i, flags)
+        }
+        val b = android.app.Notification.Builder(context, Notify.QUESTIONS)
+            .setSmallIcon(R.drawable.ic_notify).setContentTitle("A script asks").setContentText(question)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(question))
+            .setContentIntent(Notify.open(context, null)).setDeleteIntent(pending(7, null)).setOngoing(false)
+        when (kind) {
+            "text" -> b.addAction(
+                android.app.Notification.Action.Builder(null, "Answer", pending(1, null, mutable = true))
+                    .addRemoteInput(android.app.RemoteInput.Builder(Notify.KEY_REPLY).setLabel("Your answer").build()).build(),
+            )
+            "choice" -> {
+                val options = spec.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                if (options.isEmpty() || options.size > 3) return JSONObject().put("ok", false).put("error", "choice needs 1 to 3 options (Android shows 3 buttons)")
+                options.forEachIndexed { i, o -> b.addAction(android.app.Notification.Action.Builder(null, o, pending(1 + i, o)).build()) }
+            }
+            else -> {
+                b.addAction(android.app.Notification.Action.Builder(null, "Yes", pending(1, "yes")).build())
+                b.addAction(android.app.Notification.Action.Builder(null, "No", pending(2, "no")).build())
+            }
+        }
+        val wait = java.util.concurrent.CompletableFuture<String?>()
+        asked[id] = wait
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.notify(id, b.build())
+        val got = runCatching { wait.get(DIALOG_WAIT_S, TimeUnit.SECONDS) }.getOrNull()
+        asked.remove(id)
+        nm.cancel(id)
+        return if (got == null) JSONObject().put("ok", false).put("error", "No answer") else JSONObject().put("ok", true).put("text", got)
+    }
+    private const val DIALOG_WAIT_S = 300L
+
     /** Runs [block] on the main thread and waits for its result. */
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null
@@ -51,6 +101,7 @@ object ApiCommand {
                     onMain { cm.setPrimaryClip(ClipData.newPlainText("meowtty-api", text)) }
                     ok()
                 }
+                "dialog" -> dialog(context, JSONObject(text))
                 "toast" -> { onMain { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }; ok() }
                 "vibrate" -> {
                     val ms = text.trim().toLongOrNull()?.coerceIn(1, 5000) ?: 200L

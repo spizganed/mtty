@@ -829,6 +829,21 @@ class Userland(private val context: Context) {
      */
     suspend fun startMeowttyd(): String? = meowttydLock.withLock { startMeowttydOnce() }
 
+    /**
+     * Settings, Restart meowttyd: a hung meowttyd stops and starts again. The sessions keep running: tmux and the PTY host
+     * are their own processes, and the new meowttyd finds them. Returns the token, or null when it does not answer.
+     */
+    suspend fun restartMeowttyd(): String? = meowttydLock.withLock {
+        withContext(Dispatchers.IO) {
+            meowttyd?.let { ownStops += it }
+            meowttyd = null
+            runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+            var waited = 0
+            while (portOpen() && waited < 40) { Thread.sleep(250); waited++ }
+        }
+        startMeowttydOnce()
+    }
+
     /** The app and the restart watch can both start meowttyd: one start at a time, or two nodes race for the port. */
     private val meowttydLock = kotlinx.coroutines.sync.Mutex()
 

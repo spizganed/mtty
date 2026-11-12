@@ -9,6 +9,7 @@ import java.io.File
 import java.util.Locale
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Mic
@@ -279,6 +280,23 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
+/** Starts a hung meowttyd again. The sessions stay: they live in tmux and the PTY host, not in meowttyd. */
+@Composable
+private fun RestartMeowttydRow() {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var state by remember { mutableStateOf<String?>(null) }
+    GlassRow("Restart meowttyd", detail = "The sessions keep running.", icon = Icons.Rounded.Refresh, value = state) {
+        if (state == "Restarting…") return@GlassRow
+        state = "Restarting…"
+        scope.launch {
+            val token = app.userland.restartMeowttyd()
+            if (token != null) app.meowttyd.open(token)
+            state = if (token != null) "Done" else "Did not start: see Errors"
+        }
+    }
+}
+
 /** A titled group of Settings rows on one card. */
 @Composable
 private fun SettingsGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
@@ -404,6 +422,7 @@ fun SettingsScreen(
                         row { GlassRow("Errors", icon = Icons.Rounded.Warning, value = if (errors.isEmpty()) "None" else "${errors.size}", chevron = true) { showErrors = true } }
                         row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
                         row { GlassRow("Developer tools", icon = Icons.Rounded.Build, chevron = true) { page = SettingsPage.Tools } }
+                        row { RestartMeowttydRow() }
                     }
                     GlassGroup(header = "Help") {
                         row { GlassRow("Setup guide", icon = Icons.Rounded.Checklist, chevron = true) { page = SettingsPage.Guide } }

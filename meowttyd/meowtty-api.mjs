@@ -11,6 +11,10 @@
 //   meowtty-api share-text [text...]       send text through the share sheet; with no text it reads stdin
 //   meowtty-api network                    print the connection as JSON: connected, transport (wifi, cellular, vpn), internet, metered
 //   meowtty-api location                   print the location as JSON (allow Location for MeowTTY in the Android settings first)
+//   meowtty-api dialog <question...>       ask Yes or No in a phone notification; prints yes or no
+//   meowtty-api dialog --text <question...>          ask for a typed answer; prints it
+//   meowtty-api dialog --choice a,b,c <question...>  ask for one of up to 3 options; prints it
+//                                          dialog waits up to 5 minutes; no answer (or a swipe away) gives exit code 1
 // Exit code 0 on success, 1 when the app says no, 2 for a wrong command, 3 when meowttyd or the app does not answer.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -21,7 +25,7 @@ const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
 
 const [cmd, ...rest] = process.argv.slice(2);
-const COMMANDS = ['clipboard-get', 'clipboard-set', 'toast', 'vibrate', 'battery', 'open', 'notify', 'share', 'share-text', 'network', 'location'];
+const COMMANDS = ['clipboard-get', 'clipboard-set', 'toast', 'vibrate', 'battery', 'open', 'notify', 'share', 'share-text', 'network', 'location', 'dialog'];
 if (!COMMANDS.includes(cmd)) {
   console.error(`usage: meowtty-api ${COMMANDS.join(' | ')}`);
   process.exit(2);
@@ -31,6 +35,17 @@ if (['clipboard-set', 'share-text'].includes(cmd) && !rest.length) text = readFi
 if (['toast', 'open', 'notify', 'share', 'share-text'].includes(cmd) && !text) { console.error(`meowtty-api: ${cmd} needs a text`); process.exit(2); }
 // notify: the first word group is the title, the rest the text, one line each.
 if (cmd === 'notify') text = [rest[0], rest.slice(1).join(' ')].join('\n');
+// dialog: the kind and the options go as JSON.
+if (cmd === 'dialog') {
+  const args = [...rest];
+  let kind = 'confirm', options = [];
+  if (args[0] === '--text') { kind = 'text'; args.shift(); }
+  else if (args[0] === '--choice') { kind = 'choice'; args.shift(); options = String(args.shift() || '').split(',').map(x => x.trim()).filter(Boolean); }
+  const question = args.join(' ');
+  if (!question) { console.error('meowtty-api: dialog needs a question'); process.exit(2); }
+  if (kind === 'choice' && (options.length < 1 || options.length > 3)) { console.error('meowtty-api: --choice takes 1 to 3 options, split by commas'); process.exit(2); }
+  text = JSON.stringify({ kind, question, options });
+}
 // share: the app reads the file from the Linux system, so it needs the full path.
 if (cmd === 'share') text = resolve(text);
 
@@ -44,7 +59,8 @@ if (!port) { try { port = readFileSync(join(homedir(), '.config', 'meowtty/meowt
 port = port || 8765;
 const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
 const stop = code => { try { ws.close(); } catch {} process.exit(code); };
-const timer = setTimeout(() => { console.error('meowtty-api: the app did not answer'); stop(3); }, 20000); // location waits up to 8 s for a fix
+// location waits up to 8 s for a fix; dialog waits up to 5 minutes for the user.
+const timer = setTimeout(() => { console.error('meowtty-api: the app did not answer'); stop(3); }, cmd === 'dialog' ? 320000 : 20000);
 
 ws.on('open', () => ws.send(JSON.stringify({ t: 'api', cmd, text })));
 ws.on('error', e => { console.error(`meowtty-api: cannot reach meowttyd on 127.0.0.1:${port}: ${e.message}`); stop(3); });
