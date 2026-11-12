@@ -24,7 +24,7 @@ import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
-import { claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage } from './usage.js';
+import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, seedLimits } from './usage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
@@ -3054,6 +3054,22 @@ async function switchModel(session, model) {
   return send(session, `/model ${model}`);
 }
 
+// The newest plan limits of an agent account, from the status line files of its windows: a new chat shows them before
+// its first request (seedLimits). [except]: the file of the window that asks.
+function accountLimits(harness, except) {
+  let best = null, at = 0;
+  try {
+    for (const f of readdirSync(STATUS)) {
+      if (!f.endsWith(`.${harness}.json`) || join(STATUS, f) === except) continue;
+      const m = statSync(join(STATUS, f)).mtimeMs;
+      if (m <= at) continue;
+      const rl = readJson(join(STATUS, f)).rate_limits;
+      if (rl?.five_hour || rl?.seven_day) { best = { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }; at = m; }
+    }
+  } catch {}
+  return best;
+}
+
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(send, images) {
   let key = '', statusMtime = 0, sentUsage;
@@ -3124,7 +3140,12 @@ function reader(send, images) {
   // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
   function readHeadless(session, harness, cwd, sf, hl) {
     const st = headlessSync(hl).parser.state;
-    sendUsage(headlessUsage(st));
+    const hu = headlessUsage(st);
+    // Claude Code names its model only at the first message, and the plan limits after the first request: the default
+    // model and the limits of an earlier chat show until then.
+    const now = Date.now() / 1000;
+    sendUsage(!isClaude(harness) || (hu?.fiveHour && hu?.sevenDay) ? hu
+      : hu ? seedLimits(hu, accountLimits(harness), now) : claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness), now));
     const { working: w, sig: wsig } = headlessWorking(st, Date.now());
     if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
     // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
@@ -3156,7 +3177,15 @@ function reader(send, images) {
     if (status?.transcript_path) statusTranscript = status.transcript_path;
     // A new window has an empty status file: it has no transcript yet. The newest transcript of the folder is an old chat.
     else if (hasStatus && statusTranscript === undefined) statusTranscript = null;
-    if (status?.model) send({ t: 'usage', usage: claudeStatusUsage(status) });
+    // Before its first request a window reports no plan limits (its first status line has the model only, or is empty):
+    // the limits of an earlier chat of the account show, and the default model.
+    if (status?.model) {
+      const u = claudeStatusUsage(status);
+      send({ t: 'usage', usage: u.fiveHour && u.sevenDay ? u : seedLimits(u, accountLimits(harness, sf), Date.now() / 1000) });
+    } else if (status) {
+      const seed = claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness, sf), Date.now() / 1000);
+      if (seed) send({ t: 'usage', usage: seed });
+    }
 
     liveClaude(session);
     return follow(session, statusTranscript !== undefined

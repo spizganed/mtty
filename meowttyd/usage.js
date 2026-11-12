@@ -84,3 +84,19 @@ export function codexShownUsage(usage, chosen, ownModels) {
 
 /** The usage of a pi window: the base from the extension plus the cost of the chat file. */
 export const piShownUsage = (base, spent) => (base && spent ? { ...base, cost: spent.cost, tokens: spent.tokens } : base);
+
+/**
+ * The plan limits of the account are the same in every chat. A new chat reports its own only after its first request:
+ * until then it shows [limits] ({ fiveHour, sevenDay }) of an earlier chat. A window that has reset since is left out.
+ * [now] is in s since 1970.
+ */
+export function seedLimits(usage, limits, now) {
+  const fresh = w => (w && !(w.resets_at && w.resets_at < now) ? w : null);
+  return { ...usage, fiveHour: usage.fiveHour || fresh(limits?.fiveHour), sevenDay: usage.sevenDay || fresh(limits?.sevenDay) };
+}
+
+/** The usage of a new Claude Code window before its first status line: the default model and the limits of an earlier chat, or null. */
+export function claudeSeedUsage(modelId, limits, now) {
+  const u = seedLimits({ fiveHour: null, sevenDay: null, context: null, model: modelId ? prettyModel(modelId) : null, modelId: modelId || null, effort: null, cache: null }, limits, now);
+  return u.model || u.fiveHour || u.sevenDay ? u : null;
+}

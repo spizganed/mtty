@@ -1,7 +1,7 @@
 // Run: node --test meowttyd/usage.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeStatusUsage, codexShownUsage, headlessCache, headlessContext, headlessUsage, headlessWorking, piShownUsage, prettyModel } from './usage.js';
+import { claudeStatusUsage, codexShownUsage, headlessCache, headlessContext, headlessUsage, headlessWorking, piShownUsage, prettyModel, claudeSeedUsage, seedLimits } from './usage.js';
 
 test('prettyModel', () => {
   assert.equal(prettyModel('claude-opus-4-1-20250805'), 'Opus 4.1');
@@ -102,4 +102,15 @@ test('piShownUsage adds the cost of the chat file', () => {
   assert.deepEqual(piShownUsage({ model: 'm' }, { cost: 1.5, tokens: 20 }), { model: 'm', cost: 1.5, tokens: 20 });
   assert.deepEqual(piShownUsage({ model: 'm' }, undefined), { model: 'm' });
   assert.equal(piShownUsage(undefined, { cost: 1 }), undefined);
+});
+
+test('a new chat shows the plan limits of an earlier chat until its own come', () => {
+  const limits = { fiveHour: { used_percentage: 40, resets_at: 2000 }, sevenDay: { used_percentage: 70, resets_at: 900 } };
+  const u = claudeSeedUsage('claude-haiku-5-5', limits, 1000);
+  assert.equal(u.model, 'Haiku 5.5');
+  assert.equal(u.fiveHour.used_percentage, 40);
+  assert.equal(u.sevenDay, null); // reset since: left out
+  assert.equal(claudeSeedUsage(undefined, null, 1000), null);
+  const own = { fiveHour: { used_percentage: 5, resets_at: 3000 }, sevenDay: null };
+  assert.equal(seedLimits(own, limits, 1000).fiveHour.used_percentage, 5);
 });
