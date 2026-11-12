@@ -476,7 +476,7 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   writeFileSync(prompt, envNotes(noteFacts(), 'claude', !!headless) + (reactionsOn() ? REACT_NOTES : ''));
   // A chat-only run names itself, as T3 Code does (t3code PR 28410): the entrypoint is `meowtty`, not the SDK default `sdk-cli`.
   const entry = headless ? 'CLAUDE_CODE_ENTRYPOINT=meowtty ' : '';
-  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
+  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${browserMcp()}${flags ? ' ' + flags : ''}`;
   if (!headless) return line;
   // Headless: JSON lines in through a pipe, JSON lines out to a file. meowttyd writes the pipe and follows the file (see `headlessFor`).
   // A new chat names its session id, so the app can resume it later in the terminal.
@@ -484,6 +484,15 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && ${line}${resume || !sessionId ? '' : ` --session-id ${sessionId}`}`
     + ` -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`
     + ` < ${f}.in > ${f}.stream 2> ${f}.err`;
+}
+
+// The browser of meowtty-browser as MCP tools for Claude Code, once the user or an agent installed it. --mcp-config adds the
+// server to the user's own MCP servers.
+const BROWSER_MCP = join(CONF, 'browser-mcp.json');
+function browserMcp() {
+  if (!existsSync(join(HOME, '.local', 'share', 'meowtty', 'browser', 'node_modules', '@playwright', 'mcp', 'cli.js'))) return '';
+  try { writeFileSync(BROWSER_MCP, JSON.stringify({ mcpServers: { browser: { command: 'meowtty-browser', args: ['mcp'] } } })); } catch { return ''; }
+  return ` --mcp-config ${BROWSER_MCP}`;
 }
 
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
@@ -3564,7 +3573,7 @@ esac
 }
 
 function installSvcCli() {
-  for (const name of ['meowtty-svc', 'meowtty-screen', 'meowtty-run', 'meowtty-api']) {
+  for (const name of ['meowtty-svc', 'meowtty-screen', 'meowtty-run', 'meowtty-api', 'meowtty-browser']) {
     try {
       const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
