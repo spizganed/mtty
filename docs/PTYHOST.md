@@ -33,6 +33,6 @@ tmux parses all output with its own terminal code and draws it again for our cli
 
 ## Next phases
 
-2b. On attach the host sends a screen snapshot (libghostty in the host, glibc build), not the raw tail. The host answers screen reads, so `meowtty-screen` works. Each client keeps its own size. Then the switch goes on by default.
+2b. On attach the host sends a screen snapshot, not the raw tail. Done: the host parses each session with `@xterm/headless` (Node; was: libghostty, which needs a C or Rust build for each ABI), sends a snapshot on attach and answers `screen`. Left: The host answers screen reads, so `meowtty-screen` works. Each client keeps its own size. Then the switch goes on by default.
 3. `meowtty-screen`, the busy check and `send` read the host screen, not `capture-pane`. Agents move to the host. Agents that use tmux on their own keep it.
 4. meowttyd reads OSC 7501 (the Program Status Protocol of Rex): an agent that sends it gives exact idle, working, waiting, done and failed states. The screen check stays as the fallback.
