@@ -32,8 +32,8 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
 - **meowttyd** (`meowttyd/server.js`, Node). It runs inside the Linux system and listens on `127.0.0.1`: port 18766 in
   the Dev app, 8765 in the release app (`BuildConfig.MEOWTTYD_PORT`). The token is in `~/.config/meowtty/token`.
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
-- **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, Antigravity, Hermes, Cursor, a shell). Each one runs as a tmux window. meowttyd
-  types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
+- **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, Antigravity, Hermes, Cursor, a shell). Each one runs in a PTY host session. meowttyd
+  types into it and reads what it does from its transcript and its screen.
   `exactTargets()` makes every `-t` target exact (`=name:`).
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the meowttyd link.
 - **CLI tools** for agents in the Linux system: `meowtty-svc`, `meowtty-run`, `meowtty-api` and `meowtty-screen`
@@ -87,7 +87,7 @@ in a row show as one card. A thinking card ends that run and shows open.
 
 **The terminal.** The app sends `attach` with the size. meowttyd spawns `tmux attach` in a node-pty and sends its output
 as binary frames. Keys go back as binary frames. `Term.kt` feeds the bytes to the `TermCore` of the `term` module (`GhosttyTerminal`).
-Since phase 3 every new session is a PTY host session (`ptyhost-off` keeps tmux); `tmux()` routes the calls for one to `hostTmux()`. A PTY host session skips tmux: the C host `meowtty-ptyhost` (`tools/ptyhost/host.c`, libghostty-vt) owns its PTY and screen (`docs/PTYHOST.md`).
+`tmux()` routes the calls for a host session to `hostTmux()`. The C host `meowtty-ptyhost` (`tools/ptyhost/host.c`, libghostty-vt) owns its PTY and screen (`docs/PTYHOST.md`).
 
 **meowtty-api.** The CLI sends `{t:'api', cmd, text}` to meowttyd. meowttyd gives it to the app links with a request number; the
 main link runs `ApiCommand.run` and answers once; meowttyd sends `api-res` to the CLI (12 s time out). A bubble link stays silent.
@@ -107,7 +107,7 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
   "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If meowttyd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts. No feature needs proot.
 - **meowttyd inside the Linux system.** The agents, tmux and their files are there. One small server reads transcripts
   and screens where they are, and the app only draws. A second client (`pt`) uses the same protocol.
-- **tmux for every session.** It lives on when the app closes or the link drops. The user can open the real terminal of any chat.
+- **A PTY host for every session.** It lives on when the app closes or meowttyd restarts. Was: tmux. Is: the host (`docs/PTYHOST.md`).
 - **Transcript plus screen.** The transcript gives exact items. The screen gives the live text, the spinner, prompts
   and login cards, which the transcript does not have.
 - **The harness is not changed.** meowttyd types into the real CLI. So a new version of Claude Code or Codex needs no new
