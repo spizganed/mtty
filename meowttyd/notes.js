@@ -50,8 +50,9 @@ export function envNotes(facts, kind, headless = null) {
     'Servers, services and scripts',
     '- To host something (a website, a game server, an API, a script that keeps running), prepare its files, then add an entry [service.<id>] (label, command, cwd, port, autostart, restart, env) to ~/.config/meowtty/services.toml. The app shows it at once in Settings, "Servers, services and scripts". meowtty-svc list|status|start|stop|restart|logs controls it.',
     '- Ports below 1024 do not work. Pick a free port from 1024 up.',
-    '- meowtty-screen <session> prints the screen of another session; "meowtty-screen last <session>" the output and exit code of its last command; "meowtty-screen list" names the sessions.',
-    '- meowtty-browser is a real browser (headless Firefox) for pages that need scripts: "meowtty-browser text <url>" prints the page text, "meowtty-browser shot <url> <file.png>" saves a screenshot. Run "meowtty-browser install" once (about 100 MB). Claude Code then also gets it as browser_* tools (Playwright MCP) in new sessions.',
+    '- Your own MeowTTY session id is in $MEOWTTY_SESSION. Give it to a script or another agent that must reach your session.',
+    '- meowtty-screen <session> prints the screen of another session (no session: your own); "meowtty-screen last <session>" the output and exit code of its last command; "meowtty-screen list" names the sessions.',
+    '- meowtty-browser is a real browser (headless Chromium) for pages that need scripts: "meowtty-browser text <url>" prints the page text, "meowtty-browser shot <url> <file.png>" saves a screenshot. Run "meowtty-browser install" once (about 150 MB). Claude Code then also gets it as browser_* tools (Playwright MCP) in new sessions.',
     '- meowtty-run runs a command in another installed Linux system or copies files into this one: "meowtty-run list", "meowtty-run ubuntu <command>", "meowtty-run copy debian projects|logins|everything".',
   );
   if (has('tailscale')) lines.push('- Tailscale: the user\'s other devices reach a port at http://<name>:<port>. The name: tailscale --socket=$HOME/.local/share/tailscale/tailscaled.sock status.');

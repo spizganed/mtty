@@ -1053,12 +1053,12 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     if (have) {
       const names = (await tmux('list-windows', '-t', `=${id}`, '-F', '#{window_name}')).split('\n');
       if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
-      await tmux('new-window', '-t', `=${id}:`, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
+      await tmux('new-window', '-t', `=${id}:`, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), '-e', `MEOWTTY_SESSION=${id}`, command);
       if (isClaude(harness) && !headless) settleClaude(id);
       return id;
     }
   }
-  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), command);
+  await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), '-e', `MEOWTTY_SESSION=${id}`, command);
   if (isClaude(harness) && !headless) settleClaude(id);
   return id;
 }
