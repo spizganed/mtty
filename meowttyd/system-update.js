@@ -23,6 +23,7 @@ export function updateScript(have, { opencodeInstall, ompInstall, npm, piPkg }) 
     have.includes('opencode') ? step('Updating OpenCode', opencodeInstall) : '',
     have.includes('pi') ? step('Updating Oh My Pi', ompInstall) : '',
     have.includes('pimono') ? step('Updating pi', `${npm} install -g ${piPkg}@latest`) : '',
+    have.includes('cursor') ? step('Updating Cursor', 'cursor-agent update') : '',
     have.includes('codex') ? step('Updating Codex', `${npm} install -g @openai/codex@latest`) : '',
     '[ -z "$FAILED" ] || { echo "Failed:$FAILED"; exit 1; }',
   ].filter(Boolean).join('\n');

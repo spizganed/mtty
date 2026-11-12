@@ -1,4 +1,4 @@
-// Chat-only Antigravity and Hermes: a bridge between `agy acp` or `hermes acp` (ACP: JSON-RPC lines on stdio, protocol 1) and meowttyd.
+// Chat-only Antigravity, Hermes and Cursor: a bridge between `agy acp`, `hermes acp` or `cursor-agent acp` (ACP: JSON-RPC lines on stdio, protocol 1) and meowttyd.
 // meowttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
 // requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
 // (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that meowttyd follows. Facts: docs/ANTIGRAVITY.md.
@@ -222,7 +222,7 @@ function main() {
     .then(() => startSession(process.env.MEOWTTY_AGY_RESUME || null))
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
     .catch(e => {
-      const name = /hermes/.test(cmd) ? 'Hermes' : 'Antigravity';
+      const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : 'Antigravity';
       const signin = /auth|sign|login|log in/i.test(String(e.message));
       out({ type: 'result', subtype: 'error', is_error: true, result: signin ? `${name} is not signed in. Turn off chat only in Settings, Chat, start a ${name} session and sign in there.` : `${name} did not start: ${e.message}` });
       setTimeout(() => process.exit(1), 300);

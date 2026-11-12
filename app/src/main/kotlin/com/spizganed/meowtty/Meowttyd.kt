@@ -200,6 +200,7 @@ private fun harnessLabelOf(id: String) = when (id) {
     "codex" -> "Codex"
     "hermes" -> "Hermes"
     "antigravity" -> "Antigravity"
+    "cursor" -> "Cursor"
     "shell" -> "Shell"
     else -> id
 }
@@ -214,6 +215,7 @@ fun harnessHint(id: String) = when (id) {
     "local" -> "Oh My Pi on a model that runs on this phone. No account. Small models struggle with long tasks."
     "hermes" -> "The self-improving agent of Nous Research. Chat or terminal. Set its provider with hermes model in a Hermes terminal."
     "antigravity" -> "Google's terminal coding agent. It replaced Gemini CLI. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts."
+    "cursor" -> "Cursor's coding agent. Chat or terminal. Needs a Cursor account: run cursor-agent login in a Cursor terminal."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""
 }

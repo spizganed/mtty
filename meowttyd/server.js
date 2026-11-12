@@ -119,6 +119,7 @@ const HARNESS = {
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
   hermes: 'hermes', // Hermes Agent (Nous Research): the terminal, or chat only over ACP (acp-bridge.mjs)
+  cursor: 'cursor-agent', // Cursor CLI: the terminal, or chat only over ACP (`cursor-agent acp`)
   antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI: terminal only. The script uses the Google Gemini key of Oh My Pi, if any.
   ...readJson(join(CONF, 'harness.json')),
 };
@@ -171,7 +172,7 @@ process.on('uncaughtException', e => { logError('uncaught exception', e); consol
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity', 'cursor'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -1936,6 +1937,12 @@ const AGENTS = {
     // The program goes. Its settings and memory in ~/.hermes stay.
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },
+  cursor: {
+    name: 'Cursor', about: "Cursor's coding agent (cursor-agent). Chat or terminal. Needs a Cursor account: sign in with cursor-agent login in the terminal.",
+    check: 'test -x "$HOME/.local/bin/cursor-agent"',
+    install: 'curl -fsSL https://cursor.com/install | bash',
+    remove: 'rm -rf "$HOME/.local/share/cursor-agent" "$HOME/.local/bin/cursor-agent" "$HOME/.local/bin/agent"',
+  },
   antigravity: {
     name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Chat or terminal. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
     check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
@@ -2099,7 +2106,12 @@ const AGY_MODELS = join(HOME, '.cache', 'meowtty', 'agy-models.json');
 // Chat only for Hermes: the same bridge runs `hermes acp`. Hermes keeps its own provider and keys in ~/.hermes.
 const HERMES_CHAT = join(HOME, '.local', 'share', 'meowtty', 'hermes-chat');
 const HERMES_MODELS = join(HOME, '.cache', 'meowtty', 'hermes-models.json');
-const ACP_CHAT = { antigravity: { dir: AGY_CHAT, models: AGY_MODELS, program: 'agy' }, hermes: { dir: HERMES_CHAT, models: HERMES_MODELS, program: 'hermes' } };
+const CURSOR_CHAT = join(HOME, '.local', 'share', 'meowtty', 'cursor-chat');
+const CURSOR_MODELS = join(HOME, '.cache', 'meowtty', 'cursor-models.json');
+const ACP_CHAT = {
+  antigravity: { dir: AGY_CHAT, models: AGY_MODELS, program: 'agy' }, hermes: { dir: HERMES_CHAT, models: HERMES_MODELS, program: 'hermes' },
+  cursor: { dir: CURSOR_CHAT, models: CURSOR_MODELS, program: 'cursor-agent' },
+};
 function acpHeadlessCommand(harness, model, mode, resume) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
@@ -2936,6 +2948,7 @@ function reader(send, images) {
   let key = '', statusMtime = 0, sentUsage;
   const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
+  let hlStartError; // the start error sent for a headless window that has no chat file (an agent that is not signed in)
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
   const answers = new Map(); // session -> the answer that the transcript sent last: the screen copy of it is not new
@@ -3007,7 +3020,10 @@ function reader(send, images) {
     // The stream adds the text that grows now.
     const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
     const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : ACP_CHAT[harness] ? join(ACP_CHAT[harness].dir, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
-    const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
+    const have = !!(tp && existsSync(tp));
+    const r = follow(session, have ? tp : null, line => chatItems(line, images), true);
+    // The agent failed before its chat began (no chat file): the error of the stream is the only answer the user gets.
+    if (!have && st.error && st.error !== hlStartError) { hlStartError = st.error; send({ t: 'chat', items: [{ id: 'start-error', kind: 'error', text: st.error }] }); }
     const liveSig = `${st.live.length}|${st.think.length}`;
     if (liveSig !== hlLive) {
       hlLive = liveSig;
@@ -3045,7 +3061,7 @@ function reader(send, images) {
     if (harness === 'codex' && !hl) return readCodex(session, cwd);
     const k = windowKey(session, harness);
     if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined;
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
     }
@@ -3229,6 +3245,7 @@ const ADAPTERS = {
   // (from the last start). The terminal mode has neither.
   hermes: acpAdapter('hermes', 'Hermes', 'The models of your last Hermes chat. Hermes sets its provider in `hermes model`.'),
   antigravity: acpAdapter('antigravity', 'Antigravity', 'The models of your last Antigravity chat. The name holds the thinking level.'),
+  cursor: acpAdapter('cursor', 'Cursor', 'The models of your last Cursor chat. Cursor needs a Cursor sign-in: run cursor-agent login in a Cursor terminal.'),
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {
     command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),

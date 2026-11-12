@@ -32,7 +32,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
 - **meowttyd** (`meowttyd/server.js`, Node). It runs inside the Linux system and listens on `127.0.0.1`: port 18766 in
   the Dev app, 8765 in the release app (`BuildConfig.MEOWTTYD_PORT`). The token is in `~/.config/meowtty/token`.
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
-- **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, Antigravity, Hermes, a shell). Each one runs as a tmux window. meowttyd
+- **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, Antigravity, Hermes, Cursor, a shell). Each one runs as a tmux window. meowttyd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
   `exactTargets()` makes every `-t` target exact (`=name:`).
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the meowttyd link.

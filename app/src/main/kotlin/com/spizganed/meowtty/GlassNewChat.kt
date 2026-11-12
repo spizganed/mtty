@@ -65,7 +65,7 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
     LaunchedEffect(harnesses) { harnesses.forEach { meowttyd.send("models", "harness" to it) } }
 
     // Agent: only installed agents show. Before meowttyd answers, all show. The shell is no agent, but it starts here too.
-    val chips = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity").filter { c ->
+    val chips = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor").filter { c ->
         (agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true) && c in harnesses
     }
     val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }

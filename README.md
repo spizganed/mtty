@@ -50,7 +50,7 @@ Because the system is real, **any agent that runs on Linux ARM64 runs here**. Th
 - A usage ring and sheet: your Claude plan limits, the Codex limits, the cost of an OpenCode or pi chat, and the context window.
 
 **Agents and models**
-- Claude Code, OpenCode, Oh My Pi, pi, Codex, Antigravity, Hermes and a plain shell. A new app installs none: you choose your agents and install or remove them in Settings.
+- Claude Code, OpenCode, Oh My Pi, pi, Codex, Antigravity, Hermes, Cursor and a plain shell. A new app installs none: you choose your agents and install or remove them in Settings.
 - One button updates the Linux system and every installed agent.
 - Models from Anthropic, OpenRouter (free models too), DeepSeek, OpenAI, Google and more through pi.
 - Optional small models that run **on the phone**, with no internet.
