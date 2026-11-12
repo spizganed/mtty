@@ -116,7 +116,7 @@ const HARNESS = {
   claude: 'claude',
   openrouter: 'CLAUDE_CONFIG_DIR=$HOME/.claude-or claude', // Claude Code on OpenRouter models (its Anthropic-compatible API)
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
-  hermes: 'hermes', // Hermes Agent (Nous Research): terminal only, no chat view yet
+  hermes: 'hermes', // Hermes Agent (Nous Research): the terminal, or chat only over ACP (acp-bridge.mjs)
   antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI: terminal only. The script uses the Google Gemini key of Oh My Pi, if any.
   ...readJson(join(CONF, 'harness.json')),
 };
@@ -1036,10 +1036,10 @@ function chatHistory(limit = 60) {
     }
   };
   walk(join(HOME, '.codex', 'sessions'), 0);
-  // Antigravity chat only: the bridge writes a Claude-format transcript for each session (AGY_CHAT/<session id>.jsonl).
-  for (const f of safeList(AGY_CHAT).filter(f => f.endsWith('.jsonl'))) {
-    const file = join(AGY_CHAT, f);
-    try { found.push({ file, harness: 'antigravity', id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
+  // Antigravity and Hermes chat only: the bridge writes a Claude-format transcript for each session (<dir>/<session id>.jsonl).
+  for (const [harness, { dir }] of Object.entries(ACP_CHAT)) for (const f of safeList(dir).filter(f => f.endsWith('.jsonl'))) {
+    const file = join(dir, f);
+    try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
   }
   found.sort((a, b) => b.modified - a.modified);
   // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
@@ -1229,7 +1229,7 @@ async function tryCodexSlash(session, hl, text) {
   const m = text.trim().match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
   if (!m) return false;
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : win === 'antigravity' ? AGY_SLASH : null;
+  const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : ACP_CHAT[win] ? AGY_SLASH : null;
   if (!own || !own.some(c => c.name === m[1].toLowerCase())) return false;
   headlessWrite(hl, controlRequest(`slash-${Date.now()}`, { subtype: 'slash', command: m[1].toLowerCase(), args: (m[2] || '').trim() }));
   return true;
@@ -1840,7 +1840,7 @@ const AGENTS = {
     remove: `${NPM} uninstall -g @openai/codex`,
   },
   hermes: {
-    name: 'Hermes', about: 'The self-improving agent of Nous Research. Terminal only. Use an API key or a plan such as OpenCode Go, not a Claude subscription.',
+    name: 'Hermes', about: 'The self-improving agent of Nous Research. Chat or terminal. Set its provider with `hermes model` in a Hermes terminal.',
     check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
     // A failed earlier install leaves a broken venv ("unable to read METADATA"), uv cache and pnpm store: drop them, so the install builds new ones.
     // No cua-driver: it is a desktop tool (Computer Use) and needs libX11.
@@ -1850,7 +1850,7 @@ const AGENTS = {
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },
   antigravity: {
-    name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Terminal only. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
+    name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Chat or terminal. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
     check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
     install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     remove: 'rm -f "$HOME/.local/bin/agy"',
@@ -2009,11 +2009,16 @@ function codexHeadlessCommand(model, effort, mode, resume) {
 const AGY_CHAT = join(HOME, '.local', 'share', 'meowtty', 'agy-chat');
 // The bridge writes the model list of agy here at each start: the app shows it in New chat.
 const AGY_MODELS = join(HOME, '.cache', 'meowtty', 'agy-models.json');
-function antigravityHeadlessCommand(model, mode, resume) {
+// Chat only for Hermes: the same bridge runs `hermes acp`. Hermes keeps its own provider and keys in ~/.hermes.
+const HERMES_CHAT = join(HOME, '.local', 'share', 'meowtty', 'hermes-chat');
+const HERMES_MODELS = join(HOME, '.cache', 'meowtty', 'hermes-models.json');
+const ACP_CHAT = { antigravity: { dir: AGY_CHAT, models: AGY_MODELS, program: 'agy' }, hermes: { dir: HERMES_CHAT, models: HERMES_MODELS, program: 'hermes' } };
+function acpHeadlessCommand(harness, model, mode, resume) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
   if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
-  const env = [`MEOWTTY_TRANSCRIPT_DIR=${AGY_CHAT}`, `MEOWTTY_AGY_MODELS=${AGY_MODELS}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
+  const a = ACP_CHAT[harness];
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
     resume && `MEOWTTY_AGY_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
@@ -2893,7 +2898,7 @@ function reader(send, images) {
     // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
     // The stream adds the text that grows now.
     const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
-    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : harness === 'antigravity' ? join(AGY_CHAT, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : ACP_CHAT[harness] ? join(ACP_CHAT[harness].dir, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
     const r = follow(session, tp && existsSync(tp) ? tp : null, line => chatItems(line, images), true);
     const liveSig = `${st.live.length}|${st.think.length}`;
     if (liveSig !== hlLive) {
@@ -3071,6 +3076,19 @@ const claudeAdapter = {
   models: async h => ({ list: claudeModels(h), efforts: EFFORTS, ready: claudeSignedIn(h) }),
   slash: claudeSlashCommands,
 };
+function acpAdapter(harness, name, info) {
+  return {
+    command: (h, { resume, headless, model, mode }) => {
+      if (resume && !headless) throw new Error(`${name} resumes a chat only in chat only mode`);
+      return headless ? acpHeadlessCommand(harness, model, mode, resume) : HARNESS[h];
+    },
+    models: async () => {
+      const list = (() => { try { return JSON.parse(readFileSync(ACP_CHAT[harness].models, 'utf8')); } catch { return []; } })();
+      return list.length ? { list: list.map(m => ({ id: m.id, name: m.name, group: name, note: '', usable: true })), efforts: [], ready: true, info } : NO_MODELS;
+    },
+    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
+  };
+}
 const ADAPTERS = {
   shell: {
     // A shell command from harness.json stays as the user wrote it.
@@ -3088,26 +3106,10 @@ const ADAPTERS = {
     models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
   },
-  // Hermes runs in the terminal only. It has no transcript reader, no model list and no resume yet.
-  hermes: {
-    command: (h, { resume }) => { if (resume) throw new Error('Hermes cannot resume a chat from here yet'); return HARNESS[h]; },
-    models: async () => NO_MODELS,
-    slash: () => [],
-  },
-  // Chat only resumes a chat (session/load) and has a model list (from the last start). The terminal mode has neither.
-  antigravity: {
-    command: (h, { resume, headless, model, mode }) => {
-      if (resume && !headless) throw new Error('Antigravity resumes a chat only in chat only mode');
-      return headless ? antigravityHeadlessCommand(model, mode, resume) : HARNESS[h];
-    },
-    models: async () => {
-      const list = (() => { try { return JSON.parse(readFileSync(AGY_MODELS, 'utf8')); } catch { return []; } })();
-      return list.length
-        ? { list: list.map(m => ({ id: m.id, name: m.name, group: 'Antigravity', note: '', usable: true })), efforts: [], ready: true, info: 'The models of your last Antigravity chat. The name holds the thinking level.' }
-        : NO_MODELS;
-    },
-    slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
-  },
+  // Antigravity and Hermes: chat only runs them over ACP (acp-bridge.mjs). It resumes a chat (session/load) and has a model list
+  // (from the last start). The terminal mode has neither.
+  hermes: acpAdapter('hermes', 'Hermes', 'The models of your last Hermes chat. Hermes sets its provider in `hermes model`.'),
+  antigravity: acpAdapter('antigravity', 'Antigravity', 'The models of your last Antigravity chat. The name holds the thinking level.'),
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {
     command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),

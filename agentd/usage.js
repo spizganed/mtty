@@ -1,8 +1,8 @@
 // The usage message that the app shows (the rings, the model pill): built from what each kind of agent reports.
 // Pure functions: the input is what the agent wrote, the output is the object for `{ t: 'usage', usage }`.
 
-/** "claude-opus-4-1-20250805" shows as "Opus 4.1". */
-export const prettyModel = id => id.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
+/** "claude-opus-4-1-20250805" shows as "Opus 4.1". The prefix of the Hermes plugin goes: "claude-subscription-directsdk-experimental:haiku" shows as "Haiku". */
+export const prettyModel = id => id.replace(/^claude-subscription[\w-]*:/, '').replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
 
 function contextWindowOf(st) {
   const all = st.modelUsage || {};

@@ -207,7 +207,7 @@ fun harnessHint(id: String) = when (id) {
     "opencode" -> "An open coding agent. Free models need no account. Slow with a model on this phone."
     "pi" -> "A light agent. The best fit for models on this phone; cloud models need a key in Settings."
     "local" -> "Oh My Pi on a model that runs on this phone. No account. Small models struggle with long tasks."
-    "hermes" -> "The self-improving agent of Nous Research. Terminal only. Needs an API key or a provider, not a Claude sign-in."
+    "hermes" -> "The self-improving agent of Nous Research. Chat or terminal. Set its provider with hermes model in a Hermes terminal."
     "antigravity" -> "Google's terminal coding agent. It replaced Gemini CLI. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""

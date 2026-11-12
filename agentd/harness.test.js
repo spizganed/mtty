@@ -20,8 +20,8 @@ test('pi is known by omp.sh', () => {
   assert.equal(h.isPi('claude'), false);
 });
 
-test('the chat-only mode: Claude Code, Codex and OpenCode', () => {
-  for (const n of ['claude', 'openrouter', 'codex', 'opencode']) assert.equal(h.headlessCapable(n), true, n);
+test('the chat-only mode: Claude Code, Codex, OpenCode, Antigravity and Hermes', () => {
+  for (const n of ['claude', 'openrouter', 'codex', 'opencode', 'antigravity', 'hermes']) assert.equal(h.headlessCapable(n), true, n);
   for (const n of ['pi', 'shell', 'local']) assert.equal(h.headlessCapable(n), false, n);
 });
 

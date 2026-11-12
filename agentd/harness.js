@@ -2,8 +2,8 @@
 // A harness is a tmux window name and the command it runs. The kind comes from the name or the command:
 // Claude Code runs "claude" (also for accounts and OpenRouter), pi runs omp.sh, the rest are known by name.
 
-/** The chat-only mode (no terminal) exists for Claude Code, Codex, OpenCode and Antigravity. Used in error texts. */
-export const HEADLESS_NOTE = 'Only Claude Code, Codex, OpenCode and Antigravity have a chat-only mode';
+/** The chat-only mode (no terminal) exists for Claude Code, Codex, OpenCode, Antigravity and Hermes. Used in error texts. */
+export const HEADLESS_NOTE = 'Only Claude Code, Codex, OpenCode, Antigravity and Hermes have a chat-only mode';
 
 /** [commands] is a function that returns the table of harness name to command. It can change at run time. */
 export function createHarnesses(commands) {
@@ -14,8 +14,8 @@ export function createHarnesses(commands) {
     isPi,
     isClaude,
     /** Chat only (headless): Claude Code runs `claude -p`, Codex and OpenCode run through their bridges. */
-    headlessCapable: name => isClaude(name) || name === 'codex' || name === 'opencode' || name === 'antigravity',
+    headlessCapable: name => isClaude(name) || name === 'codex' || name === 'opencode' || name === 'antigravity' || name === 'hermes',
     /** The app can show the chat of the window: the agent writes a transcript or a stream that agentd reads. */
-    hasChat: name => isPi(name) || isClaude(name) || name === 'codex' || name === 'opencode' || name === 'antigravity',
+    hasChat: name => isPi(name) || isClaude(name) || name === 'codex' || name === 'opencode' || name === 'antigravity' || name === 'hermes',
   };
 }
