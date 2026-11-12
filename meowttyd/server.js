@@ -212,6 +212,28 @@ function ocUsage(send, st, session, mdl, foot, info) {
   if (sig !== sent.get(send)) { sent.set(send, sig); send({ t: 'usage', usage }); }
 }
 
+// The chat of an OpenCode window from the database of OpenCode 2.x, in the shape of `opencode session export`. [id]: the chat,
+// or null to find the newest chat of [cwd] that began after [since] (ms). Returns { id, data } ({ id: null } for no chat yet), or
+// null when the database is older (the caller runs the CLI). Was: the CLI for the list and an export every 2 s: 20 s and more
+// after a fresh start, because each run starts an OpenCode server.
+function ocDbChat(id, cwd, since) {
+  let db;
+  try {
+    db = ocDb();
+    if (ocSessionTable(db) !== 'session_v2') return null;
+    const row = id
+      ? db.prepare('SELECT * FROM session_v2 WHERE id = ?').get(id)
+      : db.prepare('SELECT * FROM session_v2 WHERE parent_id IS NULL AND time_created >= ? AND (? = \'\' OR directory = ?) ORDER BY time_updated DESC LIMIT 1').get(since, cwd || '', cwd || '');
+    if (!row) return { id: null };
+    let model = null;
+    try { model = JSON.parse(row.model || 'null'); } catch {}
+    const info = { id: row.id, model, cost: row.cost, tokens: { input: row.tokens_input, output: row.tokens_output, reasoning: row.tokens_reasoning, cache: { read: row.tokens_cache_read, write: row.tokens_cache_write } } };
+    const messages = db.prepare('SELECT id, type, data FROM session_message WHERE session_id = ? ORDER BY seq').all(row.id)
+      .map(r => { try { return { ...JSON.parse(r.data), id: r.id, type: r.type }; } catch { return null; } }).filter(Boolean);
+    return { id: row.id, data: { info, messages } };
+  } catch { return null; } finally { try { db?.close(); } catch {} }
+}
+
 // `current` tells if the reader still shows this window: a slow read that ends after a switch must send nothing.
 async function opencodeRead(send, session, cwd, current = () => true) {
   const key = `${session}.opencode`;
@@ -224,11 +246,24 @@ async function opencodeRead(send, session, cwd, current = () => true) {
     ocState.set(stKey, st);
   }
   if (st.inProgress) return;
-  if (Date.now() - st.last < 2000) return;
+  if (Date.now() - st.last < (st.db === false ? 2000 : 700)) return; // the database is cheap to read; the CLI is not
   st.inProgress = true;
   st.last = Date.now();
   try {
     if (!st.sessionId && ocResume.has(key)) st.sessionId = ocResume.get(key);
+    const fromDb = ocDbChat(st.sessionId, cwd, (createdAt.get(session) || 0) - 5000);
+    st.db = !!fromDb;
+    if (fromDb) {
+      // The send of a changed chat only: the database read is cheap, the app draws again on each message.
+      const items = fromDb.id ? opencodeItems(fromDb.data).slice(-MAX_HISTORY) : [];
+      if (fromDb.id) st.sessionId = fromDb.id;
+      if (!current()) return;
+      const sig = JSON.stringify(items);
+      if (st.chat.get(send) !== sig) { st.chat.set(send, sig); send({ t: 'chat', reset: true, items, available: true }); }
+      if (fromDb.id) ocUsage(send, st, session, fromDb.data.info.model, undefined, fromDb.data.info);
+      else ocUsage(send, st, session, null, ocFooterModel(await screen(session), ocModelNames));
+      return;
+    }
     if (!st.sessionId) {
       // Only a chat that began after this window did: an older chat of the folder is not this window's.
       try {
