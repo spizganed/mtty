@@ -1,6 +1,6 @@
 # Sync: requirements
 
-Status: requirements only (2026-11-12). Nothing is built. The design comes after a deep search for tools, papers and code that can help.
+Status: requirements only (2026-11-12). Nothing is built. It becomes a project and repo of its own, later, maybe after the public release of MeowTTY.
 Syncthing stays in the app until the new sync works better. Then Syncthing goes.
 
 ## What syncs
@@ -11,6 +11,10 @@ Syncthing stays in the app until the new sync works better. Then Syncthing goes.
   - the settings: skills, hooks, default model and effort, permissions, MCP servers, plugins.
 - Logins and keys are a separate choice. They are off by default.
 - **The config of any program.** A user can add any program: its config files sync between machines, and a change syncs by itself. The agent harnesses are only the built-in profiles of this general feature.
+
+- **Whole folders and single files.** Each machine picks its own place for each one: for example the Desktop on Windows, `~/projects` on the Linux PC and in MeowTTY.
+- **File modes.** The modes (for example the execute bit) stay the same between Linux machines and MeowTTY. Windows has no such modes: the sync keeps them in its own data and gives them back on Linux.
+- **Across operating systems.** Most agent data is the same on Windows and Linux (skills, memories, transcripts, most settings). Some parts depend on the system: hook commands (bash or PowerShell), MCP server commands, plugins with binaries, and the folder names that Claude Code makes from a path. A profile marks such a part "for each system" or "for each machine", so it does not sync to a system where it cannot work.
 
 ## What never syncs
 
@@ -34,7 +38,8 @@ Syncthing stays in the app until the new sync works better. Then Syncthing goes.
 
 ## Setup
 
-- A setup in 1, 2, 3 clicks with a real GUI: a companion app for Windows and Linux, and a page in MeowTTY. No config files to edit, no IDs to copy by hand.
+- A setup in 1, 2, 3 clicks. No config files to edit, no IDs to copy by hand.
+- The GUI is a web page that the sync serves (HTML, CSS and JS), as Syncthing does, but well designed and easy to use, with as much comfort as possible (decided 2026-11-12). MeowTTY opens the same page.
 - The GUI shows what syncs, the state of each machine, the conflicts and the ignore lists.
 
 ## Why not Syncthing
