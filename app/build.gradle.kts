@@ -1,6 +1,7 @@
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -11,6 +12,12 @@ plugins {
 val buildDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
     .standardOutput.asText.get().trim().ifEmpty { "unknown" }
+
+// The release signing key: see signingConfigs below.
+val releaseProps = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".config/meowtty-release/keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
 
 android {
     // No lint in a release build: it took about a minute on the phone. Run `gradlew lint` on its own.
@@ -35,8 +42,19 @@ android {
         storeFile = rootProject.file("keystore/debug.keystore")
     }
 
+    // The release key lives outside git, in ~/.config/meowtty-release/keystore.properties (storeFile, storePassword,
+    // keyAlias, keyPassword). Without it a release build fails: an APK signed with another key cannot update the app.
+    // Was: release signed with the debug key from the repo. Is: its own key; Play Protect warned about the debug key.
+    signingConfigs.create("release") {
+        if (releaseProps.isNotEmpty()) {
+            storeFile = File(releaseProps.getProperty("storeFile"))
+            storePassword = releaseProps.getProperty("storePassword")
+            keyAlias = releaseProps.getProperty("keyAlias")
+            keyPassword = releaseProps.getProperty("keyPassword")
+        }
+    }
+
     // Release: R8 and no debuggable flag. Compose in a debug build is too slow to judge the frame rate.
-    // Until the app has its own release key, the release build uses the debug key from the repo.
     // Two installs side by side: release is the one for real work, debug (".dev") is for tests and changes.
     // Each has its own data, its own icon label and its own meowttyd port, so both can run at once.
     buildTypes {
@@ -59,7 +77,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

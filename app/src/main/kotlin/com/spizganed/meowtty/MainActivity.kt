@@ -247,18 +247,15 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as App
     private val meowttyd get() = app.meowttyd
 
-    /** Android 14 and newer: a shake starts the QA recording or saves a report (`QaReport.kt`). */
-    private val qaCapture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (Build.VERSION.SDK_INT >= 34 && r.resultCode == RESULT_OK && r.data != null) QaReport.start(this, r.resultCode, r.data!!)
-    }
-    private val qaShake = if (Build.VERSION.SDK_INT >= 34) QaReport.Shake(this) {
+    /** A shake saves a QA report (`QaReport.kt`). */
+    private val qaShake = QaReport.Shake(this) {
         // The switch can change while the app shows: check it at each shake, not only at resume.
         if (!getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(QaShake.PREF, QaShake.DEFAULT)) return@Shake
-        QaReport.onShake(this, { qaCapture.launch(it) }) {
+        QaReport.onShake(this) {
             meowttyd.sessions.value.joinToString("\n", postfix = "\n") { "${it.name}\t${it.window}\t${it.path}\tbusy=${it.busy}\t${it.title}" } +
                 "style=${getSharedPreferences("meowtty", MODE_PRIVATE).getString("app_style", APP_STYLE_DEFAULT)}\n"
         }
-    } else null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -340,7 +337,7 @@ class MainActivity : ComponentActivity() {
         app.foreground = true
         Notify.clearAlerts(this)
         Notify.hideBackgroundBubbles(this)
-        if (getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(QaShake.PREF, QaShake.DEFAULT)) qaShake?.start() else qaShake?.stop()
+        if (getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(QaShake.PREF, QaShake.DEFAULT)) qaShake.start() else qaShake.stop()
     }
 
     override fun onStop() {
@@ -353,7 +350,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         app.foreground = false
-        qaShake?.stop()
+        qaShake.stop()
         super.onPause()
     }
 }

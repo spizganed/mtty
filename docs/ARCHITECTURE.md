@@ -43,8 +43,8 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
 - **Home screen and boot** (`ServicesWidget.kt`, `ScriptsWidget.kt`, `BootReceiver.kt`): the services widget, the scripts widget
   (the files of `~/.shortcuts`, run in the background), and the switch "Start at phone boot"
   that starts the app service after a restart of the phone.
-- **QA tools** (`QaReport.kt`, both builds; `Perf.kt`, Dev build only). A shake records the screen in 5 s parts
-  (the last 3 kept); the next shake saves them with logcat and a note to `Download/meowTTY/reports/`. `CountRedraws` logs redraw counts
+- **QA tools** (`QaReport.kt`, both builds; `Perf.kt`, Dev build only). A shake saves logcat, the meowttyd errors and a note
+  to `Download/meowTTY/reports/`. No screen recording: it made Play Protect warn. `CountRedraws` logs redraw counts
   (tag `Perf`).
 
 ## Main flows
