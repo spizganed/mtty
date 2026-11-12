@@ -1058,6 +1058,8 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
   if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
+  // `claude -p` cannot sign in: an account with no login starts in the terminal, where the sign-in becomes a card.
+  if (headless && isClaude(harness) && !claudeSignedIn(harness)) headless = false;
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
   const sessionId = headless ? resume || randomUUID() : undefined;
   // A module or a tool installed since the last start shows in the notes of the new session (Claude Code writes its own).
@@ -1437,6 +1439,17 @@ async function tryCodexSlash(session, hl, text) {
   return true;
 }
 
+// `claude -p` has no sign-in. /login in a chat only session restarts the window as the terminal of Claude Code, with the
+// same chat: its sign-in menu and link become cards in the chat. Was: a note that sent the user to Settings, a dead end.
+async function loginInTerminal(session, win) {
+  await switchInterface(session, 'terminal');
+  if (!claudeSignedIn(win)) return; // the window starts on the sign-in menu by itself
+  await new Promise(r => setTimeout(r, 1500)); // settleClaude answers the first screens; then the prompt takes /login
+  for (let i = 0; i < 20 && !/^\s*[❯>]\s*$/m.test(await screen(session)); i++) await new Promise(r => setTimeout(r, 700));
+  await tmux('send-keys', '-t', session, '-l', '/login');
+  await tmux('send-keys', '-t', session, 'Enter');
+}
+
 // A slash command that `claude -p` does not run ("isn't available in this environment") gets its answer here: local-commands.js.
 // The answer is a reply in the chat and is not in the transcript, so a reload of the chat drops it.
 let claudeVersion;
@@ -1445,6 +1458,7 @@ async function tryLocalCommand(session, hl, text) {
   if (!name || !LOCAL_COMMANDS.includes(name)) return false;
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   if (!isClaude(win)) return false;
+  if (name === 'login') { loginInTerminal(session, win).catch(e => console.error(`login ${session}: ${e.message}`)); return true; }
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const configDir = CONFIG_DIR(win);
   const st = hl.parser.state;

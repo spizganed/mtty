@@ -31,7 +31,6 @@ const NOTE = {
   'add-dir': 'A working folder is set when the session starts. Start a new session in the folder that you need.',
   exit: 'Close the session from the drawer.',
   quit: 'Close the session from the drawer.',
-  login: 'A sign-in shows as a card in the chat when Claude Code needs one. Settings, Claude Code accounts, signs in an account.',
   logout: 'Sign out in Settings, Claude Code accounts.',
   tasks: 'Chat only has no background task panel. A task that Claude Code starts shows as a tool card in the chat.',
 };
@@ -169,4 +168,4 @@ export async function localCommand(text, ctx) {
   return NOTE[name] || null;
 }
 
-export const LOCAL_COMMANDS = [...Object.keys(HANDLERS), ...Object.keys(NOTE), 'plan'];
+export const LOCAL_COMMANDS = [...Object.keys(HANDLERS), ...Object.keys(NOTE), 'plan', 'login'];

@@ -110,7 +110,7 @@ import dev.chrisbanes.haze.hazeSource
 @Composable
 fun GlassChat(
     meowttyd: Meowttyd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
-    onSwitch: ((String, Boolean) -> Unit)? = null,
+    onSwitch: ((String, Boolean) -> Unit)? = null, closable: Boolean = true,
 ) {
     val p = glassPalette()
     val items by meowttyd.chat.collectAsState()
@@ -301,7 +301,8 @@ fun GlassChat(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             // Close first, at the leading edge (Apple: Close of a modal view); a hold closes, so it is no risk there.
-            GlassHoldClose("Close chat") { meowttyd.kill(name); onClosed() }
+            // No X in a bubble: the system drag to the bottom closes it.
+            if (closable) GlassHoldClose("Close chat") { meowttyd.kill(name); onClosed() }
             val density2 = androidx.compose.ui.platform.LocalDensity.current
             val swipe = with(density2) { GlassTokens.hit.toPx() }
             Column(
@@ -369,6 +370,8 @@ fun GlassChat(
                 .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
+            // The sign-in of the agent: the link, then the code box. Was: no card here, so a chat could not sign in.
+            session?.login?.let { login -> LoginCard(login, { meowttyd.send("back") }) { code -> meowttyd.send("send", "text" to code) } }
             // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
             AnimatedVisibility(session?.waiting != null && session.prompt == null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
                 Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {

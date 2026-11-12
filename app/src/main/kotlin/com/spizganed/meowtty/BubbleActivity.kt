@@ -103,7 +103,7 @@ class BubbleActivity : ComponentActivity() {
                 if (glass && !terminal) GlassTheme(true) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
-                        GlassChat(meowttyd, session, onClosed = ::closeBubble, onClassic = {
+                        GlassChat(meowttyd, session, closable = false, onClosed = ::closeBubble, onClassic = {
                             if (current?.headless == true) meowttyd.send("interface", "session" to session, "to" to "terminal")
                             terminalWanted = true
                         }, onOpenApp = {
