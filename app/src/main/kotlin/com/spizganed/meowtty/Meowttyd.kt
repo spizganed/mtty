@@ -150,7 +150,10 @@ data class HistoryEntry(val id: String, val harness: String, val cwd: String, va
 data class Working(val verb: String, val elapsedMs: Long?, val tokens: Long?, val at: Long = System.currentTimeMillis())
 
 /** A message that waits for the running turn to end. meowttyd sends it when the agent stops. */
-data class Queued(val id: String, val text: String)
+data class Queued(val id: String, val text: String) {
+    /** The pictures that the message attaches: the bubble shows them while it waits. */
+    val images: List<String> get() = IMAGE_TAG.findAll(text).map { it.value.trim().removePrefix("@") }.toList()
+}
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
 internal const val PENDING = "pending-"

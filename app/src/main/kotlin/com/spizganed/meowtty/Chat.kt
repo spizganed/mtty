@@ -546,6 +546,8 @@ private fun UserBubble(raw: String, ts: Long? = null, pending: Boolean = false, 
             Modifier.let { m -> if (queued != null && meowttyd != null) m.clickable(onClickLabel = "Edit the queued message") { meowttyd.takeBack(queued) } else m },
             horizontalAlignment = Alignment.End,
         ) {
+            // A queued message has no transcript line yet: its pictures show with it. Was: only the text showed.
+            queued?.images?.takeIf { it.isNotEmpty() }?.let { ImageRow(it) }
             // On the accent bubble a selection is the dark text colour: the accent wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(

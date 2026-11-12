@@ -494,6 +494,8 @@ private fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meow
                 Modifier.fillMaxWidth().let { m -> queuedNow?.let { q -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { meowttyd.takeBack(q) } } ?: m },
                 horizontalAlignment = Alignment.End,
             ) {
+            // A queued message has no transcript line yet: its pictures show with it.
+            queuedNow?.images?.takeIf { it.isNotEmpty() }?.let { GlassImageRow(it, meowttyd) }
             val text = remember(item.text) { cleanPaste(item.text) }
             // On the accent bubble a selection is dark: the default wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
