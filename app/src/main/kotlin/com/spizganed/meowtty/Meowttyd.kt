@@ -81,8 +81,11 @@ sealed interface ChatItem {
     /** A turn that failed: the error text of the provider, for example a model that is no longer served. */
     data class Failure(override val id: String, val text: String, val ts: Long? = null) : ChatItem
 
-    /** A system line: a finished background task, a monitor event or a scheduled prompt. It is no message of the user or the agent. */
-    data class Notice(override val id: String, val text: String, val ts: Long? = null) : ChatItem
+    /**
+     * A system line: a finished background task, a monitor event or a scheduled prompt. It is no message of the user or the agent.
+     * [tool]: the tool call that started the finished task (a background subagent), when the agent names it.
+     */
+    data class Notice(override val id: String, val text: String, val ts: Long? = null, val tool: String? = null) : ChatItem
 
     /** An image the user sent. [src] is an image source for [Meowttyd.image]. */
     data class Image(override val id: String, val src: String, val ts: Long? = null) : ChatItem
@@ -614,7 +617,7 @@ class Meowttyd(private val url: String) {
             val idx = base.indexOfLast { it is ChatItem.Thinking && it.id == id }
             if (idx >= 0) base.toMutableList().apply { set(idx, think) } else base + think
         }
-        "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
+        "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null })
         "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
         "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 })
         "tool" -> {

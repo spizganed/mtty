@@ -383,6 +383,18 @@ test('liveReply: the notice of a finished background task is not an answer', () 
   assert.equal(liveReply(pane), 'The build runs in the background.');
 });
 
+test('liveReply: the handback of a background subagent is not an answer', () => {
+  const pane = [
+    '● The subagent runs in the background.',
+    '',
+    '› Message from @general-purpose (ctrl+o to expand)',
+    '',
+    '────────────────────────────────────────',
+    '❯ ',
+  ].join('\n');
+  assert.equal(liveReply(pane), 'The subagent runs in the background.');
+});
+
 test('queuedPrompt: a message sent during a turn', () => {
   // Newer Claude Code: a list of blocks, no origin.
   assert.equal(queuedPrompt({ type: 'queued_command', commandMode: 'prompt', prompt: [{ type: 'text', text: 'hello' }, { type: 'text', text: 'world' }] }), 'hello\nworld');

@@ -469,7 +469,11 @@ fun GlassChat(
                 }
             }
             // The running subagents as tabs under the message box: a tap opens the subagent as a chat of its own.
-            val subagents = items.filterIsInstance<ChatItem.Tool>().filter { startsSubagent(it) && it.result == null }
+            // A background subagent (Claude Code: "Async agent launched") has its result at once: it runs until a notice names its call.
+            val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
+            val subagents = items.filterIsInstance<ChatItem.Tool>().filter {
+                startsSubagent(it) && (it.result == null || (it.result.startsWith("Async agent launched") && it.id !in ended))
+            }
             AnimatedVisibility(
                 subagents.isNotEmpty(),
                 enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),

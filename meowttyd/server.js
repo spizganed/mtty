@@ -1620,6 +1620,14 @@ function chatItems(line, images, sidechain = false) {
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
   if (typeof content === 'string') {
+    // A background task that ended (Claude Code sends it as a user line): a notice. [tool] names the call that started it,
+    // so the app ends the tab of a background subagent.
+    const tn = /^<task-notification>/.test(content) ? content : '';
+    if (tn) {
+      const summary = /<summary>([\s\S]*?)<\/summary>/.exec(tn)?.[1]?.trim() || 'A background task sent an update';
+      const tool = /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(tn)?.[1]?.trim();
+      return [{ id: e.uuid, kind: 'notice', text: summary.length > 160 ? `${summary.slice(0, 157)}...` : summary, ...(tool ? { tool } : {}), ts }];
+    }
     const text = userText(content);
     return text ? [{ id: e.uuid, kind: 'user', text, ts }] : [];
   }

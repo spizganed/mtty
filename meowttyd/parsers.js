@@ -199,7 +199,8 @@ const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u
 const THOUGHT = /^\s*(?:[∴·✢✳✶✻✽*]\s*)?(?:Thought for \d|Thinking…)/;
 const TIP = /^\s*(?:[⎿⏺💡]\s*)*Tip:/;
 // The notice of a background task that ends: "● Background command \"npm test\" completed (exit code 0)". It is not an answer.
-const TASK_NOTE = /^\s*(?:[●⏺]\s*)?(?:Background command|Agent|Monitor) "/;
+// The handback of a background subagent: "› Message from @general-purpose (ctrl+o to expand)".
+const TASK_NOTE = /^\s*(?:[●⏺›]\s*)?(?:(?:Background command|Agent|Monitor) "|Message from @)/;
 const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
 // The noun can be two words: "Running 1 shell command…". Was: one word, and that line leaked into the chat.
 const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:\s+\w+)?(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;

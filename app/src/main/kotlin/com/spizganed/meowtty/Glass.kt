@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
@@ -323,7 +324,7 @@ fun GlassHoldClose(label: String, onClose: () -> Unit) {
         Modifier.size(GlassTokens.hit)
             .semantics { contentDescription = label; onClick(label) { onClose(); true } }
             .pointerInput(onClose) {
-                androidx.compose.foundation.gestures.detectTapGestures(
+                detectTapGestures(
                     onPress = {
                         val run = scope.launch {
                             fill.snapTo(0f)
@@ -487,6 +488,8 @@ fun GlassShell(
     var newChat by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var settingsDeep by remember { mutableStateOf(false) }
+    // A chat row that moves under a swipe to close: the pages do not swipe then. Was: a long swipe also went to History.
+    var rowSwipe by remember { mutableStateOf(false) }
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = tab) { GLASS_TABS.size }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val reduced = Motion.reduced()
@@ -529,10 +532,10 @@ fun GlassShell(
                 else if (name != null) GlassChat(meowttyd, name, onClassic = { onClassic(name) }, onSwitch = { other, back -> switchBack = back; meowttyd.attach(other); onChat(other) })
                 else Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(
-                        pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep, key = { GLASS_TABS[it].id },
+                        pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep && !rowSwipe, key = { GLASS_TABS[it].id },
                     ) { i ->
                         when (GLASS_TABS[i].id) {
-                            "chats" -> GlassChatList(meowttyd, searching, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); meowttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
+                            "chats" -> GlassChatList(meowttyd, searching, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); meowttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onSwipe = { rowSwipe = it })
                             "history" -> GlassHistory(meowttyd, onResume = resume)
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
                             "tools" -> GlassTools(meowttyd, onDesktop = onDesktop)
@@ -563,7 +566,7 @@ private const val NEW_CHAT = "\u0000new"
 
 /** The Chats page: a large title, the open chats, then the recent ones from History. */
 @Composable
-fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
+fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onSwipe: (Boolean) -> Unit) {
     val p = glassPaletteOf()
     val sessions by meowttyd.sessions.collectAsState()
     val history by meowttyd.history.collectAsState()
@@ -618,9 +621,15 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onS
                 // over a red "Close". A chat that is still here after 2 s did not close: the row springs back.
                 val rowView = androidx.compose.ui.platform.LocalView.current
                 val swipe = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
-                    if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); meowttyd.kill(s.name); true } else false
+                    if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); true } else false
                 })
+                // The close waits until the row settles, after the finger lifts. Was: a close during the drag removed the row,
+                // and the pager took the rest of the drag to the History tab.
+                val moving = swipe.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled
+                LaunchedEffect(moving) { onSwipe(moving) }
+                androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onSwipe(false) } }
                 LaunchedEffect(swipe.currentValue) {
+                    if (swipe.currentValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) meowttyd.kill(s.name)
                     if (swipe.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) { kotlinx.coroutines.delay(2000); swipe.reset() }
                 }
                 androidx.compose.material3.SwipeToDismissBox(
