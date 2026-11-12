@@ -1670,6 +1670,59 @@ function piSubagent(chatFile, tool) {
   return { found: true, title, done, items: items.slice(-MAX_HISTORY) };
 }
 
+// The steps of the subagents of one Hermes delegate_task call. Hermes keeps each subagent as a session in ~/.hermes/state.db
+// (source "subagent", parent_session_id = the chat, which names the transcript). The subagents of a call start with it: the
+// sessions that started from the call on, as many as its title names ("2 tasks"). Returns as subagentSteps.
+const HERMES_TOOLS = { terminal: 'Bash', read_file: 'Read', write_file: 'Write', patch: 'Edit', search_files: 'Grep', delegate_task: 'Task' };
+function hermesSubagent(chatFile, tool) {
+  if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
+  const none = { found: false, title: 'Subagent', done: true, items: [] };
+  let at = 0, title = 'Subagent', count = 1;
+  try {
+    for (const l of readFileSync(chatFile, 'utf8').split('\n')) {
+      let e;
+      try { e = JSON.parse(l); } catch { continue; }
+      const use = e.type === 'assistant' && e.message?.content?.find(c => c.type === 'tool_use' && c.id === tool);
+      if (use) { at = Date.parse(e.timestamp) / 1000; title = use.input?.description || title; }
+    }
+  } catch { return none; }
+  if (!at) return none;
+  const n = String(title).match(/^(\d+) tasks?/);
+  if (n) count = Number(n[1]);
+  let db;
+  try {
+    db = new DatabaseSync(join(HOME, '.hermes', 'state.db'), { readOnly: true });
+    const kids = db.prepare("SELECT id, ended_at FROM sessions WHERE parent_session_id = ? AND source = 'subagent' AND started_at >= ? ORDER BY started_at LIMIT ?")
+      .all(basename(chatFile, '.jsonl'), at - 2, count);
+    if (!kids.length) return none;
+    const items = [];
+    for (const k of kids) {
+      for (const m of db.prepare('SELECT id, role, content, tool_call_id, tool_calls, reasoning, timestamp FROM messages WHERE session_id = ? AND active = 1 ORDER BY id').all(k.id)) {
+        const ts = Math.round(m.timestamp * 1000), id = `h${m.id}`;
+        if (m.role === 'user' && m.content) items.push({ id, kind: 'user', text: m.content, ts });
+        if (m.role === 'assistant') {
+          if (m.reasoning) items.push({ id: `${id}.r`, kind: 'thinking', text: m.reasoning, ts });
+          if (m.content) items.push({ id, kind: 'text', text: m.content, ts });
+          let calls = [];
+          try { calls = JSON.parse(m.tool_calls || '[]'); } catch {}
+          for (const c of calls) {
+            let args = {};
+            try { args = JSON.parse(c.function?.arguments || '{}'); } catch {}
+            const name = HERMES_TOOLS[c.function?.name] || c.function?.name || 'Tool';
+            items.push({ id: c.id, kind: 'tool', name, input: Object.fromEntries(Object.entries(args).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : JSON.stringify(v)])), ts });
+          }
+        }
+        if (m.role === 'tool') {
+          let out = m.content || '', error = false;
+          try { const o = JSON.parse(out); out = o.output ?? o.content ?? out; error = !!o.error || (o.exit_code ?? 0) !== 0; } catch {}
+          items.push({ id, kind: 'result', tool: m.tool_call_id, error, text: cut(String(out)), images: [], ts });
+        }
+      }
+    }
+    return { found: true, title: title.replace(/^\d+ tasks?:\s*/, ''), done: kids.every(k => k.ended_at), items: items.slice(-MAX_HISTORY) };
+  } catch { return none; } finally { try { db?.close(); } catch {} }
+}
+
 // Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: the app knows the Claude Code names.
 const PI_TOOLS = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', find: 'Glob', grep: 'Grep', ls: 'LS', task: 'Task' };
 
@@ -4080,7 +4133,7 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
-      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...(window === 'opencode' ? opencodeSubagent(m.tool) : isPi(window) ? piSubagent(readChat.file(), m.tool) : subagentSteps(readChat.file(), m.tool, images)) }),
+      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...(window === 'opencode' ? opencodeSubagent(m.tool) : isPi(window) ? piSubagent(readChat.file(), m.tool) : window === 'hermes' ? hermesSubagent(readChat.file(), m.tool) : subagentSteps(readChat.file(), m.tool, images)) }),
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),

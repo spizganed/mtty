@@ -19,6 +19,9 @@ export function toolOf(call) {
   const raw = call.rawInput || call.args || {};
   const kind = call.kind || 'other';
   const path = call.locations?.[0]?.path || raw.Path || raw.AbsolutePath || raw.path || '';
+  // Hermes sends its subagent tool as a command titled "delegate_task: 1 tasks: <goal>". The app shows Show Steps for Task.
+  const title = String(call.title || '');
+  if (/^delegate_task\b/.test(title)) return { name: 'Task', input: { description: title.replace(/^delegate_task:\s*/, '') } };
   if (kind === 'execute') return { name: 'Bash', input: { command: raw.CommandLine || raw.command || call.title || '' } };
   if (kind === 'edit') return { name: 'Edit', input: { file_path: path, new_string: raw.Content || call.content?.find(c => c.type === 'diff')?.newText || '' } };
   if (kind === 'read') return { name: 'Read', input: { file_path: path } };
