@@ -299,6 +299,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 drawRow(canvas, t, row, py.toFloat())
             }
         }
+        drawHits(canvas, t)
         drawSelection(canvas, t)
         drawCursor(canvas, t)
         if (TermPerf.enabled) TermPerf.render(System.nanoTime() - start)
@@ -597,6 +598,58 @@ class TermView(context: Context, private val client: Client) : View(context) {
         val (a, b) = ordered() ?: return ""
         fun rowIndex(line: Long) = (line - t.scrolledRows).toInt().coerceIn(-t.historySize, t.rows - 1)
         return t.text(rowIndex(a.first), a.second, rowIndex(b.first), b.second)
+    }
+
+    // ---- Find ----
+
+    /** The hits of the last [find], oldest first, and the one that shows (-1: none). */
+    private var findHits: List<FindHit> = emptyList()
+    private var findAt = -1
+    val findCount get() = findHits.size
+    /** The hit that shows, from 0, or -1. */
+    val findIndex get() = findAt
+
+    /** Searches the history and the screen for [query] and shows the newest hit. Returns the number of hits. */
+    fun find(query: String): Int {
+        val t = terminal ?: return 0
+        findHits = t.find(query)
+        findAt = findHits.lastIndex
+        showHit(t)
+        return findHits.size
+    }
+
+    /** Shows the next hit ([forward]: newer) or the one before; at the end it goes round. */
+    fun findStep(forward: Boolean) {
+        val t = terminal ?: return
+        if (findHits.isEmpty()) return
+        findAt = (findAt + if (forward) 1 else -1).mod(findHits.size)
+        showHit(t)
+    }
+
+    fun findClear() {
+        if (findHits.isEmpty() && findAt < 0) return
+        findHits = emptyList(); findAt = -1
+        invalidate()
+    }
+
+    /** Scrolls the hit into the middle of the view when it is not on it. The alternate screen has no history to scroll. */
+    private fun showHit(t: TermCore) {
+        val h = findHits.getOrNull(findAt)
+        if (h != null && !t.isAlt && viewRowOf(t, h.line) == null) setScroll(rows / 2 - (h.line - t.scrolledRows).toInt())
+        invalidate()
+    }
+
+    /** Every hit on the view gets a wash of the accent, the one that shows a stronger one: the same layer as the selection. */
+    private fun drawHits(canvas: Canvas, t: TermCore) {
+        if (findHits.isEmpty()) return
+        val first = lineOf(t, 0)
+        val last = first + rows - 1
+        for ((k, h) in findHits.withIndex()) {
+            if (h.line < first || h.line > last) continue
+            val y = viewRowOf(t, h.line) ?: continue
+            fill.color = (linkColor and 0xFFFFFF) or (if (k == findAt) HIT_NOW_ALPHA else HIT_ALPHA)
+            canvas.drawRect(h.start * cellWidth, (y * cellHeight).toFloat(), (h.end + 1) * cellWidth, ((y + 1) * cellHeight).toFloat(), fill)
+        }
     }
 
     private fun drawSelection(canvas: Canvas, t: TermCore) {
@@ -1050,6 +1103,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
         /** How long a drag hides the toolbar: the longest time Android allows. Each move starts it again. */
         private const val TOOLBAR_HIDE_MS = 3000L
         private const val SELECTION_COLOR = 0x59FFFFFF
+        /** The alpha of a search hit, and of the hit that shows: the text stays readable through both. */
+        private const val HIT_ALPHA = 0x55000000
+        private const val HIT_NOW_ALPHA = 0xA0000000.toInt()
         private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
         private val LINK = Regex("""https?://[^\s<>"'`]+[^\s<>"'`.,;:)\]}]""")
 

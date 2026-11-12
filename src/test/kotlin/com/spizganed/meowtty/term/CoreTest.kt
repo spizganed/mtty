@@ -488,4 +488,25 @@ abstract class CoreTest {
         term().put("\u0007")
         assertEquals(1, host.bells)
     }
+
+    // ---- Find ----
+
+    @Test fun findsInHistoryAndScreenIgnoringCase() {
+        val t = term(cols = 10, rows = 2).put("Meow one\r\nnothing\r\nmeow two\r\nlast")
+        val hits = t.find("MEOW")
+        assertEquals(2, hits.size)
+        assertEquals(0 to 3, hits[0].start to hits[0].end)
+        // The first hit is in the history: its line is older than the second one.
+        assertTrue(hits[0].line < hits[1].line)
+        assertEquals(t.scrolledRows + 0, hits[1].line) // "meow two" is the top row of the screen
+        assertTrue(t.find("").isEmpty())
+        assertTrue(t.find("purr").isEmpty())
+    }
+
+    @Test fun findCountsAWideCharacterAsTwoCells() {
+        val t = term(cols = 10, rows = 2).put("猫x猫")
+        val hits = t.find("x猫")
+        assertEquals(1, hits.size)
+        assertEquals(2 to 4, hits[0].start to hits[0].end)
+    }
 }

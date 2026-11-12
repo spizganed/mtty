@@ -30,6 +30,8 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─�
 - `Glyphs.kt`, `BoxTable.kt`: box drawing, block elements and Powerline separators drawn as shapes. `BoxTable.kt` comes
   from `tools/gen-box.py`.
 - `Keys.kt`: keys, text and mouse events to bytes, from the modes of the core.
+- `Find.kt`: search in the history and on the screen, case-insensitive, one row at a time (a hit does not cross a row end).
+  `TermView.find`, `findStep` and `findClear` show the hits as a wash of the accent on the selection layer and scroll to the hit.
 - `OneLine.kt`: "Copy as one line". It joins lines that a program wrapped. A line that starts with `!` or `$ ` keeps
   its line break.
 - `TermView.kt`: the Android view. It draws the core and turns touch, keys and the soft keyboard into input.
