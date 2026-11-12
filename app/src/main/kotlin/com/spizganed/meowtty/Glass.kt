@@ -555,12 +555,33 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onS
             }
             itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
+                // A swipe to the left closes the chat (Apple: a swipe action of a list row; Classic: the drawer). The row slides away
+                // over a red "Close". A chat that is still here after 2 s did not close: the row springs back.
+                val rowView = androidx.compose.ui.platform.LocalView.current
+                val swipe = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
+                    if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); meowttyd.kill(s.name); true } else false
+                })
+                LaunchedEffect(swipe.currentValue) {
+                    if (swipe.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) { kotlinx.coroutines.delay(2000); swipe.reset() }
+                }
+                androidx.compose.material3.SwipeToDismissBox(
+                    swipe, enableDismissFromStartToEnd = false,
+                    backgroundContent = {
+                        // Only while the row moves: at rest no red shows at the rounded corners.
+                        if (swipe.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                            Box(Modifier.fillMaxSize().clip(groupShape(i, shown.size)).background(MaterialTheme.colorScheme.error), contentAlignment = Alignment.CenterEnd) {
+                                Text("Close", Modifier.padding(end = GlassTokens.margin), style = GlassTokens.headline, color = MaterialTheme.colorScheme.onError)
+                            }
+                        }
+                    },
+                ) {
                 GlassGroupRow(
                     groupShape(i, shown.size), last = i == shown.lastIndex, brand = s.window,
                     title = s.title.ifBlank { s.name }, detail = "${agentLabel(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}",
                     trailing = statusOf(s), trailingColor = if (statusOf(s) == "Waiting for you") p.accent else p.secondary,
                     onClick = { onOpen(s.name) }, onLongClick = { menuOf = s.name },
                 )
+                }
                 // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
                 androidx.compose.material3.DropdownMenu(menuOf == s.name, { menuOf = null }) {
                     androidx.compose.material3.DropdownMenuItem(

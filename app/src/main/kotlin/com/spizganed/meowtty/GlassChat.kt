@@ -742,35 +742,45 @@ private fun GlassModels(
                 }
             }
         }
-        Text("Model", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
         if (models == null || usage == null) { GlassNote("Loading"); return@Column }
         val choices = models.list.filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage.modelId)) }
-        if (choices.size > 10) {
-            GlassTheme(true) { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true) }
-            Spacer(Modifier.height(GlassTokens.gap))
-        }
         val shown = choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
-        GlassGroup(footer = if (!isPiHarness(window) && window != "opencode" && window != "codex") "Claude Code also saves the model as the default for new chats." else null) {
-            shown.forEach { m ->
-                row {
-                    val on = selected(m, usage.modelId)
-                    GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
-                        if (!on) { meowttyd.send("model", "model" to m.id); onDone() }
+        val pi = isPiHarness(window)
+        val hasEffort = (pi || window == "opencode" || window == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()
+        val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { window == "codex" && it.isNotEmpty() } ?: models.efforts
+        val effort = usage.effort ?: if (window == "opencode") "default" else null
+        // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
+        var part by remember { mutableStateOf<String?>(null) }
+        fun toggle(k: String) { part = if (part == k) null else k }
+        val footer = listOfNotNull(
+            "Claude Code also saves the model as the default for new chats.".takeIf { part == "model" && !pi && window != "opencode" && window != "codex" },
+            "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one.".takeIf { part == "mode" && !bypassAllowed },
+        ).joinToString(" ").ifEmpty { null }
+        GlassGroup(header = "This chat", footer = footer) {
+            row {
+                GlassExpandRow("Model", choices.firstOrNull { selected(it, usage.modelId) }?.name ?: usage.model, part == "model", { toggle("model") }) {
+                    // A long list (pi lists every OpenRouter model) gets a search field. The model in use stays in the list.
+                    if (choices.size > 10) GlassTheme(true) {
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), label = { Text("Search models") }, singleLine = true)
+                    }
+                    shown.forEach { m ->
+                        val on = selected(m, usage.modelId)
+                        GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
+                            if (!on) { meowttyd.send("model", "model" to m.id); onDone() }
+                        }
                     }
                 }
             }
-        }
-        val pi = isPiHarness(window)
-        if ((pi || window == "opencode" || window == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
-            val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { window == "codex" && it.isNotEmpty() } ?: models.efforts
-            Text(if (pi) "Thinking" else "Effort", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
-            GlassSegmented(levels, usage.effort ?: if (window == "opencode") "default" else null, copy = false) { meowttyd.send("effort", "level" to it) }
-            Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
-        }
-        if (mode != null) {
-            GlassGroup(header = "Permission mode", footer = if (!bypassAllowed) "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one." else null) {
-                PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
-                    row {
+            if (hasEffort) row {
+                GlassExpandRow(if (pi) "Thinking" else "Effort", effort, part == "effort", { toggle("effort") }) {
+                    Box(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) {
+                        GlassSegmented(levels, effort, copy = false) { meowttyd.send("effort", "level" to it) }
+                    }
+                }
+            }
+            if (mode != null) row {
+                GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }) {
+                    PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
                         GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.label) }) {
                             if (id != mode) { meowttyd.send("mode", "mode" to id); onDone() }
                         }

@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -245,6 +246,27 @@ fun GlassRow(
         value?.let { Spacer(Modifier.width(8.dp)); Text(it, Modifier.widthIn(max = 180.dp), style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }
         if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = p.secondary)
+    }
+}
+
+/**
+ * A row that opens in place (Apple: an inline picker in a list). Closed, it shows the [title] and the current [value]; a tap opens
+ * its [content] under it, and the chevron turns down. The caller keeps one row open at a time, so a sheet stays short.
+ */
+@Composable
+fun GlassExpandRow(title: String, value: String?, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    val p = glassPaletteOf()
+    val turn by animateFloatAsState(if (open) 90f else 0f, GlassMotion.settle(), label = "chevron")
+    Column(Modifier.semantics { stateDescription = if (open) "Open" else "Closed" }) {
+        GlassRow(
+            title, value = value, copy = false, onClick = onToggle,
+            trailing = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = p.secondary) },
+        )
+        androidx.compose.animation.AnimatedVisibility(
+            open,
+            enter = androidx.compose.animation.expandVertically(GlassMotion.settle()) + androidx.compose.animation.fadeIn(GlassMotion.fade()),
+            exit = androidx.compose.animation.shrinkVertically(GlassMotion.collapse()) + androidx.compose.animation.fadeOut(GlassMotion.fade()),
+        ) { Column { content() } }
     }
 }
 
