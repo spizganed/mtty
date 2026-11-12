@@ -300,6 +300,8 @@ fun GlassChat(
             Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
+            // Close first, at the leading edge (Apple: Close of a modal view); a hold closes, so it is no risk there.
+            GlassHoldClose("Close chat") { meowttyd.kill(name); onClosed() }
             val density2 = androidx.compose.ui.platform.LocalDensity.current
             val swipe = with(density2) { GlassTokens.hit.toPx() }
             Column(

@@ -52,6 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
@@ -172,6 +176,9 @@ object GlassMotion {
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
     private const val PUSH_STIFFNESS = 300f
 
+    /** Ours: how long a hold closes a chat ([GlassHoldClose]). Long enough that a tap or a scroll does not close it. */
+    const val HOLD_MS = 600
+
     /** The spring of the switch between a chat and its terminal ([switchReveal]): the push spring, on a 0..1 value. */
     fun reveal(): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
         androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = 0.001f)
@@ -291,6 +298,49 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
+}
+
+/**
+ * Close a chat: a red X with no circle behind it. A hold of [GlassMotion.HOLD_MS] fills a red ring around it and closes the chat,
+ * so a stray tap closes nothing and no dialog is needed. A tap says "Hold to close". A screen reader gets a plain Close action.
+ */
+@Composable
+fun GlassHoldClose(label: String, onClose: () -> Unit) {
+    val red = MaterialTheme.colorScheme.error
+    val view = androidx.compose.ui.platform.LocalView.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val fill = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val reduced = Motion.reduced()
+    Box(
+        Modifier.size(GlassTokens.hit)
+            .semantics { contentDescription = label; onClick(label) { onClose(); true } }
+            .pointerInput(onClose) {
+                androidx.compose.foundation.gestures.detectTapGestures(
+                    onPress = {
+                        val run = scope.launch {
+                            fill.snapTo(0f)
+                            fill.animateTo(1f, androidx.compose.animation.core.tween(GlassMotion.HOLD_MS, easing = androidx.compose.animation.core.LinearEasing))
+                            Haptic.confirm(view); onClose()
+                        }
+                        val held = tryAwaitRelease()
+                        if (run.isActive) {
+                            run.cancel()
+                            if (held && fill.value < 0.3f) android.widget.Toast.makeText(context, "Hold to close", android.widget.Toast.LENGTH_SHORT).show()
+                            scope.launch { if (reduced) fill.snapTo(0f) else fill.animateTo(0f, androidx.compose.animation.core.tween(Motion.SMALL)) }
+                        }
+                    },
+                )
+            }
+            .drawBehind {
+                if (fill.value <= 0f) return@drawBehind
+                val stroke = 2.5.dp.toPx()
+                drawArc(red, -90f, 360f * fill.value, false, topLeft = androidx.compose.ui.geometry.Offset(stroke, stroke),
+                    size = androidx.compose.ui.geometry.Size(size.width - 2 * stroke, size.height - 2 * stroke),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Close, null, Modifier.size(24.dp), tint = red) }
 }
 
 /**
