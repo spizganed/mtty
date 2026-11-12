@@ -16,7 +16,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
-| `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A permission request or a question that meowttyd holds (hook or headless `can_use_tool`): `index` picks a choice; for a question form `answers` carries the labels (many labels joined by a comma) or typed text, and no `answers` cancels it. A choice read from the screen: arrow keys from the selected option, then Enter; `text` is typed into a "Type something" row first |
+| `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A request that meowttyd holds (hook or `can_use_tool`): `index` picks; a question form takes `answers` (labels joined by a comma, or typed text), none cancels. A choice on the screen: arrow keys, then Enter; `text` goes into a "Type something" row |
 | `interface` | `session`, `to` (`chat` or `terminal`) | Switches a Claude Code window between chat only (headless) and the terminal. Codex and OpenCode refuse it: they start chat only from the New chat screen. The chat stays (same session id). A turn that runs must end first. Replies `interface` |
 | `report` | `session` | Saves the screen, the hook log and the Claude Code version to `~/.local/share/meowtty/reports`. Replies `reported` with `path` |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
@@ -124,7 +124,7 @@ The status JSON gives the transcript path. A window from before meowttyd set thi
 
 ## Harnesses
 
-`local` lists the Local AI models: the table `LOCAL_MODELS` in `server.js` (for example `lfm3` on port 8081). All models run on the CPU: the Linux system has no GPU access. Each runs on a llama.cpp server on the phone, with its own port. The first install builds llama.cpp, installs Oh My Pi (`omp`) and downloads the model (0.7 to 5.1 GB). meowttyd reads the omp session files for the chat view.
+`local` lists the Local AI models: the table `LOCAL_MODELS` in `server.js` (for example `lfm3` on port 8081). Each runs on the CPU in its own llama.cpp server. The first install builds llama.cpp, installs Oh My Pi and downloads the model.
 `claude`, `opencode`, `local` and `shell` are the defaults. `~/.config/meowtty/harness.json` maps more names to commands.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: it has its own login and chats, and shares `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
 meowttyd uses its own tmux server: `tmux -L meowtty attach` opens the same sessions in a shell.
@@ -132,7 +132,7 @@ A window starts clean, as a new login does: meowttyd removes `SSH_*`, `CLAUDE*` 
 
 ## Shell hooks and the command log
 
-meowttyd starts bash, zsh and fish sessions with the hooks in `meowttyd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's rc file runs first. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`. After `clear` the output can be wrong.
+meowttyd starts bash, zsh and fish with the hooks in `meowttyd/shell`, after the user's rc file. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`. After `clear` the output can be wrong.
 
 `meowtty-screen` (in `/usr/local/bin`) uses `screen` and `shell-commands` from a shell or an agent: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
 
@@ -154,4 +154,4 @@ meowttyd passes it to the app links with `req`; the main link answers `{t:'api',
 | `share-text` | text | `ok`: the share sheet |
 | `open` | an http or https URL | `ok` |
 | `network` | | `data`: `connected`, `transport` (`wifi`, `cellular`, `ethernet`, `vpn`, `other` or null), `internet`, `metered`, `downKbps`, `upKbps` |
-| `location` | | `data`: `latitude`, `longitude`, `accuracy`, `altitude`, `provider`, `time`. A fix waits up to 8 s, then the last known one. `ok:false` until the user allows Location for the app in the Android settings, or with location off |
+| `location` | | `data`: `latitude`, `longitude`, `accuracy`, `altitude`, `provider`, `time` (a fix waits 8 s, then the last one). `ok:false` without Location access |
