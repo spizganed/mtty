@@ -21,7 +21,7 @@ Proof:
 
 Test set (Dev system): a local headscale on 127.0.0.1:38080 as the control server, so tailscaled signs in with no browser. 2 hangs in 24 restarts of tailscaled 1.104.4.
 
-Under fastroot (the default engine) fastroot fakes NETLINK_ROUTE itself (`tools/fastroot/README.md`). The fixes below apply to proot systems.
+Under fastroot (the default engine) fastroot fakes NETLINK_ROUTE itself (`tools/fastroot/docs/ARCHITECTURE.md`). The fixes below apply to proot systems.
 
 ## Fix in the app
 
