@@ -50,7 +50,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
 | `open` | `path` (relative to `cwd`, `~/` or absolute; a `:line` suffix is ignored), `cwd` (the session folder) | Replies `opened`: `{ path, dir }`, or an error when the path does not exist. The app opens it in the Files screen |
 | `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified }`, the earlier chats of Claude Code, pi, Codex (`~/.codex/sessions`) and OpenCode (`opencode session list`), newest first |
-| `subagent` | `tool`: the id of an Agent or Task tool call | Replies `subagent`: `tool`, `found`, `title`, `done` and `items` (chat items) of that Claude Code subagent, from `<chat>/subagents/` of the followed chat. Other agents answer `found: false` |
+| `subagent` | `tool`: the id of an Agent or Task tool call | Replies `subagent`: `tool`, `found`, `title`, `done`, `items`. Claude Code only (`<chat>/subagents/`) |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat. Claude Code gets `--resume`, pi gets `-c`, Codex runs `codex resume <id>`, OpenCode runs `opencode mini --session <id>`. The chat reader follows the resumed chat |
 | `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
@@ -109,7 +109,7 @@ A chat item is one of:
 
 meowttyd reads the Claude Code transcript JSONL of the attached window every 200 ms and sends only the new items.
 `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.
-The status line limits change only when a reply comes back. meowttyd reads no login file of an agent, so there is no other source. Was: a `limits` message from the `/usage` endpoint with the Claude login. Is: removed (2026-11-10).
+The status line limits change only when a reply comes back: meowttyd reads no login file of an agent. Was: a `limits` message from `/usage`. Is: removed.
 
 ## Status line
 
@@ -132,7 +132,7 @@ A window starts clean, as a new login does: meowttyd removes `SSH_*`, `CLAUDE*` 
 
 ## Shell hooks and the command log
 
-meowttyd starts bash, zsh and fish sessions with the hooks in `meowttyd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's rc file runs first. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`; the output is the lines from start until end.  `clear` moves the lines: its output can be wrong.
+meowttyd starts bash, zsh and fish sessions with the hooks in `meowttyd/shell` (bash: `--rcfile`, zsh: `ZDOTDIR`, fish: `-C`). The user's rc file runs first. The hooks send OSC 133 marks (tmux keeps them) and write one JSON line for each command start and end to `$MEOWTTY_STATUS.cmds`: `{"start": line, "cmd": text, "time": s}` and `{"end": line, "exit": code, "time": s}`. A line is tmux `history_size + cursor_y`. After `clear` the output can be wrong.
 
 `meowtty-screen` (in `/usr/local/bin`) uses `screen` and `shell-commands` from a shell or an agent: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
 
