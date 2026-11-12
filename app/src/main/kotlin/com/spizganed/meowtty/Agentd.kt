@@ -400,8 +400,9 @@ class Agentd(private val url: String) {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket, reason)
 
+            // agentd refuses a wrong token before the upgrade: HTTP 401. Was: a close with the reason "bad token".
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                dropped(webSocket, t.message ?: "connection failed")
+                dropped(webSocket, if (response?.code == 401) "bad token" else t.message ?: "connection failed")
         })
     }
 

@@ -1,7 +1,7 @@
 // agentd: runs agent harnesses in tmux and serves them to the app over a loopback WebSocket.
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { writeSync, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
@@ -370,22 +370,26 @@ function ensureTools() {
     : cmd.startsWith('/') ? `[ -e ${cmd} ]` : `command -v ${cmd} >/dev/null`);
   const script = `
     apt=""; pac=""; dnf=""
+    # The network work (a package install, a git pull) runs at most once a day, not at each start of agentd: a stamp file says when.
+    # A failed install writes no stamp: the next start tries again.
+    due() { [ -z "$(find "$HOME/.cache/meowtty/$1.stamp" -mmin -1440 2>/dev/null)" ]; }
+    done_() { mkdir -p "$HOME/.cache/meowtty" && touch "$HOME/.cache/meowtty/$1.stamp"; }
     ${TOOLS.map(t => `${probe(t)} || { apt="$apt ${t[1]}"; pac="$pac ${t[2]}"; dnf="$dnf ${t[3]}"; }`).join('\n    ')}
-    if [ -n "$apt$pac" ]; then
+    if [ -n "$apt$pac" ] && due tools; then
       # One missing name fails the whole list: then each package goes alone.
       if command -v apt-get >/dev/null; then
         export DEBIAN_FRONTEND=noninteractive
         apt-get update >/dev/null 2>&1
-        apt-get -y install --no-install-recommends $apt || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done
+        apt-get -y install --no-install-recommends $apt && done_ tools || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done
       elif command -v dnf >/dev/null; then
-        dnf -y install $dnf || for p in $dnf; do dnf -y install $p || true; done
+        dnf -y install $dnf && done_ tools || for p in $dnf; do dnf -y install $p || true; done
       else
-        pacman -Sy --noconfirm --needed $pac || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
+        pacman -Sy --noconfirm --needed $pac && done_ tools || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
       fi
     fi
     # whiskerADB (pp) is the module whiskeradb. An installed copy gets its update here.
     dir="$HOME/.local/share/whiskerADB"
-    if [ -d "$dir/.git" ]; then (cd "$dir" && timeout 30 git pull -q --ff-only) || true; fi
+    if [ -d "$dir/.git" ] && due whiskeradb; then (cd "$dir" && timeout 30 git pull -q --ff-only) && done_ whiskeradb || true; fi
     true`;
   run('sh', ['-c', script]).catch(e => {
     try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} tools install failed: ${e.message || e}\n`); } catch {}
@@ -542,7 +546,10 @@ function exactTargets(args) {
     ? `=${a.includes(':') ? a : `${a}:`}` : a);
 }
 
+let sessionsCache = null; // see sessions()
+const TMUX_CHANGES = new Set(['new-session', 'kill-session', 'new-window', 'kill-window', 'respawn-window', 'rename-session', 'rename-window', 'select-window']);
 function tmux(...args) {
+  if (args.some(a => TMUX_CHANGES.has(a))) sessionsCache = null;
   return new Promise((resolve, reject) => {
     execFile('tmux', ['-L', SOCK, ...exactTargets(args)], (err, out, errOut) =>
       err ? reject(new Error(errOut.trim() || err.message)) : resolve(out));
@@ -787,19 +794,30 @@ async function glitchReport(session) {
   return path;
 }
 
-async function sessions() {
+// sessions() runs a tmux call and a screen capture for each session. The status tick of each app link and the watcher call it
+// every 1 to 1.5 s: one result serves all callers for SESSIONS_TTL ms. A tmux call that changes sessions drops it (tmux()).
+const SESSIONS_TTL = 500;
+function sessions() {
+  if (sessionsCache && Date.now() - sessionsCache.at < SESSIONS_TTL) return sessionsCache.p;
+  const p = sessionsNow();
+  sessionsCache = { at: Date.now(), p };
+  p.catch(() => { sessionsCache = null; });
+  return p;
+}
+async function sessionsNow() {
   let out;
   try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
   return Promise.all(out.trim().split('\n').filter(l => l && !l.startsWith(OC_AUTH)).map(async line => {
     const [name, path, window, title, attached, created] = line.split('\t');
     createdAt.set(name, Number(created) * 1000);
-    const text = await screen(name);
     const sf = statusFile(name, window);
+    // A chat-only window has no screen to read: its state comes from the stream (no capture-pane).
+    const hl = headlessCapable(window) ? headlessFor(sf) : null;
+    const text = hl ? '' : await screen(name);
     let ready = true;
     if (window === 'pi' || window === 'local') ready = piConns.has(`${sf}.pisock`);
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
-    const hl = headlessCapable(window) ? headlessFor(sf) : null;
     const state = screenState(hl ? '' : text, window);
     state.busy = hl ? headlessSync(hl).parser.state.busy : steadyBusy(name, state.busy);
     if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
@@ -1288,8 +1306,7 @@ async function sendWithFiles(session, text, files, uuid) {
   for (const f of files) {
     const abs = resolve(cwd, String(f));
     if (native && IMAGE_FILE.test(abs) && existsSync(abs)) {
-      await tmuxInput(abs, 'load-buffer', '-b', 'pm', '-');
-      await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
+      await pasteText(session, abs);
       await new Promise(r => setTimeout(r, 400)); // the agent reads the file and shows [Image #n]
     } else mentions.push(`@${f}`);
   }
@@ -1308,6 +1325,13 @@ async function passContinue(session) {
   await new Promise(r => setTimeout(r, 300)); // the input box draws again
 }
 
+// Each paste has its own tmux buffer. Was: one buffer "pm" for all sessions; two sends at once could paste a text into the wrong chat.
+async function pasteText(session, text) {
+  const b = `pm-${randomUUID().slice(0, 8)}`;
+  await tmuxInput(text, 'load-buffer', '-b', b, '-');
+  await tmux('paste-buffer', '-p', '-d', '-b', b, '-t', session);
+}
+
 // An empty text (an image with no words) has no paste: tmux fails on an empty buffer ("no buffer pm"), and the Enter was lost.
 async function send(session, text, uuid) {
   const hl = await headlessOf(session);
@@ -1321,8 +1345,7 @@ async function send(session, text, uuid) {
   }
   await passContinue(session);
   if (text) {
-    await tmuxInput(text, 'load-buffer', '-b', 'pm', '-');
-    await tmux('paste-buffer', '-p', '-d', '-b', 'pm', '-t', session);
+    await pasteText(session, text);
   }
   await tmux('send-keys', '-t', session, 'Enter');
   lastSent.set(session, text);
@@ -3297,8 +3320,22 @@ function watchSessions() {
 // Was: agentd read the OAuth token in .credentials.json and asked the /usage endpoint every 30 s. Is: removed (2026-11-10):
 // the companies of the agents do not allow other software to use their logins.
 
+// An alert with no app link (the app starts, or Android stopped it) waits here, and the next link gets it. Was: it was lost, which
+// can be the cause of "the first alerts after a reinstall are lost". At most 20, at most 10 minutes old; a session keeps its newest.
+const missedAlerts = [];
 function alert(a) {
+  if (!clients.size) {
+    const i = missedAlerts.findIndex(x => x.a.session === a.session);
+    if (i >= 0) missedAlerts.splice(i, 1);
+    missedAlerts.push({ at: Date.now(), a });
+    if (missedAlerts.length > 20) missedAlerts.shift();
+    return;
+  }
   for (const reply of clients) reply({ t: 'alert', ...a });
+}
+function replayAlerts(reply) {
+  const fresh = missedAlerts.splice(0).filter(x => Date.now() - x.at < 10 * 60 * 1000);
+  for (const x of fresh) reply({ t: 'alert', ...x.a });
 }
 
 function run(cmd, args, opts = {}) {
@@ -3469,14 +3506,20 @@ async function paneCommands(session, count = 20, outputs = 1) {
 }
 
 function serve(key) {
-  const wss = new WebSocketServer({ host: '127.0.0.1', port: PORT });
+  // Any app on the phone, and a web page in a browser, can reach a loopback port: the token is the gate. A browser always sends
+  // Origin and our clients (the app, pt, the meowtty-* commands) never do, so a request with Origin is refused before the upgrade.
+  // The token compare takes the same time for every wrong token.
+  const goodToken = t => { const a = Buffer.from(String(t ?? '')), b = Buffer.from(key); return a.length === b.length && timingSafeEqual(a, b); };
+  const wss = new WebSocketServer({
+    host: '127.0.0.1', port: PORT,
+    verifyClient: ({ req }) => !req.headers.origin && goodToken(new URL(req.url, 'http://x').searchParams.get('token')),
+  });
   // A node that finds the port taken is a second copy: it can never serve, and it holds the userland open.
   wss.on('error', e => {
     console.error(`agentd: ${e.message}. Another node holds the port: this copy stops.`);
     process.exit(1);
   });
   wss.on('connection', (ws, req) => {
-    if (new URL(req.url, 'http://x').searchParams.get('token') !== key) return ws.close(4001, 'bad token');
     let term = null; // the PTY of `tmux attach` for this connection
     let session = null;
     let lastStatus = '';
@@ -3486,6 +3529,7 @@ function serve(key) {
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
     const storageRun = { n: 0 }, cacheRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
+    replayAlerts(reply);
     const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.get(session)?.delete(reply); };
 
     const statusTick = async () => {
