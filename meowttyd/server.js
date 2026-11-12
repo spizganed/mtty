@@ -990,7 +990,9 @@ async function sessionsNow() {
     // Claude Code puts a spinner glyph (✳, ✶, ◑, *) before its title; other agents use a braille spinner. The app shows the plain title.
     // \p{So} holds all these symbols (stars, circles, braille); a path title ("~/p/x") keeps its "~".
     const plain = (title || '').replace(/^[\p{So}·*\s]+/u, '');
-    return { name, path, window, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    // The chat id: a resume of a chat that is open already opens this session (see chatOpenIn).
+    const chat = isClaude(window) ? (hl ? readJson(`${sf}.headless`).sessionId : readJson(sf).session_id) || null : null;
+    return { name, path, window, chat, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1046,6 +1048,10 @@ async function settleClaude(session) {
   }
 }
 
+async function chatOpenIn(id) {
+  return (await sessionsNow()).find(x => x.chat === id)?.name || null;
+}
+
 async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort, resume, headless }) {
   const cmd = HARNESS[harness];
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
@@ -1058,6 +1064,9 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
   if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
+  // Linked accounts share one transcript folder, so History names the first account for every chat. A resume of a chat
+  // that runs already gives its session: two Claude Code processes on one transcript break it. Was: a second copy.
+  if (resume && isClaude(harness)) { const open = await chatOpenIn(resume); if (open) return open; }
   // `claude -p` cannot sign in: an account with no login starts in the terminal, where the sign-in becomes a card.
   if (headless && isClaude(harness) && !claudeSignedIn(harness)) headless = false;
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.

@@ -38,6 +38,8 @@ data class Session(
     val headless: Boolean = false,
     /** Chat only: the tool call ids of the shells that still run, so the chip lists those and no finished one. */
     val shellTools: List<String> = emptyList(),
+    /** Claude Code: the id of the chat that runs here. A resume of it opens this session. */
+    val chat: String? = null,
 )
 
 /** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
@@ -667,6 +669,7 @@ class Meowttyd(private val url: String) {
         o.optJSONObject("waiting")?.let { Waiting(it.optString("type"), it.optString("message")) },
         o.optBoolean("headless"),
         o.optJSONArray("shellTools")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+        o.text("chat"),
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */

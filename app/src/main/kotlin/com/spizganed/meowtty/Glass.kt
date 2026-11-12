@@ -516,7 +516,9 @@ fun GlassShell(
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
     }
-    val resume: (HistoryEntry) -> Unit = { e ->
+    val resume: (HistoryEntry) -> Unit = resume@{ e ->
+        // A chat that runs already opens its session. Was: a second copy, on the first account of a shared folder.
+        sessions.firstOrNull { it.chat == e.id }?.let { open(it); return@resume }
         before = sessions.map { it.name }.toSet()
         meowttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
     }
