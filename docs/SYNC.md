@@ -41,6 +41,14 @@ Syncthing stays in the app until the new sync works better. Then Syncthing goes.
 
 Syncthing does not know repos or agents. It needs `.stignore` files and folder IDs set up by hand on each machine. It copies `.git` as plain files, so two live machines can break a repo. It cannot map paths between machines. Its conflicts are `.sync-conflict` files.
 
+## Decided model (user, 2026-11-12): one writer for each branch
+
+- **Lease.** One machine at a time writes in a branch: it holds the lease. The GUI on the others says which machine works there.
+- **Mirror.** The other machines pull everything by themselves, uncommitted changes too, but they do not write.
+- **Handover.** When the holder is quiet for a few seconds, or the user starts to work on another machine, that machine pulls the last state and takes the lease. No merge.
+- **Lease lost.** A heartbeat with a timeout frees the lease of a machine that went offline. The GUI can also take it over.
+- **Fallback.** A program that writes without the lease, or two machines that lost their link: the changes of one side go to a saved side snapshot and show as a conflict. Nothing is lost. The merge is only this fallback.
+
 ## Design ideas to test (2026-11-12)
 
 The research report in `reports/` (not in git) has the base design. A second review gave these changes. They need a test on the phone:
