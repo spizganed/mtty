@@ -280,7 +280,7 @@ private fun GlassAgents(meowttyd: Meowttyd, agents: List<Agent>, system: SystemU
                         trailing = when {
                             a.busy != null -> ({ WorkingSpinner() })
                             !a.installed -> ({ GlassButton("Install") { meowttyd.agentSetup.install(a.id) } })
-                            else -> null
+                            else -> ({ InstalledMark() })
                         },
                     )
                     androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) }

@@ -923,8 +923,10 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
 /** The keys in a tray on the surface colour, rounded at the top: it reads as one panel under the terminal. */
 @Composable
 internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
+    // Glass: a glass panel with grey keys, as the other Glass controls. Classic: the surface colour.
+    val top = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(MaterialTheme.colorScheme.surface)
+        Modifier.fillMaxWidth().then(if (LocalGlassStyle.current) Modifier.glass(top) else Modifier.clip(top).background(MaterialTheme.colorScheme.surface))
             .padding(horizontal = 6.dp, vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -956,8 +958,11 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, if (pressed) tween(Motion.PRESS) else Motion.pop(), label = "press")
     val cap = capColor(cs.surfaceVariant)
+    // Glass: grey keys and icons; only a latched key (Ctrl, Alt, Shift on) takes the accent, and a press flashes grey.
+    val glass = LocalGlassStyle.current
+    val neutral = glassPaletteOf().label
     val fill by androidx.compose.animation.animateColorAsState(
-        when { latched -> cs.primary; pressed -> cs.primary.copy(alpha = 0.35f); else -> cap },
+        when { latched -> cs.primary; pressed -> if (glass) neutral.copy(alpha = 0.25f) else cs.primary.copy(alpha = 0.35f); else -> cap },
         tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
     val ink = if (latched) cs.onPrimary else cs.onSurface
@@ -994,7 +999,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
         contentAlignment = Alignment.Center,
     ) {
         val icon = KEY_ICONS[label]
-        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = if (latched) ink else cs.primary)
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = if (latched) ink else if (glass) neutral else cs.primary)
         else Text(
             label,
             color = ink,

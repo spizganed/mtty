@@ -9,7 +9,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,7 +65,7 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
                             trailing = {
                                 when {
                                     a.busy != null -> GlassSpinner()
-                                    a.installed -> GlassButton("Remove") { removing = a }
+                                    a.installed -> { InstalledMark(); GlassButton("Remove") { removing = a } }
                                     else -> GlassButton("Install") { meowttyd.agentSetup.install(a.id) }
                                 }
                             },
@@ -83,7 +85,7 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
                             trailing = {
                                 when {
                                     busy == m.id -> GlassSpinner()
-                                    fits -> GlassButton(if (m.id in done) "Update" else "Install", enabled = busy == null) { install(m) }
+                                    fits -> { if (m.id in done) InstalledMark(); GlassButton(if (m.id in done) "Update" else "Install", enabled = busy == null) { install(m) } }
                                 }
                             },
                         )
@@ -107,4 +109,10 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
             dismissButton = { androidx.compose.material3.TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** Green: the agent or module is installed (the color rule: green is done and on). */
+@Composable
+internal fun InstalledMark() {
+    androidx.compose.material3.Icon(Icons.Rounded.CheckCircle, "Installed", Modifier.size(22.dp), tint = glassPaletteOf().green)
 }

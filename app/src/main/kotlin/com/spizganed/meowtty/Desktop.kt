@@ -913,7 +913,7 @@ fun ToolsSettings() {
                         trailing = {
                             when {
                                 busy == m.id -> WorkingSpinner()
-                                fits -> GlassButton(if (m.id in done) "Update" else "Install", enabled = busy == null) { install(m) }
+                                fits -> { if (m.id in done) InstalledMark(); GlassButton(if (m.id in done) "Update" else "Install", enabled = busy == null) { install(m) } }
                             }
                         },
                     )
