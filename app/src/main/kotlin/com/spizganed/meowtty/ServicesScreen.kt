@@ -95,12 +95,9 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     logOf?.let { s -> ServiceLogs(services, s, onBack = { logOf = null }); return }
 
     ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }, icon = androidx.compose.material.icons.Icons.Rounded.Dns) {
-        val prefs = remember { context.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
-        var boot by remember { mutableStateOf(BootReceiver.enabled(prefs)) }
         val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
         if (LocalGlassStyle.current) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
-                GlassGroup(footer = "Servers set to start with the app then start too.") { row { GlassToggleRow("Start at phone boot", checked = boot) { boot = it; BootReceiver.enable(prefs, it) } } }
                 if (list.isEmpty()) GlassButton("Add a server", Modifier.fillMaxWidth(), prominent = true) { adding = true }
                 else GlassGroup(header = "$running of ${list.size} running", footer = "Tap a server for its actions.") {
                     list.forEach { sv ->
@@ -123,11 +120,6 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                     if (list.isEmpty()) "No servers yet." else "$running of ${list.size} running",
                     Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
                 )
-            }
-            item {
-                Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.lg)) {
-                    SwitchRow("Start at phone boot", "Servers set to start with the app then start too.", boot) { boot = it; BootReceiver.enable(prefs, it) }
-                }
             }
             if (list.isEmpty()) item {
                 Button({ adding = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Add a server") }

@@ -40,9 +40,8 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   (`meowttyd/*.mjs`). Each one opens a WebSocket to meowttyd. meowttyd passes `meowtty-svc`, `meowtty-run` and `meowtty-api`
   requests to the app, because the app runs the services and the other Linux systems and owns the phone (`ApiCommand.kt`:
   clipboard, toast, vibrate, battery, open a link).
-- **Home screen and boot** (`ServicesWidget.kt`, `ScriptsWidget.kt`, `BootReceiver.kt`): the services widget, the scripts widget
-  (the files of `~/.shortcuts`, run in the background), and the switch "Start at phone boot"
-  that starts the app service after a restart of the phone.
+- **Home screen** (`ServicesWidget.kt`, `ScriptsWidget.kt`): the services widget and the scripts widget
+  (the files of `~/.shortcuts`, run in the background). Was: a boot switch. Is: removed (Play Protect).
 - **QA tools** (`Perf.kt`, Dev build only). Was: a shake report with a screen recording. Is: removed (Play Protect). `CountRedraws` logs redraw counts
   (tag `Perf`).
 

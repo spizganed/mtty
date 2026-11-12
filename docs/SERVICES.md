@@ -96,6 +96,4 @@ The Dev app and the release app have their own Linux systems, so the same port n
   system in use (the folder of Termux:Widget). A tap runs `bash ~/.shortcuts/<name>` in the background. A notification says "NAME finished"
   or "NAME failed (exit N)", with the last output line. The list refreshes when the widget updates.
   Hidden files and names with a quote or a slash do not run. The widget needs Android 12 or later.
-- **Start at phone boot** (Servers and services, the switch at the top): `BootReceiver` starts the app service after a restart of the phone.
-  The services with "Start with the app" then come up. It is off by default.
-- Not tested on a real boot (Android refuses `BOOT_COMPLETED` from `adb`) and not tested on a home screen: the Dev app has the code, the switch works.
+- Was: a "Start at phone boot" switch. Is: removed (2026-11-12), a suspect for the Play Protect warning.
