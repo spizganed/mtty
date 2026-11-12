@@ -223,8 +223,12 @@ function main() {
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
     .catch(e => {
       const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : 'Antigravity';
-      const signin = /auth|sign|login|log in/i.test(String(e.message));
-      out({ type: 'result', subtype: 'error', is_error: true, result: signin ? `${name} is not signed in. Turn off chat only in Settings, Chat, start a ${name} session and sign in there.` : `${name} did not start: ${e.message}` });
+      const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
+      // The next step of each agent, in a terminal session of it (Settings, Chat: Chat only off).
+      const off = `Turn off Chat only in Settings, Chat, then start a ${name} session`;
+      const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: `Cursor is not signed in. ${off} and run cursor-agent login.`,
+        Antigravity: `Antigravity is not signed in. ${off} and sign in there.` }[name];
+      out({ type: 'result', subtype: 'error', is_error: true, result: signin ? step : `${name} did not start: ${e.message}` });
       setTimeout(() => process.exit(1), 300);
     });
 }

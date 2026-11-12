@@ -409,3 +409,14 @@ test('parsePiModelTable reads the model table of pi', async () => {
   ]);
   assert.deepEqual(parsePiModelTable('error: no models'), []);
 });
+
+test('acpModelLabel turns Hermes model names into names people use', async () => {
+  const { acpModelLabel } = await import('./parsers.js');
+  assert.deepEqual(acpModelLabel('Anthropic · claude-fable-5-2', 'Hermes'), { name: 'Fable 5.2', group: 'Anthropic', note: '' });
+  assert.deepEqual(acpModelLabel('Anthropic · claude-fable-5.1', 'Hermes'), { name: 'Fable 5.1', group: 'Anthropic', note: '' });
+  assert.deepEqual(acpModelLabel('Anthropic · claude-opus-5', 'Hermes'), { name: 'Opus 5', group: 'Anthropic', note: '' });
+  assert.deepEqual(acpModelLabel('Sub · claude-sonnet-5-5[1m]', 'Hermes'), { name: 'Sonnet 5.5', group: 'Sub', note: '1M context' });
+  assert.deepEqual(acpModelLabel('Sub · claude-haiku-4-5-20251001', 'Hermes'), { name: 'Haiku 4.5', group: 'Sub', note: '' });
+  assert.deepEqual(acpModelLabel('Sub · haiku', 'Hermes'), { name: 'Haiku', group: 'Sub', note: '' });
+  assert.deepEqual(acpModelLabel('Gemini 3 Pro (High)', 'Antigravity'), { name: 'Gemini 3 Pro (High)', group: 'Antigravity', note: '' });
+});
