@@ -53,6 +53,7 @@ export function envNotes(facts, kind, headless = null) {
     '- Your own MeowTTY session id is in $MEOWTTY_SESSION. Give it to a script or another agent that must reach your session.',
     '- meowtty-screen <session> prints the screen of another session (no session: your own); "meowtty-screen last <session>" the output and exit code of its last command; "meowtty-screen list" names the sessions.',
     '- meowtty-browser is a real browser (headless Chromium) for pages that need scripts: "meowtty-browser text <url>" prints the page text, "meowtty-browser shot <url> <file.png>" saves a screenshot. Run "meowtty-browser install" once (about 150 MB). Claude Code then also gets it as browser_* tools (Playwright MCP) in new sessions.',
+    '- A program that refuses root (makepkg, Homebrew, a browser, PostgreSQL): "meowtty-as-user <program>" runs it as the normal user \"user\". sudo works there with no password.',
     '- meowtty-run runs a command in another installed Linux system or copies files into this one: "meowtty-run list", "meowtty-run ubuntu <command>", "meowtty-run copy debian projects|logins|everything".',
   );
   if (has('tailscale')) lines.push('- Tailscale: the user\'s other devices reach a port at http://<name>:<port>. The name: tailscale --socket=$HOME/.local/share/tailscale/tailscaled.sock status.');

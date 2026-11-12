@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { writeSync, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { writeSync, appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -3825,6 +3825,7 @@ function installSvcCli() {
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
     } catch {}
   }
+  try { copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'meowtty-as-user.sh'), '/usr/local/bin/meowtty-as-user'); chmodSync('/usr/local/bin/meowtty-as-user', 0o755); } catch {}
 }
 
 // ---- The screen as data (for agents, pt and the app) ----

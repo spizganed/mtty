@@ -22,19 +22,15 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 ## What the feature must give
 
 - A user with a home folder and the same files as root where the program needs them (`/` is 0700 today: `chmod 755 /`).
-- `sudo` that works: fastroot has no setuid exec. Fix: a setuid rule at `execve` in `tools/fastroot/translate.c`, or a shim that runs the command as fake root.
+- `sudo` that works: done (setuid at `execve` in `tools/fastroot/translate.c`).
 - A desktop session of that user: X auth and `XDG_RUNTIME_DIR` must belong to the user, or the program cannot open the screen.
-- One entry point for the agent too (`meowtty-as-user <program>`), and a line in its prompt.
+- One entry point for the agent too: done (`meowtty-as-user <program>`, a line in the agent notes). Open: a desktop session of the user.
 
-## Run one program as a normal user (recipe)
+## Run one program as a normal user
 
-fastroot is the engine, and root stays the default. Do this for one program only when it complains (Homebrew, `makepkg`, a browser).
-
-```sh
-chmod 755 /                    # the root folder of the system is 0700: a fake user cannot enter it
-useradd -m -s /bin/bash -u 1000 user
-runuser -u user -- <program>   # set HOME=/home/user if the program needs it
-```
+Since 2026-11-12: `meowtty-as-user [program]` (`meowttyd/meowtty-as-user.sh`, installed by meowttyd). Root stays the default.
+It makes `/` 0755, adds the user `user` (uid 1000), gives `sudo` its setuid bit back and a `NOPASSWD` rule, then runs the program
+with `runuser`. With no program: a login shell of the user. fastroot honors the setuid bit at `execve` and gives the loader the
+`RUNPATH` folders, so `sudo` works (it failed before, also for root). Seen in the Dev app with the test shim.
 
 - The program writes in `/home/user` and cannot read root-only files. Open a repo to it with `chmod -R a+rwX`.
-- `sudo` does not work: fastroot has no setuid exec. A fix is a setuid rule in `translate.c` at `execve`.
