@@ -835,6 +835,12 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** Called when the view sends wheel events to a program (tmux): the slider reads the new position. */
     var onWheel: (() -> Unit)? = null
 
+    /** Called when the view scrolls its own history: the rows up from the bottom and the history size. A slider follows it. */
+    var onScroll: ((rows: Int, history: Int) -> Unit)? = null
+
+    /** Shows the history [rows] up from the bottom (0 is the live screen). */
+    fun scrollTo(rows: Int) = setScroll(rows)
+
     /** A drag: scrolls the history, or sends wheel events or arrow keys when a program takes them. */
     private fun scrollBy(dy: Float, e: MotionEvent) {
         val t = terminal ?: return
@@ -857,7 +863,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private fun setScroll(r: Int) {
         val t = terminal ?: return
         val v = r.coerceIn(0, t.historySize)
-        if (v != scrollRows) { scrollRows = v; invalidate() }
+        if (v != scrollRows) { scrollRows = v; invalidate(); onScroll?.invoke(v, t.historySize) }
     }
 
     override fun computeScroll() {
