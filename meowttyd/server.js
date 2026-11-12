@@ -22,6 +22,7 @@ import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSugg
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
+import { connect as hostConnect, ensureHost } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
 import { claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage } from './usage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
@@ -571,6 +572,32 @@ async function screen(session) {
   try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
 }
 
+// PTY host, phase 2 (docs/PTYHOST.md): with the file ~/.config/meowtty/ptyhost-shells, a new shell session runs in the host, not in
+// tmux. The host keeps it while meowttyd restarts; the app gets the raw bytes and scrolls its own history (no tmux copy mode).
+const PTYHOST_SOCK = join(CONF, 'ptyhost.sock');
+const hostShells = () => existsSync(join(CONF, 'ptyhost-shells'));
+let hostClient = null;
+async function host() {
+  if (hostClient && !hostClient.socket.destroyed) return hostClient;
+  const c = await ensureHost(PTYHOST_SOCK);
+  c.socket.on('close', () => { if (hostClient === c) hostClient = null; });
+  return (hostClient = c);
+}
+let hostList = []; // the live sessions of the host at the last list
+/** The live host sessions. An ended one is forgotten, as tmux drops a session whose shell exits. No host runs: none. */
+async function hostSessions() {
+  if (!existsSync(PTYHOST_SOCK)) return (hostList = []);
+  try {
+    const c = await host();
+    const list = (await c.request('list')).list;
+    for (const x of list) if (x.exit) c.request('forget', { id: x.id }).catch(() => {});
+    return (hostList = list.filter(x => !x.exit));
+  } catch { return (hostList = []); }
+}
+const isHosted = name => hostList.some(x => x.id === name);
+/** The same, after a fresh list when the name is unknown (meowttyd just started, or the session is new). */
+const hostedNow = async name => isHosted(name) || (existsSync(PTYHOST_SOCK) && (await hostSessions()).some(x => x.id === name));
+
 // The pane with the lines above it: a long answer scrolls its start out of the visible part.
 async function screenHistory(session) {
   try { return await tmux('capture-pane', '-p', '-S', '-40', '-t', session); } catch { return ''; }
@@ -805,9 +832,13 @@ function sessions() {
   return p;
 }
 async function sessionsNow() {
-  let out;
-  try { out = await tmux('list-sessions', '-F', FMT); } catch { return []; } // no server yet
-  return Promise.all(out.trim().split('\n').filter(l => l && !l.startsWith(OC_AUTH)).map(async line => {
+  let out = '';
+  try { out = await tmux('list-sessions', '-F', FMT); } catch {} // no server yet
+  const hosted = (await hostSessions()).map(x => ({
+    ...screenState('', 'shell'), name: x.id, path: x.cwd, window: 'shell', title: '', busy: false, suggestion: null, ready: true,
+    login: null, waiting: null, headless: false, attached: x.clients > 0, hosted: true,
+  }));
+  return [...hosted, ...await Promise.all(out.trim().split('\n').filter(l => l && !l.startsWith(OC_AUTH)).map(async line => {
     const [name, path, window, title, attached, created] = line.split('\t');
     createdAt.set(name, Number(created) * 1000);
     const sf = statusFile(name, window);
@@ -829,7 +860,7 @@ async function sessionsNow() {
     // Claude Code puts a spinner glyph (✳, ✶, *) before its title; other agents use a braille spinner. The app shows the plain title.
     const plain = (title || '').replace(/^[·✢✳✶✻✽*\u2800-\u28ff\s]+/u, '');
     return { name, path, window, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0' };
-  }));
+  }))];
 }
 
 async function setup() {
@@ -892,7 +923,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   // A second session in one folder gets a number, so a new shell does not land in the window of the chat.
   let id = base;
   if (!resume) {
-    const taken = new Set((await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'));
+    const taken = new Set([...(await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'), ...(await hostSessions()).map(x => x.id)]);
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
   if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
@@ -901,6 +932,13 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   // A module or a tool installed since the last start shows in the notes of the new session (Claude Code writes its own).
   if (!isClaude(harness)) writeAgentNotes();
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
+  if (harness === 'shell' && !resume && hostShells()) {
+    const [k, v] = freshStatus(id, harness).split('=');
+    await (await host()).request('spawn', { id, file: '/bin/sh', args: ['-c', command], cwd: dir, env: { ...process.env, TERM: 'xterm-256color', [k]: v }, cols: 80, rows: 24 });
+    sessionsCache = null;
+    await hostSessions();
+    return id;
+  }
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   missingPolls.delete(id); // a poll that missed this name before now must not forget the state written below
@@ -1334,6 +1372,7 @@ async function pasteText(session, text) {
 
 // An empty text (an image with no words) has no paste: tmux fails on an empty buffer ("no buffer pm"), and the Enter was lost.
 async function send(session, text, uuid) {
+  if (await hostedNow(session)) { (await host()).write(session, `${text}\r`); lastSent.set(session, text); return; }
   const hl = await headlessOf(session);
   if (hl) {
     if (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text)) return;
@@ -3567,6 +3606,19 @@ function serve(key) {
       follow: async m => follow(m),
       attach: async m => {
         follow(m);
+        if (await hostedNow(session)) {
+          // A host session: this view gets its own connection to the host, the kept output first, then the live bytes.
+          const s = session;
+          let t = null;
+          const c = await hostConnect(PTYHOST_SOCK, {
+            onData: (id, b) => { if (id === s && ws.readyState === ws.OPEN) ws.send(b, { binary: true }); },
+            onEvent: e => { if (e.op === 'exit' && e.id === s && term === t) { term = null; reply({ t: 'detached', session: s }); } },
+          });
+          t = term = { hosted: true, write: d => c.write(s, d), resize: (cols, rows) => c.request('resize', { id: s, cols, rows }).catch(() => {}), kill: () => c.close() };
+          await c.request('resize', { id: s, cols: m.cols || 80, rows: m.rows || 24 });
+          await c.request('attach', { id: s });
+          return;
+        }
         term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', `=${session}`], {
           name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env,
         });
@@ -3575,7 +3627,7 @@ function serve(key) {
         t.onData(d => ws.readyState === ws.OPEN && ws.send(Buffer.from(d, 'utf8'), { binary: true }));
         t.onExit(() => { if (term === t) { term = null; reply({ t: 'detached', session }); } });
       },
-      resize: m => { term?.resize(m.cols, m.rows); term?.write(LATEST_KEY); },
+      resize: m => { term?.resize(m.cols, m.rows); if (!term?.hosted) term?.write(LATEST_KEY); },
       window: m => selectWindow(m.session || session, m.harness, m),
       answer: m => answer(m.session || session, m.index, m.answers, m.text),
       interface: async m => { await switchInterface(m.session || session, m.to); reply({ t: 'interface', session: m.session || session, to: m.to }); },
@@ -3646,7 +3698,7 @@ function serve(key) {
       // A tap on the terminal: leave copy mode, so the keys go to the program again and the view is back at the bottom.
       'scroll-end': async m => {
         const s = m.session || session;
-        term?.write(LATEST_KEY); // a tap on the terminal: this view takes the window size again
+        if (!term?.hosted) term?.write(LATEST_KEY); // a tap on the terminal: this view takes the window size again (tmux only)
         const mode = (await tmux('display', '-p', '-t', s, '#{pane_in_mode}').catch(() => '0')).trim();
         if (mode === '1') await tmux('send-keys', '-t', s, '-X', 'cancel').catch(() => {});
         reply(await paneScrollbar(s));
@@ -3828,7 +3880,9 @@ function serve(key) {
         reply({ t: 'models', harness: 'opencode', ...(await modelList('opencode')) });
       },
       // A session that already exited gets the same answer: the app drops the row in both cases.
-      kill: async m => { await tmux('kill-session', '-t', `=${m.session}`).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
+      kill: async m => {
+        if (await hostedNow(m.session)) { await (await host()).request('kill', { id: m.session }).catch(() => {}); sessionsCache = null; }
+        else await tmux('kill-session', '-t', `=${m.session}`).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
     };
 
     ws.on('message', async (raw, isBinary) => {

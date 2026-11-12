@@ -23,8 +23,16 @@ tmux parses all output with its own terminal code and draws it again for our cli
 - An update of the host: meowttyd keeps an older host while sessions run in it, and asks it to `quit` only when it is empty. A newer host than meowttyd is an error.
 - Limit: Android ends the host when it ends the whole app (Force stop, low memory). The tmux server has the same limit.
 
+## Shell sessions in the host (phase 2a, done)
+
+- The switch: the file `~/.config/meowtty/ptyhost-shells`. With it, a new shell session runs in the host, not in tmux.
+- `sessions()` lists the host sessions with the tmux ones (`hosted: true`). `attach` gives each view its own host connection: the kept output, then the live bytes. Input, `resize`, `kill` and `send` go to the host. No tmux key (`LATEST_KEY`) goes to a host session.
+- The app scrolls its own history: a shell has no mouse mode, so there is no tmux copy mode.
+- Seen in the Dev app (2026-11-12): typed input, a meowttyd restart, reattach with the old output, the app screen, Close.
+- Gaps: `meowtty-screen` and the screen check read nothing from a host session (no `capture-pane`). The scroll slider has no data for it. Agents stay in tmux.
+
 ## Next phases
 
-2. meowttyd starts shell sessions in the host, behind a switch. The app attaches to the host, not to `tmux attach`. On attach the host sends a screen snapshot (libghostty in the host, glibc build), not the raw tail. Each client keeps its own size and scroll place.
+2b. On attach the host sends a screen snapshot (libghostty in the host, glibc build), not the raw tail. The host answers screen reads, so `meowtty-screen` works. Each client keeps its own size. Then the switch goes on by default.
 3. `meowtty-screen`, the busy check and `send` read the host screen, not `capture-pane`. Agents move to the host. Agents that use tmux on their own keep it.
 4. meowttyd reads OSC 7501 (the Program Status Protocol of Rex): an agent that sends it gives exact idle, working, waiting, done and failed states. The screen check stays as the fallback.
