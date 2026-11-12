@@ -40,3 +40,12 @@ Syncthing stays in the app until the new sync works better. Then Syncthing goes.
 ## Why not Syncthing
 
 Syncthing does not know repos or agents. It needs `.stignore` files and folder IDs set up by hand on each machine. It copies `.git` as plain files, so two live machines can break a repo. It cannot map paths between machines. Its conflicts are `.sync-conflict` files.
+
+## Design ideas to test (2026-11-12)
+
+The research report in `reports/` (not in git) has the base design. A second review gave these changes. They need a test on the phone:
+- A sidecar bare repo for each project, owned by the sync: snapshots, gc and prune stay out of the user's `.git`.
+- Fetch only, never push: no machine writes the disk of another machine, so a push cannot start `gc --auto` in a busy repo.
+- One engine: git also carries agent data and configs, with merge drivers (JSONL union, JSON by key) and clean and smudge filters for path tokens.
+- The same projects path on the phone and the Linux PC (a fastroot bind): equal paths need no tokens.
+- Risks: 3 machines from day one, submodules, big untracked files, `core.autocrlf`, agents that refuse an edit when a file changed under them, the battery cost of git processes under fastroot.
