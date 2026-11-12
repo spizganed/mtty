@@ -125,6 +125,9 @@ internal fun ColumnScope.SessionPane(
             )
             if (terminal) TermSlider(meowttyd, term, Modifier.align(Alignment.CenterEnd))
             if (terminal) ZoomLock(term, Modifier.align(Alignment.TopEnd))
+            if (terminal) TermFindBar(term, Modifier.align(Alignment.TopCenter))
+            // The search belongs to the terminal on screen: a switch to the chat or another session ends it.
+            LaunchedEffect(terminal, wanted) { if (term.finding.value) { term.finding.value = false; term.view.findClear() } }
             // The switch to the terminal: the chat sinks back while the terminal rolls down from the top, as an old
             // screen that warms up, with a glowing line at its lower edge. The switch back: the chat comes forward.
             val roll = remember { androidx.compose.animation.core.Animatable(if (terminal) 1f else 0f) }

@@ -575,6 +575,7 @@ private fun Main(
                 onUsage = { usageOpen = true },
                 // The session menu of the title: Close ends the agent. Glass returns to its screens; the chat stays in History.
                 onClose = { current?.name?.let(meowttyd::kill); if (glassStyle) screen = Screen.Glass },
+                onSearch = if (terminalShown) ({ term.finding.value = true }) else null,
             )
             SessionPane(
                 meowttyd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
@@ -757,8 +758,9 @@ private fun TopBar(
     onTerminal: () -> Unit,
     onUsage: () -> Unit,
     onClose: () -> Unit,
+    onSearch: (() -> Unit)? = null,
 ) {
-    if (LocalGlassStyle.current) { GlassTerminalBar(title, path, harness, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose); return }
+    if (LocalGlassStyle.current) { GlassTerminalBar(title, path, harness, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch); return }
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -776,7 +778,7 @@ private fun TopBar(
                 if (!connected) Text("Not connected", color = cs.error, maxLines = 1, fontSize = TextSize.small)
                 else Spacer(Modifier.fillMaxWidth())
             } else Row(Modifier.sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
-                SessionMenu(menu, { menu = false }, "Close session", onClose)
+                SessionMenu(menu, { menu = false }, "Close session", onClose, onSearch)
                 val brand = brandOfHarness(open.second)
                 // An agent with no brand mark gets the terminal symbol. The ring around it shows the state.
                 // No spinner on the mark: the working row below the chat shows that the agent works.
@@ -827,8 +829,10 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
  * The same action as the long press (or the swipe) in the session list.
  */
 @Composable
-internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit) {
+internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null) {
     DropdownMenu(open, onDismiss) {
+        // Only while the terminal shows: the search finds text in its history.
+        if (onSearch != null) DropdownMenuItem(text = { Text("Search the terminal") }, onClick = { onDismiss(); onSearch() })
         DropdownMenuItem(text = { Text(closeLabel, color = MaterialTheme.colorScheme.error) }, onClick = { onDismiss(); onClose() })
     }
 }

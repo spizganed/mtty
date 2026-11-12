@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun GlassTerminalBar(
     title: String, path: String?, harness: String?, connected: Boolean, canChat: Boolean, usage: Usage?, headless: Boolean,
-    onView: () -> Unit, onTerminal: () -> Unit, onUsage: () -> Unit, onClose: () -> Unit,
+    onView: () -> Unit, onTerminal: () -> Unit, onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     var menu by remember { mutableStateOf(false) }
@@ -46,7 +46,7 @@ internal fun GlassTerminalBar(
                 .then(if (harness != null) Modifier.sessionMenu("Chat options") { menu = true } else Modifier)
                 .padding(horizontal = GlassTokens.margin, vertical = 6.dp),
         ) {
-            SessionMenu(menu, { menu = false }, "Close Chat", onClose)
+            SessionMenu(menu, { menu = false }, "Close Chat", onClose, onSearch)
             // The chevron shows that the title opens the session menu.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (harness == null) "MeowTTY" else title, Modifier.weight(1f, fill = false), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)

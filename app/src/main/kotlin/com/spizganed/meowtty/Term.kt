@@ -38,6 +38,8 @@ class Term(private val context: Context, private val meowttyd: Meowttyd) : TermV
 
     val view = TermView(context, this)
     val ctrl = MutableStateFlow(false)
+    /** True while the search bar of the terminal is open (TermFind.kt). */
+    val finding = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
     val shift = MutableStateFlow(false)
 

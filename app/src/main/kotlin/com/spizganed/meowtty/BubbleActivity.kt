@@ -120,7 +120,7 @@ class BubbleActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             var menu by remember { mutableStateOf(false) }
                             Row(Modifier.weight(1f).heightIn(min = 48.dp).sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
-                                SessionMenu(menu, { menu = false }, "Close session") { meowttyd.kill(session); closeBubble() }
+                                SessionMenu(menu, { menu = false }, "Close session", onClose = { meowttyd.kill(session); closeBubble() })
                                 brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
                                 Text(
                                     sessionTitle(current?.window, current?.path) ?: session, Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
