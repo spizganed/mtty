@@ -97,7 +97,7 @@ class BubbleActivity : ComponentActivity() {
                 val linkColor = MaterialTheme.colorScheme.primary.toArgb()
                 LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
                 // Glass: the bubble shows the Glass chat. Its terminal button shows the terminal here; Back returns to the chat.
-                val glass = remember { prefs.getString("app_style", "classic") == "glass" }
+                val glass = remember { prefs.getString("app_style", APP_STYLE_DEFAULT) == "glass" }
                 val blur = remember { prefs.getBoolean("glass_blur", true) }
                 androidx.activity.compose.BackHandler(enabled = glass && terminalWanted) { terminalWanted = false }
                 if (glass && !terminal) GlassTheme(true) {

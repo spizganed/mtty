@@ -63,12 +63,12 @@ fun AppearancePanel(onStyle: (String) -> Unit = {}) {
     SettingsCard {
         CardTitle("Style")
         val blurPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)
-        var style by remember { mutableStateOf(blurPrefs.getString("app_style", "classic") ?: "classic") }
+        var style by remember { mutableStateOf(blurPrefs.getString("app_style", APP_STYLE_DEFAULT) ?: APP_STYLE_DEFAULT) }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Chip("Classic (default)", style == "classic") { style = "classic"; onStyle("classic") }
-            Chip("Glass", style == "glass") { style = "glass"; onStyle("glass") }
+            Chip("Glass (default)", style == "glass") { style = "glass"; onStyle("glass") }
+            Chip("Material", style == "classic") { style = "classic"; onStyle("classic") }
         }
-        Text("Glass is a second look with its own screens, built from the Apple guidelines. It starts on the Chats screen. A chat has a button for the Classic session screen (the terminal). Back from there returns to Glass.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
+        Text("Glass has its own screens, built from the Apple guidelines. It starts on the Chats screen. A chat has a button for the terminal. Back from there returns to Glass.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
         var blur by remember { mutableStateOf(blurPrefs.getBoolean("glass_blur", true)) }
         SwitchRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; blurPrefs.edit().putBoolean("glass_blur", it).apply() }
     }
@@ -306,12 +306,12 @@ private fun TermFontList() {
 @Composable
 private fun GlassAppearance(onStyle: (String) -> Unit) {
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)
-    var style by remember { mutableStateOf(prefs.getString("app_style", "classic") ?: "classic") }
+    var style by remember { mutableStateOf(prefs.getString("app_style", APP_STYLE_DEFAULT) ?: APP_STYLE_DEFAULT) }
     var blur by remember { mutableStateOf(prefs.getBoolean("glass_blur", true)) }
-    GlassGroup(header = "Style", footer = "Glass is a second look built from the Apple guidelines. Classic is the default.") {
+    GlassGroup(header = "Style", footer = "Glass is built from the Apple guidelines and is the default. Material follows Material Design.") {
         row {
             Box(Modifier.padding(GlassTokens.gap)) {
-                GlassSegmented(listOf("Classic", "Glass"), if (style == "glass") "Glass" else "Classic") { v -> style = v.lowercase(); onStyle(style) }
+                GlassSegmented(listOf("Glass", "Material"), if (style == "glass") "Glass" else "Material") { v -> style = if (v == "Glass") "glass" else "classic"; onStyle(style) }
             }
         }
         row { GlassToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
@@ -340,7 +340,7 @@ private fun GlassAppearance(onStyle: (String) -> Unit) {
         }
     }
     GlassGroup(header = "Terminal font") { row { Box(Modifier.padding(GlassTokens.gap)) { TermFontList() } } }
-    GlassGroup(header = "Classic", footer = "The accent color and the chat style change the Classic style only.") {
+    GlassGroup(header = "Material", footer = "The accent color and the chat style change the Material style only.") {
         row { Box(Modifier.padding(GlassTokens.gap)) { AccentPicker() } }
         row {
             Box(Modifier.padding(GlassTokens.gap)) {

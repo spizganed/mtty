@@ -84,6 +84,9 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
+/** The style of a fresh install: "glass" or "classic". The UI calls Classic "Material". Was: Classic was the default. Is: Glass. */
+const val APP_STYLE_DEFAULT = "glass"
+
 /**
  * The Glass style, a second look of the app built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. It shares no layout with the
  * Classic style: only the data (sessions, history) and the brand marks. Values that Apple gives are marked "Apple"; the rest is ours

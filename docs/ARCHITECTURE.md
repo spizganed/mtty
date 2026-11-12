@@ -148,14 +148,13 @@ chat only and the terminal with `respawn-window -k` and the same session id. Sla
 **Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
 `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
-**Chat only for Antigravity.** The same shape; `acp-bridge.mjs` runs `agy acp`. A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
-**Glass style.** A second look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. `GlassShell` is the home: five pages in a `HorizontalPager`
+**Chat only for Antigravity and Hermes.** The same shape; `acp-bridge.mjs` runs `agy acp` or `hermes acp` (`ACP_CHAT` in `server.js`). A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
+**Glass style.** The default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code). `GlassShell` is the home: five pages in a `HorizontalPager`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
 The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass. Storage and Settings are the shared screens: `GlassTheme`
 gives them the Glass palette, type and shapes, and `LocalGlassStyle` makes `ScreenFrame` a large-title frame with no back arrow (the system Back goes back).
 Each shared page branches to a Glass layout from the kit in `GlassKit.kt`; the logic stays shared. A shell, and the
 terminal of a chat, open the Classic session screen in `GlassTheme`, no drawer, top bar `GlassTerminalBar`. A bubble in Glass shows `GlassChat`.
-Was: Glass tabs opened the Classic screens. Is: Glass pages, and the shared screens in Glass layouts.
 
 **Chat only for OpenCode.** The same shape with `opencode-bridge.mjs`. It starts `opencode serve` on a free port (basic auth, a random password), follows `GET /api/event`
 (server-sent events) and sends `POST /api/session/<id>/prompt`. Text, reasoning and tool events become the stream of `claude -p` and a transcript in

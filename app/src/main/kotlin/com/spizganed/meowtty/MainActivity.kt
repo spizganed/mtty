@@ -256,7 +256,7 @@ class MainActivity : ComponentActivity() {
         if (!getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(QaShake.PREF, QaShake.DEFAULT)) return@Shake
         QaReport.onShake(this, { qaCapture.launch(it) }) {
             agentd.sessions.value.joinToString("\n", postfix = "\n") { "${it.name}\t${it.window}\t${it.path}\tbusy=${it.busy}\t${it.title}" } +
-                "style=${getSharedPreferences("meowtty", MODE_PRIVATE).getString("app_style", "classic")}\n"
+                "style=${getSharedPreferences("meowtty", MODE_PRIVATE).getString("app_style", APP_STYLE_DEFAULT)}\n"
         }
     } else null
 
@@ -404,7 +404,7 @@ private fun Main(
     // After the first install: New chat, once. Claude is the default agent there.
     val screenPrefs = remember { appContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
     // The style of the app (Settings, Appearance): Classic opens on the session screen; Glass opens on its own Chats screen.
-    var glassStyle by remember { mutableStateOf(screenPrefs.getString("app_style", "classic") == "glass") }
+    var glassStyle by remember { mutableStateOf(screenPrefs.getString("app_style", APP_STYLE_DEFAULT) == "glass") }
     val home = if (glassStyle) Screen.Glass else Screen.Main
     // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
     var glassTab by remember { mutableStateOf(0) }
