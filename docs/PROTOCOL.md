@@ -113,7 +113,7 @@ The status line limits change only when a reply comes back. agentd reads no logi
 ## Status line
 
 agentd starts each Claude Code window with `--settings ~/.config/meowtty/claude-settings.json` and `MEOWTTY_STATUS` in its environment.
-Claude Code also gets `--append-system-prompt-file ~/.config/meowtty/claude-prompt.md`. It tells the agent to show an image file with `![alt](path)`.
+Claude Code also gets `--append-system-prompt-file`: the notes of `agentd/notes.js`, for example to show an image file with `![alt](path)`.
 That status line command saves the status JSON to `~/.cache/meowtty/status/<session>.<harness>.json`, then runs the user's own status line command.
 The status JSON gives the transcript path. A window from before agentd set this uses the newest transcript of its folder.
 

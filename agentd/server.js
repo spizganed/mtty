@@ -22,6 +22,7 @@ import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSugg
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
+import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
 import { claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage } from './usage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
@@ -129,53 +130,44 @@ for (const a of claudeAccounts()) HARNESS[accountHarness(a.id)] = `CLAUDE_CONFIG
 
 // A harness whose command runs Claude Code writes a transcript and a status line.
 // What every agent must know about where it runs. Claude Code gets it in its system prompt; pi, OpenCode and Codex read it as AGENTS.md.
-const ENV_NOTES = `You run inside MeowTTY, an Android app. The user is on their phone and reads your replies in a chat view on a small screen. They can also open your terminal.
-
-Where you run
-- You run on the phone of the user (Android, ARM64), in a Debian 13 userland under fastroot (proot only if fastroot fails), inside the MeowTTY app. This is not a PC, a server or a cloud sandbox.
-- You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.
-- The user's own terminal windows run fish. Your commands run in bash ($SHELL is bash). Write bash syntax.
-- Installed: git, gh, curl, node, npm, tmux, python3, ripgrep (rg), jq, adb and apt. pp (whiskerADB) is a module: "meowtty-module install whiskeradb" installs it. Not installed: a C compiler, make. Check with "command -v" first. "apt install" works for what you need.
-- The projects are in ~/projects. Each session starts in one project folder: work there.
-- The phone is the device under test too. If adb is installed, it sees this phone as emulator-5554. That is not an emulator: "adb install" installs on this phone and "adb shell" runs on it.
-- To test or drive an Android app, use pp (whiskerADB; if pp is missing, run meowtty-module install whiskeradb) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap "label" taps a node by its text, pp shot takes a screenshot, pp audit checks touch targets. Run pp with no arguments for the list. Read the text with pp texts before you take a screenshot. Run pp display hidden first, so your tests use a second screen with no window and the user keeps the phone; it also works while the phone is locked. Run pp display off when you finish: the display keeps the phone awake. Never rotate the phone.
-- File-heavy commands (git status in a big repo, find, a build) are slower here than on a PC. Prefer narrow paths. Prefix one-thread file work with meowtty-fast (meowtty-fast git status, meowtty-fast du -sh .): it runs on the fastest CPU core and is 2 to 5 times faster. Do not use it for builds or other parallel work.
-- You have network access. Use the web_search and web_fetch tools (Oh My Pi) or curl to reach the internet. Do not say that you are sandboxed or offline.
-
-How the user sees you
-- Your replies show as Markdown in the chat. Keep them short. Use fenced code blocks for code and commands. Avoid wide tables.
-- To show an image file, put Markdown on its own line: ![short description](path). The path is absolute or relative to the working folder. PNG, JPEG, GIF and WebP work.
-- The user may be away from the phone. Say what you did, and say what you need from them.
-- If the user asks where you are or what you can do, answer from this text.
-
-Servers, services and scripts
-- The user can ask you to host something: a website, a game server (Minecraft), an API, a script that keeps running. Add it as an entry in ~/.config/meowtty/services.toml; the app shows it at once in Settings, "Servers, services and scripts". The user starts, stops and watches it there.
-- The command meowtty-screen reads the screen of a session (a shell where a dev server runs, another agent): "meowtty-screen <session>" prints it, "meowtty-screen last <session>" prints the output and exit code of the last command of a shell session, --json gives colors and styles too. "meowtty-screen list" names the sessions.
-- The command meowtty-run runs a command in another installed Linux system, or copies files into this one: "meowtty-run list", "meowtty-run ubuntu <command>", "meowtty-run copy debian projects|logins|everything". It prints the output as it comes and returns the exit code.
-- The command meowtty-svc (no arguments) prints its usage: list, status, start, stop, restart, logs. One entry: [service.<id>] with label, command, cwd, port, autostart, restart and env. Prepare the files first (install, download, config), then add the entry, then start it with meowtty-svc.
-- Ports below 1024 do not work. Pick a free port from 1024 up. With Tailscale on, the user's other devices reach the port at http://<name>:<port>; the name of this device is in "tailscale --socket=/root/.local/share/tailscale/tailscaled.sock status".
-- Large optional installs are modules: "meowtty-module list" shows them and "meowtty-module install android-builds" sets up Android app builds (JDK 21, Android command line tools, licenses, aapt2). Run it when the user asks to build an Android app; it takes several minutes. No Gradle is installed: use the gradlew of the project.
-- Java is available through apt (openjdk). For Minecraft, use Paper; ask the user to accept the Minecraft EULA before you write eula=true.
-
-Other agents
-- You can start other agents from the shell, for example "claude -p task", "pi -p task", "opencode run task" or "codex exec task", if that agent is installed and signed in. Use this to hand a part of the work to another model. Say in your reply what you started.
-`;
-
-// Added to the Claude Code system prompt.
-const PROMPT = ENV_NOTES;
-// Quick reactions (Settings, Appearance): the file ~/.config/meowtty/reactions turns them on. It costs tokens, so it is off by default.
-const REACT_NOTES = `
-
-Quick reactions
-- If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: 👍] or another single emoji, or with one short sentence. The app shows it as a mark on the message.
-- Never use a reaction for a question, a task or a request for an opinion.`;
+// The notes for the agents (notes.js) need the facts of this system. Read at each session start: a module or a tool can come later.
+function noteFacts() {
+  const os = (() => { try { return readFileSync('/etc/os-release', 'utf8'); } catch { return ''; } })();
+  const distro = os.match(/^PRETTY_NAME="?([^"\n]+)/m)?.[1] || '';
+  const dirs = [join(HOME, '.local', 'bin'), ...(process.env.PATH || '').split(':').filter(Boolean)];
+  const tools = new Set(NOTE_TOOLS.filter(t => dirs.some(d => existsSync(join(d, t)))));
+  const sdk = process.env.ANDROID_HOME || join(HOME, 'android-sdk');
+  // fastroot passes its FR_ variables to each program it starts; proot has none.
+  return { distro, engine: process.env.FR_ROOT ? 'fastroot' : 'proot', tools, androidBuilds: existsSync(join(sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager')) };
+}
+const reactionsOn = () => existsSync(join(CONF, 'reactions'));
+/** The notes of the agents that read one file for all sessions. Claude Code gets its own file for each start (claudeHarnessCommand). */
+function writeAgentNotes() {
+  try {
+    const f = noteFacts();
+    writeFileSync(join(PI_DIR, 'AGENTS.md'), envNotes(f, 'pi')); // pi reads AGENTS.md in its agent folder for every session
+    mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });
+    writeFileSync(join(HOME, '.config', 'opencode', 'AGENTS.md'), envNotes(f, 'opencode'));
+    mkdirSync(join(HOME, '.codex'), { recursive: true });
+    writeFileSync(join(HOME, '.codex', 'AGENTS.md'), envNotes(f, 'codex')); // Codex reads ~/.codex/AGENTS.md as its global instructions
+    // Antigravity reads ~/.gemini/AGENTS.md and GEMINI.md as global rules; Hermes reads ~/.hermes/SOUL.md in each session. The user
+    // can edit both: the notes go in a marked block. SOUL.md only when Hermes made it: its installer writes the default persona.
+    mkdirSync(join(HOME, '.gemini'), { recursive: true });
+    for (const file of [join(HOME, '.gemini', 'AGENTS.md'), join(HOME, '.hermes', 'SOUL.md')]) {
+      const hermes = file.includes('.hermes');
+      if (hermes && !existsSync(file)) continue;
+      const old = existsSync(file) ? readFileSync(file, 'utf8') : '';
+      const next = withBlock(old, envNotes(f, hermes ? 'hermes' : 'antigravity'));
+      if (next !== old) writeFileSync(file, next);
+    }
+  } catch (e) { logError('agent notes', e); }
+}
 /** One line in ~/.config/meowtty/errors.log (Settings shows the count of the last day). */
 function logError(what, e) {
   try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} ${what}: ${String(e?.message || e).split('\n')[0].slice(0, 300)}\n`); } catch {}
 }
 process.on('uncaughtException', e => { logError('uncaught exception', e); console.error(e); process.exit(1); });
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
-const reactionsOn = () => existsSync(join(CONF, 'reactions'));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
 const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex', 'hermes', 'antigravity'];
@@ -473,8 +465,9 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   };
   // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
   writeFileSync(file, JSON.stringify(headless ? { hooks: { Stop: hooks.Stop } } : { statusLine, hooks }));
-  const prompt = join(CONF, 'claude-prompt.md');
-  writeFileSync(prompt, PROMPT + (reactionsOn() ? REACT_NOTES : ''));
+  // The notes say if this session has a terminal: chat only and the terminal mode each get their own file.
+  const prompt = join(CONF, headless ? 'claude-prompt-headless.md' : 'claude-prompt.md');
+  writeFileSync(prompt, envNotes(noteFacts(), 'claude', !!headless) + (reactionsOn() ? REACT_NOTES : ''));
   // A chat-only run names itself, as T3 Code does (t3code PR 28410): the entrypoint is `meowtty`, not the SDK default `sdk-cli`.
   const entry = headless ? 'CLAUDE_CODE_ENTRYPOINT=meowtty ' : '';
   const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${flags ? ' ' + flags : ''}`;
@@ -887,6 +880,8 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
   if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
   const sessionId = headless ? resume || randomUUID() : undefined;
+  // A module or a tool installed since the last start shows in the notes of the new session (Claude Code writes its own).
+  if (!isClaude(harness)) writeAgentNotes();
   const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
   const restore = harness === 'pi' ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
@@ -2315,11 +2310,7 @@ function setupLocal() {
   writeFileSync(OMP_SH, OMP_SCRIPT);
   writeFileSync(join(CONF, 'agy.sh'), AGY_SCRIPT);
   writeOmpEnv();
-  writeFileSync(join(PI_DIR, 'AGENTS.md'), ENV_NOTES); // pi reads AGENTS.md in its agent folder for every session
-  mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });
-  writeFileSync(join(HOME, '.config', 'opencode', 'AGENTS.md'), ENV_NOTES);
-  mkdirSync(join(HOME, '.codex'), { recursive: true });
-  writeFileSync(join(HOME, '.codex', 'AGENTS.md'), ENV_NOTES); // Codex reads ~/.codex/AGENTS.md as its global instructions
+  writeAgentNotes();
   writeFileSync(join(PI_DIR, 'models.json'), JSON.stringify({
     $schema: 'https://pi.dev/schemas/models.schema.json',
     providers: Object.fromEntries(LOCAL_ENTRIES.map(([id, m]) => [`local-${id}`, {

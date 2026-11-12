@@ -34,7 +34,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
 - **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, Antigravity, Hermes, a shell). Each one runs as a tmux window. agentd
   types into it with `tmux send-keys` and paste buffers, and reads what it does from its transcript and its screen.
-  `exactTargets()` makes every `-t` target exact (`=name:`). Was: a bare name (tmux matched `foo` to `foo-2`).
+  `exactTargets()` makes every `-t` target exact (`=name:`).
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the agentd link.
 - **CLI tools** for agents in the Linux system: `meowtty-svc`, `meowtty-run`, `meowtty-api` and `meowtty-screen`
   (`agentd/*.mjs`). Each one opens a WebSocket to agentd. agentd passes `meowtty-svc`, `meowtty-run` and `meowtty-api`
@@ -100,8 +100,7 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
 
 ## Why it is built this way
 
-- **No root, no kernel module.** fastroot runs a normal Linux system as an app. Was: Termux as the host. Is: the app has
-  its own fastroot and its own terminal, and no Termux code.
+- **No root, no kernel module.** fastroot runs a normal Linux system as an app. The app has no Termux code.
 - **fastroot is the engine, proot the fallback.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches
   the system call sites instead (about 15 to 90 times faster on file work, benchmark of 2026-11-07). It is on by default. Settings, Linux systems,
   "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If agentd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts. The app is built so that proot can go when fastroot covers every case: no feature needs it.
@@ -148,6 +147,8 @@ chat only and the terminal with `respawn-window -k` and the same session id. Sla
 **Chat only for Codex.** The same window shape, but the process is `codex-bridge.mjs`: it runs `codex app-server` (JSON-RPC lines on stdio), turns the events into the stream of `claude -p` (stream events, `can_use_tool` for approvals and questions, `rate_limit_event`) and writes a Claude-format transcript to
 `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`, which agentd follows. So `headlessFor`, the cards, Stop, the queue and the usage pill are shared code. `slash`
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
+**Agent notes.** `notes.js` builds them from facts (distro, engine, tools, modules) at each session start; each agent gets them in the file it reads (Hermes: a marked block in its SOUL.md).
+
 **Chat only for Antigravity and Hermes.** The same shape; `acp-bridge.mjs` runs `agy acp` or `hermes acp` (`ACP_CHAT` in `server.js`). A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
 **Glass style.** The default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code). `GlassShell` is the home: five pages in a `HorizontalPager`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
@@ -163,7 +164,7 @@ A permission request (`permission.asked`) becomes a `can_use_tool` card (`once`,
 (`provider/model`, a variant for the effort). `/new`, `/model`, `/compact`, `/status` and `/help` run in the bridge. There is no way back to the terminal yet.
 The keys of the OpenCode accounts (`~/.config/meowtty/opencode.env`) are read before the bridge starts. Not checked: a permission request, images, resume of an old chat.
 
-**Terminal core.** `term` has one core behind `TermCore`: `GhosttyTerminal` (libghostty-vt through `tools/libghostty/shim.c`). Was: a Kotlin `Terminal` too. Is: removed 2026-11-09 (`term/docs/ARCHITECTURE.md`).
+**Terminal core.** `term` has one core behind `TermCore`: `GhosttyTerminal` (libghostty-vt through `tools/libghostty/shim.c`).
 
 **Slash hints of the chat-only agents.** Claude Code names its commands in the init message. The Codex and OpenCode bridges do the same: the init message
 carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`agentd/skills.mjs`:
