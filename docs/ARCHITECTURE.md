@@ -153,8 +153,8 @@ control requests carry `/model`, `/compact`, `/review` and the other commands (`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
 The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass. Storage and Settings are the shared screens: `GlassTheme`
 gives them the Glass palette, type and shapes, and `LocalGlassStyle` makes `ScreenFrame` a large-title frame with no back arrow (the system Back goes back).
-Each shared page branches to a Glass layout built from the kit in `GlassKit.kt` (page, grouped list, rows); the logic stays shared. A shell, and the
-terminal of a chat, open the Classic session screen in `GlassTheme`, with no drawer. A bubble in Glass shows `GlassChat`.
+Each shared page branches to a Glass layout from the kit in `GlassKit.kt`; the logic stays shared. A shell, and the
+terminal of a chat, open the Classic session screen in `GlassTheme`, no drawer, top bar `GlassTerminalBar`. A bubble in Glass shows `GlassChat`.
 Was: Glass tabs opened the Classic screens. Is: Glass pages, and the shared screens in Glass layouts.
 
 **Chat only for OpenCode.** The same shape with `opencode-bridge.mjs`. It starts `opencode serve` on a free port (basic auth, a random password), follows `GET /api/event`
