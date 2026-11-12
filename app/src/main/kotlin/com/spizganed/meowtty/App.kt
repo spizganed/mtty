@@ -270,8 +270,9 @@ object Notify {
             waiting -> "$agent needs your OK"
             else -> "$agent is done"
         }
-        // The window title of a done alert is the task: "Fix the login bug". agentd's own line is the fallback.
-        val body = if (waiting) a.title.ifBlank { "Tap to review." } else a.title.ifBlank { "Tap to read the reply." }
+        // The window title of a done alert is the task: "Fix the login bug". With no title, the state words of the background bubbles.
+        // Was: "Tap to read the reply." Is: no tap hint; the user found it noisy in the bubbles.
+        val body = a.title.ifBlank { if (waiting) "Waiting for you" else "Done" }
         val b = Notification.Builder(context, ALERTS)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(heading)
