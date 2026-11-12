@@ -901,14 +901,7 @@ fun ToolsSettings() {
         error = null; busy = m.id; line = "Starting…"
         scope.launch { error = userland.installModule(m) { line = it }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
     }
-    val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
-    var shake by remember { mutableStateOf(prefs.getBoolean(QaShake.PREF, QaShake.DEFAULT)) }
-    fun setShake(on: Boolean) { shake = on; prefs.edit().putBoolean(QaShake.PREF, on).apply() }
     if (LocalGlassStyle.current) Column {
-        if (android.os.Build.VERSION.SDK_INT >= 34) GlassGroup(footer = QaShake.HELP) {
-            row { GlassToggleRow("Shake to report", checked = shake) { setShake(it) } }
-        }
         GlassGroup(header = "Modules", footer = "Big optional installs for the Linux system in use. Run an installed one again to update it.") {
             MODULES.forEach { m ->
                 val fits = distro?.let { it in m.distros } ?: false
@@ -931,10 +924,6 @@ fun ToolsSettings() {
     } else
     Column {
         Spacer(Modifier.height(Space.sm))
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            SettingsCard { SwitchRow("Shake to report", QaShake.HELP, shake) { setShake(it) } }
-            Spacer(Modifier.height(Space.md))
-        }
         Text("Big optional installs for the Linux system in use.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         Spacer(Modifier.height(Space.md))
         MODULES.forEach { m ->

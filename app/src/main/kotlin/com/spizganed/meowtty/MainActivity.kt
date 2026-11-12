@@ -247,16 +247,6 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as App
     private val meowttyd get() = app.meowttyd
 
-    /** A shake saves a QA report (`QaReport.kt`). */
-    private val qaShake = QaReport.Shake(this) {
-        // The switch can change while the app shows: check it at each shake, not only at resume.
-        if (!getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(QaShake.PREF, QaShake.DEFAULT)) return@Shake
-        QaReport.onShake(this) {
-            meowttyd.sessions.value.joinToString("\n", postfix = "\n") { "${it.name}\t${it.window}\t${it.path}\tbusy=${it.busy}\t${it.title}" } +
-                "style=${getSharedPreferences("meowtty", MODE_PRIVATE).getString("app_style", APP_STYLE_DEFAULT)}\n"
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -337,7 +327,6 @@ class MainActivity : ComponentActivity() {
         app.foreground = true
         Notify.clearAlerts(this)
         Notify.hideBackgroundBubbles(this)
-        if (getSharedPreferences("meowtty", MODE_PRIVATE).getBoolean(QaShake.PREF, QaShake.DEFAULT)) qaShake.start() else qaShake.stop()
     }
 
     override fun onStop() {
@@ -350,7 +339,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         app.foreground = false
-        qaShake.stop()
         super.onPause()
     }
 }
