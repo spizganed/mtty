@@ -632,7 +632,8 @@ function hostEvent(m) {
 // The environment of a host session: the one of meowttyd without the variables of an SSH login or a parent agent.
 const hostEnv = (id, extra) => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !STRIP_ENV.test(k))),
-  TERM: 'xterm-256color', MEOWTTY_SESSION: id, ...extra,
+  // tmux sets SHELL and COLORTERM: agents find their shell tool through $SHELL (OpenCode failed with spawn ENOENT without it).
+  SHELL: '/bin/bash', COLORTERM: 'truecolor', TERM: 'xterm-256color', MEOWTTY_SESSION: id, ...extra,
 });
 const envPair = kv => { const i = kv.indexOf('='); return { [kv.slice(0, i)]: kv.slice(i + 1) }; };
 
@@ -1476,7 +1477,9 @@ async function passContinue(session) {
 // Each paste has its own tmux buffer. Was: one buffer "pm" for all sessions; two sends at once could paste a text into the wrong chat.
 async function pasteText(session, text) {
   // The agents turn on bracketed paste: the text comes as one paste, its line breaks do not send it.
-  if (isHosted(session)) { (await host()).write(session, `\x1b[200~${text}\x1b[201~`); return; }
+  // A key right after the paste must come in a later read: OpenCode took an Enter in the same read as part of the paste
+  // (tmux had the gap of its own process start).
+  if (isHosted(session)) { (await host()).write(session, `\x1b[200~${text}\x1b[201~`); await new Promise(r => setTimeout(r, 60)); return; }
   const b = `pm-${randomUUID().slice(0, 8)}`;
   await tmuxInput(text, 'load-buffer', '-b', b, '-');
   await tmux('paste-buffer', '-p', '-d', '-b', b, '-t', session);
@@ -2999,12 +3002,13 @@ async function ocSwitchModel(session, id) {
   for (const down of [0, 1]) {
     await ocOpenList(session, '/models', 'Select model');
     await ocPick(session, name, down);
+    // OpenCode may open its variant list after a model with variants: the effort has its own control, so close it. The list
+    // covers the footer: close it before the check. Was: the check failed for such a model.
+    if ((await screen(session)).includes('Select variant')) { await tmux('send-keys', '-t', session, 'Escape'); await ocSleep(400); }
     const text = await screen(session);
     const foot = text.split('\n').find(l => /^\s*┃\s+(?:Build|Plan)\b/.test(l)) || '';
     if (foot.includes(name) && (!label || foot.includes(label))) {
       ocChosen.set(session, { modelId: id, model: name, effort: null });
-      // OpenCode may open its variant list after a model with variants: the effort has its own control, so close it.
-      if ((await screen(session)).includes('Select variant')) await tmux('send-keys', '-t', session, 'Escape');
       return;
     }
   }
