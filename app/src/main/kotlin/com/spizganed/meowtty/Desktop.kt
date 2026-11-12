@@ -892,6 +892,7 @@ fun ToolsSettings() {
     val userland = (LocalContext.current.applicationContext as App).userland
     val scope = rememberCoroutineScope()
     val distro by userland.installed.collectAsState()
+    val liveLog by userland.log.collectAsState()
     var busy by remember { mutableStateOf<String?>(null) }
     var line by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -920,6 +921,8 @@ fun ToolsSettings() {
             }
         }
         error?.let { GlassNote(it, error = true) }
+        // The output of the install, live and after a failure.
+        androidx.compose.animation.AnimatedVisibility(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = GlassTokens.margin)) }
         GlassGroup { row { GlassRow("Install log", chevron = true) { log = userland.moduleLog() } } }
     } else
     Column {
@@ -951,6 +954,7 @@ fun ToolsSettings() {
             Spacer(Modifier.height(Space.sm))
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        androidx.compose.animation.AnimatedVisibility(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(top = Space.md)) }
         TextButton({ log = userland.moduleLog() }) { Text("Show the log") }
     }
     log?.let { text ->

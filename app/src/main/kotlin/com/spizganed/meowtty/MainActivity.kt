@@ -646,7 +646,7 @@ private fun Main(
             onPollLocalStats = { meowttyd.localAi.pollStats() },
             onAbout = { screen = Screen.About },
             onServices = { screen = Screen.Services },
-            onStorage = { if (glassStyle) glassTab = GLASS_STORAGE_TAB else { filesTarget = null; filesTab = 1; screen = Screen.Files } },
+            onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
             onStyle = { st ->
                 screenPrefs.edit().putString("app_style", st).apply()
                 // A new style opens on its own Settings, at Appearance, so the switch stays in view.

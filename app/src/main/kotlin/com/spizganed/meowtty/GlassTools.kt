@@ -36,6 +36,7 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
     val agents by meowttyd.agentSetup.agents.collectAsState()
     val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
     val distro by userland.installed.collectAsState()
+    val moduleLog by userland.log.collectAsState()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
     var line by remember { mutableStateOf("") }
@@ -55,7 +56,7 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
         ) {
             GlassGroup(header = "Agents") {
                 agents.forEach { a ->
-                    row {
+                    row { Column {
                         GlassRow(
                             a.name, copy = false, detail = if (a.busy != null) a.line.ifBlank { if (a.busy == "install") "Installing" else "Removing" } else a.about.substringBefore(". ").trimEnd('.') + ".",
                             leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
@@ -67,7 +68,10 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
                                 }
                             },
                         )
-                    }
+                        // The output of the install or remove, live and after a failure, as in Settings, Agents.
+                        androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) }
+                        a.error?.let { GlassNote(it, error = true) }
+                    } }
                 }
             }
             GlassGroup(header = "Modules", footer = error) {
@@ -86,6 +90,8 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
                     }
                 }
             }
+            // The output of a module install, live and after a failure.
+            androidx.compose.animation.AnimatedVisibility(moduleLog.isNotEmpty() && (busy != null || error != null)) { LogBox(moduleLog, Modifier.padding(bottom = GlassTokens.margin)) }
             GlassGroup(header = "Desktop") {
                 row { GlassRow("Linux Desktop", detail = "KDE Plasma or XFCE. Install and open it in Settings.", icon = Icons.Rounded.DesktopWindows, chevron = true, onClick = onDesktop) }
             }

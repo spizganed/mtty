@@ -296,8 +296,6 @@ private val GLASS_TABS = listOf(
 /** The index of the Settings tab, for callers that open Settings. */
 val GLASS_SETTINGS_TAB = GLASS_TABS.indexOfFirst { it.id == "settings" }
 
-/** The index of the Storage tab (the shared Storage screen: Files, Overview, Cleanup). */
-val GLASS_STORAGE_TAB = GLASS_TABS.indexOfFirst { it.id == "storage" }
 
 /** Ours: the height of the floating tab bar with its outer padding. A page keeps this much free at its foot. */
 val GlassTabBarHeight: Dp = 80.dp

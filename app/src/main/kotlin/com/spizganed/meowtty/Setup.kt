@@ -76,6 +76,7 @@ private enum class Page { Welcome, KeepAlive, Install }
 fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
     val running by userland.running.collectAsState()
     val steps by userland.steps.collectAsState()
+    val log by userland.log.collectAsState()
     var page by remember { mutableStateOf(if (running || steps.isNotEmpty()) Page.Install else Page.Welcome) }
     var distro by remember { mutableStateOf(Distro.RECOMMENDED) }
     var modules by remember { mutableStateOf(emptySet<String>()) }
@@ -99,7 +100,7 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
                 onInstall(distro, modules)
                 page = Page.Install
             }
-            Page.Install -> Install(steps, running) { onInstall(distro, modules) }
+            Page.Install -> Install(steps, log, running) { onInstall(distro, modules) }
         }
     }
 }
@@ -353,7 +354,7 @@ private fun Permission(title: String, text: String, done: Boolean?, button: Stri
 }
 
 @Composable
-private fun Install(steps: List<Step>, running: Boolean, onRetry: () -> Unit) {
+private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRetry: () -> Unit) {
     val failed = steps.any { it.state == Step.State.Failed }
     SetupFrame(if (failed && !running) "Try again" else null, onAction = onRetry) {
         Title("Installing")
@@ -362,6 +363,8 @@ private fun Install(steps: List<Step>, running: Boolean, onRetry: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             steps.forEach { StepRow(it) }
         }
+        // The output of the steps, live: a slow or failed step shows what it does.
+        androidx.compose.animation.AnimatedVisibility(log.isNotEmpty()) { LogBox(log, Modifier.padding(top = Space.lg)) }
     }
 }
 

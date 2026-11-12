@@ -62,6 +62,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val inUse by userland.installed.collectAsState()
     val running by userland.running.collectAsState()
     val steps by userland.steps.collectAsState()
+    val log by userland.log.collectAsState()
     val scope = rememberCoroutineScope()
     var ask by remember { mutableStateOf<DistroAsk?>(null) }
     var installing by remember { mutableStateOf<Distro?>(null) }
@@ -118,7 +119,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                             }
                         }
                         if ((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-                            Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) } }
+                            Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
                         }
                         fixDone?.takeIf { it.first == d }?.let { (_, msg) -> GlassNote(msg) }
                     }
@@ -210,13 +211,13 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                     }, Modifier.padding(top = Space.sm), enabled = !running && !copyBusy) { Text("Fix file modes") }
                 }
                 if (fixing == d && steps.isNotEmpty()) {
-                    Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) } }
+                    Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
                 }
                 fixDone?.takeIf { it.first == d }?.let { (_, msg) ->
                     Text(msg, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small)
                 }
                 if (installing == d && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-                    Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) } }
+                    Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
                 }
             }
         }

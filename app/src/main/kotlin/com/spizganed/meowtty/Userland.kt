@@ -92,6 +92,9 @@ class Userland(private val context: Context) {
 
     val steps = MutableStateFlow<List<Step>>(emptyList())
     val running = MutableStateFlow(false)
+    /** The output of the install steps and of a module install, the last 200 lines: the app shows it in a small terminal ([LogBox]). */
+    val log = MutableStateFlow<List<String>>(emptyList())
+    private fun logLine(l: String) { log.value = (log.value + l).takeLast(200) }
 
     fun root(d: Distro) = File(files, d.name.lowercase())
 
@@ -222,6 +225,7 @@ class Userland(private val context: Context) {
         for (m in extra) work += "Optional: ${m.label}" to { i: Int -> shell(i, d, moduleScript(m)) }
         steps.value = work.mapIndexed { i, (name, _) -> Step(name, if (mark(d, i).exists()) Step.State.Done else Step.State.Waiting) }
         running.value = true
+        log.value = emptyList()
         downloadDone = mark(d, 0).exists()
         stopUnpack = false
         try {
@@ -259,13 +263,14 @@ class Userland(private val context: Context) {
         val d = installed.value ?: return@withContext "No Linux system is installed."
         if (d !in m.distros) return@withContext "${m.label} needs ${m.distros.joinToString(" or ") { it.label }}."
         runCatching {
-            val log = File(root(d), "tmp/meowtty-module-install.log").apply { parentFile?.mkdirs(); writeText("") }
+            val file = File(root(d), "tmp/meowtty-module-install.log").apply { parentFile?.mkdirs(); writeText("") }
+            log.value = emptyList()
             val script = File(root(d), "tmp/meowtty-module.sh").apply { writeText(moduleScript(m)) }
             val p = prootEnv(ProcessBuilder(proot(d, "/bin/sh", "/tmp/meowtty-module.sh"))).redirectErrorStream(true).start()
             var last = ""
             p.inputStream.bufferedReader().forEachLine { line ->
-                log.appendText(line + "\n")
-                line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; onLine(it.take(120)) }
+                file.appendText(line + "\n")
+                line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; logLine(it); onLine(it.take(120)) }
             }
             script.delete()
             if (p.waitFor() != 0) last.ifBlank { "The install failed." } + " (see the log)" else null
@@ -640,6 +645,7 @@ class Userland(private val context: Context) {
      */
     suspend fun fixModes(d: Distro): Int? = withContext(Dispatchers.IO) {
         steps.value = listOf(Step("Download ${d.label}"), Step("Fix the file modes"))
+        log.value = emptyList()
         running.value = true
         downloadDone = true
         try {
@@ -718,6 +724,7 @@ class Userland(private val context: Context) {
             val l = line.substringAfterLast('\r').trim()
             if (l.isEmpty()) return@forEachLine
             tail.addLast(l); if (tail.size > 8) tail.removeFirst()
+            logLine(l)
             update(i) { it.copy(detail = l.take(120)) }
         }
         val rc = p.waitFor()

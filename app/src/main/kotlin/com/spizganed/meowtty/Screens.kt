@@ -400,7 +400,6 @@ fun SettingsScreen(
                         row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, chevron = true) { page = SettingsPage.Linux } }
                         row { GlassRow("Permissions", icon = Icons.Rounded.Lock, chevron = true) { page = SettingsPage.Permissions } }
                         row { GlassRow("Servers", icon = Icons.Rounded.Dns, chevron = true, onClick = onServices) }
-                        row { GlassRow("Storage", icon = Icons.Rounded.Storage, chevron = true) { onStorage() } }
                         row { GlassRow("Backup and restore", icon = Icons.Rounded.Save, chevron = true) { page = SettingsPage.Backup } }
                         row { GlassRow("Errors", icon = Icons.Rounded.Warning, value = if (errors.isEmpty()) "None" else "${errors.size}", chevron = true) { showErrors = true } }
                         row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
