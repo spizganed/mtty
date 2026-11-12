@@ -273,15 +273,15 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
 
 /** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
 @Composable
-fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, prominent: Boolean = false) {
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "press")
     Box(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(GlassTokens.hit).glass(CircleShape, pressed).then(if (prominent) Modifier.background(glassPaletteOf().accent.copy(alpha = 0.85f)) else Modifier)
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(GlassTokens.hit).glass(CircleShape, pressed)
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(22.dp), tint = if (prominent) Color.Black else glassPaletteOf().label) }
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
 }
 
 /** One tab of the floating tab bar. */
@@ -553,7 +553,7 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onS
             // A shell starts at once in the last folder, as the Shell button of Classic does. The + button opens the full choice.
             GlassIconButton(Icons.Rounded.Terminal, "New shell", onShell)
             Spacer(Modifier.width(8.dp))
-            GlassIconButton(Icons.Rounded.Add, "New chat", onNew, prominent = true)
+            GlassIconButton(Icons.Rounded.Add, "New chat", onNew)
         }
     }
 }
