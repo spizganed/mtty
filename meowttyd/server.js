@@ -1915,13 +1915,14 @@ const AGENTS = {
     remove: 'rm -rf "$HOME/.local/bin/claude" "$HOME/.local/share/claude"',
   },
   pi: {
-    name: 'Oh My Pi', about: 'Pi with tools built in: LSP, subagents, web search. The best fit for models on this phone and for cheap cloud models.',
+    name: 'Oh My Pi', about: 'Pi with tools built in: LSP, subagents, web search. Installing it removes pi: pick one.',
     remove: 'rm -f "$HOME/.local/bin/omp"',
   },
   pimono: {
-    name: 'pi', about: 'The small agent of Mario Zechner that Oh My Pi forks. Same keys and local models as Oh My Pi.',
+    name: 'pi', about: 'The small agent of Mario Zechner that Oh My Pi forks. Installing it removes Oh My Pi: pick one.',
     check: 'test -x "$HOME/.local/bin/pi"',
-    install: `${NODE_SETUP}\nnpm install -g ${PI_PKG}`,
+    // pi replaces Oh My Pi: both use one agent folder and fight over it.
+    install: `rm -f "$HOME/.local/bin/omp"\n${NODE_SETUP}\nnpm install -g ${PI_PKG}`,
     remove: `${NPM} uninstall -g ${PI_PKG}`,
   },
   opencode: {
@@ -2333,7 +2334,14 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
-if [ ! -x "$HOME/.local/bin/omp" ]; then
+# Oh My Pi replaces pi (they share one agent folder): the user picks one. Local AI uses the one that is there.
+# "pi install" (the Oh My Pi install) removes pi; a model install adds Oh My Pi only when neither is there.
+if [ $ONLYPI = 1 ] && [ -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ]; then
+  echo "Removing pi: Oh My Pi replaces it."
+  PATH="$D/node/bin:$PATH" npm uninstall -g @earendil-works/pi-coding-agent >/dev/null 2>&1 || true
+  rm -f "$HOME/.local/bin/pi"
+fi
+if [ ! -x "$HOME/.local/bin/omp" ] && { [ $ONLYPI = 1 ] || [ ! -x "$HOME/.local/bin/pi" ]; }; then
   echo "Installing Oh My Pi."
   curl -fsSL https://omp.sh/install | sh -s -- --binary >"$D/omp.log" 2>&1 || {
     echo "Oh My Pi install failed: $(tail -2 "$D/omp.log" | tr '\\n' ' ')"
@@ -2420,9 +2428,13 @@ function writeOmpEnv() {
 }
 
 // The window command of the local harness for one model.
+// Local AI runs on Oh My Pi, or on pi when the user picked pi (one of the two is installed).
+// It runs at start, before piInstalled and pimonoInstalled exist: it checks the files itself.
+const localSh = () => (!existsSync(join(HOME, '.local', 'bin', 'omp')) && existsSync(join(HOME, '.local', 'bin', 'pi')) ? PIMONO_SH : OMP_SH);
 function localCommand(model = 'lfm3') {
   if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" sh ${OMP_SH} --allow-home -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
+  const sh = localSh();
+  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" sh ${sh}${sh === OMP_SH ? ' --allow-home' : ''} -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$MEOWTTY_STATUS.pi"`;
 }
 
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
@@ -2456,8 +2468,8 @@ HARNESS.pimono ??= piCommand(undefined, undefined, false, PIMONO_SH);
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
 const LOCAL_DIR = join(HOME, '.local', 'share', 'meowtty');
-const localReady = model => ['lfm3/llama.cpp/build/bin/llama', '../../bin/omp', `lfm3/${LOCAL_MODELS[model].file}`]
-  .every(f => existsSync(join(LOCAL_DIR, f)));
+const localReady = model => ['lfm3/llama.cpp/build/bin/llama', `lfm3/${LOCAL_MODELS[model].file}`].every(f => existsSync(join(LOCAL_DIR, f)))
+  && (piInstalled() || pimonoInstalled());
 // Accounts for the git hosts: GitHub through gh, GitLab through glab. Both CLIs come with the userland packages.
 const GIT_HOSTS = {
   github: { name: 'GitHub', host: 'github.com', cli: 'gh' },
