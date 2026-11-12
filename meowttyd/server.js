@@ -1643,8 +1643,35 @@ function opencodeSubagent(tool) {
   } catch { return { found: false, title: 'Subagent', done: true, items: [] }; } finally { try { db?.close(); } catch {} }
 }
 
+// The steps of the subagents of one Oh My Pi task tool call. The result of the call names its agents (details.progress[].id);
+// each one writes <chat file without .jsonl>/<agent>.jsonl in the format of the chat. Returns as subagentSteps.
+function piSubagent(chatFile, tool) {
+  if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
+  const none = { found: false, title: 'Subagent', done: true, items: [] };
+  if (!chatFile?.endsWith('.jsonl')) return none;
+  let lines = [];
+  try { lines = readFileSync(chatFile, 'utf8').split('\n'); } catch { return none; }
+  let details = null, title = 'Subagent';
+  for (const l of lines) {
+    let m;
+    try { m = JSON.parse(l).message; } catch { continue; }
+    if (m?.role === 'assistant') for (const c of m.content || []) if (c.type === 'toolCall' && c.id === tool) title = c.arguments?.i || title;
+    if (m?.role === 'toolResult' && m.toolCallId === tool) details = m.details;
+  }
+  const agents = (details?.progress || details?.results || []).map(x => x.id).filter(x => /^[\w-]{1,100}$/.test(x || ''));
+  if (!agents.length) return none;
+  const dir = chatFile.slice(0, -6);
+  const items = agents.flatMap(a => {
+    let text = '';
+    try { text = readFileSync(join(dir, `${a}.jsonl`), 'utf8'); } catch {}
+    return text.split('\n').flatMap(l => (l ? piItems(l) : []));
+  });
+  const done = (details.progress || []).every(x => !['pending', 'running'].includes(x.status)) || existsSync(join(dir, `${agents[0]}.md`));
+  return { found: true, title, done, items: items.slice(-MAX_HISTORY) };
+}
+
 // Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: the app knows the Claude Code names.
-const PI_TOOLS = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', find: 'Glob', grep: 'Grep', ls: 'LS' };
+const PI_TOOLS = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', find: 'Glob', grep: 'Grep', ls: 'LS', task: 'Task' };
 
 function piToolInput(name, a = {}) {
   const short = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : v]));
@@ -4053,7 +4080,7 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
-      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...(window === 'opencode' ? opencodeSubagent(m.tool) : subagentSteps(readChat.file(), m.tool, images)) }),
+      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...(window === 'opencode' ? opencodeSubagent(m.tool) : isPi(window) ? piSubagent(readChat.file(), m.tool) : subagentSteps(readChat.file(), m.tool, images)) }),
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),
