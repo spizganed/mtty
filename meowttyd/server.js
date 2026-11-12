@@ -3884,12 +3884,23 @@ function serve(key) {
           await c.request('attach', { id: s });
           return;
         }
+        // Raw bytes (encoding null): no decode to a string and back. Output waits up to 4 ms for more, so a fast program
+        // sends a few big frames, not many small ones (the PTY host does the same).
         term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', `=${session}`], {
-          name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env,
+          name: 'xterm-256color', cols: m.cols || 80, rows: m.rows || 24, cwd: HOME, env: process.env, encoding: null,
         });
         const t = term;
         setTimeout(() => { if (term === t) t.write(LATEST_KEY); }, 300);
-        t.onData(d => ws.readyState === ws.OPEN && ws.send(Buffer.from(d, 'utf8'), { binary: true }));
+        let out = [], size = 0, timer = null;
+        const flush = () => {
+          clearTimeout(timer); timer = null;
+          if (size && ws.readyState === ws.OPEN) ws.send(out.length === 1 ? out[0] : Buffer.concat(out, size), { binary: true });
+          out = []; size = 0;
+        };
+        t.onData(d => {
+          out.push(d); size += d.length;
+          if (size >= 65536) flush(); else timer ??= setTimeout(flush, 4);
+        });
         t.onExit(() => { if (term === t) { term = null; reply({ t: 'detached', session }); } });
       },
       resize: m => { term?.resize(m.cols, m.rows); if (!term?.hosted) term?.write(LATEST_KEY); },
