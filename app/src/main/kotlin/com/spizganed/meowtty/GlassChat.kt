@@ -346,7 +346,7 @@ fun GlassChat(
                     .semantics { contentDescription = "Open MeowTTY" },
                 contentAlignment = Alignment.Center,
             ) { LogoHead(20, p.accent) }
-            GlassIconButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
+            GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
             // The usage ring comes last, after the terminal button.
             GlassUsageButton(usage, onClick = { usageOpen = true })
         }

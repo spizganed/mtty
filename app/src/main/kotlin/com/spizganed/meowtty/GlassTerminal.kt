@@ -60,7 +60,7 @@ internal fun GlassTerminalBar(
         }
         // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
         if (headless) GlassIconButton(Icons.Rounded.Terminal, "Open in the terminal", onTerminal)
-        if (canChat) GlassIconButton(Icons.AutoMirrored.Rounded.Chat, "Show chat", onView)
+        if (canChat) GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Show chat", onView)
         // A shell window has no chat and no usage: no usage button.
         if (harness != null && (canChat || headless || usage != null)) GlassUsageButton(usage, onUsage)
     }

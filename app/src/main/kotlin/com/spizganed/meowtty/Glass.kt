@@ -55,6 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -166,6 +171,10 @@ object GlassMotion {
 
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
     private const val PUSH_STIFFNESS = 300f
+
+    /** The spring of the switch between a chat and its terminal ([switchReveal]): the push spring, on a 0..1 value. */
+    fun reveal(): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = 0.001f)
 
     /** The spring that moves the tab pages when a tab is tapped. */
     fun <T> tab(): androidx.compose.animation.core.AnimationSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
@@ -282,6 +291,43 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
+}
+
+/**
+ * The switch between a chat and its terminal grows from the button that the user taps: a circle opens from its center
+ * (Material container transform, as a circular reveal). [tapped] is that center in root coordinates, from the tap until the
+ * screen change ends. Null: the screen change is the usual push.
+ */
+object TerminalSwitch {
+    var tapped by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+}
+
+/** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center for [TerminalSwitch]. */
+@Composable
+fun GlassSwitchButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    GlassIconButton(
+        icon, label, { TerminalSwitch.tapped = center; onClick() },
+        Modifier.onGloballyPositioned { center = it.boundsInRoot().center },
+    )
+}
+
+/**
+ * The Glass screen during a switch from [TerminalSwitch]: a hole that grows from the tapped button shows the terminal under it.
+ * [hole] goes from 0 (no hole) to 1 (the circle covers the screen).
+ */
+fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, hole: () -> Float): Modifier {
+    var at = androidx.compose.ui.geometry.Offset.Zero
+    return onGloballyPositioned { at = it.positionInRoot() }.drawWithContent {
+        val h = hole()
+        if (h <= 0f) { drawContent(); return@drawWithContent }
+        val c = origin - at
+        // The far corner sets the radius that covers the whole screen.
+        val far = listOf(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, 0f),
+            androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height)).maxOf { (it - c).getDistance() }
+        val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
+        clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
+    }
 }
 
 /** One tab of the floating tab bar. */

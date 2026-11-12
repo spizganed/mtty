@@ -667,17 +667,29 @@ private fun Main(
         )
     }
     val reducedMotion = Motion.reduced()
+    // The tapped switch button, while the change between a Glass chat and its terminal runs. Reduce Motion keeps the fade.
+    val switchOrigin = TerminalSwitch.tapped.takeIf { glassStyle && !reducedMotion && setOf(screens.currentState, screens.targetState) == setOf(Screen.Glass, Screen.Main) }
+    LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) TerminalSwitch.tapped = null }
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
         if (covered) Modifier.background(MaterialTheme.colorScheme.background) else Modifier,
         transitionSpec = {
             val fwd = targetState.depth > initialState.depth
-            if (glassStyle) GlassMotion.push(fwd, reducedMotion) else Motion.page(fwd)
+            // A chat to its terminal and back: the Glass screen opens a hole from the tapped button (switchReveal), no slide.
+            if (switchOrigin != null) (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None)
+                .apply { targetContentZIndex = if (targetState == Screen.Glass) 1f else -1f }
+            else if (glassStyle) GlassMotion.push(fwd, reducedMotion) else Motion.page(fwd)
         },
     ) { s ->
         GlassTheme(glassStyle && s != Screen.Main) {
+        // The hole grows while the Glass screen leaves for the terminal, and shrinks while it comes back. It extends the
+        // screen change: the leaving screen stays until the hole is full.
+        val reveal = if (s == Screen.Glass && switchOrigin != null) {
+            val hole = transition.animateFloat({ GlassMotion.reveal() }, label = "reveal") { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
+            Modifier.switchReveal(switchOrigin) { hole.value }
+        } else Modifier
         // A screen takes every touch: a tap on an empty part must not reach the terminal under it.
-        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().backPreview(screenBack, s).blockTouches()) {
+        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).blockTouches()) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> GlassShell(
