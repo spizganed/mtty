@@ -53,6 +53,7 @@ class LocalAiClient(private val meowttyd: Meowttyd) {
                     (0 until l.length()).map { l.getJSONObject(it).let { o -> PiProvider(o.getString("id"), o.getString("name"), o.getBoolean("hasKey")) } },
                 )
                 if (m.getBoolean("installed")) meowttyd.send("models", "harness" to "pi")
+                meowttyd.send("models", "harness" to "pimono") // pi uses the same keys
             }
             "local-stats" -> stats.value += m.getString("model") to LocalStats(
                 m.getBoolean("running"), m.optDouble("promptTps"), m.optDouble("genTps"), m.optInt("busy") > 0, m.optInt("rssMb"),

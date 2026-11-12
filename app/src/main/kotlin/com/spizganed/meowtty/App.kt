@@ -106,12 +106,13 @@ class App : Application() {
     }
 }
 
-/** The name of the agent of a harness, for people: "Claude", "Codex", "OpenCode", "Oh My Pi", "Shell". */
+/** The name of the agent of a harness, for people: "Claude", "Codex", "OpenCode", "Oh My Pi", "pi", "Shell". */
 fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?: harness) {
     "claude", "openrouter" -> "Claude"
     "codex" -> "Codex"
     "opencode" -> "OpenCode"
-    "pi" -> "Oh My Pi"
+    "omp" -> "Oh My Pi"
+    "pimono" -> "pi"
     "hermes" -> "Hermes"
     "antigravity" -> "Antigravity"
     "shell" -> "Shell"

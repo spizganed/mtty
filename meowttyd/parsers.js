@@ -528,3 +528,10 @@ export function agyQuotaState(text) {
   }
   return { account, groups };
 }
+
+/** The table of `pi --list-models`: a header line, then provider, model, context and more, split by spaces. */
+export function parsePiModelTable(text) {
+  const rows = text.split('\n').map(l => l.trim().split(/\s+/)).filter(r => r.length >= 3);
+  const start = rows.findIndex(r => r[0] === 'provider' && r[1] === 'model');
+  return start < 0 ? [] : rows.slice(start + 1).map(([provider, model, context]) => ({ provider, model, context }));
+}

@@ -1335,7 +1335,7 @@ private fun SessionDrawer(
 ) {
     val cs = MaterialTheme.colorScheme
     // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
-    val order = listOf("claude", "codex", "opencode", "pi", "hermes", "antigravity", "shell")
+    val order = listOf("claude", "codex", "opencode", "omp", "pimono", "hermes", "antigravity", "shell")
     // A search box shows from 5 sessions on. It matches the name and the project folder.
     var query by remember { mutableStateOf("") }
     val folded = remember { mutableStateMapOf<String, Boolean>() }
@@ -1383,7 +1383,7 @@ private fun SessionDrawer(
         if (sessions.isEmpty() && recent.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Text("Start a chat with Claude Code, Codex, OpenCode or Oh My Pi, or open a terminal.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
+                Text("Start a chat with Claude Code, Codex, OpenCode, Oh My Pi or pi, or open a terminal.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
             }
         } else Column(Modifier.weight(1f)) {
         if (sessions.size >= 5) OutlinedTextField(

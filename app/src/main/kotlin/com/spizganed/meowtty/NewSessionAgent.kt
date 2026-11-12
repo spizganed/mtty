@@ -184,7 +184,7 @@ internal fun AgentSection(
             val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
             val levels = effortsFor(owner, model, models)
             if (levels.isNotEmpty()) {
-                SectionTitle(if (owner == "pi") "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")
+                SectionTitle(if (isPiHarness(owner)) "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Chip("Default", effort == null) { choice.effort = null }
                     levels.forEach { e -> Chip(e, e == effort) { choice.effort = e } }

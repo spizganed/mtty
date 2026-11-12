@@ -276,7 +276,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
-    Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Oh My Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
+    Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
 /** A titled group of Settings rows on one card. */
@@ -450,7 +450,7 @@ fun SettingsScreen(
                     if ("opencode" in installedAgents) { SectionTitle("OpenCode"); OpenCodeAccounts(meowttyd) }
                     SectionTitle("OpenRouter")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
-                    if ("pi" in installedAgents) { SectionTitle("Oh My Pi providers"); PiProvidersSettings(pi, onPiInstall, onPiKey) }
+                    if ("pi" in installedAgents || "pimono" in installedAgents) { SectionTitle("Pi providers"); PiProvidersSettings(pi, onPiInstall, onPiKey) }
                     val git = accounts.filter { it.installed }
                     if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(meowttyd, git) }
                 }
@@ -461,7 +461,7 @@ fun SettingsScreen(
                         onAccounts = when (a.id) {
                             "claude" -> { { openFrom(SettingsPage.Agent, SettingsPage.Claude) } }
                             "opencode" -> { { openFrom(SettingsPage.Agent, SettingsPage.OpenCode) } }
-                            "pi" -> { { openFrom(SettingsPage.Agent, SettingsPage.Pi) } }
+                            "pi", "pimono" -> { { openFrom(SettingsPage.Agent, SettingsPage.Pi) } }
                             else -> null
                         },
                         onModels = { openFrom(SettingsPage.Agent, SettingsPage.Models) },
@@ -612,7 +612,7 @@ fun SettingsScreen(
                     SectionTitle("OpenRouter")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
 
-                    SectionTitle("Oh My Pi providers")
+                    SectionTitle("Pi providers")
                     PiProvidersSettings(pi, onPiInstall, onPiKey)
                 }
                 SettingsPage.Backup -> BackupSettings()
@@ -691,7 +691,7 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(Space.xl))
             if (LocalGlassStyle.current) {
-                GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
+                GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
                     row { GlassRow("Source", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY") } }
                     row { GlassRow("Ko-fi", chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
                     row { GlassRow("Changelog", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY/releases") } }
@@ -707,7 +707,7 @@ fun AboutScreen(onBack: () -> Unit) {
             AboutTile(null, Icons.Rounded.MenuBook, "Changelog", Modifier.fillMaxWidth()) { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
             Column(Modifier.fillMaxWidth()) {
                 AboutRow(null, "GNU AGPL v3.0 only", "Free and open source. Read the full text.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
-                Text("Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
+                Text("Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
                 Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.caption)
             }
         }
@@ -734,7 +734,7 @@ private fun AboutTile(brand: String?, icon: ImageVector?, label: String, modifie
 private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: (String, String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var keyFor by remember { mutableStateOf<PiProvider?>(null) }
-    if (LocalGlassStyle.current) GlassGroup(footer = "Add an API key to use the models of a provider in Oh My Pi. Tap a provider to set its key.") {
+    if (LocalGlassStyle.current) GlassGroup(footer = "Add an API key to use the models of a provider in Oh My Pi and pi. Tap a provider to set its key.") {
         when {
             pi == null -> row { GlassRow("Waiting for meowttyd", enabled = false) }
             pi.installing -> row { GlassRow("Installing Oh My Pi", detail = pi.line, trailing = { WorkingSpinner() }) }
@@ -751,7 +751,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
         }
     } else {
     Text(
-        "Add an API key to use the models of a provider in Oh My Pi.",
+        "Add an API key to use the models of a provider in Oh My Pi and pi.",
         color = muted, fontSize = TextSize.small,
     )
     Spacer(Modifier.height(Space.sm))
@@ -1045,7 +1045,7 @@ fun NewSessionScreen(
     // The chips name the agent. The models of its sources sit under one chip: a model picks the real harness (see `owner`).
     val agents by meowttyd.agentSetup.agents.collectAsState()
     // A shell is not an agent: the drawer and the empty screen have their own Shell button.
-    val chips = listOf("claude", "opencode", "pi", "codex", "hermes", "antigravity").filter { c ->
+    val chips = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity").filter { c ->
         // A chip shows only for an agent that is installed. Before meowttyd answers, all show.
         val installed = agents.isEmpty() || agents.firstOrNull { it.id == c }?.installed == true
         installed && c in harnesses

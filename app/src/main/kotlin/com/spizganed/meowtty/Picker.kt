@@ -126,7 +126,7 @@ fun ModelSheet(
                     }
                 }
                 // Claude has effort levels, pi has thinking levels (meowttyd sets them through the pi bridge), OpenCode has variants (meowttyd drives its /variants list).
-                val pi = harness == "pi" || harness == "local"
+                val pi = isPiHarness(harness)
                 if ((pi || harness == "opencode" || harness == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
                     SheetTitle(if (pi) "Thinking" else "Effort")
                     Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -151,7 +151,7 @@ fun ModelSheet(
                     )
                 }
             }
-            if (models != null && usage != null && harness != "pi" && harness != "local" && harness != "opencode" && harness != "codex") {
+            if (models != null && usage != null && !isPiHarness(harness) && harness != "opencode" && harness != "codex") {
                 Spacer(Modifier.height(Space.lg))
                 Text("Claude Code also saves the model as the default for new sessions.", color = muted, fontSize = TextSize.small)
             }

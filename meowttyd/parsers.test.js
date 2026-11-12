@@ -399,3 +399,13 @@ test('agyQuotaState reads the groups of the /usage panel', async () => {
   assert.deepEqual(s.groups[0].limits, [{ label: 'Weekly Limit', pct: 99.79, note: 'Refreshes in 167h 58m' }]);
   assert.equal(s.groups[1].limits[0].pct, 100);
 });
+
+test('parsePiModelTable reads the model table of pi', async () => {
+  const { parsePiModelTable } = await import('./parsers.js');
+  const out = 'provider   model        context  max-out\nlocal-lfm3 lfm3         32.8K    4.1K\nopencode   big-pickle   200K     32K\n';
+  assert.deepEqual(parsePiModelTable(out), [
+    { provider: 'local-lfm3', model: 'lfm3', context: '32.8K' },
+    { provider: 'opencode', model: 'big-pickle', context: '200K' },
+  ]);
+  assert.deepEqual(parsePiModelTable('error: no models'), []);
+});

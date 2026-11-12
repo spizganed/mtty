@@ -4,7 +4,7 @@ One list of the chat features, and the state of each harness. Goal: Codex, OpenC
 
 Hermes (`hermes`, Nous Research) runs in the terminal, or in chat only over ACP (`hermes acp` through `acp-bridge.mjs`, 2026-11-12), with resume and a model list as for Antigravity. Installer: `hermes-agent.nousresearch.com/install.sh` (linux-arm64 is supported), run with `--skip-computer-use` (cua-driver needs X11). It passes under fastroot since 2026-11-11 (hard links in `/.l2s`, `dlopen` patching); pnpm copies files (`pnpm_config_package_import_method`). Hermes keeps its own provider (`hermes model`). The Dev app uses the plugin `claude-subscription-directsdk-experimental` with Haiku: it runs the real `claude` program. Antigravity (`agy`, Google) has a chat view since 2026-11-10 (`acp-bridge.mjs`); in chat only it resumes from History and has a model list (2026-11-11). Install and remove both in Settings, Agents.
 
-Harnesses: Claude Code (`claude`; the OpenRouter and Go proxy variants are Claude Code too), Codex, OpenCode, Oh My Pi (`omp`, in the code `pi`).
+Harnesses: Claude Code (`claude`; the OpenRouter and Go proxy variants are Claude Code too), Codex, OpenCode, Oh My Pi (`omp`, in the code `pi`), pi (`pi`, in the code `pimono`; it shares the bridge, the keys and the chat reader of Oh My Pi).
 The shell and the local model have no chat view.
 
 ## States

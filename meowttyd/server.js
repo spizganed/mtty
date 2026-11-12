@@ -18,7 +18,7 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
@@ -171,7 +171,7 @@ process.on('uncaughtException', e => { logError('uncaught exception', e); consol
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'local', 'codex', 'hermes', 'antigravity'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -322,8 +322,8 @@ function ensureNpmPrefix() {
   }
   const oldCodex = join(LOCAL_DIR, 'codex');
   const moves = [];
-  // pi was replaced by Oh My Pi (omp): a system with pi gets omp, and the pi packages go away.
-  if ([join(NPM_ROOT, PI_PKG), join(NPM_ROOT, PI_OLD_PKG), join(LOCAL_DIR, 'pi', 'node_modules')].some(f => existsSync(f)))
+  // The old pi packages go, and the system gets Oh My Pi. Was: the new pi package went too. Is: pi is its own agent (pimono).
+  if ([join(NPM_ROOT, PI_OLD_PKG), join(LOCAL_DIR, 'pi', 'node_modules')].some(f => existsSync(f)))
     moves.push(`${NODE_SETUP}\nsh ${join(CONF, 'local-lfm.sh')} pi install`);
   if (existsSync(join(oldCodex, 'bin', 'codex')) && !existsSync(join(NPM_ROOT, '@openai', 'codex')))
     moves.push(`${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/meowtty/codex"`);
@@ -490,6 +490,8 @@ const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.jso
 // A new window starts with an empty status file: no old transcript, and the reader waits for the new one.
 // pi sessions that a new window would delete are kept here, so History can resume them.
 const PI_HISTORY = join(HOME, '.local', 'share', 'meowtty', 'pi-history');
+// Oh My Pi (harness pi) keeps the old folder; pi (pimono) has its own, so History resumes a chat with the agent that wrote it.
+const piHistory = harness => (harness === 'pimono' ? join(HOME, '.local', 'share', 'meowtty', 'pimono-history') : PI_HISTORY);
 const piFiles = dir => {
   const out = [];
   const walk = (d, depth) => {
@@ -512,14 +514,14 @@ function freshStatus(session, harness, restore) {
   writeFileSync(f, '{}');
   const files = piFiles(`${f}.pi`);
   if (files.length) {
-    mkdirSync(PI_HISTORY, { recursive: true });
-    for (const file of files) copyFileSync(file, join(PI_HISTORY, basename(file)));
+    mkdirSync(piHistory(harness), { recursive: true });
+    for (const file of files) copyFileSync(file, join(piHistory(harness), basename(file)));
   }
   rmSync(`${f}.pi`, { recursive: true, force: true });
   if (restore) {
     if (!/^[\w.-]+\.jsonl$/.test(restore)) throw new Error('bad session file');
     mkdirSync(`${f}.pi`, { recursive: true });
-    copyFileSync(join(PI_HISTORY, restore), join(`${f}.pi`, restore));
+    copyFileSync(join(piHistory(harness), restore), join(`${f}.pi`, restore));
   }
   piUsage.delete(`${f}.pisock`);
   for (const x of ['headless', 'stream', 'in', 'err']) rmSync(`${f}.${x}`, { force: true });
@@ -846,7 +848,7 @@ async function sessionsNow() {
     const hl = headlessCapable(window) ? headlessFor(sf) : null;
     const text = hl ? '' : await screen(name);
     let ready = true;
-    if (window === 'pi' || window === 'local') ready = piConns.has(`${sf}.pisock`);
+    if (isPi(window)) ready = piConns.has(`${sf}.pisock`);
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
     const state = screenState(hl ? '' : text, window);
@@ -939,7 +941,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     await hostSessions();
     return id;
   }
-  const restore = harness === 'pi' ? resume : undefined;
+  const restore = isPi(harness) ? resume : undefined;
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   missingPolls.delete(id); // a poll that missed this name before now must not forget the state written below
   if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
@@ -1064,12 +1066,15 @@ function chatHistory(limit = 60) {
     }
   }
   const kept = new Map(); // a file name once: the live copy and the kept copy are the same chat
-  for (const dir of [PI_HISTORY, ...safeList(STATUS).filter(f => f.endsWith('.pi')).map(f => join(STATUS, f))]) {
+  // The folder says the agent: <session>.<harness>.json.pi for a live window, the kept folder of each agent for the rest.
+  const piDirs = [[PI_HISTORY, 'pi'], [piHistory('pimono'), 'pimono'],
+    ...safeList(STATUS).filter(f => f.endsWith('.pi')).map(f => [join(STATUS, f), f.endsWith('.pimono.json.pi') ? 'pimono' : 'pi'])];
+  for (const [dir, harness] of piDirs) {
     for (const file of piFiles(dir)) {
       let modified;
       try { modified = statSync(file).mtimeMs; } catch { continue; }
       const old = kept.get(basename(file));
-      if (!old || modified > old.modified) kept.set(basename(file), { file, harness: 'pi', id: basename(file), modified, text: piText });
+      if (!old || modified > old.modified) kept.set(basename(file), { file, harness, id: basename(file), modified, text: piText });
     }
   }
   found.push(...kept.values());
@@ -1884,6 +1889,12 @@ const AGENTS = {
     name: 'Oh My Pi', about: 'Pi with tools built in: LSP, subagents, web search. The best fit for models on this phone and for cheap cloud models.',
     remove: 'rm -f "$HOME/.local/bin/omp"',
   },
+  pimono: {
+    name: 'pi', about: 'The small agent of Mario Zechner that Oh My Pi forks. Same keys and local models as Oh My Pi.',
+    check: 'test -x "$HOME/.local/bin/pi"',
+    install: `${NODE_SETUP}\nnpm install -g ${PI_PKG}`,
+    remove: `${NPM} uninstall -g ${PI_PKG}`,
+  },
   opencode: {
     name: 'OpenCode', about: 'An open source agent. Free models need no account.',
     check: 'test -x "$HOME/.opencode/bin/opencode" || command -v opencode',
@@ -1973,7 +1984,7 @@ async function systemUpdate() {
   sysUpdate = { line: 'Starting', step: 0, steps: 0 };
   tellSystem();
   const have = (await agentList()).filter(a => a.installed).map(a => a.id);
-  const { script: parts, labels } = updateScript(have, { opencodeInstall: OPENCODE_INSTALL, ompInstall: OMP_INSTALL, npm: NPM });
+  const { script: parts, labels } = updateScript(have, { opencodeInstall: OPENCODE_INSTALL, ompInstall: OMP_INSTALL, npm: NPM, piPkg: PI_PKG });
   // pacman and dnf have one step, apt two: count the steps of the package manager in use.
   const apt = await new Promise(r => execFile('sh', ['-c', 'command -v apt-get'], e => r(!e)));
   sysUpdate.steps = stepCount(labels, apt);
@@ -2289,10 +2300,10 @@ if [ ! -x "$HOME/.local/bin/omp" ]; then
     exit 1
   }
 fi
-# Oh My Pi replaced pi: remove the pi packages.
-if [ -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ] || [ -d "$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent" ] || [ -d "$HOME/.local/share/meowtty/pi" ]; then
-  echo "Removing pi."
-  PATH="$D/node/bin:$PATH" npm uninstall -g @earendil-works/pi-coding-agent @mariozechner/pi-coding-agent >/dev/null 2>&1 || true
+# Remove the old pi packages. The new pi package is its own agent (pimono) and stays.
+if [ -d "$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent" ] || [ -d "$HOME/.local/share/meowtty/pi" ]; then
+  echo "Removing the old pi."
+  PATH="$D/node/bin:$PATH" npm uninstall -g @mariozechner/pi-coding-agent >/dev/null 2>&1 || true
   rm -rf "$HOME/.local/share/meowtty/pi"
 fi
 [ $ONLYPI = 1 ] && exit 0
@@ -2325,6 +2336,8 @@ fi
 // omp.sh starts omp with the keys of MeowTTY as environment variables (omp keeps its own logins in agent.db, not
 // in auth.json), with no setup wizard and with our agent folder. omp has web search built in.
 const OMP_SH = join(CONF, 'omp.sh');
+// pimono.sh starts pi the same way: the same agent folder (auth.json, models.json, AGENTS.md) and keys.
+const PIMONO_SH = join(CONF, 'pimono.sh');
 const OMP_ENV = join(CONF, 'omp.env');
 // With a Google key on the accounts page agy runs on that key (modelProvider gemini). Without one it asks for a Google sign-in, as before.
 const AGY_SCRIPT = `#!/bin/sh
@@ -2349,6 +2362,14 @@ C="${CONF}"
 export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="$C/pi-agent"
 exec "$HOME/.local/bin/omp" "$@"
 `;
+const PIMONO_SCRIPT = `#!/bin/sh
+# Written by meowttyd: runs pi with the keys of MeowTTY.
+C="${CONF}"
+[ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
+[ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
+export PI_CODING_AGENT_DIR="$C/pi-agent"
+exec "$HOME/.local/bin/pi" "$@"
+`;
 // The keys of auth.json as the environment variables that omp reads.
 const OMP_KEY_ENV = { deepseek: 'DEEPSEEK_API_KEY', openrouter: 'OPENROUTER_API_KEY', anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' };
 function writeOmpEnv() {
@@ -2370,6 +2391,7 @@ function setupLocal() {
   writeFileSync(join(CONF, 'local-lfm.sh'), localScript());
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
   writeFileSync(OMP_SH, OMP_SCRIPT);
+  writeFileSync(PIMONO_SH, PIMONO_SCRIPT);
   writeFileSync(join(CONF, 'agy.sh'), AGY_SCRIPT);
   writeOmpEnv();
   writeAgentNotes();
@@ -2390,6 +2412,7 @@ HARNESS.opencode ??= opencodeCommand();
 HARNESS.codex ??= `sh ${join(CONF, 'codex.sh')}`;
 HARNESS.local ??= localCommand(); // harness.json can override it
 HARNESS.pi ??= piCommand();
+HARNESS.pimono ??= piCommand(undefined, undefined, false, PIMONO_SH);
 
 // The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
 const LOCAL_DIR = join(HOME, '.local', 'share', 'meowtty');
@@ -2677,14 +2700,27 @@ function piModels() {
   });
 }
 
+// The models of pi: `pi --list-models` prints a table (provider, model, context, ...). Local models belong to the local harness.
+function pimonoModels() {
+  return new Promise(resolve => {
+    execFile('sh', [PIMONO_SH, '--offline', '--list-models'], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
+      resolve(parsePiModelTable(String(out || '')).filter(m => !m.provider.startsWith('local-')).map(m => ({
+        id: `${m.provider}/${m.model}`, name: m.model, group: PI_PROVIDERS.find(p => p.id === m.provider)?.name || m.provider,
+        note: m.context ? `${m.context} context` : '',
+      })));
+    });
+  });
+}
+
 // The window command of the pi harness. [model] is "provider/model".
 // pi thinking levels. The level applies to models that can reason; pi ignores it for the others.
 const PI_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 
-function piCommand(model, effort, resume) {
+// [sh] is omp.sh (Oh My Pi) or pimono.sh (pi). --allow-home is a flag of Oh My Pi only.
+function piCommand(model, effort, resume, sh = OMP_SH) {
   if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
   if (effort && !PI_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
-  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" sh ${OMP_SH} --allow-home -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"${resume ? ' -c' : ''}`;
+  return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" sh ${sh}${sh === OMP_SH ? ' --allow-home' : ''} -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"${resume ? ' -c' : ''}`;
 }
 
 // The OpenCode Go key is read from two places: pi's auth.json and opencode.env (OpenCode and Codex).
@@ -3124,6 +3160,16 @@ const piAdapter = {
   },
   slash: () => PI_COMMANDS,
 };
+// pi: the same bridge and commands as Oh My Pi; the model list comes from `pi --list-models` (a table).
+const pimonoInstalled = () => existsSync(join(HOME, '.local', 'bin', 'pi'));
+const pimonoAdapter = {
+  command: (h, { model, effort, resume }) => (model || resume ? piCommand(model, effort, !!resume, PIMONO_SH) : HARNESS[h]),
+  models: async () => {
+    const list = pimonoInstalled() ? await pimonoModels() : [];
+    return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'pi uses the keys of Settings, section Pi providers.' };
+  },
+  slash: () => PI_COMMANDS,
+};
 const claudeAdapter = {
   command: claudeHarnessCommand,
   models: async h => ({ list: claudeModels(h), efforts: EFFORTS, ready: claudeSignedIn(h) }),
@@ -3170,6 +3216,7 @@ const ADAPTERS = {
     slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
   },
   pi: piAdapter,
+  pimono: pimonoAdapter,
   local: {
     command: (h, opts) => {
       if (opts.model) { if (opts.resume && !isClaude(h)) throw new Error('This harness cannot resume a chat yet'); return localCommand(opts.model); }

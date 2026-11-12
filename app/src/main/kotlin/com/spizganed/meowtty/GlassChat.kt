@@ -748,7 +748,7 @@ private fun GlassModels(
             Spacer(Modifier.height(GlassTokens.gap))
         }
         val shown = choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
-        GlassGroup(footer = if (window != "pi" && window != "local" && window != "opencode" && window != "codex") "Claude Code also saves the model as the default for new chats." else null) {
+        GlassGroup(footer = if (!isPiHarness(window) && window != "opencode" && window != "codex") "Claude Code also saves the model as the default for new chats." else null) {
             shown.forEach { m ->
                 row {
                     val on = selected(m, usage.modelId)
@@ -758,7 +758,7 @@ private fun GlassModels(
                 }
             }
         }
-        val pi = window == "pi" || window == "local"
+        val pi = isPiHarness(window)
         if ((pi || window == "opencode" || window == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
             val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { window == "codex" && it.isNotEmpty() } ?: models.efforts
             Text(if (pi) "Thinking" else "Effort", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)

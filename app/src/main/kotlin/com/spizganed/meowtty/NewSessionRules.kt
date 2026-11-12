@@ -10,11 +10,14 @@ internal fun takesEffort(model: String?) = model == null || model.startsWith("cl
 internal fun sourceLabel(harness: String, m: Model) = when (harness) {
     "claude" -> "Claude"
     "openrouter" -> "OpenRouter (free models)"
-    "pi" -> "Cloud providers"
+    "pi", "pimono" -> "Cloud providers"
     "local" -> "On this phone"
     "codex" -> "Codex"
     else -> m.group.ifEmpty { harnessLabel(harness) }
 }
+
+/** pi, Oh My Pi and Oh My Pi on a local model: the same bridge, so the same thinking levels and model sheet. */
+internal fun isPiHarness(h: String?) = h == "pi" || h == "pimono" || h == "local"
 
 /** The harness that meowttyd starts: the chip names the agent, the model says which source runs it. */
 internal fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
@@ -28,7 +31,7 @@ internal fun realHarness(chip: String, model: String?, models: Map<String, Model
 internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
     "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
     "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
-    "pi", "opencode" -> models[harness]?.efforts.orEmpty()
+    "pi", "pimono", "opencode" -> models[harness]?.efforts.orEmpty()
     else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
 }
 
