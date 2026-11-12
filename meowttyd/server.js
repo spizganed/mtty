@@ -987,8 +987,9 @@ async function sessionsNow() {
     if (perm) state.prompt = perm.prompt;
     const login = await loginState(name, text);
     const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
-    // Claude Code puts a spinner glyph (✳, ✶, *) before its title; other agents use a braille spinner. The app shows the plain title.
-    const plain = (title || '').replace(/^[·✢✳✶✻✽*\u2800-\u28ff\s]+/u, '');
+    // Claude Code puts a spinner glyph (✳, ✶, ◑, *) before its title; other agents use a braille spinner. The app shows the plain title.
+    // \p{So} holds all these symbols (stars, circles, braille); a path title ("~/p/x") keeps its "~".
+    const plain = (title || '').replace(/^[\p{So}·*\s]+/u, '');
     return { name, path, window, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
@@ -1606,7 +1607,12 @@ function chatItems(line, images, sidechain = false) {
   const side = e.isSidechain && !sidechain;
   const a = e.type === 'attachment' && !side ? e.attachment : null;
   const queued = queuedPrompt(a);
-  if (queued) return [{ id: e.uuid, kind: 'user', text: queued, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
+  if (queued) {
+    // A picture of the message is an image block in its prompt: it shows above the bubble, as for a message sent between turns.
+    const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
+    const pics = Array.isArray(a.prompt) ? a.prompt.map((b, j) => (b?.type === 'image' ? keepImage(images, `${e.uuid}.${j}`, b) : null)).filter(Boolean) : [];
+    return [...pics.map((src, j) => ({ id: `${e.uuid}.img${j}`, kind: 'image', src, ts })), { id: e.uuid, kind: 'user', text: queued, ts }];
+  }
   // A finished background task, a monitor event or a scheduled prompt: one muted line, so the turn that follows has a reason.
   const notice = queued ? '' : queuedNotice(a);
   if (notice) return [{ id: e.uuid, kind: 'notice', text: notice, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];

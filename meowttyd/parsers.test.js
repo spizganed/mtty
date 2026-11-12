@@ -161,6 +161,20 @@ test('liveReply: a tool call heading over its "⎿" line is not an answer', () =
   assert.equal(liveReply(pane), null);
 });
 
+test('liveReply: a diff whose header is above the screen is not an answer', () => {
+  const pane = [
+    '      220 +                    Column(Modifier.padding(top = Space.',
+    '           md)) { steps.forEach { StepRow(it) } }',
+    '      221                  }',
+    '      222              }',
+    '',
+    '✻ Puzzling… (1m 45s · ↓ 10.3k tokens)',
+    '',
+    BOX,
+  ].join('\n');
+  assert.equal(liveReply(pane), null);
+});
+
 test('liveReply: folded tool calls of Claude Code are not an answer', () => {
   const running = ['● Let me look.', '', '● Running 1 shell command…', '  ⎿  $ sleep 2 & tmux capture-pane -p', '     tail -25', '', '✻ Infusing… (7m 38s · thought for 1s)', '', BOX].join('\n');
   assert.equal(liveReply(running), null);

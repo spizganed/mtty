@@ -218,9 +218,11 @@ export function liveReply(text) {
   // A tip wraps like a tool block: its next lines, indented, belong to it.
   // A spinner line wraps on a narrow screen: its next lines, up to a blank line, belong to it.
   // A prompt of the user can have blank lines: its next paragraph is at indent 2 with no marker, so it stays the user's.
-  let tool = false, user = false, tip = false, spin = false, note = false;
+  // A diff block: a line with a line number at indent 4 or more ("  221      }", "  125 +  code"), and the wrapped rest of a long line.
+  // Its header ("⎿  Updated …") can be above the screen.
+  let tool = false, user = false, tip = false, spin = false, note = false, diff = false;
   const kind = lines.map(l => {
-    if (!l.trim()) { tool = false; tip = false; spin = false; note = false; return 'blank'; }
+    if (!l.trim()) { tool = false; tip = false; spin = false; note = false; diff = false; return 'blank'; }
     if (user && /^ {2}\S/.test(l) && !/^\s*[⎿●⏺]/.test(l)) return 'user';
     user = false;
     if (spin && !/^\s*❯/.test(l)) return 'noise';
@@ -237,6 +239,9 @@ export function liveReply(text) {
     if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
     if (tool && ind >= 4) return 'noise';
     tool = false;
+    if (/^\s{4,}\d+ /.test(l)) { diff = true; return 'noise'; }
+    if (diff && ind >= 4) return 'noise';
+    diff = false;
     if (LIVE_NOISE.test(l) || THOUGHT.test(l) || SPINNER_TEXT.test(l) || SPINNER_DONE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
     return 'text';
   });
