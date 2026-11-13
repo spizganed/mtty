@@ -47,7 +47,7 @@ object ApiCommand {
             return android.app.PendingIntent.getBroadcast(context, id * 8 + code, i, flags)
         }
         val b = android.app.Notification.Builder(context, Notify.QUESTIONS)
-            .setSmallIcon(R.drawable.ic_notify).setContentTitle("A script asks").setContentText(question)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("A script asks").setContentText(question)
             .setStyle(android.app.Notification.BigTextStyle().bigText(question))
             .setContentIntent(Notify.open(context, null)).setDeleteIntent(pending(7, null)).setOngoing(false)
         when (kind) {
@@ -129,7 +129,7 @@ object ApiCommand {
                     val title = text.substringBefore('\n').ifBlank { "MeowTTY" }
                     val body = text.substringAfter('\n', "")
                     val n = android.app.Notification.Builder(context, Notify.SCRIPTS)
-                        .setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(body)
+                        .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle(title).setContentText(body)
                         .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setAutoCancel(true)
                         .setContentIntent(Notify.open(context, null)).build()
                     context.getSystemService(android.app.NotificationManager::class.java).notify(SCRIPT_IDS.getAndIncrement(), n)

@@ -692,14 +692,14 @@ fun AboutScreen(onBack: () -> Unit) {
     ScreenFrame("About", onBack, icon = Icons.Rounded.Info) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(Space.lg))
-            // The mark of the app on a disc. It pops in once when the screen opens.
+            // The mark of the app as on the launcher: the black head on an orange disc. It pops in once when the screen opens.
             val reduced = Motion.reduced()
             val pop = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0.6f) }
             LaunchedEffect(Unit) { pop.animateTo(1f, Motion.pop()) }
             Box(
-                Modifier.size(120.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(androidx.compose.foundation.shape.CircleShape).background(cs.surface),
+                Modifier.size(120.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.res.colorResource(R.color.cat_orange)),
                 contentAlignment = Alignment.Center,
-            ) { LogoHead(58, cs.onSurface) }
+            ) { LogoHead(58, androidx.compose.ui.res.colorResource(R.color.cat_black)) }
             Text("MeowTTY", Modifier.padding(top = Space.md), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
             Text("Version ${build.version} (${build.code})", color = muted)
             Text(

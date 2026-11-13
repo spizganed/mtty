@@ -3357,6 +3357,19 @@ function rememberLimits(harness, fiveHour, sevenDay) {
   all[harness] = { fiveHour: fiveHour || null, sevenDay: sevenDay || null, at: Date.now() };
   try { writeFileSync(LIMITS_FILE, JSON.stringify(all)); } catch {}
 }
+// The context window of each model, from the last turn end that named it. A chat-only session learns its window only at the
+// end of a turn: until then this file gives it, so the context ring shows from the first reply. Was: no context in a long first turn.
+const WINDOWS_FILE = join(STATUS, '..', 'context-windows.json');
+let knownWindows = null;
+function modelWindows(modelUsage) {
+  knownWindows ??= readJson(WINDOWS_FILE);
+  let changed = false;
+  for (const [id, m] of Object.entries(modelUsage || {})) {
+    if (m?.contextWindow && knownWindows[id]?.contextWindow !== m.contextWindow) { knownWindows[id] = { contextWindow: m.contextWindow }; changed = true; }
+  }
+  if (changed) try { writeFileSync(WINDOWS_FILE, JSON.stringify(knownWindows)); } catch {}
+  return { ...knownWindows, ...modelUsage };
+}
 function accountLimits(harness, except) {
   const kept = readJson(LIMITS_FILE)[harness];
   let best = kept ? { fiveHour: kept.fiveHour, sevenDay: kept.sevenDay } : null, at = kept?.at || 0;
@@ -3442,7 +3455,7 @@ function reader(send, images) {
   // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
   function readHeadless(session, harness, cwd, sf, hl) {
     const st = headlessSync(hl).parser.state;
-    const hu = headlessUsage(st);
+    const hu = headlessUsage({ ...st, modelUsage: modelWindows(st.modelUsage) });
     if (isClaude(harness) && hu) rememberLimits(harness, hu.fiveHour, hu.sevenDay);
     // Claude Code names its model only at the first message, and the plan limits after the first request: the default
     // model and the limits of an earlier chat show until then.

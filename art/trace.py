@@ -230,7 +230,9 @@ def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None, b
 
 
 def drawables():
-    head, cat, mono = svg_paths("head"), svg_paths("cat"), svg_paths("head-mono")
+    head, cat = svg_paths("head"), svg_paths("cat")
+    mono, small = svg_paths("head-mono-bold"), svg_paths("head-mono-small")
+    black = "#FF%02X%02X%02X" % PALETTE["black"]
     head_fg = svg_paths("head-fg")
     orange = "#%02x%02x%02x" % PALETTE["orange"]
     # Adaptive icon, 108 dp: the head cut out in black on the orange background layer. The eyes are
@@ -239,24 +241,25 @@ def drawables():
     hx, hy, hw, hh = 170, 120, 684, 580
     scale = 74 / hw
     centre = (54 - scale * (hx + hw / 2), 54 - scale * (hy + hh / 2))
-    # The mark is white on black (was: black on cat orange). The eyes are holes, so the black shows through them.
-    vector("ic_launcher_foreground", mono, 108, 108, scale, centre, "#FFFFFFFF")
+    # The mark is black on cat orange. Was: white on black; the user found it weak as the app icon (2026-11-13).
+    vector("ic_launcher_foreground", mono, 108, 108, scale, centre, black)
     vector("ic_launcher_monochrome", mono, 108, 108, scale, centre, "#FFFFFFFF")
     # The notification icon is the same head, 20 dp wide and centred in 24 dp, so the ears and the
     # eyes show. The whole picture scaled down sat high and small.
     ns = 20 / hw
-    vector("ic_notify", mono, 24, 24, ns, (12 - ns * (hx + hw / 2), 12 - ns * (hy + hh / 2)), "#FFFFFFFF")
-    # The splash: the launcher head, 0.72 of its size and 4 dp low, on a black disc of radius 36 (the 2/3 circle that a splash icon shows).
-    vector("splash_head", mono, 108, 108, scale * 0.72, (54 - 0.72 * (54 - centre[0]), 58 - 0.72 * (54 - centre[1])), "#FFFFFFFF",
-           backdrop=("@color/cat_black", "M54,18 A36,36 0 1,1 53.99,18 Z"))
+    vector("ic_notify", small, 24, 24, ns, (12 - ns * (hx + hw / 2), 12 - ns * (hy + hh / 2)), "#FFFFFFFF")
+    # The splash: the launcher head, 0.72 of its size and 4 dp low, on an orange disc of radius 36 (the 2/3 circle that a splash icon shows).
+    vector("splash_head", mono, 108, 108, scale * 0.72, (54 - 0.72 * (54 - centre[0]), 58 - 0.72 * (54 - centre[1])), black,
+           backdrop=("@color/cat_orange", "M54,18 A36,36 0 1,1 53.99,18 Z"))
     # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.
     vector("logo_head_cut", mono, 28, SIZE, 1, 0, "#FF000000", crop=(170, 120, 684, 580))
-    # art/icon.svg: the launcher icon as one SVG (the README, GitHub, the web): the white head on a black rounded square.
+    # art/icon.svg: the launcher icon as one SVG (the README, GitHub, the web): the black head on an orange rounded square.
     k = 1024 / 108 * scale
+    black_hex = "#%02x%02x%02x" % PALETTE["black"]
     ox, oy = 1024 / 108 * centre[0], 1024 / 108 * centre[1]
-    body = "".join(f'<g transform="translate({ox:.2f},{oy:.2f}) scale({k:.5f})"><path fill="#ffffff" transform="{t}" d="{d}"/></g>' for _, t, d in mono)
+    body = "".join(f'<g transform="translate({ox:.2f},{oy:.2f}) scale({k:.5f})"><path fill="{black_hex}" transform="{t}" d="{d}"/></g>' for _, t, d in mono)
     (ART / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
-                                  f'<rect width="1024" height="1024" rx="230" fill="{"#%02x%02x%02x" % PALETTE["black"]}"/>{body}</svg>\n')
+                                  f'<rect width="1024" height="1024" rx="230" fill="{orange}"/>{body}</svg>\n')
     (RES / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by art/trace.py. Do not edit. -->\n<resources>\n'
         + "".join(f'  <color name="cat_{n}">#%02x%02x%02x</color>\n' % c for n, c in PALETTE.items())
@@ -308,6 +311,10 @@ def main():
     # The head alone, without the disc: the cat pixels inside the disc, for the monochrome icon.
     # The mark of the app: the head as traced, and the whiskers as exact vector wedges, so they stay smooth at every size.
     silhouette("head-mono", (shape & ~head_tips, 1), extra=wedge_path(head_tips))
+    # Thicker whiskers for the icons, so they keep their shape on a small screen size. Was: one thin set, and the
+    # whiskers broke into pixels in the launcher and the notification icon.
+    silhouette("head-mono-bold", (shape & ~head_tips, 1), extra=wedge_path(head_tips, root_w=22.0, tip_w=10.0))
+    silhouette("head-mono-small", (shape & ~head_tips, 1), extra=wedge_path(head_tips, root_w=46.0, tip_w=30.0))
     drawables()
 
 

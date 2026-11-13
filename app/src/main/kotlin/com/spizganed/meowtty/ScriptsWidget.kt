@@ -85,7 +85,7 @@ class ScriptsWidget : AppWidgetProvider() {
         private fun notify(context: Context, name: String, code: Int, last: String) {
             if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val b = Notification.Builder(context, Notify.ALERTS)
-                .setSmallIcon(R.drawable.ic_notify)
+                .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
                 .setContentTitle(if (code == 0) "$name finished" else "$name failed (exit $code)")
                 .setAutoCancel(true)
             if (last.isNotBlank()) b.setContentText(last.take(200))

@@ -162,7 +162,7 @@ object Notify {
             else "MeowTTY started it again. Lift the child process limit with adb: see Settings, Permissions."
         context.getSystemService(NotificationManager::class.java).notify(
             STOPPED_ID,
-            Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setContentTitle("Android stopped the Linux system")
+            Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("Android stopped the Linux system")
                 .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build(),
         )
     }
@@ -199,7 +199,7 @@ object Notify {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = Notification.Builder(context, SERVICES)
-            .setSmallIcon(R.drawable.ic_notify)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
             .setContentTitle(if (n == 1) "1 service running" else "$n services running")
             .setContentIntent(intent)
             .setOngoing(true)
@@ -221,7 +221,7 @@ object Notify {
     fun openBubble(context: Context, session: String, harness: String?, path: String? = null) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val b = Notification.Builder(context, OPENED)
-            .setSmallIcon(R.drawable.ic_notify)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
             .setContentTitle(sessionTitle(harness, path) ?: session)
             .setContentText("Session started")
             .setContentIntent(open(context, session))
@@ -244,7 +244,7 @@ object Notify {
             if (nm.activeNotifications.any { it.id == s.name.hashCode() && it.tag == null }) return@forEach
             val text = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; else -> "Idle" }
             val b = Notification.Builder(context, OPENED)
-                .setSmallIcon(R.drawable.ic_notify)
+                .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
                 .setContentTitle(sessionTitle(s.window, s.path) ?: s.name)
                 .setContentText(text)
                 .setContentIntent(open(context, s.name))
@@ -307,7 +307,7 @@ object Notify {
         // Was: "Tap to read the reply." Is: no tap hint; the user found it noisy in the bubbles.
         val body = a.title.ifBlank { if (waiting) "Waiting for you" else "Done" }
         val b = Notification.Builder(context, ALERTS)
-            .setSmallIcon(R.drawable.ic_notify)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
             .setContentTitle(heading)
             .setContentText(body)
             .setSubText(projectName(path))
