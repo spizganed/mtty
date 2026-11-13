@@ -137,13 +137,13 @@ writes `<status file>.notify`) or a dialog footer in the last 3 lines of the scr
 lists what is native and what is terminal only. The tests: `meowttyd/fixtures/claude` (recorded screens and hook payloads) and the canary in whiskerADB-meowtty.
 
 **Chat only (headless).** `new` with `headless: true` starts Claude Code as `claude -p --input-format stream-json --output-format stream-json
---include-partial-messages --replay-user-messages --permission-prompt-tool stdio` in a tmux window with no screen. The window shell makes a pipe
-`<status file>.in` and redirects stdout to `<status file>.stream`; the marker `<status file>.headless` names such a window (written by `fresh()`).
+--include-partial-messages --permission-prompt-tool stdio` in a tmux window with no screen. The window shell makes a pipe
+`<status file>.in` (opened with `<>`, so Claude Code starts with the chat, not at the first message) and redirects stdout to `<status file>.stream`; the marker `<status file>.headless` names such a window (written by `fresh()`).
 `headlessFor()` keeps the state of each run for all clients (`headless.js`: `streamParser`): busy, the model, the `can_use_tool` requests. meowttyd writes
 the pipe (`headlessWrite`): user messages (with images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`.
 `pendingPermission()` turns a `can_use_tool` request into the same card as the hook path, so the app has one card for both modes. The reader of a client follows
 the stream file with its own parser (`follow`): live text grows one item, the assistant line replaces it. The usage pill shows the model and the context of the
-last request and the plan limits (`rate_limit_event`). Sessions, kill, alerts and the queue work as before because the window is a tmux window.
+last request and the plan limits (`rate_limit_event`); the last limits of each account stay in `limits.json` for the next chat. Sessions, kill, alerts and the queue work as before because the window is a tmux window.
 The chat is the transcript file of Claude Code, which meowttyd follows; the stream adds the text that grows now. `interface` (`switchInterface`) swaps the window between
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 
