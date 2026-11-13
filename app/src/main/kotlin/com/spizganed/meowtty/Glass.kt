@@ -62,6 +62,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -195,6 +197,19 @@ object GlassMotion {
      * A push (a chat, a Settings page): the new screen slides in over the old one, which moves 30 % to the side and dims a little.
      * A spring, not a fixed curve, so the motion stays smooth when it is cut short. [reduced]: a cross fade instead of a slide.
      */
+    /** The edges of the tab pill: the leading edge moves fast, the trailing edge follows, so the pill stretches on the way. */
+    fun lensLead() = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 500f)
+    fun lensTrail() = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.85f, stiffness = 220f)
+
+    /** The slide of a switch between two open chats: the content moves a full page, as a pager. [switchSlide] is shared, so the bar can cancel it. */
+    val switchSlide = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
+    fun switch(forward: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
+        if (reduced) return push(forward, true)
+        val enter = androidx.compose.animation.slideInHorizontally(switchSlide) { w -> if (forward) w else -w }
+        val exit = androidx.compose.animation.slideOutHorizontally(switchSlide) { w -> if (forward) -w else w }
+        return (enter togetherWith exit).apply { targetContentZIndex = 1f }
+    }
+
     fun push(forward: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
         if (reduced) return androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.SMALL)) togetherWith
             androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(Motion.SMALL))
@@ -344,11 +359,16 @@ fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, hole: () 
         // The far corner sets the radius that covers the whole screen.
         val far = listOf(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, 0f),
             androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height)).maxOf { (it - c).getDistance() }
-        val oval = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
-        // The top bar is the same on both screens: the hole opens only below it, so the bar does not move.
-        val below = androidx.compose.ui.graphics.Path().apply { addRect(androidx.compose.ui.geometry.Rect(0f, (TerminalSwitch.keepTop - at.y).coerceAtLeast(0f), size.width, size.height)) }
-        val path = androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Intersect, oval, below)
-        clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
+        val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
+        // The top bar is the same on both screens: the hole opens only below it, and the bar cross-fades into the other
+        // screen's bar (a new button icon, other words). Was: the bar changed at the end in one frame (a flash).
+        val top = (TerminalSwitch.keepTop - at.y).coerceIn(0f, size.height)
+        clipRect(top = top) { clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() } }
+        if (top > 0f) drawIntoCanvas { canvas ->
+            canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, top), androidx.compose.ui.graphics.Paint().apply { alpha = 1f - h })
+            clipRect(bottom = top) { this@drawWithContent.drawContent() }
+            canvas.restore()
+        }
     }
 }
 
@@ -491,11 +511,28 @@ fun GlassShell(
     val blurOn = remember { blurContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE).getBoolean("glass_blur", true) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
         Box(Modifier.fillMaxSize().background(p.content)) {
+            // A switch between two open chats slides only the content: the bar stays, its labels fade and its tab pill slides.
+            fun isChat(n: String?) = n != null && n != NEW_CHAT
+            val shown = if (newChat && chat == null) NEW_CHAT else chat
+            // True from a change between two chats until the next change: the bar of both screens then cancels the slide.
+            var lastShown by remember { mutableStateOf(shown) }
+            var switching by remember { mutableStateOf(false) }
+            if (shown != lastShown) { switching = isChat(lastShown) && isChat(shown); lastShown = shown }
             androidx.compose.animation.AnimatedContent(
-                if (newChat && chat == null) NEW_CHAT else chat, Modifier.fillMaxSize(), transitionSpec = { GlassMotion.push(forward = targetState != null && !switchBack, reduced) }, label = "glassPush",
+                shown, Modifier.fillMaxSize(),
+                transitionSpec = { if (isChat(initialState) && isChat(targetState)) GlassMotion.switch(!switchBack, reduced) else GlassMotion.push(forward = targetState != null && !switchBack, reduced) }, label = "glassPush",
             ) { name ->
+                // The bar moves against the slide, so it stays in place. The bar that leaves hides at once: the new bar covers it.
+                val bar = if (!switching || reduced) Modifier else Modifier.animateEnterExit(
+                    enter = androidx.compose.animation.slideInHorizontally(GlassMotion.switchSlide) { w -> if (!switchBack) -w else w },
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.snap()),
+                )
                 if (name == NEW_CHAT) GlassNewChat(meowttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
-                else if (name != null) GlassChat(meowttyd, name, onClassic = { onClassic(name) }, onSwitch = { other, back -> switchBack = back; meowttyd.attach(other); onChat(other) })
+                else if (name != null) GlassChat(meowttyd, name, onClassic = { onClassic(name) }, barMotion = bar, onSwitch = { other, back ->
+                    // A shell has no chat: its tab opens its terminal.
+                    if (sessions.firstOrNull { it.name == other }?.window == "shell") onClassic(other)
+                    else { switchBack = back; meowttyd.attach(other); onChat(other) }
+                })
                 else Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(
                         pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep && !rowSwipe, key = { GLASS_TABS[it].id },
@@ -771,16 +808,17 @@ internal fun OutlinedTextField(
 
 /** A choice chip in the Glass style: a grey capsule; the picked one is lighter and bold. No accent, no outline (Apple). */
 @Composable
-internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: ImageVector?, onClick: () -> Unit) {
+internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: ImageVector?, fill: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = glassPaletteOf()
     // Selected: an accent wash and accent text (the choice in use). Else grey.
     // Opaque: text that scrolls under a chip does not show through it. Was: a wash of 8 %, and the tabs were hard to read.
     val bg by androidx.compose.animation.animateColorAsState(
         (if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.12f)).compositeOver(p.content), GlassMotion.fade(), label = "glassChip",
     )
-    val ink = if (selected) p.accentText else p.label
+    val ink by androidx.compose.animation.animateColorAsState(if (selected) p.accentText else p.label, GlassMotion.fade(), label = "glassChipInk")
     Row(
-        Modifier.heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).background(bg)
+        // [fill] false: the caller draws the ground (the session tabs slide one pill under them).
+        modifier.heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).then(if (fill) Modifier.background(bg) else Modifier)
             .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

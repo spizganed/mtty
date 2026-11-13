@@ -20,6 +20,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
+import kotlinx.coroutines.launch
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +55,7 @@ internal fun GlassSessionTop(
     titleLabel: String, onTitle: () -> Unit,
     tabs: List<Session>, current: String?, onTab: ((Session) -> Unit)?,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
     menu: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit,
 ) {
@@ -79,24 +87,94 @@ internal fun GlassSessionTop(
                 menu()
                 // The chevron shows that the title opens the options.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f, fill = false), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FadeText(title, "title", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = p.secondary)
                 }
                 if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
-                    Text(sub, Modifier.weight(1f, fill = false), style = GlassTokens.caption1, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val ink by androidx.compose.animation.animateColorAsState(subColor, GlassMotion.fade(), label = "subInk")
+                    FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
             actions()
         }
-        // The other open sessions as tabs under the bar: a tap switches.
-        if (switches) Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            tabs.forEach { s -> GlassChip(s.title.ifBlank { s.name }.take(SESSION_TAB_MAX), s.name == current, brandOfHarness(s.window), Icons.Rounded.Terminal) { onTab?.invoke(s) } }
+        // The open sessions as tabs under the bar: a tap switches.
+        if (switches) SessionTabs(tabs, current, active, onTab!!)
+    }
+}
+
+/**
+ * Ours: what the session bar showed last, so the bar of the next screen starts from it: its labels cross-fade from the old
+ * words and its tab pill slides from the old tab. Only the bar of the session in front ([active]) writes it.
+ */
+private object SessionBarMemory {
+    val words = mutableMapOf<String, String>()
+    var pill: androidx.compose.ui.geometry.Rect? = null
+}
+
+/**
+ * The tabs of the open sessions. The selection is one pill that slides to the tapped tab and stretches on the way: the edge in
+ * front leads, the edge behind follows (Glass lens). Each chip draws only its text; the row draws the chip grounds and the pill.
+ */
+@Composable
+private fun SessionTabs(tabs: List<Session>, current: String?, active: Boolean, onTab: (Session) -> Unit) {
+    val p = glassPaletteOf()
+    val bounds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    val target = bounds[current]
+    val start = SessionBarMemory.pill
+    val left = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(start?.left ?: Float.NaN) }
+    val right = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(start?.right ?: Float.NaN) }
+    val reduced = Motion.reduced()
+    androidx.compose.runtime.LaunchedEffect(target) {
+        val t = target ?: return@LaunchedEffect
+        if (left.value.isNaN() || reduced) { left.snapTo(t.left); right.snapTo(t.right); return@LaunchedEffect }
+        // The leading edge moves with the stiff spring, the trailing edge with the soft one: the pill stretches, then settles.
+        val toRight = t.left > left.value
+        kotlinx.coroutines.coroutineScope {
+            launch { left.animateTo(t.left, if (toRight) GlassMotion.lensTrail() else GlassMotion.lensLead()) }
+            launch { right.animateTo(t.right, if (toRight) GlassMotion.lensLead() else GlassMotion.lensTrail()) }
         }
     }
+    val ground = p.label.copy(alpha = 0.12f).compositeOver(p.content)
+    val wash = p.accent.copy(alpha = 0.22f).compositeOver(p.content)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = 8.dp)
+            .drawBehind {
+                bounds.values.forEach { b -> drawRoundRect(ground, b.topLeft, b.size, CornerRadius(b.height / 2)) }
+                val t = target ?: return@drawBehind
+                if (left.value.isNaN()) return@drawBehind
+                val pill = androidx.compose.ui.geometry.Rect(left.value, t.top, right.value, t.bottom)
+                if (active) SessionBarMemory.pill = pill
+                drawRoundRect(wash, pill.topLeft, pill.size, CornerRadius(pill.height / 2))
+            },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        tabs.forEach { s ->
+            GlassChip(
+                s.title.ifBlank { s.name }.take(SESSION_TAB_MAX), s.name == current, brandOfHarness(s.window), Icons.Rounded.Terminal,
+                fill = false, modifier = Modifier.onPlaced { bounds[s.name] = it.boundsInParent() },
+            ) { onTab(s) }
+        }
+    }
+    // A tab that closed leaves no ground behind.
+    androidx.compose.runtime.SideEffect { bounds.keys.retainAll(tabs.map { it.name }.toSet()) }
+}
+
+/**
+ * A label that cross-fades to its new words: a tab switch or a new model does not change it in one frame. The first words come
+ * from the bar before ([SessionBarMemory]), so a new screen fades from the old label. [key] names the label.
+ */
+@Composable
+private fun FadeText(text: String, key: String, active: Boolean, modifier: Modifier, content: @Composable (String) -> Unit) {
+    var shown by remember { mutableStateOf(SessionBarMemory.words[key] ?: text) }
+    androidx.compose.runtime.LaunchedEffect(text) { shown = text }
+    if (active) androidx.compose.runtime.SideEffect { SessionBarMemory.words[key] = text }
+    val inSpec = GlassMotion.fade<Float>()
+    val outSpec = GlassMotion.fade<Float>()
+    androidx.compose.animation.AnimatedContent(
+        shown, modifier, label = "fadeText",
+        transitionSpec = { androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false) },
+    ) { content(it) }
 }
 
 /** Ours: the longest tab title, in characters. */

@@ -234,6 +234,7 @@ def drawables():
     mono, small = svg_paths("head-mono-bold"), svg_paths("head-mono-small")
     # The launcher icon keeps the head of 2026-11-12 (art/head-mono-launcher.svg, long traced whiskers): the user
     # found it better than the head with wedge whiskers. trace.py does not write that file.
+    # The file is the head alone, cut at a round chin: no chest and no ">_" tag (2026-11-13).
     launcher = svg_paths("head-mono-launcher")
     black = "#FF%02X%02X%02X" % PALETTE["black"]
     head_fg = svg_paths("head-fg")

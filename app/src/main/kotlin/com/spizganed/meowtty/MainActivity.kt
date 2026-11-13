@@ -885,7 +885,7 @@ private fun StateRing(busy: Boolean, waiting: Boolean, connected: Boolean, size:
 
 @Composable
 internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
-    if (LocalGlassStyle.current) { GlassChip(label, selected, brand, icon, onClick); return }
+    if (LocalGlassStyle.current) { GlassChip(label, selected, brand, icon, onClick = onClick); return }
     // The picked chip keeps the ground of the others and gets an accent outline, so every brand colour stays visible on it.
     // The outline is always there (clear when not picked): a pick moves no pixel.
     val line by androidx.compose.animation.animateColorAsState(

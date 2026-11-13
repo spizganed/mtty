@@ -111,7 +111,7 @@ import dev.chrisbanes.haze.hazeSource
 @Composable
 fun GlassChat(
     meowttyd: Meowttyd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
-    onSwitch: ((String, Boolean) -> Unit)? = null,
+    onSwitch: ((String, Boolean) -> Unit)? = null, barMotion: Modifier = Modifier,
 ) {
     val p = glassPalette()
     // meowttyd has one chat list: that of the attached session. A switch to another chat changes it while this screen
@@ -126,9 +126,10 @@ fun GlassChat(
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
     // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of meowttyd.
     val chats = sessions.filter { it.window != "shell" }
-    val here = chats.indexOfFirst { it.name == name }
+    // The tabs: every open session. A shell tab opens its terminal (the caller of onSwitch).
+    val here = sessions.indexOfFirst { it.name == name }
     var subagentOpen by remember { mutableStateOf<ChatItem.Tool?>(null) }
-    fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, chats.indexOf(target) < here) }
+    fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, sessions.indexOf(target) < here) }
     val working by meowttyd.working.collectAsState()
     val list = rememberLazyListState()
     val haze = LocalGlassHaze.current
@@ -312,8 +313,8 @@ fun GlassChat(
                 sub = listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), effortLabel).joinToString(" · "),
                 subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
                 titleLabel = "Chat options", onTitle = { modelOpen = true },
-                tabs = chats, current = name, onTab = if (onSwitch != null) ::switchTo else null,
-                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
+                tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
+                modifier = barMotion.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
             ) {
                 // A bubble: the cat opens the app on this chat (as the Classic bubble does).
                 if (onOpenApp != null) Box(
