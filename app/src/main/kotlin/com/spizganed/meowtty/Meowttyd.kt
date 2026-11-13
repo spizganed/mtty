@@ -525,6 +525,7 @@ class Meowttyd(private val url: String) {
                 var items = if (m.optBoolean("reset")) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
                 chat.value = items
+                wanted.value?.let { w -> chatCache[w] = items.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) } }
                 showQueued()
                 if (m.has("available")) chatAvailable.value = m.getBoolean("available")
             }
@@ -698,10 +699,13 @@ class Meowttyd(private val url: String) {
     /** The session the UI wants. The terminal view attaches it when it knows its size. */
     val wanted = MutableStateFlow<String?>(null)
 
+    /** The last chat of each session, so a switch shows it at once. meowttyd then sends a reset that replaces it. */
+    private val chatCache = HashMap<String, List<ChatItem>>()
+
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
-            chat.value = emptyList(); usage.value = null; working.value = null
+            chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
         }
         wanted.value = name

@@ -37,7 +37,7 @@ class LinkService : Service() {
         )
         val n = Notification.Builder(this, Notify.LINK)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("MeowTTY is running")
+            .setContentTitle(getString(R.string.app_name) + " is running")
             .setContentText("Agents keep working with the screen off.")
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_SECRET)

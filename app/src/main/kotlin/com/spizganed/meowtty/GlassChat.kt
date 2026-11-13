@@ -80,6 +80,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,10 +111,16 @@ import dev.chrisbanes.haze.hazeSource
 @Composable
 fun GlassChat(
     meowttyd: Meowttyd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
-    onSwitch: ((String, Boolean) -> Unit)? = null, closable: Boolean = true,
+    onSwitch: ((String, Boolean) -> Unit)? = null,
 ) {
     val p = glassPalette()
-    val items by meowttyd.chat.collectAsState()
+    // meowttyd has one chat list: that of the attached session. A switch to another chat changes it while this screen
+    // still slides out, so this screen keeps its last list when it is not the attached session.
+    val live by meowttyd.chat.collectAsState()
+    val attached by meowttyd.wanted.collectAsState()
+    var kept by remember { mutableStateOf(live) }
+    if (attached == name) SideEffect { kept = live }
+    val items = if (attached == name) live else kept
     val sessions by meowttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
@@ -291,8 +298,8 @@ fun GlassChat(
         ) {
             GlassIconButton(Icons.Rounded.ArrowDownward, "Back to the newest message", { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } })
         }
-        // The scroll edge effect under the bars (Apple: instead of a solid color under controls).
-        Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
+        // The scroll edge effect under the bars (Apple: instead of a solid color under controls). The top one covers the whole top bar, so no text shows above the title.
+        Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
         // The top: back, then the title in a glass capsule. No bar background.
         Column(Modifier.fillMaxWidth().onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding()) {
@@ -300,9 +307,7 @@ fun GlassChat(
             Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            // Close first, at the leading edge (Apple: Close of a modal view); a hold closes, so it is no risk there.
-            // No X in a bubble: the system drag to the bottom closes it.
-            if (closable) GlassHoldClose("Close chat") { meowttyd.kill(name); onClosed() }
+            // No close X: Close Chat is in the chat sheet and the session list.
             val density2 = androidx.compose.ui.platform.LocalDensity.current
             val swipe = with(density2) { GlassTokens.hit.toPx() }
             Column(

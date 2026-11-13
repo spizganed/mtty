@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -118,6 +119,9 @@ object GlassTokens {
 
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
+
+    /** Ours: the height of a chip (the chat tabs). Lower than [hit] so a row of tabs takes less room; the chips are wide. */
+    val chip: Dp = 34.dp
 
     /** Ours: Apple gives no spacing values on these pages. One scale, used everywhere in Glass. */
     val margin: Dp = 16.dp
@@ -179,8 +183,6 @@ object GlassMotion {
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
     private const val PUSH_STIFFNESS = 300f
 
-    /** Ours: how long a hold closes a chat ([GlassHoldClose]). Long enough that a tap or a scroll does not close it. */
-    const val HOLD_MS = 600
 
     /** The spring of the switch between a chat and its terminal ([switchReveal]): the push spring, on a 0..1 value. */
     fun reveal(): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
@@ -306,49 +308,6 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
-}
-
-/**
- * Close a chat: a red X with no circle behind it. A hold of [GlassMotion.HOLD_MS] fills a red ring around it and closes the chat,
- * so a stray tap closes nothing and no dialog is needed. A tap says "Hold to close". A screen reader gets a plain Close action.
- */
-@Composable
-fun GlassHoldClose(label: String, onClose: () -> Unit) {
-    val red = MaterialTheme.colorScheme.error
-    val view = androidx.compose.ui.platform.LocalView.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val fill = remember { androidx.compose.animation.core.Animatable(0f) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val reduced = Motion.reduced()
-    Box(
-        Modifier.size(GlassTokens.hit)
-            .semantics { contentDescription = label; onClick(label) { onClose(); true } }
-            .pointerInput(onClose) {
-                detectTapGestures(
-                    onPress = {
-                        val run = scope.launch {
-                            fill.snapTo(0f)
-                            fill.animateTo(1f, androidx.compose.animation.core.tween(GlassMotion.HOLD_MS, easing = androidx.compose.animation.core.LinearEasing))
-                            Haptic.confirm(view); onClose()
-                        }
-                        val held = tryAwaitRelease()
-                        if (run.isActive) {
-                            run.cancel()
-                            if (held && fill.value < 0.3f) android.widget.Toast.makeText(context, "Hold to close", android.widget.Toast.LENGTH_SHORT).show()
-                            scope.launch { if (reduced) fill.snapTo(0f) else fill.animateTo(0f, androidx.compose.animation.core.tween(Motion.SMALL)) }
-                        }
-                    },
-                )
-            }
-            .drawBehind {
-                if (fill.value <= 0f) return@drawBehind
-                val stroke = 2.5.dp.toPx()
-                drawArc(red, -90f, 360f * fill.value, false, topLeft = androidx.compose.ui.geometry.Offset(stroke, stroke),
-                    size = androidx.compose.ui.geometry.Size(size.width - 2 * stroke, size.height - 2 * stroke),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            },
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.Close, null, Modifier.size(24.dp), tint = red) }
 }
 
 /**
@@ -810,10 +769,13 @@ internal fun OutlinedTextField(
 internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: ImageVector?, onClick: () -> Unit) {
     val p = glassPaletteOf()
     // Selected: an accent wash and accent text (the choice in use). Else grey.
-    val bg by androidx.compose.animation.animateColorAsState(if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.08f), GlassMotion.fade(), label = "glassChip")
+    // Opaque: text that scrolls under a chip does not show through it. Was: a wash of 8 %, and the tabs were hard to read.
+    val bg by androidx.compose.animation.animateColorAsState(
+        (if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.12f)).compositeOver(p.content), GlassMotion.fade(), label = "glassChip",
+    )
     val ink = if (selected) p.accentText else p.label
     Row(
-        Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(bg)
+        Modifier.heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).background(bg)
             .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

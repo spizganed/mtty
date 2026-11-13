@@ -41,8 +41,7 @@ internal fun GlassTerminalBar(
         Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
     ) {
-        // The same hold-to-close X as the chat. No session: nothing to close.
-        if (harness != null) GlassHoldClose("Close session", onClose)
+        // No close X: Close Chat is in the session menu of the title.
         Column(
             Modifier.weight(1f).heightIn(min = GlassTokens.hit).glass(RoundedCornerShape(50))
                 .then(if (harness != null) Modifier.sessionMenu("Chat options") { menu = true } else Modifier)
