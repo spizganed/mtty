@@ -239,7 +239,7 @@ fun GlassChat(
     // Usage is a screen of its own: a push over the chat, with the same motion as every Glass push.
     val reducedMotion = Motion.reduced()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
-    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, meowttyd.localAi.stats.collectAsState().value) else
+    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, meowttyd.localAi.stats.collectAsState().value, window = session?.window) else
     CompositionLocalProvider(LocalMeowttyd provides meowttyd, LocalOpenImage provides { viewing = it }) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     // Was: the bottom bar grew with the keyboard, the list padding changed on each frame and the chat flashed.

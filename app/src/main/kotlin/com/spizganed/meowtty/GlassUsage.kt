@@ -76,19 +76,31 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
  * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
  */
 @Composable
-fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), onClose: (() -> Unit)? = null) {
+fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), window: String? = null, onClose: (() -> Unit)? = null) {
     val p = glassPaletteOf()
     val now by rememberNow(true)
     val context = androidx.compose.ui.platform.LocalContext.current
     val memory by rememberMemory(true)
     // RAM shows also before the harness reports usage.
-    val bars = UsageOrder.sort(usage?.let { usageBars(it, now, memory) } ?: usageBars(Usage.EMPTY, now, memory).filter { it.key == "memory" }, rememberUsageOrder())
+    // A context bar of "0 of 0" (no report yet) counts as not reported.
+    val reported = (usage?.let { usageBars(it, now, memory) } ?: usageBars(Usage.EMPTY, now, memory).filter { it.key == "memory" })
+        .filter { it.key != "context" || usage?.context != null }
+    // The agent reports its limits and its context only after a while (Claude Code: after the first answer). Until then
+    // the bars it will report show at 0 with "Waiting for the agent". Was: no bars, then they popped in.
+    val claude = window == "claude" || window?.startsWith("claude_") == true
+    val expected = buildList {
+        if (claude || window == "codex") { add("5h" to "5 hours"); add("7d" to "7 days") }
+        // OpenCode reports no context: its bar waits only until the first report.
+        if (window != null && window != "shell" && (usage == null || claude || window == "codex")) add("context" to "Context")
+    }
+    val waiting = expected.filter { (k, _) -> reported.none { it.key == k } }.map { (k, label) -> UsageBar(k, label, 0f, "Waiting for the agent", "–") }
+    val bars = UsageOrder.sort(reported + waiting, rememberUsageOrder())
     // [onClose]: Classic shows this screen in its own window, so it has a close button. Glass closes it with the system Back.
     GlassPage(
         "Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · "),
         actions = onClose?.let { close -> { GlassIconButton(Icons.Rounded.Close, "Close", close) } },
     ) {
-        if (bars.none { it.key != "memory" }) GlassNote("This harness reports no usage yet.")
+        if (bars.none { it.key != "memory" }) GlassNote("This agent reports no usage.")
         // Hold a limit and drag it: the first one shows on the usage button (the same order as the Classic rings).
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
