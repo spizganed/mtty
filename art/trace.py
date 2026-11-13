@@ -231,7 +231,6 @@ def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None, b
 
 def drawables():
     head, cat = svg_paths("head"), svg_paths("cat")
-    mono, small = svg_paths("head-mono-bold"), svg_paths("head-mono-small")
     # The launcher icon keeps the head of 2026-11-12 (art/head-mono-launcher.svg, long traced whiskers): the user
     # found it better than the head with wedge whiskers. trace.py does not write that file.
     # The file is the head alone, cut at a round chin: no chest and no ">_" tag (2026-11-13).
@@ -248,15 +247,16 @@ def drawables():
     # The mark is black on cat orange. Was: white on black; the user found it weak as the app icon (2026-11-13).
     vector("ic_launcher_foreground", launcher, 108, 108, scale, centre, black)
     vector("ic_launcher_monochrome", launcher, 108, 108, scale, centre, "#FFFFFFFF")
-    # The notification icon is the same head, 20 dp wide and centred in 24 dp, so the ears and the
-    # eyes show. The whole picture scaled down sat high and small.
-    ns = 20 / hw
-    vector("ic_notify", small, 24, 24, ns, (12 - ns * (hx + hw / 2), 12 - ns * (hy + hh / 2)), "#FFFFFFFF")
+    # One cutout everywhere (2026-11-13): the notification icon (20 dp wide in 24 dp), the logos and the bubble use the
+    # launcher head. Was: thick wedge whiskers (head-mono-bold, head-mono-small) for the small icons.
+    nx, ny, nw, nh = 183, 137, 657, 578  # the box of the launcher head
+    ns = 20 / nw
+    vector("ic_notify", launcher, 24, 24, ns, (12 - ns * (nx + nw / 2), 12 - ns * (ny + nh / 2)), "#FFFFFFFF")
     # The splash: the launcher head, 0.72 of its size and 4 dp low, on an orange disc of radius 36 (the 2/3 circle that a splash icon shows).
     vector("splash_head", launcher, 108, 108, scale * 0.72, (54 - 0.72 * (54 - centre[0]), 58 - 0.72 * (54 - centre[1])), black,
            backdrop=("@color/cat_orange", "M54,18 A36,36 0 1,1 53.99,18 Z"))
     # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.
-    vector("logo_head_cut", mono, 28, SIZE, 1, 0, "#FF000000", crop=(170, 120, 684, 580))
+    vector("logo_head_cut", launcher, 28, SIZE, 1, 0, "#FF000000", crop=(nx, ny, nw, nh))
     # art/icon.svg: the launcher icon as one SVG (the README, GitHub, the web): the black head on an orange rounded square.
     k = 1024 / 108 * scale
     black_hex = "#%02x%02x%02x" % PALETTE["black"]
@@ -315,10 +315,6 @@ def main():
     # The head alone, without the disc: the cat pixels inside the disc, for the monochrome icon.
     # The mark of the app: the head as traced, and the whiskers as exact vector wedges, so they stay smooth at every size.
     silhouette("head-mono", (shape & ~head_tips, 1), extra=wedge_path(head_tips))
-    # Thicker whiskers for the icons, so they keep their shape on a small screen size. Was: one thin set, and the
-    # whiskers broke into pixels in the launcher and the notification icon.
-    silhouette("head-mono-bold", (shape & ~head_tips, 1), extra=wedge_path(head_tips, root_w=22.0, tip_w=10.0))
-    silhouette("head-mono-small", (shape & ~head_tips, 1), extra=wedge_path(head_tips, root_w=46.0, tip_w=30.0))
     drawables()
 
 
