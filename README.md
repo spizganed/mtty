@@ -1,4 +1,4 @@
-<p align="center"><img src="art/icon.svg" width="160" alt="MeowTTY: a white cat head on black"></p>
+<p align="center"><img src="art/icon.svg" width="160" alt="MeowTTY: a black cat head on orange"></p>
 
 # MeowTTY
 
