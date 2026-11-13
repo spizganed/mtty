@@ -257,13 +257,13 @@ def drawables():
            backdrop=("@color/cat_orange", "M54,18 A36,36 0 1,1 53.99,18 Z"))
     # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.
     vector("logo_head_cut", launcher, 28, SIZE, 1, 0, "#FF000000", crop=(nx, ny, nw, nh))
-    # art/icon.svg: the launcher icon as one SVG (the README, GitHub, the web): the black head on an orange rounded square.
+    # art/icon.svg: the launcher icon as one SVG (the README, GitHub, the web): the black head on an orange circle.
     k = 1024 / 108 * scale
     black_hex = "#%02x%02x%02x" % PALETTE["black"]
     ox, oy = 1024 / 108 * centre[0], 1024 / 108 * centre[1]
     body = "".join(f'<g transform="translate({ox:.2f},{oy:.2f}) scale({k:.5f})"><path fill="{black_hex}" transform="{t}" d="{d}"/></g>' for _, t, d in launcher)
     (ART / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
-                                  f'<rect width="1024" height="1024" rx="230" fill="{orange}"/>{body}</svg>\n')
+                                  f'<circle cx="512" cy="512" r="512" fill="{orange}"/>{body}</svg>\n')
     (RES / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by art/trace.py. Do not edit. -->\n<resources>\n'
         + "".join(f'  <color name="cat_{n}">#%02x%02x%02x</color>\n' % c for n, c in PALETTE.items())
