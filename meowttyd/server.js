@@ -519,7 +519,7 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   const f = '"$MEOWTTY_STATUS"';
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && ${line}${resume || !sessionId ? '' : ` --session-id ${sessionId}`}`
     + ` -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`
-    + ` < ${f}.in > ${f}.stream 2> ${f}.err`;
+    + ` <> ${f}.in > ${f}.stream 2> ${f}.err`; // <>: the open does not wait for a writer, so Claude Code starts with the chat (was: at the first message, 3 s later)
 }
 
 // The browser of meowtty-browser as MCP tools for Claude Code, once the user or an agent installed it. --mcp-config adds the
@@ -3346,8 +3346,20 @@ async function switchModel(session, model) {
 
 // The newest plan limits of an agent account, from the status line files of its windows: a new chat shows them before
 // its first request (seedLimits). [except]: the file of the window that asks.
+// The last limits of each account, kept on disk: a chat only window writes no status line file, and a restart of meowttyd
+// keeps them. Was: only the status line files of terminal windows, so a user of chat only saw no limits before the first request.
+const LIMITS_FILE = join(STATUS, '..', 'limits.json');
+function rememberLimits(harness, fiveHour, sevenDay) {
+  if (!fiveHour && !sevenDay) return;
+  const all = readJson(LIMITS_FILE);
+  const old = all[harness];
+  if (old && JSON.stringify([old.fiveHour, old.sevenDay]) === JSON.stringify([fiveHour, sevenDay])) return;
+  all[harness] = { fiveHour: fiveHour || null, sevenDay: sevenDay || null, at: Date.now() };
+  try { writeFileSync(LIMITS_FILE, JSON.stringify(all)); } catch {}
+}
 function accountLimits(harness, except) {
-  let best = null, at = 0;
+  const kept = readJson(LIMITS_FILE)[harness];
+  let best = kept ? { fiveHour: kept.fiveHour, sevenDay: kept.sevenDay } : null, at = kept?.at || 0;
   try {
     for (const f of readdirSync(STATUS)) {
       if (!f.endsWith(`.${harness}.json`) || join(STATUS, f) === except) continue;
@@ -3431,6 +3443,7 @@ function reader(send, images) {
   function readHeadless(session, harness, cwd, sf, hl) {
     const st = headlessSync(hl).parser.state;
     const hu = headlessUsage(st);
+    if (isClaude(harness) && hu) rememberLimits(harness, hu.fiveHour, hu.sevenDay);
     // Claude Code names its model only at the first message, and the plan limits after the first request: the default
     // model and the limits of an earlier chat show until then.
     const now = Date.now() / 1000;
@@ -3471,6 +3484,7 @@ function reader(send, images) {
     // the limits of an earlier chat of the account show, and the default model.
     if (status?.model) {
       const u = claudeStatusUsage(status);
+      rememberLimits(harness, status.rate_limits?.five_hour, status.rate_limits?.seven_day);
       send({ t: 'usage', usage: u.fiveHour && u.sevenDay ? u : seedLimits(u, accountLimits(harness, sf), Date.now() / 1000) });
     } else if (status) {
       const seed = claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness, sf), Date.now() / 1000);
