@@ -129,7 +129,6 @@ fun GlassChat(
     val here = chats.indexOfFirst { it.name == name }
     var subagentOpen by remember { mutableStateOf<ChatItem.Tool?>(null) }
     fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, chats.indexOf(target) < here) }
-    fun switchBy(step: Int) { chats.getOrNull(here + step)?.let(::switchTo) }
     val working by meowttyd.working.collectAsState()
     val list = rememberLazyListState()
     val haze = LocalGlassHaze.current
@@ -301,72 +300,31 @@ fun GlassChat(
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls). The top one covers the whole top bar, so no text shows above the title.
         Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
-        // The top: back, then the title in a glass capsule. No bar background.
-        Column(Modifier.fillMaxWidth().onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
-        ) {
-            // No close X: Close Chat is in the chat sheet and the session list.
-            val density2 = androidx.compose.ui.platform.LocalDensity.current
-            val swipe = with(density2) { GlassTokens.hit.toPx() }
-            Column(
-                Modifier.weight(1f).glass(RoundedCornerShape(50))
-                    // A swipe on the title moves to the next (left) or the previous (right) open chat, as the address bar of Safari.
-                    .then(if (onSwitch != null && chats.size > 1) Modifier.pointerInput(here, chats.size) {
-                        var dx = 0f
-                        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (kotlin.math.abs(dx) > swipe) switchBy(if (dx < 0) 1 else -1) }) { c, d -> c.consume(); dx += d }
-                    }.semantics {
-                        customActions = listOfNotNull(
-                            chats.getOrNull(here + 1)?.let { androidx.compose.ui.semantics.CustomAccessibilityAction("Next chat") { switchBy(1); true } },
-                            chats.getOrNull(here - 1)?.let { androidx.compose.ui.semantics.CustomAccessibilityAction("Previous chat") { switchBy(-1); true } },
-                        )
-                    } else Modifier)
-                    // A tap opens the chat options.
-                    .combinedClickable(
-                        role = Role.Button, onClickLabel = "Chat options",
-                    ) { modelOpen = true }
-                    .padding(horizontal = GlassTokens.margin, vertical = 6.dp),
+        // The top: the title in a glass capsule, the buttons, the tabs. The terminal draws the same bar (GlassSessionTop).
+        run {
+            // The effort shows always where the agent has efforts: "default effort" when none is set (the agent's own default).
+            val effortLabel = usage?.effort?.let { "$it effort" }
+                ?: if (models[session?.window.orEmpty()]?.efforts.orEmpty().isNotEmpty()) "default effort" else null
+            // The agent mark and the model. The working row at the end of the chat shows that the agent works. Only a question for you adds words.
+            val waiting = session?.prompt != null
+            GlassSessionTop(
+                title = session?.title?.ifBlank { null } ?: name,
+                sub = listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), effortLabel).joinToString(" · "),
+                subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
+                titleLabel = "Chat options", onTitle = { modelOpen = true },
+                tabs = chats, current = name, onTab = if (onSwitch != null) ::switchTo else null,
+                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
             ) {
-                // The chevron shows that the title opens the chat options: model, effort, permission mode and Close Chat.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text((session?.title?.ifBlank { null } ?: name), Modifier.weight(1f, fill = false), style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = p.secondary)
-                }
-                // The effort shows always where the agent has efforts: "default effort" when none is set (the agent's own default).
-                val effortLabel = usage?.effort?.let { "$it effort" }
-                    ?: if (models[session?.window.orEmpty()]?.efforts.orEmpty().isNotEmpty()) "default effort" else null
-                // The agent mark and the model. The working row at the end of the chat shows that the agent works. Only a question for you adds words.
-                val waiting = session?.prompt != null
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    brandOfHarness(session?.window ?: "")?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
-                    Text(
-                        listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), effortLabel).joinToString(" · "),
-                        Modifier.weight(1f, fill = false), style = GlassTokens.caption1, color = if (waiting) p.accent else p.secondary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                // A bubble: the cat opens the app on this chat (as the Classic bubble does).
+                if (onOpenApp != null) Box(
+                    Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open MeowTTY", onClick = onOpenApp)
+                        .semantics { contentDescription = "Open MeowTTY" },
+                    contentAlignment = Alignment.Center,
+                ) { LogoHead(20, p.label) }
+                GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
+                // The usage ring comes last, after the terminal button.
+                GlassUsageButton(usage, onClick = { usageOpen = true })
             }
-            // A bubble: the cat opens the app on this chat (as the Classic bubble does).
-            if (onOpenApp != null) Box(
-                Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open MeowTTY", onClick = onOpenApp)
-                    .semantics { contentDescription = "Open MeowTTY" },
-                contentAlignment = Alignment.Center,
-            ) { LogoHead(20, p.label) }
-            GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
-            // The usage ring comes last, after the terminal button.
-            GlassUsageButton(usage, onClick = { usageOpen = true })
-        }
-        // The other open chats as tabs under the bar: a tap switches. Was: a row of marks that a hold on the title showed.
-        if (onSwitch != null && chats.size > 1) Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            chats.forEach { s ->
-                val title = s.title.ifBlank { s.name }.take(SUBAGENT_TAB_MAX)
-                GlassChip(title, s.name == name, brandOfHarness(s.window), Icons.Rounded.Terminal) { switchTo(s) }
-            }
-        }
         }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         Column(
@@ -516,7 +474,7 @@ fun GlassChat(
                 exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
             ) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SUBAGENT_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
+                    subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
                 }
             }
         }
@@ -963,7 +921,6 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
 }
 
 /** Ours: the most letters of a tab title (an open chat, a running subagent). */
-private const val SUBAGENT_TAB_MAX = 24
 
 /** Ours: the most text one argument or result shows in an open tool call. A longer text is cut. */
 private const val TOOL_TEXT_MAX = 4000

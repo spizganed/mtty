@@ -317,6 +317,8 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
  */
 object TerminalSwitch {
     var tapped by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    /** The bottom of the session top bar ([GlassSessionTop]) in root pixels. The chat and the terminal draw the same bar: the hole leaves it. */
+    var keepTop = 0f
 }
 
 /** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center for [TerminalSwitch]. */
@@ -342,7 +344,10 @@ fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, hole: () 
         // The far corner sets the radius that covers the whole screen.
         val far = listOf(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, 0f),
             androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height)).maxOf { (it - c).getDistance() }
-        val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
+        val oval = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
+        // The top bar is the same on both screens: the hole opens only below it, so the bar does not move.
+        val below = androidx.compose.ui.graphics.Path().apply { addRect(androidx.compose.ui.geometry.Rect(0f, (TerminalSwitch.keepTop - at.y).coerceAtLeast(0f), size.width, size.height)) }
+        val path = androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Intersect, oval, below)
         clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() }
     }
 }

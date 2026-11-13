@@ -53,7 +53,7 @@ Largest files first.
 - `GlassSheet.kt`: `GlassSheet` (grabber, 2 detents, more opaque when large; the model sheet uses it).
 - `GlassNewChat.kt`: New chat as a full screen (a push in `GlassShell`): agent, Claude account, folder, branch, model, effort, permission mode.
 - `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`: the History and Tools tabs and the usage screen and the usage button (a slice that fills like a clock) of the Glass style. Storage and Settings are the shared screens in `GlassTheme`.
-- `GlassTerminal.kt`: `GlassTerminalBar`, the top of the terminal screen in Glass. The title of every session screen opens `SessionMenu` (`MainActivity.kt`): Close.
+- `GlassTerminal.kt`: `GlassSessionTop` (title, buttons, session tabs; shared by the chat and the terminal) and `GlassTerminalBar`, the top of the terminal screen in Glass. The title of every session screen opens `SessionMenu` (`MainActivity.kt`): Close.
 - `GlassKit.kt`: the Glass page kit (`GlassPage`, `GlassGroup`, `GlassRow`, `GlassToggleRow`, `GlassActionRow`, `GlassButton`). `GlassStorage.kt`: Storage in Glass. Shared screens branch on `LocalGlassStyle`.
 
 ## meowttyd (`meowttyd/`)

@@ -561,6 +561,11 @@ private fun Main(
                 // The session menu of the title: Close ends the agent. Glass returns to its screens; the chat stays in History.
                 onClose = { current?.name?.let(meowttyd::kill); if (glassStyle) screen = Screen.Glass },
                 onSearch = if (terminalShown) ({ term.finding.value = true }) else null,
+                session = current,
+                sessions = sessions,
+                // Glass: a tab shows that session here. An agent tab also becomes the chat that Back and Show chat open.
+                // A chat-only session has no terminal: its tab goes to its Glass chat.
+                onTab = { s -> if (s.window != "shell") glassChat = s.name; meowttyd.attach(s.name); if (s.headless) screen = Screen.Glass },
             )
             SessionPane(
                 meowttyd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
@@ -756,8 +761,11 @@ private fun TopBar(
     onUsage: () -> Unit,
     onClose: () -> Unit,
     onSearch: (() -> Unit)? = null,
+    session: Session? = null,
+    sessions: List<Session> = emptyList(),
+    onTab: (Session) -> Unit = {},
 ) {
-    if (LocalGlassStyle.current) { GlassTerminalBar(title, path, harness, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch); return }
+    if (LocalGlassStyle.current) { GlassTerminalBar(session, sessions, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch, onTab); return }
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
