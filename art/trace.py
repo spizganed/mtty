@@ -232,6 +232,9 @@ def vector(name, paths, size_dp, viewport, scale, shift, fill=None, crop=None, b
 def drawables():
     head, cat = svg_paths("head"), svg_paths("cat")
     mono, small = svg_paths("head-mono-bold"), svg_paths("head-mono-small")
+    # The launcher icon keeps the head of 2026-11-12 (art/head-mono-launcher.svg, long traced whiskers): the user
+    # found it better than the head with wedge whiskers. trace.py does not write that file.
+    launcher = svg_paths("head-mono-launcher")
     black = "#FF%02X%02X%02X" % PALETTE["black"]
     head_fg = svg_paths("head-fg")
     orange = "#%02x%02x%02x" % PALETTE["orange"]
@@ -242,14 +245,14 @@ def drawables():
     scale = 74 / hw
     centre = (54 - scale * (hx + hw / 2), 54 - scale * (hy + hh / 2))
     # The mark is black on cat orange. Was: white on black; the user found it weak as the app icon (2026-11-13).
-    vector("ic_launcher_foreground", mono, 108, 108, scale, centre, black)
-    vector("ic_launcher_monochrome", mono, 108, 108, scale, centre, "#FFFFFFFF")
+    vector("ic_launcher_foreground", launcher, 108, 108, scale, centre, black)
+    vector("ic_launcher_monochrome", launcher, 108, 108, scale, centre, "#FFFFFFFF")
     # The notification icon is the same head, 20 dp wide and centred in 24 dp, so the ears and the
     # eyes show. The whole picture scaled down sat high and small.
     ns = 20 / hw
     vector("ic_notify", small, 24, 24, ns, (12 - ns * (hx + hw / 2), 12 - ns * (hy + hh / 2)), "#FFFFFFFF")
     # The splash: the launcher head, 0.72 of its size and 4 dp low, on an orange disc of radius 36 (the 2/3 circle that a splash icon shows).
-    vector("splash_head", mono, 108, 108, scale * 0.72, (54 - 0.72 * (54 - centre[0]), 58 - 0.72 * (54 - centre[1])), black,
+    vector("splash_head", launcher, 108, 108, scale * 0.72, (54 - 0.72 * (54 - centre[0]), 58 - 0.72 * (54 - centre[1])), black,
            backdrop=("@color/cat_orange", "M54,18 A36,36 0 1,1 53.99,18 Z"))
     # The head alone on a transparent ground, for the top bar pill: black, with the eyes as holes.
     vector("logo_head_cut", mono, 28, SIZE, 1, 0, "#FF000000", crop=(170, 120, 684, 580))
@@ -257,7 +260,7 @@ def drawables():
     k = 1024 / 108 * scale
     black_hex = "#%02x%02x%02x" % PALETTE["black"]
     ox, oy = 1024 / 108 * centre[0], 1024 / 108 * centre[1]
-    body = "".join(f'<g transform="translate({ox:.2f},{oy:.2f}) scale({k:.5f})"><path fill="{black_hex}" transform="{t}" d="{d}"/></g>' for _, t, d in mono)
+    body = "".join(f'<g transform="translate({ox:.2f},{oy:.2f}) scale({k:.5f})"><path fill="{black_hex}" transform="{t}" d="{d}"/></g>' for _, t, d in launcher)
     (ART / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
                                   f'<rect width="1024" height="1024" rx="230" fill="{orange}"/>{body}</svg>\n')
     (RES / "values" / "colors.xml").write_text(
