@@ -182,6 +182,8 @@ private val IMAGE_TAG = Regex("""@\S*/meowtty-attach/\S+\.(png|jpe?g|gif|webp)\s
 internal fun words(text: String) = text.replace(ATTACH_TAG, "").trim()
 /** A queued message as its bubble shows it: no image tags, as the early bubble (the picture shows when the transcript has it). */
 private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim().ifBlank { "Picture" }
+/** A queued message and its bubble as one key: the words that the bubble shows. */
+private fun queueWords(text: String) = words(shownText(text))
 
 /** The time that a chat, usage or working message of a session switch waits for the answer of meowttyd to the attach. */
 private const val SETTLE_MS = 1500L
@@ -747,17 +749,19 @@ class Meowttyd(private val url: String) {
     private fun showQueued() {
         // A bubble that this function made (no time) goes when its message leaves the queue. Was: the transcript line replaced
         // the bubble, then a late queue update that still held the message added a new one, and it said "Sending" for ever.
-        val queued = queue.value.map { words(it.text) }
-        if (chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && words(it.text) !in queued })
-            chat.value = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && words(it.text) !in queued }
-        val pending = chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) }.map { words((it as ChatItem.User).text) }.toMutableList()
-        val missing = queue.value.filter { q -> !pending.remove(words(q.text)) }
+        // Both sides compare as the bubble shows them: an image-only message is "Picture" in its bubble and empty in the queue.
+        // Was: the two never matched, so each queue update removed the bubble and added a new one (it flashed).
+        val queued = queue.value.map { queueWords(it.text) }
+        if (chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && queueWords(it.text) !in queued })
+            chat.value = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && queueWords(it.text) !in queued }
+        val pending = chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) }.map { queueWords((it as ChatItem.User).text) }.toMutableList()
+        val missing = queue.value.filter { q -> !pending.remove(queueWords(q.text)) }
         if (missing.isNotEmpty()) chat.value = chat.value + missing.map { ChatItem.User("$PENDING${pendingSeq++}", shownText(it.text), null) }
     }
 
     /** The queued message that a pending bubble of [item] shows, or null. A bubble is the only mark of a queued message. */
     fun queuedOf(item: ChatItem): Queued? =
-        if (item is ChatItem.User && item.id.startsWith(PENDING)) queue.value.firstOrNull { words(it.text) == words(item.text) } else null
+        if (item is ChatItem.User && item.id.startsWith(PENDING)) queue.value.firstOrNull { queueWords(it.text) == queueWords(item.text) } else null
 
     private val closing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 

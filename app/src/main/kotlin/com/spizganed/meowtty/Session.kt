@@ -2,6 +2,8 @@ package com.spizganed.meowtty
 
 import android.util.Base64
 import android.view.View
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -123,6 +125,8 @@ internal fun ColumnScope.SessionPane(
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                     .requiredHeight(underHeight).padding(horizontal = Space.sm, vertical = Space.xs),
             )
+            // A tab switch in Glass: the picture of the old terminal slides out, the live terminal slides in (TermSwitch).
+            TermSwitchSlide(term, Modifier.fillMaxSize().padding(horizontal = Space.sm, vertical = Space.xs))
             if (terminal) TermSlider(meowttyd, term, Modifier.align(Alignment.CenterEnd))
             if (terminal) ZoomLock(term, Modifier.align(Alignment.TopEnd))
             if (terminal) TermFindBar(term, Modifier.align(Alignment.TopCenter))
@@ -273,4 +277,45 @@ private fun ZoomLock(term: Term, modifier: Modifier) {
             androidx.compose.material3.Text(if (locked) "Zoom locked" else "Lock zoom")
         }
     }
+}
+
+/**
+ * Ours: a switch between two terminal tabs (Glass). The old session's screen stays as a picture; the one terminal view shows the
+ * new session at once. The picture slides out and the view slides in, with the spring of a chat switch: the bar stays.
+ * Was: the terminal changed in one frame.
+ */
+object TermSwitch {
+    var shot by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    var forward = true
+    var serial by androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Takes the picture of [view] before the switch. [forward]: the new tab is to the right of the old one. */
+    fun start(view: View, forward: Boolean) {
+        if (view.width <= 0 || view.height <= 0 || view.visibility != View.VISIBLE) return
+        val b = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(b))
+        shot = b.asImageBitmap(); this.forward = forward; serial++
+    }
+}
+
+@Composable
+private fun TermSwitchSlide(term: Term, modifier: Modifier) {
+    val slide = remember { androidx.compose.animation.core.Animatable(1f) }
+    val reduced = Motion.reduced()
+    val shot = TermSwitch.shot
+    LaunchedEffect(TermSwitch.serial) {
+        if (TermSwitch.shot == null) return@LaunchedEffect
+        if (!reduced) { slide.snapTo(0f); slide.animateTo(1f, GlassMotion.reveal()) }
+        term.view.translationX = 0f
+        TermSwitch.shot = null
+    }
+    if (shot == null) return
+    val sign = if (TermSwitch.forward) 1f else -1f
+    // The live view moves in from the side of the new tab; the picture leaves to the other side.
+    val at = slide.value // read here, so each frame of the slide composes again
+    androidx.compose.runtime.SideEffect { term.view.translationX = (1f - at) * term.view.width * sign }
+    androidx.compose.foundation.Image(
+        shot, null, modifier.graphicsLayer { translationX = -slide.value * size.width * sign },
+        contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+    )
 }

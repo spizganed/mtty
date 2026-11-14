@@ -565,7 +565,11 @@ private fun Main(
                 sessions = sessions,
                 // Glass: a tab shows that session here. An agent tab also becomes the chat that Back and Show chat open.
                 // A chat-only session has no terminal: its tab goes to its Glass chat.
-                onTab = { s -> if (s.window != "shell") glassChat = s.name; meowttyd.attach(s.name); if (s.headless) screen = Screen.Glass },
+                // A terminal to a terminal slides as a chat switch does (TermSwitch); the tab order gives the side.
+                onTab = { s ->
+                    if (!s.headless && terminalShown && s.name != current?.name) TermSwitch.start(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
+                    if (s.window != "shell") glassChat = s.name; meowttyd.attach(s.name); if (s.headless) screen = Screen.Glass
+                },
             )
             SessionPane(
                 meowttyd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,

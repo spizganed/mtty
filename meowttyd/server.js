@@ -1403,6 +1403,15 @@ async function switchAccount(session, to) {
   }
   switchedChat.set(session, id);
   if (!headless) settleClaude(session);
+  // Claude Code can refuse the chat ("Failed to resume session"): the window then falls back to the shell. Say so, not nothing.
+  // Was: the app showed the shell with its folder title and an empty chat.
+  for (let i = 0; i < 16; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    const out = headless ? (() => { try { return readFileSync(`${statusFile(session, to)}.err`, 'utf8'); } catch { return ''; } })() : await screen(session);
+    const failed = /Failed to resume session[^\n]*/.exec(out || '');
+    if (failed) { logError('account switch', failed[0]); throw new Error(`Claude Code could not open this chat on the other account: ${failed[0]}`); }
+    if (!headless && readJson(statusFile(session, to)).session_id) return;
+  }
 }
 const switchedChat = new Map(); // session -> the chat id of the last account switch, until the new window names it
 const realpathOr = p => { try { return realpathSync(p); } catch { return p; } };
@@ -2180,7 +2189,7 @@ const MAX_HISTORY = 400; // items sent on a reset
 // cannot use (Mythos for most accounts) is not in it. Before Claude Code ran once there is no file: the fallback is the main four.
 const CLAUDE_FALLBACK = [
   { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
-  { id: 'claude-haiku-5-5', name: 'Haiku 5.5' }, { id: 'claude-fable-5-1', name: 'Fable 5.1' },
+  { id: 'claude-haiku-5-5', name: 'Haiku 5.5' }, { id: 'claude-fable-5-2', name: 'Fable 5.2' },
 ];
 function claudeModels(harness) {
   const dir = join(CONFIG_DIR(harness), 'cache', 'model-catalog');
