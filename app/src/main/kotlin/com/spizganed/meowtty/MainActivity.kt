@@ -705,7 +705,11 @@ private fun Main(
                 meowttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it },
                 onClassic = { name ->
                     // A chat-only window has no terminal: it switches to one, as the terminal button of Classic does.
-                    if (sessions.firstOrNull { it.name == name }?.headless == true) meowttyd.send("interface", "session" to name, "to" to "terminal")
+                    // During a turn meowttyd refuses the switch and says why: the Glass chat stays. Was: the app opened
+                    // the Classic chat of the chat-only window, and the two chat views jumped and showed a message twice.
+                    val s = sessions.firstOrNull { it.name == name }
+                    if (s?.headless == true) meowttyd.send("interface", "session" to name, "to" to "terminal")
+                    if (s?.headless == true && s.busy) return@GlassShell
                     meowttyd.attach(name); terminalWanted = true; screen = Screen.Main
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
