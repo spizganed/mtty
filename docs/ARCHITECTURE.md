@@ -77,9 +77,9 @@ queue (`drainQueue`), which sends the text when the turn ends.
 
 Each line becomes chat items (`user`, `text`, `thinking`, `tool`, `result`, `image`, `error`), sent as `chat`.
 A transcript holds a text block only when it ends, so meowttyd also reads the screen every 600 ms for the live reply
-(`liveClaude`). Busy: OSC 7501 of a host session, else "a spinner in the last 2.5 s" (`steadyBusy`).
-Show Steps sends `subagent`: Claude Code's `subagents/` folder, OpenCode's child chat in its database, Oh My Pi's
-`<chat>/<agent>.jsonl`, Hermes's `state.db`.
+(`liveClaude`). Busy: OSC 7501 of a host session, else a spinner in the last 2.5 s (`steadyBusy`).
+Hermes terminal: `state.db`. Show Steps (`subagent`): Claude Code's `subagents/`, OpenCode's
+child chat, Oh My Pi's `<chat>/<agent>.jsonl`, Hermes' `state.db`.
 
 In the app, `Meowttyd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them in Classic, `GlassChat.kt` in Glass. In compact mode, 2 or more tool cards
 in a row show as one card. A thinking card ends that run and shows open.

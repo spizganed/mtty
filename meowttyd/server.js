@@ -188,6 +188,7 @@ const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.en
 const ocState = sessionStores.store();
 const ocResume = sessionStores.store(); // session.opencode -> the OpenCode chat id that the window resumed
 const cxResume = sessionStores.store(); // session -> the Codex chat id that the window resumed
+const hmResume = sessionStores.store(); // session -> the Hermes session id that its terminal resumed (`hermes chat -r`)
 
 function ocUsage(send, st, session, mdl, foot, info) {
   const c = ocChosen.get(session);
@@ -1106,6 +1107,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
     }
     missingPolls.delete(id);
     if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
+    if (harness === 'hermes') { if (resume && !headless) hmResume.set(id, resume); else hmResume.delete(id); }
     if (harness === 'opencode') { if (resume) ocResume.set(`${id}.opencode`, resume); else ocResume.delete(`${id}.opencode`); }
     const env = envPair(harness === 'shell' ? freshStatus(id, harness) : fresh(id, harness, restore, sessionId, mode, model, effort));
     await (await host()).request('spawn', { id, name: harness, file: '/bin/sh', args: ['-c', command], cwd: dir, env: hostEnv(id, env), cols: 80, rows: 24 });
@@ -1117,6 +1119,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   missingPolls.delete(id); // a poll that missed this name before now must not forget the state written below
   if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
+  if (harness === 'hermes') { if (resume && !headless) hmResume.set(id, resume); else hmResume.delete(id); }
   if (harness === 'opencode') { if (resume) ocResume.set(`${id}.opencode`, resume); else ocResume.delete(`${id}.opencode`); }
   if (resume) {
     // The project may have a session already: the resumed chat gets a window in it.
@@ -1375,9 +1378,11 @@ async function switchInterface(session, to) {
       resume = st.sessionId; model = st.model; mode = HL_MODES[st.permissionMode];
     } else {
       if (screenState(await screen(session), win).busy) throw new Error('Wait until Hermes has finished its answer');
-      resume = hermesTerminalSession(Number((await tmux('display', '-p', '-t', `${session}:${win}`, '#{window_created}')).trim()));
+      // A resumed terminal writes to the session it resumed: `hermes chat -r` makes no new session.
+      resume = hmResume.get(session) || hermesTerminalSession(Number((await tmux('display', '-p', '-t', `${session}:${win}`, '#{window_created}')).trim()), cwd);
     }
     if (resume && !/^[\w-]{1,80}$/.test(resume)) resume = undefined;
+    if (to === 'terminal' && resume) hmResume.set(session, resume); else hmResume.delete(session);
     const command = withShell(win, harnessCommand(win, { resume, model: resume ? undefined : model, mode, headless: to === 'chat' }));
     await respawnFresh(session, win, cwd, command, undefined, to === 'chat' ? resume || randomUUID() : undefined, mode);
     return;
@@ -1934,10 +1939,42 @@ function piSubagent(chatFile, tool) {
   return { found: true, title, done, items: items.slice(-MAX_HISTORY) };
 }
 
+// The Hermes tool names as the Claude Code names that the app knows.
+const HERMES_TOOLS = { terminal: 'Bash', read_file: 'Read', write_file: 'Write', patch: 'Edit', search_files: 'Grep', delegate_task: 'Task' };
+// The chat of one Hermes session in ~/.hermes/state.db as app chat items: the messages after row [after]. Returns the items
+// and the last row id. Hermes writes the messages of both modes (chat only and the terminal) to this database.
+const HERMES_DB = join(HOME, '.hermes', 'state.db');
+function hermesItems(db, sessionId, after = 0) {
+  const items = [];
+  let last = after;
+  for (const m of db.prepare('SELECT id, role, content, tool_call_id, tool_calls, reasoning, timestamp FROM messages WHERE session_id = ? AND active = 1 AND id > ? ORDER BY id').all(sessionId, after)) {
+    last = m.id;
+    const ts = Math.round(m.timestamp * 1000), id = `h${m.id}`;
+    if (m.role === 'user' && m.content) items.push({ id, kind: 'user', text: m.content, ts });
+    if (m.role === 'assistant') {
+      if (m.reasoning) items.push({ id: `${id}.r`, kind: 'thinking', text: m.reasoning, ts });
+      if (m.content) items.push({ id, kind: 'text', text: m.content, ts });
+      let calls = [];
+      try { calls = JSON.parse(m.tool_calls || '[]'); } catch {}
+      for (const c of calls) {
+        let args = {};
+        try { args = JSON.parse(c.function?.arguments || '{}'); } catch {}
+        const name = HERMES_TOOLS[c.function?.name] || c.function?.name || 'Tool';
+        items.push({ id: c.id, kind: 'tool', name, input: Object.fromEntries(Object.entries(args).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : JSON.stringify(v)])), ts });
+      }
+    }
+    if (m.role === 'tool') {
+      let out = m.content || '', error = false;
+      try { const o = JSON.parse(out); out = o.output ?? o.content ?? out; error = !!o.error || (o.exit_code ?? 0) !== 0; } catch {}
+      items.push({ id, kind: 'result', tool: m.tool_call_id, error, text: cut(String(out)), images: [], ts });
+    }
+  }
+  return { items, last };
+}
+
 // The steps of the subagents of one Hermes delegate_task call. Hermes keeps each subagent as a session in ~/.hermes/state.db
 // (source "subagent", parent_session_id = the chat, which names the transcript). The subagents of a call start with it: the
 // sessions that started from the call on, as many as its title names ("2 tasks"). Returns as subagentSteps.
-const HERMES_TOOLS = { terminal: 'Bash', read_file: 'Read', write_file: 'Write', patch: 'Edit', search_files: 'Grep', delegate_task: 'Task' };
 function hermesSubagent(chatFile, tool) {
   if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
   const none = { found: false, title: 'Subagent', done: true, items: [] };
@@ -1955,34 +1992,11 @@ function hermesSubagent(chatFile, tool) {
   if (n) count = Number(n[1]);
   let db;
   try {
-    db = new DatabaseSync(join(HOME, '.hermes', 'state.db'), { readOnly: true });
+    db = new DatabaseSync(HERMES_DB, { readOnly: true });
     const kids = db.prepare("SELECT id, ended_at FROM sessions WHERE parent_session_id = ? AND source = 'subagent' AND started_at >= ? ORDER BY started_at LIMIT ?")
       .all(basename(chatFile, '.jsonl'), at - 2, count);
     if (!kids.length) return none;
-    const items = [];
-    for (const k of kids) {
-      for (const m of db.prepare('SELECT id, role, content, tool_call_id, tool_calls, reasoning, timestamp FROM messages WHERE session_id = ? AND active = 1 ORDER BY id').all(k.id)) {
-        const ts = Math.round(m.timestamp * 1000), id = `h${m.id}`;
-        if (m.role === 'user' && m.content) items.push({ id, kind: 'user', text: m.content, ts });
-        if (m.role === 'assistant') {
-          if (m.reasoning) items.push({ id: `${id}.r`, kind: 'thinking', text: m.reasoning, ts });
-          if (m.content) items.push({ id, kind: 'text', text: m.content, ts });
-          let calls = [];
-          try { calls = JSON.parse(m.tool_calls || '[]'); } catch {}
-          for (const c of calls) {
-            let args = {};
-            try { args = JSON.parse(c.function?.arguments || '{}'); } catch {}
-            const name = HERMES_TOOLS[c.function?.name] || c.function?.name || 'Tool';
-            items.push({ id: c.id, kind: 'tool', name, input: Object.fromEntries(Object.entries(args).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : JSON.stringify(v)])), ts });
-          }
-        }
-        if (m.role === 'tool') {
-          let out = m.content || '', error = false;
-          try { const o = JSON.parse(out); out = o.output ?? o.content ?? out; error = !!o.error || (o.exit_code ?? 0) !== 0; } catch {}
-          items.push({ id, kind: 'result', tool: m.tool_call_id, error, text: cut(String(out)), images: [], ts });
-        }
-      }
-    }
+    const items = kids.flatMap(k => hermesItems(db, k.id).items);
     return { found: true, title: title.replace(/^\d+ tasks?:\s*/, ''), done: kids.every(k => k.ended_at), items: items.slice(-MAX_HISTORY) };
   } catch { return none; } finally { try { db?.close(); } catch {} }
 }
@@ -2625,13 +2639,14 @@ function hermesTerminalCommand(model, resume) {
   const at = model.indexOf(':');
   return at > 0 ? `hermes chat -m '${model.slice(at + 1)}' --provider '${model.slice(0, at)}'` : `hermes chat -m '${model}'`;
 }
-// The session of a Hermes terminal window: the newest CLI session that started after the window. Null if none.
-function hermesTerminalSession(createdSec) {
-  let db;
+// The session of a Hermes terminal window: the newest terminal session of its folder that started after the window. Null if none.
+// Hermes writes source "local" and created_source "cli" for a terminal session. Was: source "cli", which matched no row.
+function hermesTerminalSession(createdSec, cwd, db) {
+  const own = !db;
   try {
-    db = new DatabaseSync(join(HOME, '.hermes', 'state.db'), { readOnly: true });
-    return db.prepare("SELECT id FROM sessions WHERE source = 'cli' AND started_at >= ? ORDER BY started_at DESC LIMIT 1").get(createdSec - 5)?.id || null;
-  } catch { return null; } finally { try { db?.close(); } catch {} }
+    db ??= new DatabaseSync(HERMES_DB, { readOnly: true });
+    return db.prepare("SELECT id FROM sessions WHERE created_source = 'cli' AND cwd = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 1").get(cwd, createdSec - 5)?.id || null;
+  } catch { return null; } finally { if (own) { try { db?.close(); } catch {} } }
 }
 
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to meowttyd like `claude -p` does (pipe in, file out).
@@ -3517,6 +3532,7 @@ function reader(send, images) {
   let hlStartError; // the start error sent for a headless window that has no chat file (an agent that is not signed in)
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, sig }: the spinner last sent from the screen
+  let hmId, hmLast = 0, hmStamp = 0; // Hermes terminal: the session id on screen (undefined: none sent), its last row, the database time
   // The spinner of a terminal window comes from the screen. Its text comes only from the transcript, as in a chat-only window.
   async function liveClaude(session) {
     const st = live.get(session) ?? { at: 0, sig: 'null' };
@@ -3631,6 +3647,34 @@ function reader(send, images) {
       : (tail.file && existsSync(tail.file) ? tail.file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
   }
 
+  // Hermes in a terminal writes no transcript: the chat comes from ~/.hermes/state.db, the store of both modes.
+  // Was: the Claude Code reader found no transcript, and the chat of the app stayed empty.
+  function readHermes(session, cwd) {
+    tail.file = undefined; // a later switch to chat only reads its transcript from the start again
+    let stamp = 0;
+    for (const f of [HERMES_DB, `${HERMES_DB}-wal`]) { try { stamp = Math.max(stamp, statSync(f).mtimeMs); } catch {} }
+    if (hmId !== undefined && stamp === hmStamp) return;
+    hmStamp = stamp;
+    let db;
+    try {
+      db = new DatabaseSync(HERMES_DB, { readOnly: true });
+      // A new terminal: its session shows in the database at its first message.
+      const id = hmResume.get(session) || hermesTerminalSession((createdAt.get(session) || 0) / 1000, cwd, db);
+      if (id !== hmId) {
+        hmId = id; hmLast = 0;
+        const r = id ? hermesItems(db, id) : { items: [], last: 0 };
+        hmLast = r.last;
+        send({ t: 'chat', reset: true, items: r.items.slice(-MAX_HISTORY), available: true });
+      } else if (id) {
+        const r = hermesItems(db, id, hmLast);
+        hmLast = r.last;
+        if (r.items.length) send({ t: 'chat', items: r.items });
+      }
+      const model = id && db.prepare('SELECT model FROM sessions WHERE id = ?').get(id)?.model;
+      if (model) sendUsage({ fiveHour: null, sevenDay: null, context: null, model, modelId: model, effort: null, cache: null });
+    } catch {} finally { try { db?.close(); } catch {} }
+  }
+
   function check(session, harness, cwd) {
     if (!session || !hasChat(harness)) return clearChat();
     const sf = statusFile(session, harness);
@@ -3639,12 +3683,13 @@ function reader(send, images) {
     if (harness === 'codex' && !hl) return readCodex(session, cwd);
     const k = windowKey(session, harness);
     if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined;
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined; hmId = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
     }
     if (isPi(harness)) return readPi(session, sf);
-    if (hl) return readHeadless(session, harness, cwd, sf, hl);
+    if (hl) { hmId = undefined; return readHeadless(session, harness, cwd, sf, hl); }
+    if (harness === 'hermes') return readHermes(session, cwd);
     return readClaude(session, harness, cwd, sf);
   }
   // After a new attach: the app dropped its chat, so the next read sends everything again.
