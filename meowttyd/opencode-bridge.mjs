@@ -23,6 +23,12 @@ export function toolUse(name, input = {}) {
   return { name: TOOL_NAMES[name] || `mcp__opencode__${name}`, input: out };
 }
 
+/** Pure: the file parts of OpenCode for the image blocks of a message (meowttyd sends the path of its kept copy). The shape is the one OpenCode stores. */
+export function filesOf(content) {
+  return (content || []).filter(b => b.type === 'image' && b.source?.type === 'path' && b.source.path)
+    .map(b => ({ mime: b.source.media_type || 'image/png', name: b.source.path.split('/').pop(), source: { type: 'uri', uri: `file://${encodeURI(b.source.path)}` } }));
+}
+
 /** Pure: text of the content blocks of a tool result. */
 export const resultText = content => (content || []).map(c => c.text ?? (c.type ? `[${c.type}]` : '')).join('\n');
 
@@ -176,15 +182,19 @@ async function main() {
 
   const send = async message => {
     const text = (message.content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n');
-    if (!text) return;
-    log([{ timestamp: new Date().toISOString(), isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: text } }]);
+    const files = filesOf(message.content);
+    // Every message ends with a result, also one with nothing to send: meowttyd set the window busy when it sent it.
+    // Was: an image with no words returned here, and the window stayed busy for ever.
+    if (!text && !files.length) { result(false); return; }
+    if (text) log([{ timestamp: new Date().toISOString(), isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: text } }]);
     try {
       const ref = modelRef();
       if (ref) await api('POST', `/api/session/${state.session}/model`, { model: ref });
-      const call = agentCall(text, state.known);
+      const call = files.length ? null : agentCall(text, state.known);
+      const attach = files.length ? { files } : {};
       if (call?.kind === 'command') await api('POST', `/api/session/${state.session}/command`, { name: call.name, text: call.args });
       else if (call) await api('POST', `/api/session/${state.session}/prompt`, { text: call.args || `Use the ${call.name} skill.`, skills: [{ id: call.id }] });
-      else await api('POST', `/api/session/${state.session}/prompt`, { text: expandSlash(text, state.personal, new Set([...state.known.keys(), ...SLASH.map(c => c.name)])) || text }); // a skill of Claude Code goes as its text; the chat has the "/name"
+      else await api('POST', `/api/session/${state.session}/prompt`, { text: (text && expandSlash(text, state.personal, new Set([...state.known.keys(), ...SLASH.map(c => c.name)]))) || text, ...attach }); // a skill of Claude Code goes as its text; the chat has the "/name"
     } catch (e) { result(true, String(e.message || e)); }
   };
 

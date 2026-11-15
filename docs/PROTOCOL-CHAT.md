@@ -1,0 +1,23 @@
+# meowttyd protocol: chat
+
+This file holds the chat part of `PROTOCOL.md`: the chat items, attachments, the capabilities of each agent and subagents.
+
+## Chat items
+
+A `chat` message carries items. An item is one of:
+- `{ id, kind: 'user', text }`: a message of the user (also one sent during a turn: a `queued_command` of the transcript)
+- `{ id, kind: 'notice', text }`: one muted line for a finished background task, a monitor event or a scheduled prompt
+- `{ id, kind: 'text', text }`: a reply in Markdown
+- `{ id, kind: 'tool', name, input }`: a tool call. Long strings end after 4000 characters.
+- `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
+- `{ id, kind: 'image', src }`: an image the user sent
+
+## Attachments
+
+An image is part of its message, for every agent. meowttyd keeps a copy in `~/.local/share/meowtty/sent/images` and records the message (`sent/sent.json`, the last 500).
+The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message with no words gets them before the first item after it.
+A queued message keeps its files. The agent gets its own input (the `attach` part of its adapter):
+- Terminal: Claude Code, Codex and OpenCode get the image path pasted alone (they show `[Image #n]`). The other agents get an `@path` word.
+- Chat only: `claude -p` gets an image block with the bytes. Codex gets `localImage`, OpenCode a file part, an ACP agent an image block when its `promptCapabilities.image` is true, else a `resource_link`.
+- Other files are `@path` words.
+

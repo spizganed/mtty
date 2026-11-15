@@ -16,6 +16,7 @@ const files = {
   app: join(appDir, 'Meowttyd.kt'),
   doc: join(repo, 'docs/PROTOCOL.md'),
   more: join(repo, 'docs/PROTOCOL-SETTINGS.md'),
+  chat: join(repo, 'docs/PROTOCOL-CHAT.md'),
 };
 const inRepo = Object.values(files).every(existsSync);
 // Meowttyd.kt and the feature clients (StorageClient.kt, ...) read the messages.
@@ -30,7 +31,7 @@ const UNDOCUMENTED_SENT = [];
 function read() {
   const server = readFileSync(files.server, 'utf8');
   const app = appFiles().map(f => readFileSync(f, 'utf8')).join('\n');
-  const doc = readFileSync(files.doc, 'utf8') + '\n' + readFileSync(files.more, 'utf8'); // PROTOCOL.md and PROTOCOL-SETTINGS.md
+  const doc = [files.doc, files.more, files.chat].map(f => readFileSync(f, 'utf8')).join('\n'); // PROTOCOL.md, PROTOCOL-SETTINGS.md and PROTOCOL-CHAT.md
   const sent = [...new Set([...server.matchAll(/\bt: '([a-z][a-z0-9-]*)'/g)].map(m => m[1]))];
   const handled = new Set([...app.matchAll(/^\s+"([a-z][a-z0-9-]*)"(?:, "[a-z0-9-]+")* ->/gm)].map(m => m[1]));
   const from = server.indexOf('const handlers = {');

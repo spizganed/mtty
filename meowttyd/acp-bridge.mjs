@@ -6,7 +6,7 @@
 // MEOWTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MEOWTTY_AGY_ARGS (its arguments, default acp), MEOWTTY_AGY_RESUME (a session id: session/load continues it),
 // MEOWTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app).
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -57,6 +57,24 @@ export function modelOption(options) {
     id: o.id, current: idOf(o.currentValue),
     models: flat.map(x => ({ modelId: idOf(x.value), value: x.value, name: x.group ? `${x.group} · ${x.name}` : x.name })),
   };
+}
+
+/**
+ * Pure: the ACP prompt of a message. An image goes as an image block only when the agent says it takes images
+ * (promptCapabilities.image); else as a resource_link to the file, which every ACP agent takes. meowttyd sends the path of its kept copy.
+ * Was: an image block for every agent.
+ */
+export function promptOf(content, caps = {}, read = p => readFileSync(p).toString('base64')) {
+  const prompt = [];
+  for (const b of content || []) {
+    if (b.type === 'text' && b.text) prompt.push({ type: 'text', text: b.text });
+    if (b.type !== 'image' || b.source?.type !== 'path' || !b.source.path) continue;
+    const mimeType = b.source.media_type || 'image/png', path = b.source.path;
+    let data = null;
+    if (caps?.image) { try { data = read(path); } catch {} }
+    prompt.push(data ? { type: 'image', mimeType, data } : { type: 'resource_link', uri: `file://${encodeURI(path)}`, name: path.split('/').pop(), mimeType });
+  }
+  return prompt;
 }
 
 /** The slash commands of a chat-only Antigravity window: the bridge answers them. */
@@ -127,12 +145,8 @@ function main() {
   };
 
   const send = async message => {
-    const prompt = [];
-    for (const b of message.content || []) {
-      if (b.type === 'text' && b.text) prompt.push({ type: 'text', text: b.text });
-      if (b.type === 'image' && b.source?.type === 'base64') prompt.push({ type: 'image', mimeType: b.source.media_type || 'image/png', data: b.source.data });
-    }
-    if (!prompt.length) return;
+    const prompt = promptOf(message.content, state.caps?.prompt);
+    if (!prompt.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session }); return; }
     if (state.busy) { state.queue.push(message); return; }
     state.busy = true;
     // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
@@ -267,7 +281,7 @@ function main() {
   });
 
   call('initialize', { protocolVersion: 1, clientCapabilities: {} })
-    .then(r => { state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities }; })
+    .then(r => { state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities, prompt: r?.agentCapabilities?.promptCapabilities || {} }; })
     .then(() => startSession(process.env.MEOWTTY_AGY_RESUME || null))
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
     .catch(e => {

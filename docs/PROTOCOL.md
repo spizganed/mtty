@@ -21,7 +21,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `account` | `session`, `to` (a Claude Code harness) | Restarts the window on another Claude Code account with `--resume` of the same chat. Copies the transcript when the folders are not linked. An account with no login gets the terminal. Replies `interface` |
 | `report` | `session` | Saves the screen, the hook log and the Claude Code version to `~/.local/share/meowtty/reports`. Replies `reported` with `path` |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
-| `send` | `text` | Pastes the text (bracketed paste), then Enter. Claude Code: the text goes in at once and Claude Code queues it; meowttyd lists it with `claude: true` until the screen shows no queued message. Other harnesses: a window that works gets the text in the meowttyd queue, sent when the turn ends |
+| `send` | `text`, `files` (optional: paths from `uploaded`) | Pastes the text (bracketed paste), then Enter. `files` go as the agent's own input: see Attachments. Claude Code: the text goes in at once and Claude Code queues it; meowttyd lists it with `claude: true` until the screen shows no queued message. Other harnesses: a window that works gets the text in the meowttyd queue, sent when the turn ends |
 | `unqueue` | `id` | Takes a message out of the queue of the session. Replies `queue`. For a Claude Code message: Up moves the queued messages into its input box, Ctrl+U clears it line by line (Esc would stop the turn), and the other queued messages go in again |
 | `stop` | | Sends Esc. The queue goes in when the turn ends. A prompt that comes back to the Claude Code input box replies `taken-back` |
 | `capture` | `lines` (optional, 2000) | Replies `capture` with clean text |
@@ -85,7 +85,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 | `cloned` | `name` |
 | `chat` | `items`: chat items; `reset`: true when `items` replaces the list; `available`: false when the window has no transcript |
 | `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window, read from the visible screen every 600 ms. `elapsedMs` is the time of the turn at the moment of the message; the app counts it on. Null when the window stops working |
-| `queue` | `session`; `list`: `{ id, text, claude? }`, the messages that wait for the turn to end (`claude`: they wait in Claude Code's own queue). Sent when it changes, and on `attach` |
+| `queue` | `session`; `list`: `{ id, text, files, claude? }` (`text` holds the file names when the message has no words), the messages that wait for the turn to end (`claude`: they wait in Claude Code's own queue). Sent when it changes, and on `attach` |
 | `taken-back` | `session`, `text`: the prompt that a Stop gave back to the input box of Claude Code. |
 | `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON. Codex: limits from the rollout `rate_limits` (a window of 300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other is in `windows` as `{ label, used_percentage, resets_at }`). Claude Code also gets the weekly window of one model ("Fable (7 days)") in `windows`, from `get_usage`. OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again |
 | `commands` | `list`: `{ name, description }`: Claude Code built-ins, then the skills and command files of `~/.claude` and `<project>/.claude` |
@@ -100,13 +100,7 @@ A session is `{ name, path, window, chat, limit, title, busy, mode, prompt, wait
 A `done` alert comes from the Claude Code `Stop` hook: meowttyd adds it to the settings file, and it writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the Claude spinner line ("✢ Thinking… (4s") is on the screen.
 
-A chat item is one of:
-- `{ id, kind: 'user', text }`: a message of the user (also one sent during a turn: a `queued_command` of the transcript)
-- `{ id, kind: 'notice', text }`: one muted line for a finished background task, a monitor event or a scheduled prompt
-- `{ id, kind: 'text', text }`: a reply in Markdown
-- `{ id, kind: 'tool', name, input }`: a tool call. Long strings end after 4000 characters.
-- `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
-- `{ id, kind: 'image', src }`: an image the user sent
+Chat items, attachments, the capabilities of an agent and subagents: `docs/PROTOCOL-CHAT.md`.
 
 meowttyd reads the Claude Code transcript JSONL of the attached window every 200 ms and sends only the new items.
 `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`. `context` is the status line `context_window` object.

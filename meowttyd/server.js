@@ -29,6 +29,7 @@ import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, hea
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
+import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 // The key that makes a view the latest tmux client (see the start of the tmux server). An unused function key code.
@@ -1547,9 +1548,14 @@ const queueOf = session => queues.get(session) || [];
 const lastSent = sessionStores.store(); // session -> the text of its newest prompt, for a Stop that gives it back
 
 // Only the connection that shows the session gets its queue: another session's queue is not its news.
+// A message with files only shows the file names on its chip.
+const queueList = session => queueOf(session).map(x => ({ ...x, text: x.text || (x.files || []).map(f => basename(f)).join(' ') }));
 function tellQueue(session) {
-  toSession(session, { t: 'queue', session, list: queueOf(session) });
+  toSession(session, { t: 'queue', session, list: queueList(session) });
 }
+// A queued message keeps its files: they go with it as the agent's own input, not as @path words.
+// Was: the queue kept the text only, so a picture sent to a busy window reached the agent as a word.
+const sendQueued = (session, x) => (x.files?.length ? sendWithFiles(session, x.text, x.files) : send(session, x.text));
 
 // Sends the next queued message of a session that stopped working.
 async function drainQueue(session) {
@@ -1559,7 +1565,7 @@ async function drainQueue(session) {
   const next = q.splice(i, 1)[0];
   if (!q.length) queues.delete(session);
   tellQueue(session);
-  await send(session, next.text).catch(() => {});
+  await sendQueued(session, next).catch(() => {});
 }
 
 // Claude Code shows a queued message under the prompt and "Press up to edit queued messages" in its input box.
@@ -1595,7 +1601,7 @@ async function claudeUnqueue(session, id) {
       if (!inputBox(await screen(session))) break;
       await tmux('send-keys', '-t', session, 'C-u');
     }
-    for (const x of keep) await send(session, x.text);
+    for (const x of keep) await sendQueued(session, x);
   }
   const rest = q.filter(x => x.id !== id);
   if (rest.length) queues.set(session, rest); else queues.delete(session);
@@ -1667,40 +1673,43 @@ async function tryLocalCommand(session, hl, text) {
 }
 
 
-// Bracketed paste (-p): many lines arrive as one paste, then Enter sends them.
-// Attachments: an image path pasted alone is an image of its own in Claude Code, Codex and OpenCode, as when a file is
-// dropped on the terminal. Each image goes in as its own paste before the text; other files become @path mentions.
-const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+// Attachments (D3 of docs/audits/2026-11-15-agent-parity.md): an image gets a copy that stays and a record of the message,
+// so the chat shows it for every agent (withSentImages in reader). The adapter's `attach` says the native input of the agent:
+// in a terminal an image path pasted alone ("paste": Claude Code, Codex and OpenCode take it as an image) or an @path word
+// ("mention"); in chat only a content block with the bytes ("base64": claude -p) or with the path ("path": the bridges make
+// their own input from it). Other files are always @path mentions.
+const SENT = createSentStore(join(HOME, '.local', 'share', 'meowtty', 'sent'));
 async function sendWithFiles(session, text, files, uuid) {
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}').catch(() => '')).trim();
   const hl = await headlessOf(session);
+  if (hl && !files.length && (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text))) return;
+  const images = [], names = [];
+  for (const f of files) {
+    const abs = resolve(cwd, String(f));
+    const mime = IMAGE_MIME[abs.split('.').pop().toLowerCase()];
+    if (mime && existsSync(abs) && statSync(abs).size <= MAX_IMAGE) images.push({ path: SENT.keep(abs), mime });
+    else names.push(`@${f}`);
+  }
+  const how = adapterOf(win).attach(win);
   if (hl) {
-    if (!files.length && (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text))) return;
-    // A headless window takes images as content blocks. Other files become @path mentions.
-    const images = [], names = [];
-    for (const f of files) {
-      const abs = resolve(cwd, String(f));
-      const mime = IMAGE_TYPES[abs.split('.').pop().toLowerCase()];
-      if (mime && existsSync(abs) && statSync(abs).size <= MAX_IMAGE) images.push({ mime, data: readFileSync(abs).toString('base64') });
-      else names.push(`@${f}`);
-    }
+    const blocks = how.chat === 'base64' ? images.map(i => ({ mime: i.mime, data: readFileSync(i.path).toString('base64') })) : how.chat === 'path' ? images : [];
+    if (!how.chat) names.push(...images.map(i => `@${i.path}`));
+    SENT.record(cwd, text, images.map(i => i.path));
     hl.parser.state.busy = true;
     if (!hl.parser.state.since) hl.parser.state.since = Date.now();
-    headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), images, uuid));
+    headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), blocks, uuid));
     lastSent.set(session, text);
     return;
   }
-  const native = headlessCapable(win);
-  const mentions = [];
-  for (const f of files) {
-    const abs = resolve(cwd, String(f));
-    if (native && IMAGE_FILE.test(abs) && existsSync(abs)) {
-      await pasteText(session, abs);
+  SENT.record(cwd, text, images.map(i => i.path));
+  for (const i of images) {
+    if (how.terminal === 'paste') {
+      await pasteText(session, i.path);
       await new Promise(r => setTimeout(r, 400)); // the agent reads the file and shows [Image #n]
-    } else mentions.push(`@${f}`);
+    } else names.push(`@${i.path}`);
   }
-  await send(session, [...mentions, text].filter(x => x.trim()).join(' '));
+  await send(session, [...names, text].filter(x => x.trim()).join(' '));
 }
 
 // A "Press Enter to continue" screen (login done) takes the Enter of a message and drops its text.
@@ -1753,9 +1762,11 @@ const ATTACH_DIR = join(tmpdir(), 'meowtty-attach');
 const ATTACH_KEEP_MS = 10 * 60 * 1000;
 function sweepAttachments() {
   try {
+    // A file of a queued message stays until the message goes in: the turn before it can take longer than the sweep time.
+    const queued = new Set([...queues.values()].flat().flatMap(x => x.files || []));
     for (const f of readdirSync(ATTACH_DIR)) {
       const p = join(ATTACH_DIR, f);
-      if (Date.now() - statSync(p).mtimeMs > ATTACH_KEEP_MS) rmSync(p, { force: true });
+      if (Date.now() - statSync(p).mtimeMs > ATTACH_KEEP_MS && !queued.has(p)) rmSync(p, { force: true });
     }
   } catch {}
 }
@@ -3525,8 +3536,15 @@ function accountLimits(harness, except) {
 }
 
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
-function reader(send, images) {
+function reader(out, images) {
   let key = '', statusMtime = 0, sentUsage;
+  // Every chat message passes the sent images layer (attachments.js): the pictures the user sent show for every agent.
+  let shownCwd = null, sentSt = { used: new Set(), prevImage: false };
+  const send = msg => {
+    if (msg.t !== 'chat' || !msg.items) return out(msg);
+    if (msg.reset) sentSt = { used: new Set(), prevImage: false };
+    return out({ ...msg, items: withSentImages(msg.items, SENT.records(), shownCwd, sentSt) });
+  };
   const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
   let hlStartError; // the start error sent for a headless window that has no chat file (an agent that is not signed in)
@@ -3676,6 +3694,7 @@ function reader(send, images) {
   }
 
   function check(session, harness, cwd) {
+    shownCwd = cwd;
     if (!session || !hasChat(harness)) return clearChat();
     const sf = statusFile(session, harness);
     const hl = headlessFor(sf);
@@ -3803,6 +3822,10 @@ function claudeSlashCommands(cwd, harness) {
 // command(harness, options) is the shell command of the window, models(harness) the model list of the app,
 // slash(cwd, harness, headless, fromAgent) the slash hints. A new agent adds one entry here.
 const NO_MODELS = { list: [], efforts: [], ready: true };
+// The native input of an image (sendWithFiles): see the note there.
+const ATTACH_NATIVE = { terminal: 'paste', chat: 'path' }, ATTACH_MENTION = { terminal: 'mention', chat: 'path' };
+const ATTACH_CLAUDE = { terminal: 'paste', chat: 'base64' };
+const attachOf = h => (isClaude(h) ? ATTACH_CLAUDE : { terminal: 'mention', chat: null });
 const piAdapter = {
   command: (h, { model, effort, resume }) => (model || resume ? piCommand(model, effort, !!resume) : HARNESS[h]),
   models: async () => {
@@ -3810,6 +3833,7 @@ const piAdapter = {
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
   },
   slash: () => PI_COMMANDS,
+  attach: () => ({ terminal: 'mention', chat: null }),
 };
 // pi: the same bridge and commands as Oh My Pi; the model list comes from `pi --list-models` (a table).
 const pimonoInstalled = () => existsSync(join(HOME, '.local', 'bin', 'pi'));
@@ -3820,11 +3844,13 @@ const pimonoAdapter = {
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'pi uses the keys of Settings, section Pi providers.' };
   },
   slash: () => PI_COMMANDS,
+  attach: () => ({ terminal: 'mention', chat: null }),
 };
 const claudeAdapter = {
   command: claudeHarnessCommand,
   models: async h => ({ list: claudeModels(h), efforts: EFFORTS, ready: claudeSignedIn(h) }),
   slash: claudeSlashCommands,
+  attach: () => ATTACH_CLAUDE,
 };
 function acpAdapter(harness, name, info) {
   return {
@@ -3839,6 +3865,8 @@ function acpAdapter(harness, name, info) {
       return list.length ? { list: list.map(m => ({ id: m.id, ...acpModelLabel(m.name || m.id, name), usable: true })), efforts: [], ready: true, info } : NO_MODELS;
     },
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
+    // The terminal behaviour of a pasted image path is not checked for these agents: the path goes as a word.
+    attach: () => ATTACH_MENTION,
   };
 }
 const ADAPTERS = {
@@ -3847,16 +3875,19 @@ const ADAPTERS = {
     command: (h, { shell }) => (HARNESS[h] === 'shell' ? userShell(shell) : HARNESS[h]),
     models: async () => NO_MODELS,
     slash: () => [],
+    attach: () => ({ terminal: 'mention', chat: null }),
   },
   opencode: {
     command: (h, { model, effort, resume, headless }) => (headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume)),
     models: opencodeModelList,
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(OPENCODE_SLASH, fromAgent) : OPENCODE_COMMANDS),
+    attach: () => ATTACH_NATIVE,
   },
   codex: {
     command: (h, { mode, model, effort, resume, headless }) => (headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume)),
     models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
+    attach: () => ATTACH_NATIVE,
   },
   // Antigravity and Hermes: chat only runs them over ACP (acp-bridge.mjs). It resumes a chat (session/load) and has a model list
   // (from the last start). The terminal mode has neither.
@@ -3869,6 +3900,7 @@ const ADAPTERS = {
     command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),
     models: async () => ({ list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' }),
     slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
+    attach: attachOf,
   },
   pi: piAdapter,
   pimono: pimonoAdapter,
@@ -3879,19 +3911,21 @@ const ADAPTERS = {
     },
     models: async () => ({ list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 }),
     slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
+    attach: attachOf,
   },
   // A harness from harness.json that is none of the above: it runs as the user wrote it and cannot resume.
   custom: {
     command: (h, { resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return HARNESS[h]; },
     models: async () => NO_MODELS,
     slash: () => [],
+    attach: attachOf,
   },
 };
 /** The adapter of a harness: by name for the known ones, then by command (Claude Code accounts, an Oh My Pi command). */
 function adapterOf(harness) {
   if (Object.hasOwn(ADAPTERS, harness)) return ADAPTERS[harness];
   if (isClaude(harness)) return claudeAdapter;
-  if (isPi(harness)) return { ...ADAPTERS.custom, slash: piAdapter.slash }; // an Oh My Pi command under another name
+  if (isPi(harness)) return { ...ADAPTERS.custom, slash: piAdapter.slash, attach: piAdapter.attach }; // an Oh My Pi command under another name
   return ADAPTERS.custom;
 }
 
@@ -3975,7 +4009,6 @@ function safeList(dir) {
 
 const sessionPath = async s => (await tmux('display', '-p', '-t', s, '#{session_path}')).trim();
 
-const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
 const MAX_IMAGE = 15 * 1024 * 1024;
 
 // An image from the transcript ("tx:<id>"), or an image file named in a reply, relative to the session folder.
@@ -3985,7 +4018,7 @@ async function image(src, images, session) {
     if (!img) throw new Error('image no longer in memory');
     return img;
   }
-  const mime = IMAGE_TYPES[(src || '').split('.').pop().toLowerCase()];
+  const mime = IMAGE_MIME[(src || '').split('.').pop().toLowerCase()];
   if (!mime) throw new Error('not an image file');
   const file = await filePath(src, session);
   if (statSync(file).size > MAX_IMAGE) throw new Error('image larger than 15 MB');
@@ -4393,7 +4426,7 @@ function serve(key) {
       lastStatus = '';
       window = null;
       // The messages that wait from an earlier look at this session.
-      if (session) { reply({ t: 'queue', session, list: queueOf(session) }); statusTick().catch(() => {}); }
+      if (session) { reply({ t: 'queue', session, list: queueList(session) }); statusTick().catch(() => {}); }
     };
 
     const handlers = {
@@ -4464,7 +4497,7 @@ function serve(key) {
         // next step; the transcript then has a "queued_command" (see chatItems). Was: meowttyd held it until the turn ended.
         const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
         const busy = await busyNow(s);
-        const queued = { id: `q${++queueSeq}`, text: [...files.map(f => `@${f}`), text].filter(x => x.trim()).join(' ') };
+        const queued = { id: `q${++queueSeq}`, text, files };
         if (!isClaude(win) && busy) {
           queues.set(s, [...queueOf(s), queued]);
           tellQueue(s);

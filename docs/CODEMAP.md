@@ -15,7 +15,7 @@ Line numbers are not listed, because they go stale.
 - **New session screen** (folders, branch, agent, model): `Screens.kt`, `NewSessionScreen`, `FolderRow`, `ModelRow`. Its parts: `WorkspaceSection` (`NewSessionWorkspace.kt`), `AgentSection` and the `AgentChoice` holder (`NewSessionAgent.kt`); the rules (effort, model source) are in `NewSessionRules.kt`, with tests.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, and one `...Settings` function for each page.
 - **Model sheet, permission mode, slash hints, prompt and login cards**: `Picker.kt`.
-- **A new message between meowttyd and the app**: `server.js`, the `handlers` object in `serve` (app to meowttyd), `send({ t: ... })` calls (meowttyd to app), and the `when` in `Meowttyd.kt` (the app side). Document it in `PROTOCOL.md` (Settings, storage and Local AI messages: `PROTOCOL-SETTINGS.md`).
+- **A new message between meowttyd and the app**: `server.js`, the `handlers` object in `serve` (app to meowttyd), `send({ t: ... })` calls (meowttyd to app), and the `when` in `Meowttyd.kt` (the app side). Document it in `PROTOCOL.md` (Settings, storage and Local AI messages: `PROTOCOL-SETTINGS.md`; chat items, attachments, capabilities and subagents: `PROTOCOL-CHAT.md`).
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 
 ## App (`app/src/main/kotlin/com/spizganed/meowtty/`)
@@ -76,6 +76,7 @@ Largest files first.
 - `sessionstate.js`: the Maps of per-session state. `forget(session)` clears them all when a session has ended.
 - `protocol.test.js`: keeps `server.js`, `Meowttyd.kt` and `docs/PROTOCOL.md` from drifting (the known gaps are listed in it).
 - `usage.js`: the usage message of each agent as pure functions (status line, chat-only, Codex, pi). `transcript.js`: `createTail`, the chat file follower of `reader`. Tests beside them.
+- `attachments.js`: the sent images (a kept copy and a record of each message) and `withSentImages`, the layer that adds them to the chat of every agent. Tests: `attachments.test.js`.
 - `huggingface.js`: Hugging Face search, links and model entries. The network call is a parameter. Tests: `huggingface.test.js`.
 - `system-update.js`: the script of the system update. `adapters` (command, models, slash hints for each agent) are in `server.js`, `ADAPTERS` and `adapterOf`.
 - `storage.js`: the storage page (folder sizes, build caches, delete). Tests: `storage.test.js`.

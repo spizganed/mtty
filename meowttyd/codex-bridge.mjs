@@ -148,11 +148,8 @@ function main() {
     const input = [];
     for (const b of message.content || []) {
       if (b.type === 'text' && b.text) input.push({ type: 'text', text: b.text, text_elements: [] });
-      if (b.type === 'image' && b.source?.type === 'base64') {
-        const path = join(dir, `${randomUUID()}.${(b.source.media_type || 'image/png').split('/')[1] || 'png'}`);
-        writeFileSync(path, Buffer.from(b.source.data, 'base64'));
-        input.push({ type: 'localImage', path });
-      }
+      // meowttyd sends the path of its own kept copy (attachments.js). Was: the bytes, written to a file here that nobody removed.
+      if (b.type === 'image' && b.source?.type === 'path' && b.source.path) input.push({ type: 'localImage', path: b.source.path });
     }
     return input;
   };

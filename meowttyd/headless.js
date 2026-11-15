@@ -4,7 +4,8 @@
 /** One user message for the stdin of the process. [images] are { mime, data } with base64 data. */
 export function userMessage(text, images = [], uuid = null) {
   const content = [
-    ...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })),
+    // An image with a path (and no bytes) goes to a bridge: it makes the agent's own input from the file.
+    ...images.map(i => ({ type: 'image', source: i.path ? { type: 'path', path: i.path, media_type: i.mime } : { type: 'base64', media_type: i.mime, data: i.data } })),
     ...(text ? [{ type: 'text', text }] : []),
   ];
   // [uuid] names the message: Claude Code reports its command_lifecycle by it, and cancel_async_message withdraws it while it waits.
