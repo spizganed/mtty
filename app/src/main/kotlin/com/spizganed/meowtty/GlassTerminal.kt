@@ -63,8 +63,9 @@ internal fun GlassSessionTop(
     val here = tabs.indexOfFirst { it.name == current }
     fun by(step: Int) { tabs.getOrNull(here + step)?.let { onTab?.invoke(it) } }
     val switches = onTab != null && tabs.size > 1
-    // Ours: the bottom edge of this bar, so the switch reveal leaves it in place (TerminalSwitch.keepTop).
-    Column(modifier.fillMaxWidth().onGloballyPositioned { TerminalSwitch.keepTop = it.boundsInRoot().bottom }) {
+    // Ours: the bottom edge of this bar, so the switch reveal leaves it in place (SwitchMemory.keepTop). Only the bar in front writes it.
+    val memory = LocalSwitchMemory.current
+    Column(modifier.fillMaxWidth().onGloballyPositioned { if (active) memory.keepTop = it.boundsInRoot().bottom }) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
@@ -104,15 +105,6 @@ internal fun GlassSessionTop(
 }
 
 /**
- * Ours: what the session bar showed last, so the bar of the next screen starts from it: its labels cross-fade from the old
- * words and its tab pill slides from the old tab. Only the bar of the session in front ([active]) writes it.
- */
-private object SessionBarMemory {
-    val words = mutableMapOf<String, String>()
-    var pill: androidx.compose.ui.geometry.Rect? = null
-}
-
-/**
  * The tabs of the open sessions. The selection is one pill that slides to the tapped tab and stretches on the way: the edge in
  * front leads, the edge behind follows (Glass lens). Each chip draws only its text; the row draws the chip grounds and the pill.
  */
@@ -121,7 +113,8 @@ private fun SessionTabs(tabs: List<Session>, current: String?, active: Boolean, 
     val p = glassPaletteOf()
     val bounds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
     val target = bounds[current]
-    val start = SessionBarMemory.pill
+    val memory = LocalSwitchMemory.current
+    val start = memory.pill
     val left = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(start?.left ?: Float.NaN) }
     val right = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(start?.right ?: Float.NaN) }
     val reduced = Motion.reduced()
@@ -144,7 +137,7 @@ private fun SessionTabs(tabs: List<Session>, current: String?, active: Boolean, 
                 val t = target ?: return@drawBehind
                 if (left.value.isNaN()) return@drawBehind
                 val pill = androidx.compose.ui.geometry.Rect(left.value, t.top, right.value, t.bottom)
-                if (active) SessionBarMemory.pill = pill
+                if (active) memory.pill = pill
                 drawRoundRect(wash, pill.topLeft, pill.size, CornerRadius(pill.height / 2))
             },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -162,13 +155,14 @@ private fun SessionTabs(tabs: List<Session>, current: String?, active: Boolean, 
 
 /**
  * A label that cross-fades to its new words: a tab switch or a new model does not change it in one frame. The first words come
- * from the bar before ([SessionBarMemory]), so a new screen fades from the old label. [key] names the label.
+ * from the bar before ([SwitchMemory.words]), so a new screen fades from the old label. [key] names the label.
  */
 @Composable
 private fun FadeText(text: String, key: String, active: Boolean, modifier: Modifier, content: @Composable (String) -> Unit) {
-    var shown by remember { mutableStateOf(SessionBarMemory.words[key] ?: text) }
+    val memory = LocalSwitchMemory.current
+    var shown by remember { mutableStateOf(memory.words[key] ?: text) }
     androidx.compose.runtime.LaunchedEffect(text) { shown = text }
-    if (active) androidx.compose.runtime.SideEffect { SessionBarMemory.words[key] = text }
+    if (active) androidx.compose.runtime.SideEffect { memory.words[key] = text }
     val inSpec = GlassMotion.fade<Float>()
     val outSpec = GlassMotion.fade<Float>()
     androidx.compose.animation.AnimatedContent(

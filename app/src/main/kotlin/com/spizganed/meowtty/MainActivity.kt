@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
         val launch = LaunchPrefs(prefs)
         openFrom(intent)
         setContent {
-            MeowTheme { NoTestKeyboard {
+            MeowTheme { NoTestKeyboard { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides app.mainWindow.switch) {
                 val installed by app.userland.installed.collectAsState()
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     when {
@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-            } }
+            } } }
         }
     }
 
@@ -567,9 +567,9 @@ private fun Main(
                 sessions = sessions,
                 // Glass: a tab shows that session here. An agent tab also becomes the chat that Back and Show chat open.
                 // A chat-only session has no terminal: its tab goes to its Glass chat.
-                // A terminal to a terminal slides as a chat switch does (TermSwitch); the tab order gives the side.
+                // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
                 onTab = { s ->
-                    if (!s.headless && terminalShown && s.name != current?.name) TermSwitch.start(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
+                    if (!s.headless && terminalShown && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
                     if (s.window != "shell") glassChat = s.name; meowttyd.attach(s.name); if (s.headless) screen = Screen.Glass
                 },
             )
@@ -679,8 +679,8 @@ private fun Main(
     }
     val reducedMotion = Motion.reduced()
     // The tapped switch button, while the change between a Glass chat and its terminal runs. Reduce Motion keeps the fade.
-    val switchOrigin = TerminalSwitch.tapped.takeIf { glassStyle && !reducedMotion && setOf(screens.currentState, screens.targetState) == setOf(Screen.Glass, Screen.Main) }
-    LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) TerminalSwitch.tapped = null }
+    val switchOrigin = window.switch.tapped.takeIf { glassStyle && !reducedMotion && setOf(screens.currentState, screens.targetState) == setOf(Screen.Glass, Screen.Main) }
+    LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) window.switch.tapped = null }
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
         if (covered) Modifier.background(MaterialTheme.colorScheme.background) else Modifier,
@@ -697,7 +697,7 @@ private fun Main(
         // screen change: the leaving screen stays until the hole is full.
         val reveal = if (s == Screen.Glass && switchOrigin != null) {
             val hole = transition.animateFloat({ GlassMotion.reveal() }, label = "reveal") { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
-            Modifier.switchReveal(switchOrigin) { hole.value }
+            Modifier.switchReveal(switchOrigin, window.switch) { hole.value }
         } else Modifier
         // A screen takes every touch: a tap on an empty part must not reach the terminal under it.
         Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).blockTouches()) {

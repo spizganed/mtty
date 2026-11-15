@@ -325,32 +325,22 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
     ) { Icon(icon, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
 }
 
-/**
- * The switch between a chat and its terminal grows from the button that the user taps: a circle opens from its center
- * (Material container transform, as a circular reveal). [tapped] is that center in root coordinates, from the tap until the
- * screen change ends. Null: the screen change is the usual push.
- */
-object TerminalSwitch {
-    var tapped by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
-    /** The bottom of the session top bar ([GlassSessionTop]) in root pixels. The chat and the terminal draw the same bar: the hole leaves it. */
-    var keepTop = 0f
-}
-
-/** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center for [TerminalSwitch]. */
+/** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center in the [SwitchMemory] of the window. */
 @Composable
 fun GlassSwitchButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val memory = LocalSwitchMemory.current
     GlassIconButton(
-        icon, label, { TerminalSwitch.tapped = center; onClick() },
+        icon, label, { memory.tapped = center; onClick() },
         Modifier.onGloballyPositioned { center = it.boundsInRoot().center },
     )
 }
 
 /**
- * The Glass screen during a switch from [TerminalSwitch]: a hole that grows from the tapped button shows the terminal under it.
+ * The Glass screen during a switch from [SwitchMemory.tapped]: a hole that grows from the tapped button shows the terminal under it.
  * [hole] goes from 0 (no hole) to 1 (the circle covers the screen).
  */
-fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, hole: () -> Float): Modifier {
+fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, memory: SwitchMemory, hole: () -> Float): Modifier {
     var at = androidx.compose.ui.geometry.Offset.Zero
     return onGloballyPositioned { at = it.positionInRoot() }.drawWithContent {
         val h = hole()
@@ -362,7 +352,7 @@ fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, hole: () 
         val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
         // The top bar is the same on both screens: the hole opens only below it, and the bar cross-fades into the other
         // screen's bar (a new button icon, other words). Was: the bar changed at the end in one frame (a flash).
-        val top = (TerminalSwitch.keepTop - at.y).coerceIn(0f, size.height)
+        val top = (memory.keepTop - at.y).coerceIn(0f, size.height)
         clipRect(top = top) { clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() } }
         if (top > 0f) drawIntoCanvas { canvas ->
             canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, top), androidx.compose.ui.graphics.Paint().apply { alpha = 1f - h })

@@ -66,7 +66,7 @@ class BubbleActivity : ComponentActivity() {
         val term = Term(this, meowttyd)
         this.term = term
         setContent {
-            MeowTheme {
+            MeowTheme { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides sessionWindow.switch) {
                 val connected by meowttyd.connected.collectAsState()
                 val chat by meowttyd.chat.collectAsState()
                 val chatAvailable by meowttyd.chatAvailable.collectAsState()
@@ -179,7 +179,7 @@ class BubbleActivity : ComponentActivity() {
                     if (usageOpen) UsageScreen(usage, current?.title?.ifBlank { null } ?: session, meowttyd.localAi.stats.collectAsState().value) { usageOpen = false }
                 }
                 }
-            }
+            } }
         }
     }
 
