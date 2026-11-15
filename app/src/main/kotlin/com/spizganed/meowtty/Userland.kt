@@ -865,9 +865,27 @@ class Userland(private val context: Context) {
     /** The app and the restart watch can both start meowttyd: one start at a time, or two nodes race for the port. */
     private val meowttydLock = kotlinx.coroutines.sync.Mutex()
 
+    /**
+     * The Linux system uses the time zone of the phone: /etc/localtime points to its zone file, /etc/timezone names it.
+     * meowttyd starts with each app start, so a zone change of the phone reaches programs started after it.
+     * Was: the image's UTC. A system with no tzdata keeps its own file.
+     */
+    private fun syncTimeZone(root: File) = runCatching {
+        val id = java.util.TimeZone.getDefault().id
+        if (!File(root, "usr/share/zoneinfo/$id").isFile) return@runCatching
+        val link = File(root, "etc/localtime")
+        val target = "/usr/share/zoneinfo/$id"
+        if (runCatching { android.system.Os.readlink(link.path) }.getOrNull() != target) {
+            link.delete()
+            android.system.Os.symlink(target, link.path)
+        }
+        File(root, "etc/timezone").takeIf { !it.isFile || it.readText().trim() != id }?.writeText("$id\n")
+    }
+
     private suspend fun startMeowttydOnce(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
+        syncTimeZone(root(d))
         val tokenFile = File(root(d), "root/.config/meowtty/token")
         val versionFile = File(files, "meowttyd.version")
         // The daemon keeps one version file and one log here. Others are from its older name: they go.
