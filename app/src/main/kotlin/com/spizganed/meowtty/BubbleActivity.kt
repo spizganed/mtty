@@ -59,6 +59,7 @@ class BubbleActivity : ComponentActivity() {
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
         this.session = session
         val meowttyd = app.bubbleLink(session)
+        val sessionWindow = app.bubbleWindow(session)
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
         val hiddenModels = HiddenModels(prefs)
@@ -91,6 +92,7 @@ class BubbleActivity : ComponentActivity() {
                 }
                 // An error of the agent (for example "Wait until Claude Code has finished its answer") shows as in the app.
                 LaunchedEffect(Unit) { meowttyd.events.collect { e -> if (e is Event.Failed) snackbar.showSnackbar(e.error) } }
+                SessionInputEffects(meowttyd, sessionWindow)
                 // The terminal view attaches the session once the link is up, and again after a reconnect.
                 // The chat follows the session at once ("follow": no terminal, so no wait for the view to get its size).
                 // A Glass bubble has no terminal view at all: without this it stayed empty.
@@ -105,7 +107,7 @@ class BubbleActivity : ComponentActivity() {
                 if (glass && !terminal) GlassTheme(true) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
-                        GlassChat(meowttyd, session, onClosed = ::closeBubble, onClassic = {
+                        GlassChat(meowttyd, sessionWindow.of(session), snackbar, onClosed = ::closeBubble, onClassic = {
                             if (current?.headless == true) meowttyd.send("interface", "session" to session, "to" to "terminal")
                             terminalWanted = true
                         }, onOpenApp = {
@@ -159,7 +161,7 @@ class BubbleActivity : ComponentActivity() {
                             if (chatAvailable || current?.headless == true || usage != null) UsageRing(usage ?: Usage.EMPTY) { usageOpen = true }
                         }
                         SessionPane(
-                            meowttyd, term, launch, current, session, connected, terminal, usage, chat, snackbar, onModel = { modelOpen = true },
+                            meowttyd, term, launch, current, session, connected, terminal, usage, chat, snackbar, sessionWindow.of(session), onModel = { modelOpen = true },
                             empty = {},
                         )
                     }

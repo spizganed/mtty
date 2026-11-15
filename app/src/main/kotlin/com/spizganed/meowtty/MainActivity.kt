@@ -283,7 +283,7 @@ class MainActivity : ComponentActivity() {
                                 ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                                 if (wanted.isNotEmpty()) ask.launch(wanted.toTypedArray())
                             }
-                            Main(meowttyd, term, hidden, launch, wantServices = wantServices, servicesOpened = { wantServices = false })
+                            Main(meowttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false })
                         }
                         else -> SetupScreen(
                             app.userland,
@@ -360,7 +360,7 @@ internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSur
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Main(
-    meowttyd: Meowttyd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs,
+    meowttyd: Meowttyd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, window: SessionWindow,
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -439,12 +439,14 @@ private fun Main(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var filesTab by remember { mutableStateOf(0) } // the Storage screen opens on Files, or on Overview from Settings
-    var draft by remember { mutableStateOf("") }
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
     // The session in front ended (the X button, or the agent exited): show another one, or the empty screen.
     val sessionsKnown by meowttyd.sessionsKnown.collectAsState()
+    // The drafts and scroll places of the sessions of this window; the state of a session that ended goes.
+    SessionInputEffects(meowttyd, window)
+    LaunchedEffect(sessions, sessionsKnown) { if (sessionsKnown) window.retain(sessions.map { it.name }.toSet() + listOfNotNull(meowttyd.wanted.value)) }
     LaunchedEffect(sessions, wanted, sessionsKnown) {
         if (!sessionsKnown || wanted == null || sessions.any { it.name == wanted }) return@LaunchedEffect
         // A new session reaches the list a moment after it starts: look again before it counts as gone.
@@ -572,7 +574,7 @@ private fun Main(
                 },
             )
             SessionPane(
-                meowttyd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar,
+                meowttyd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar, wanted?.let(window::of),
                 covered = covered,
                 onModel = { modelOpen = true },
                 onAccounts = { settingsStart = "opencode"; screen = Screen.Settings },
@@ -713,6 +715,7 @@ private fun Main(
                     meowttyd.attach(name); terminalWanted = true; screen = Screen.Main
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
+                window = window, snackbar = snackbar,
                 storage = { active, back -> FilesScreen(meowttyd, start = null, active = active, onBack = back) },
             ) { onDepth -> settingsScreen(onDepth) }
             Screen.Settings -> settingsScreen {}

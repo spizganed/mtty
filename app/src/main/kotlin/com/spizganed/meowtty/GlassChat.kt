@@ -110,9 +110,11 @@ import dev.chrisbanes.haze.hazeSource
  */
 @Composable
 fun GlassChat(
-    meowttyd: Meowttyd, name: String, onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
+    meowttyd: Meowttyd, state: SessionScreenState, snackbar: androidx.compose.material3.SnackbarHostState? = null,
+    onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
     onSwitch: ((String, Boolean) -> Unit)? = null, barMotion: Modifier = Modifier,
 ) {
+    val name = state.name
     val p = glassPalette()
     // meowttyd has one chat list: that of the attached session. A switch to another chat changes it while this screen
     // still slides out, so this screen keeps its last list when it is not the attached session.
@@ -120,7 +122,9 @@ fun GlassChat(
     val attached by meowttyd.wanted.collectAsState()
     var kept by remember { mutableStateOf(live) }
     if (attached == name) SideEffect { kept = live }
-    val items = if (attached == name) live else kept
+    // A short reset with no rows (a new link, a status write) keeps the old rows, as in Classic (steadyItems). Was: the list
+    // went empty for a moment, and a chat that the user had scrolled up came back at its first rows.
+    val items = steadyItems(if (attached == name) live else kept)
     val sessions by meowttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
@@ -128,17 +132,18 @@ fun GlassChat(
     val chats = sessions.filter { it.window != "shell" }
     // The tabs: every open session. A shell tab opens its terminal (the caller of onSwitch).
     val here = sessions.indexOfFirst { it.name == name }
-    var subagentOpen by remember { mutableStateOf<ChatItem.Tool?>(null) }
+    // The draft, the files, the scroll place and the open subagent live in the session state: a re-host keeps them.
+    var subagentOpen by state::subagentOpen
     fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, sessions.indexOf(target) < here) }
     val working by meowttyd.working.collectAsState()
-    val list = rememberLazyListState()
+    val list = state.glassScroll.list
     val haze = LocalGlassHaze.current
-    var draft by remember { mutableStateOf("") }
+    var draft by state::draft
     val commands by meowttyd.commands.collectAsState()
     val usage by meowttyd.usage.collectAsState()
     val models by meowttyd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
-    val attachments = remember { mutableStateListOf<String>() }
+    val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
     // Ask again once the link is up: a bubble opens its own link, and a message sent before it connects is lost.
     // Was: no key on the link, so a bubble chat had no command hints.
@@ -148,9 +153,7 @@ fun GlassChat(
         meowttyd.send("commands")
         session?.window?.let { meowttyd.send("models", "harness" to it) }
     }
-    LaunchedEffect(meowttyd) { meowttyd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
-    // A tap on a queued bubble takes the message back here (Meowttyd.takeBack).
-    LaunchedEffect(meowttyd) { meowttyd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
+    // Uploads and taken-back messages reach the draft through SessionInputEffects (one collector for each window).
     // The picker takes many files: each becomes an attachment chip. meowttyd pastes an image as an image.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         for (uri in uris) {
@@ -211,7 +214,7 @@ fun GlassChat(
     var viewing by remember { mutableStateOf<String?>(null) }
     // The chat follows the end while it is pinned (as in Classic). A drag unpins it at once. A scroll of the user that rests at the
     // end pins it again. A send pins it. A scroll of the app does not change the flag.
-    var pinned by remember { mutableStateOf(true) }
+    var pinned by state.glassScroll::pinned
     LaunchedEffect(list) {
         var dragged = false
         launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
@@ -251,7 +254,8 @@ fun GlassChat(
     val reducedMotion = Motion.reduced()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
     if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, meowttyd.localAi.stats.collectAsState().value, window = session?.window) else
-    CompositionLocalProvider(LocalMeowttyd provides meowttyd, LocalOpenImage provides { viewing = it }) {
+    // A path in a reply opens Files, as in Classic (rememberFileLinks). Was: no handler, so the tap did nothing.
+    CompositionLocalProvider(LocalMeowttyd provides meowttyd, LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(meowttyd, session?.path)) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     // Was: the bottom bar grew with the keyboard, the list padding changed on each frame and the chat flashed.
     Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
@@ -485,6 +489,8 @@ fun GlassChat(
                 }
             }
         }
+        // The errors of the agent show over the composer. Was: no snackbar in the Glass chat, so "Wait until ..." was lost.
+        snackbar?.let { androidx.compose.material3.SnackbarHost(it, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar)) }
         subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(

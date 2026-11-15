@@ -40,6 +40,15 @@ class App : Application() {
     private val bubbleLinks = mutableMapOf<String, Meowttyd>()
     private val bubbleClose = mutableMapOf<String, kotlinx.coroutines.Job>()
 
+    /** The session state of the app window (drafts, scroll places): it outlives a new MainActivity. */
+    val mainWindow = SessionWindow()
+
+    /** The session state of each bubble window, kept as long as its link. */
+    private val bubbleWindows = mutableMapOf<String, SessionWindow>()
+
+    /** The session state of the bubble of [session]. Call on the main thread. */
+    fun bubbleWindow(session: String): SessionWindow = bubbleWindows.getOrPut(session) { SessionWindow() }
+
     /** The link for the bubble of [session]. Call on the main thread. */
     fun bubbleLink(session: String): Meowttyd {
         bubbleClose.remove(session)?.cancel()
@@ -53,6 +62,7 @@ class App : Application() {
             kotlinx.coroutines.delay(BUBBLE_KEEP_MS)
             bubbleClose.remove(session)
             bubbleLinks.remove(session)?.close()
+            bubbleWindows.remove(session)
         }
     }
 

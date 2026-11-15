@@ -462,6 +462,7 @@ internal fun groupShape(i: Int, n: Int) = when {
 @Composable
 fun GlassShell(
     meowttyd: Meowttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onClassic: (String) -> Unit, onDesktop: () -> Unit,
+    window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     storage: @Composable (active: Boolean, onBack: () -> Unit) -> Unit,
     settings: @Composable (onDepth: (Boolean) -> Unit) -> Unit,
 ) {
@@ -528,7 +529,7 @@ fun GlassShell(
                     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.snap()),
                 )
                 if (name == NEW_CHAT) GlassNewChat(meowttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
-                else if (name != null) GlassChat(meowttyd, name, onClassic = { onClassic(name) }, barMotion = bar, onSwitch = { other, back ->
+                else if (name != null) GlassChat(meowttyd, window.of(name), snackbar, onClassic = { onClassic(name) }, barMotion = bar, onSwitch = { other, back ->
                     // A shell has no chat: its tab opens its terminal.
                     if (sessions.firstOrNull { it.name == other }?.window == "shell") onClassic(other)
                     else { switchBack = back; meowttyd.attach(other); onChat(other) }

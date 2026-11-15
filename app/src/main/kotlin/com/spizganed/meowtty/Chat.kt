@@ -197,17 +197,7 @@ class ChatScroll {
 private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null, scroll: ChatScroll) {
     val sources = remember(items) { imageSources(items) }
     var viewing by remember { mutableStateOf<String?>(null) }
-    // A tap on a path in a reply opens it in the Files screen. Any other link goes to the browser.
-    val meowttyd = LocalMeowttyd.current
-    val system = androidx.compose.ui.platform.LocalUriHandler.current
-    val handler = remember(meowttyd, cwd, system) {
-        object : androidx.compose.ui.platform.UriHandler {
-            override fun openUri(uri: String) {
-                if (uri.startsWith(FILE_SCHEME)) meowttyd?.send("open", "path" to uri.removePrefix(FILE_SCHEME), "cwd" to cwd)
-                else system.openUri(uri)
-            }
-        }
-    }
+    val handler = rememberFileLinks(LocalMeowttyd.current, cwd)
     CompositionLocalProvider(LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides handler) { ChatList(items, busy, cwd, localStats, ready, working, scroll) }
     viewing?.let { src ->
         // A queued picture is not in the chat items yet: the viewer adds it.
@@ -216,21 +206,53 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
     }
 }
 
+/**
+ * The link handler of a chat: a tap on a path in a reply asks meowttyd to open it (an [Event.Opened] comes back, and the
+ * session host opens Files). Any other link goes to the browser. The Classic and the Glass chat use it.
+ */
+@Composable
+internal fun rememberFileLinks(meowttyd: Meowttyd?, cwd: String?): androidx.compose.ui.platform.UriHandler {
+    val system = androidx.compose.ui.platform.LocalUriHandler.current
+    return remember(meowttyd, cwd, system) {
+        object : androidx.compose.ui.platform.UriHandler {
+            override fun openUri(uri: String) {
+                if (uri.startsWith(FILE_SCHEME)) meowttyd?.send("open", "path" to uri.removePrefix(FILE_SCHEME), "cwd" to cwd)
+                else system.openUri(uri)
+            }
+        }
+    }
+}
+
+/** How long a chat keeps its rows when a reset with no items comes. */
+internal const val EMPTY_HOLD_MS = 600L
+
+/**
+ * The rows that a chat shows. A reset with no items can come for a moment (a status write, a transcript that is not
+ * written yet, a new link). The old rows stay for [EMPTY_HOLD_MS], so the chat does not blink to empty and back, and the
+ * list does not lose its scroll place. [onShow] gets the old and the new rows each time the shown rows change.
+ * The Classic and the Glass chat use it.
+ */
+@Composable
+internal fun steadyItems(items: List<ChatItem>, onShow: (List<ChatItem>, List<ChatItem>) -> Unit = { _, _ -> }): List<ChatItem> {
+    var shown by remember { mutableStateOf(items) }
+    LaunchedEffect(items) {
+        if (items.isEmpty()) delay(EMPTY_HOLD_MS)
+        onShow(shown, items)
+        shown = items
+    }
+    return shown
+}
+
 @Composable
 private fun ChatList(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats: Map<String, LocalStats> = emptyMap(), ready: Boolean = true, working: Working? = null, scroll: ChatScroll) {
     val list = scroll.list
-    // A reset with no items can come for a moment: a status write, a transcript that is not written yet. The rows
-    // stay for 600 ms, so the chat does not blink to the mark and back.
-    var shown by remember { mutableStateOf(items) }
     var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(600); settled = true }
+    LaunchedEffect(Unit) { delay(EMPTY_HOLD_MS); settled = true }
     // Keys of the rows that pop in. A row leaves the set when its pop ends. The first load and a bulk load add none.
     val pops = remember { mutableSetOf<String>() }
-    LaunchedEffect(items) {
-        if (items.isEmpty()) delay(600)
-        val added = items.map { it.key }.toSet() - shown.map { it.key }.toSet()
-        if (shown.isNotEmpty() && added.size <= 3) pops += added
-        shown = items
+    val shown = steadyItems(items) { old, new ->
+        val added = new.map { it.key }.toSet() - old.map { it.key }.toSet()
+        if (old.isNotEmpty() && added.size <= 3) pops += added
     }
     // The chat follows the end while it is pinned. A drag of the user unpins it at once. When a scroll of the user ends,
     // the chat is pinned again only if it rests at the end. A scroll of the app (the follow, a jump) does not change the

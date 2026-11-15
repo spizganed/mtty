@@ -53,7 +53,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 @Composable
 internal fun ColumnScope.SessionPane(
     meowttyd: Meowttyd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
-    usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
+    usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, state: SessionScreenState?, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
     onAccounts: (() -> Unit)? = null,
     onTerminal: (() -> Unit)? = null,
     covered: Boolean = false,
@@ -61,22 +61,12 @@ internal fun ColumnScope.SessionPane(
     val commands by meowttyd.commands.collectAsState()
     // The bubble shows this body too and has no other code that asks: each session asks meowttyd for its slash hints.
     LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) meowttyd.send("commands") }
-    // The draft and the attached files survive a rebuild of the activity (a rotation of the bubble, a font change).
-    var draft by rememberSaveable { mutableStateOf("") }
-    // A tap on a queued bubble takes the message back here (Meowttyd.takeBack).
-    // A pane that a Glass screen covers ignores it: the Glass chat takes the message back.
-    val hiddenPane by androidx.compose.runtime.rememberUpdatedState(covered)
-    LaunchedEffect(meowttyd) { meowttyd.backToBox.collect { t -> if (!hiddenPane) draft = if (draft.isBlank()) t else "$draft\n$t" } }
-    // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box;
-    // the app moves the text from its bubble to its chat box, so the user can edit it there.
-    val takenBack by meowttyd.takenBack.collectAsState()
-    LaunchedEffect(takenBack) {
-        val text = takenBack ?: return@LaunchedEffect
-        // A text in the box stays: the taken-back prompt goes after it. Was: the prompt was lost.
-        draft = if (draft.isBlank()) text else "$draft\n$text"
-        meowttyd.restore(text)
-        meowttyd.takenBack.value = null
-    }
+    // The draft, the files and the scroll place live in the session state (SessionScreenState): one for each session, kept
+    // by the window, shared with the Glass chat. SessionInputEffects fills the draft from a take-back and the files from uploads.
+    // Was: rememberSaveable here and a stash map for a session switch.
+    val st = state ?: androidx.compose.runtime.remember { SessionScreenState("") }
+    var draft by st::draft
+    val attachments = st.attachments
     // The shells that run in the background now. The footer of Claude Code gives the count, as the terminal shows it:
     // the chat keeps every background call, also the ones that ended. The newest calls are the ones that still run.
     val running = current?.shells ?: 0
@@ -86,20 +76,6 @@ internal fun ColumnScope.SessionPane(
         it.name == "Bash" && it.input["run_in_background"] == "true"
     }.let { all -> if (shellIds.isNotEmpty()) all.filter { it.id in shellIds } else all.takeLast(running) }
     var shellsOpen by remember { mutableStateOf(false) }
-    val attachments = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
-    // An upload that meowttyd stored comes back as a path: it becomes a chip of the chat box.
-    LaunchedEffect(meowttyd) { meowttyd.events.collect { if (it is Event.Uploaded && !hiddenPane) attachments.add(it.path) } }
-    // Each session keeps its own draft and files: a switch stores the old ones and loads the ones of the new session.
-    var draftOf by rememberSaveable { mutableStateOf(current?.name) }
-    val stash = remember { mutableMapOf<String, Pair<String, List<String>>>() }
-    if (draftOf != current?.name) {
-        draftOf?.let { stash[it] = draft to attachments.toList() }
-        val (d, a) = current?.name?.let { stash.remove(it) } ?: ("" to emptyList())
-        draft = d
-        attachments.clear()
-        attachments.addAll(a)
-        draftOf = current?.name
-    }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     // Dictation with no dialog: the words go into the message box while the user speaks, after the text already there.
@@ -171,8 +147,8 @@ internal fun ColumnScope.SessionPane(
                     drawRect(glow.copy(alpha = 1f - roll.value), androidx.compose.ui.geometry.Offset(0f, edge - line / 2), androidx.compose.ui.geometry.Size(size.width, line))
                 }
             }
-            // The chat leaves the screen while the terminal shows. Its scroll place stays here, one for each session.
-            val scroll = remember(current?.name) { ChatScroll() }
+            // The chat leaves the screen while the terminal shows. Its scroll place stays in the session state.
+            val scroll = st.classicScroll
             androidx.compose.animation.AnimatedVisibility(
                 !terminal,
                 enter = fadeIn(tween(Motion.VIEW)) + androidx.compose.animation.scaleIn(tween(Motion.VIEW, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)), 0.92f),
