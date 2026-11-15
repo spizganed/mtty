@@ -70,7 +70,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,6 +83,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -900,7 +900,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolDot").animateFloat(
                 1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "toolDotAlpha",
             ).value else 1f
-            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (item.error) error else if (running) p.accent else p.green))
+            StatusDot(if (item.error) error else if (running) p.accent else p.green, breathe)
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             if (!open) Text(summary(item, null), /* the file, command or pattern: as Classic. Was: the first input value ("false" for Edit) */ style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
@@ -932,6 +932,13 @@ private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
 /** A file name that meowttyd pastes as an image. */
 private val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
+/**
+ * The status dot of a tool capsule: a drawn circle. Was: alpha then clip(CircleShape). When a run ended, alpha(1f) dropped
+ * its layer, the clip of the reused node was lost, and the dot showed as a square.
+ */
+@Composable
+private fun StatusDot(color: Color, alpha: Float) = Box(Modifier.size(10.dp).drawBehind { drawCircle(color, alpha = alpha) })
+
 /** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */
 @Composable
 private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
@@ -951,7 +958,7 @@ private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
             val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "runDot").animateFloat(
                 1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "runDotAlpha",
             ).value else 1f
-            Box(Modifier.size(10.dp).alpha(breathe).clip(CircleShape).background(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.green))
+            StatusDot(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.green, breathe)
             androidx.compose.animation.AnimatedContent(run.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
                 Text("$n steps", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             }
