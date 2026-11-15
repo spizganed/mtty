@@ -1,0 +1,23 @@
+// The tool names of each agent in the names that the app draws cards for (Claude Code names: Bash, Read, Edit, ...).
+// One table for each agent, one place for all parsers and bridges. A tool that no table names keeps its real name.
+// Was: six tables in four files; an unknown tool became "Bash" in one place, "mcp__opencode__x" or "Tool" in others.
+
+export const TOOLS = {
+  opencode: { write: 'Write', bash: 'Bash', shell: 'Bash', read: 'Read', edit: 'Edit', glob: 'Glob', grep: 'Grep', webfetch: 'WebFetch', websearch: 'WebSearch', task: 'Task', subagent: 'Task', todowrite: 'TodoWrite' },
+  hermes: { terminal: 'Bash', read_file: 'Read', write_file: 'Write', patch: 'Edit', search_files: 'Grep', delegate_task: 'Task' },
+  pi: { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', find: 'Glob', grep: 'Grep', ls: 'LS', task: 'Task' },
+  // Codex: the function names of its rollout and of its app-server items.
+  codex: { exec_command: 'Bash', shell: 'Bash', local_shell: 'Bash', container_exec: 'Bash', shell_command: 'Bash', apply_patch: 'Edit', web_search: 'WebSearch' },
+  // ACP: the tool kind of the protocol. DeepSeek Harness sends kind "other" and the tool name as the title: acpTitle.
+  acp: { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Bash', move: 'Bash' },
+  acpTitle: { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', glob: 'Glob', grep: 'Grep' },
+};
+
+/** The app name of tool [name] of [agent] (a key of TOOLS), or the real name when the table has none. */
+export function toolName(agent, name) {
+  const raw = String(name ?? '');
+  return TOOLS[agent]?.[raw.toLowerCase()] || raw;
+}
+
+/** True when the table of [agent] names [name]. */
+export const knownTool = (agent, name) => Object.hasOwn(TOOLS[agent] || {}, String(name ?? '').toLowerCase());

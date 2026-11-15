@@ -11,16 +11,15 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { expandSlash, personalHints, personalSkills } from './skills.mjs';
+import { toolName } from './tools.js';
 
-/** Names of OpenCode tools in the names that the app knows (it draws a card for each). */
-const TOOL_NAMES = { shell: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', grep: 'Grep', glob: 'Glob', websearch: 'WebSearch', webfetch: 'WebFetch', task: 'Task', subagent: 'Task', todowrite: 'TodoWrite' };
 
 /** Pure: the tool name and input for the Claude format. A path argument is called file_path there. */
 export function toolUse(name, input = {}) {
   const out = { ...input };
   if (out.path !== undefined && out.file_path === undefined && ['read', 'write', 'edit'].includes(name)) { out.file_path = out.path; delete out.path; }
   if (name === 'edit') { if (out.newString !== undefined) out.new_string = out.newString; if (out.oldString !== undefined) out.old_string = out.oldString; }
-  return { name: TOOL_NAMES[name] || `mcp__opencode__${name}`, input: out };
+  return { name: toolName('opencode', name), input: out };
 }
 
 /** Pure: the file parts of OpenCode for the image blocks of a message (meowttyd sends the path of its kept copy). The shape is the one OpenCode stores. */
@@ -73,7 +72,7 @@ export function permissionRequest(req) {
   const what = (req.resources || []).join(', ');
   const action = req.action || 'permission';
   if (action === 'shell' || action === 'bash') return { tool_name: 'Bash', input: { command: what, description: req.message || '' }, suggestions: [] };
-  if (['edit', 'write', 'read'].includes(action)) return { tool_name: TOOL_NAMES[action], input: { file_path: what, description: req.message || '' }, suggestions: [] };
+  if (['edit', 'write', 'read'].includes(action)) return { tool_name: toolName('opencode', action), input: { file_path: what, description: req.message || '' }, suggestions: [] };
   return { tool_name: 'Permissions', input: { description: req.message || `OpenCode asks for ${action}: ${what}` }, suggestions: [] };
 }
 

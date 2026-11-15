@@ -1,5 +1,6 @@
 // The pure parsers of meowttyd: a screen text or a transcript line as chat items, a prompt or usage.
 // No state, no native modules: the tests run on any machine with `node --test meowttyd/parsers.test.js`.
+import { toolName } from './tools.js';
 import { readFileSync } from 'node:fs';
 
 const MAX_FIELD = 4000;
@@ -260,7 +261,6 @@ export function ocFooterModel(text, names = new Map()) {
 export const OC_PROVIDER_LABEL = { 'opencode-go': 'OpenCode Go', opencode: 'OpenCode' };
 
 // OpenCode keeps its sessions in SQLite. `opencode session export <id>` gives a JSON document we can turn into chat items.
-const OC_TOOL_NAMES = { write: 'Write', bash: 'Bash', shell: 'Bash', read: 'Read', edit: 'Edit', glob: 'Glob', grep: 'Grep', webfetch: 'WebFetch', websearch: 'WebSearch', task: 'Task', subagent: 'Task' };
 // A text that is a whole JSON string loses its quotes; a text with other quotes stays as it is.
 const unquote = s => { if (!/^"[\s\S]*"$/.test(s)) return s; try { const v = JSON.parse(s); return typeof v === 'string' ? v : s; } catch { return s; } };
 export function opencodeItems(data) {
@@ -279,7 +279,7 @@ export function opencodeItems(data) {
         else if (c.type === 'tool') {
           const input = c.state?.input || {};
           const fields = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
-          const name = OC_TOOL_NAMES[String(c.name || '').toLowerCase()] || (String(c.name || '').charAt(0).toUpperCase() + String(c.name || '').slice(1));
+          const name = toolName('opencode', c.name);
           items.push({ id: c.id, kind: 'tool', name, input: fields, ts: c.time?.created || m.time?.created });
           const resultText = (c.state?.content || []).map(x => x.text).filter(Boolean).join('\n');
           if (resultText) items.push({ id: `${c.id}.result`, kind: 'result', tool: c.id, error: c.state?.status !== 'completed', text: cut(resultText), images: [], ts: c.time?.completed || m.time?.completed });
@@ -338,8 +338,16 @@ export function codexItems(line) {
     const text = (p.summary || []).map(c => c.text || '').join('\n').trim();
     return text ? [{ id, kind: 'thinking', text: cut(text), ts }] : [];
   }
-  if (p.type === 'function_call' || p.type === 'local_shell_call') {
+  if (p.type === 'local_shell_call' || (p.type === 'function_call' && toolName('codex', p.name) === 'Bash')) {
     return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(codexCommandText(p.arguments ?? p.action)) }, ts }];
+  }
+  if (p.type === 'function_call') {
+    // Any other tool (spawn_agent, update_plan, view_image, an MCP tool) keeps its name and its arguments.
+    // Was: every call was a Bash card with an empty command.
+    let args = p.arguments;
+    if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { arguments: args }; } }
+    const input = Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
+    return [{ id: p.call_id || id, kind: 'tool', name: toolName('codex', p.name || 'tool'), input, ts }];
   }
   if (p.type === 'custom_tool_call') {
     const input = String(p.input || '');

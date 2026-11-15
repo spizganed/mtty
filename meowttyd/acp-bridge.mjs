@@ -11,10 +11,8 @@ import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { knownTool, toolName } from './tools.js';
 
-const KIND_TOOL = { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Bash', move: 'Bash' };
-// DeepSeek Harness sends kind "other" and the tool name as the title ("bash").
-const TITLE_TOOL = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', glob: 'Glob', grep: 'Grep' };
 
 /** Pure: the Claude tool name and input of an ACP tool call. */
 export function toolOf(call) {
@@ -24,12 +22,13 @@ export function toolOf(call) {
   // Hermes sends its subagent tool as a command titled "delegate_task: 1 tasks: <goal>". The app shows Show Steps for Task.
   const title = String(call.title || '');
   if (/^delegate_task\b/.test(title)) return { name: 'Task', input: { description: title.replace(/^delegate_task:\s*/, '') } };
-  const named = kind === 'other' && TITLE_TOOL[title.toLowerCase()];
+  // DeepSeek Harness sends kind "other" and the tool name as the title ("bash").
+  const named = kind === 'other' && knownTool('acpTitle', title) && toolName('acpTitle', title);
   if (named) return { name: named, input: raw.path && !raw.file_path ? { ...raw, file_path: raw.path } : raw };
   if (kind === 'execute') return { name: 'Bash', input: { command: raw.CommandLine || raw.command || call.title || '' } };
   if (kind === 'edit') return { name: 'Edit', input: { file_path: path, new_string: raw.Content || call.content?.find(c => c.type === 'diff')?.newText || '' } };
   if (kind === 'read') return { name: 'Read', input: { file_path: path } };
-  return { name: KIND_TOOL[kind] || String(call.name || call.title || 'Tool'), input: raw };
+  return { name: knownTool('acp', kind) ? toolName('acp', kind) : String(call.name || call.title || kind), input: raw };
 }
 
 /** Pure: the text of the result of a finished ACP tool call. */

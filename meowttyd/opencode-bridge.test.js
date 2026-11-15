@@ -7,7 +7,7 @@ test('opencode bridge: tool names and inputs follow the Claude format', () => {
   assert.deepEqual(toolUse('shell', { command: 'ls' }), { name: 'Bash', input: { command: 'ls' } });
   assert.deepEqual(toolUse('read', { path: '/a' }), { name: 'Read', input: { file_path: '/a' } });
   assert.equal(toolUse('edit', { path: '/a', oldString: 'x', newString: 'y' }).input.new_string, 'y');
-  assert.equal(toolUse('lsp').name, 'mcp__opencode__lsp');
+  assert.equal(toolUse('lsp').name, 'lsp'); // an unknown tool keeps its real name (tools.js)
 });
 
 test('opencode bridge: a tool call is a tool_use, its end a tool_result, a question has no line', () => {

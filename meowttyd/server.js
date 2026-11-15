@@ -30,6 +30,7 @@ import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
+import { toolName } from './tools.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 // The key that makes a view the latest tmux client (see the start of the tmux server). An unused function key code.
@@ -1950,8 +1951,6 @@ function piSubagent(chatFile, tool) {
   return { found: true, title, done, items: items.slice(-MAX_HISTORY) };
 }
 
-// The Hermes tool names as the Claude Code names that the app knows.
-const HERMES_TOOLS = { terminal: 'Bash', read_file: 'Read', write_file: 'Write', patch: 'Edit', search_files: 'Grep', delegate_task: 'Task' };
 // The chat of one Hermes session in ~/.hermes/state.db as app chat items: the messages after row [after]. Returns the items
 // and the last row id. Hermes writes the messages of both modes (chat only and the terminal) to this database.
 const HERMES_DB = join(HOME, '.hermes', 'state.db');
@@ -1970,7 +1969,7 @@ function hermesItems(db, sessionId, after = 0) {
       for (const c of calls) {
         let args = {};
         try { args = JSON.parse(c.function?.arguments || '{}'); } catch {}
-        const name = HERMES_TOOLS[c.function?.name] || c.function?.name || 'Tool';
+        const name = toolName('hermes', c.function?.name || 'tool');
         items.push({ id: c.id, kind: 'tool', name, input: Object.fromEntries(Object.entries(args).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : JSON.stringify(v)])), ts });
       }
     }
@@ -2012,8 +2011,7 @@ function hermesSubagent(chatFile, tool) {
   } catch { return none; } finally { try { db?.close(); } catch {} }
 }
 
-// Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: the app knows the Claude Code names.
-const PI_TOOLS = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', find: 'Glob', grep: 'Grep', ls: 'LS', task: 'Task' };
+// Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: tools.js has the app names.
 
 function piToolInput(name, a = {}) {
   const short = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : v]));
@@ -2048,7 +2046,7 @@ function piItems(line) {
       c.arguments.edits.forEach((x, k) => items.push({ id: k ? `${c.id}.${k}` : c.id, kind: 'tool', name: 'Edit',
         input: { file_path: c.arguments.path, old_string: cut(x.oldText ?? ''), new_string: cut(x.newText ?? '') }, ts }));
     } else if (c.type === 'toolCall') {
-      items.push({ id: c.id, kind: 'tool', name: PI_TOOLS[c.name] || c.name, input: piToolInput(c.name, c.arguments), ts });
+      items.push({ id: c.id, kind: 'tool', name: toolName('pi', c.name), input: piToolInput(c.name, c.arguments), ts });
     }
   });
   // A turn that failed (a model that OpenRouter no longer serves, a bad key, a rate limit) has no text: show the error.
