@@ -101,3 +101,8 @@ export function claudeSeedUsage(modelId, limits, now) {
   const u = seedLimits({ fiveHour: null, sevenDay: null, context: null, model: modelId ? prettyModel(modelId) : null, modelId: modelId || null, effort: null, cache: null }, limits, now);
   return u.model || u.fiveHour || u.sevenDay ? u : null;
 }
+
+/** The weekly windows of one model ("Fable (7 days)") from the `get_usage` answer of Claude Code. resets_at is an ISO date there. */
+export const scopedWindows = rateLimits => (rateLimits?.model_scoped || []).filter(m => m?.display_name).map(m => ({
+  label: `${m.display_name} (7 days)`, used_percentage: m.utilization ?? 0, resets_at: Math.floor(Date.parse(m.resets_at) / 1000) || null,
+}));

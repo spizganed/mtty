@@ -25,7 +25,7 @@ import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
-import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, seedLimits } from './usage.js';
+import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
@@ -3597,8 +3597,8 @@ function reader(send, images) {
     // Claude Code names its model only at the first message, and the plan limits after the first request: the default
     // model and the limits of an earlier chat show until then.
     const now = Date.now() / 1000;
-    sendUsage(!isClaude(harness) || (hu?.fiveHour && hu?.sevenDay) ? hu
-      : hu ? seedLimits(hu, accountLimits(harness), now) : claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness), now));
+    sendUsage(withModelWindows(harness, !isClaude(harness) || (hu?.fiveHour && hu?.sevenDay) ? hu
+      : hu ? seedLimits(hu, accountLimits(harness), now) : claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness), now)));
     const { working: w, sig: wsig } = headlessWorking(st, Date.now());
     if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
     // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
@@ -3635,10 +3635,10 @@ function reader(send, images) {
     if (status?.model) {
       const u = claudeStatusUsage(status);
       rememberLimits(harness, status.rate_limits?.five_hour, status.rate_limits?.seven_day);
-      send({ t: 'usage', usage: u.fiveHour && u.sevenDay ? u : seedLimits(u, accountLimits(harness, sf), Date.now() / 1000) });
+      send({ t: 'usage', usage: withModelWindows(harness, u.fiveHour && u.sevenDay ? u : seedLimits(u, accountLimits(harness, sf), Date.now() / 1000)) });
     } else if (status) {
       const seed = claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness, sf), Date.now() / 1000);
-      if (seed) send({ t: 'usage', usage: seed });
+      if (seed) send({ t: 'usage', usage: withModelWindows(harness, seed) });
     }
 
     liveClaude(session);
@@ -3926,6 +3926,47 @@ function probeClaudeCommands(key, configDir, cwd) {
       try { const e = JSON.parse(line); if (e.subtype === 'init' && Array.isArray(e.slash_commands)) return finish(e.slash_commands); } catch {}
     }
   });
+}
+
+// The weekly windows of one model (Fable) come only from the usage request of Claude Code (`get_usage`), not from the
+// status line or the stream. A short `claude -p` answers it with the account's own login: meowttyd reads no token.
+// One probe for each config folder, at most every 5 min, while a Claude session shows. Was: no model window in the usage sheet.
+const scopedLimits = new Map(); // config folder -> { at, windows: [{ label, used_percentage, resets_at }] }
+function probeClaudeUsage(configDir) {
+  const hit = scopedLimits.get(configDir);
+  if (hit && (hit.busy || Date.now() - hit.at < 5 * 60_000)) return;
+  scopedLimits.set(configDir, { ...hit, at: hit?.at || 0, windows: hit?.windows || [], busy: true });
+  const child = spawn('claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], {
+    cwd: HOME, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, IS_SANDBOX: '1' }, stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  let buf = '', done = false;
+  const finish = windows => {
+    if (done) return;
+    done = true; clearTimeout(timer); child.kill();
+    const old = scopedLimits.get(configDir);
+    scopedLimits.set(configDir, { at: Date.now(), windows: windows || old?.windows || [], busy: false });
+  };
+  const timer = setTimeout(() => finish(null), 60_000);
+  child.on('error', () => finish(null));
+  child.on('close', () => finish(null));
+  child.stdin.on('error', () => {});
+  child.stdin.write(JSON.stringify(controlRequest('usage', { subtype: 'get_usage' })) + '\n');
+  child.stdout.on('data', d => {
+    buf += d;
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      try { const e = JSON.parse(line); if (e.type === 'control_response' && e.response?.request_id === 'usage') return finish(scopedWindows(e.response.response?.rate_limits)); } catch {}
+    }
+  });
+}
+/** [usage] of a Claude Code session plus the model windows of its account. Starts a probe when they are old. */
+function withModelWindows(harness, usage) {
+  if (!usage || !isClaude(harness)) return usage;
+  const dir = CONFIG_DIR(harness);
+  probeClaudeUsage(dir);
+  const add = (scopedLimits.get(dir)?.windows || []).filter(w => !(usage.windows || []).some(o => o.label === w.label));
+  return add.length ? { ...usage, windows: [...(usage.windows || []), ...add] } : usage;
 }
 
 function safeList(dir) {

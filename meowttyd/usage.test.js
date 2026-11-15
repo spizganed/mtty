@@ -1,7 +1,7 @@
 // Run: node --test meowttyd/usage.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeStatusUsage, codexShownUsage, headlessCache, headlessContext, headlessUsage, headlessWorking, piShownUsage, prettyModel, claudeSeedUsage, seedLimits } from './usage.js';
+import { claudeStatusUsage, codexShownUsage, headlessCache, headlessContext, headlessUsage, headlessWorking, piShownUsage, prettyModel, claudeSeedUsage, scopedWindows, seedLimits } from './usage.js';
 
 test('prettyModel', () => {
   assert.equal(prettyModel('claude-opus-4-1-20250805'), 'Opus 4.1');
@@ -115,4 +115,10 @@ test('a new chat shows the plan limits of an earlier chat until its own come', (
   assert.equal(claudeSeedUsage(undefined, null, 1000), null);
   const own = { fiveHour: { used_percentage: 5, resets_at: 3000 }, sevenDay: null };
   assert.equal(seedLimits(own, limits, 1000).fiveHour.used_percentage, 5);
+});
+
+test('usage: the model windows of get_usage', () => {
+  const rl = { model_scoped: [{ display_name: 'Fable', utilization: 10, resets_at: '2026-11-21T03:00:00.3+00:00' }] };
+  assert.deepEqual(scopedWindows(rl), [{ label: 'Fable (7 days)', used_percentage: 10, resets_at: 1795230000 }]);
+  assert.deepEqual(scopedWindows(null), []);
 });

@@ -142,7 +142,7 @@ lists what is native and what is terminal only. The tests: `meowttyd/fixtures/cl
 the pipe (`headlessWrite`): user messages (with images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`.
 `pendingPermission()` turns a `can_use_tool` request into the same card as the hook path, so the app has one card for both modes. The reader of a client follows
 the stream file with its own parser (`follow`): live text grows one item, the assistant line replaces it. The usage pill shows the model and the context of the
-last request and the plan limits (`rate_limit_event`); the last limits of each account stay in `limits.json` for the next chat, and the context window of each model in `context-windows.json` (a turn end reports it; until then the kept size gives the context ring). Sessions, kill, alerts and the queue work as before because the window is a tmux window.
+last request and the plan limits (`rate_limit_event`); the last limits of each account stay in `limits.json` for the next chat, model windows (Fable) from a `claude -p` `get_usage` (`probeClaudeUsage`, 5 min), and the context window of each model in `context-windows.json`. Sessions, kill, alerts and the queue work because the window is a tmux window.
 The chat is the transcript file of Claude Code, which meowttyd follows; the stream adds the text that grows now. `interface` (`switchInterface`) swaps the window between
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 
