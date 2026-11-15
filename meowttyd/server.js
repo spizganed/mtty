@@ -18,7 +18,7 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, liveReply, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail } from './transcript.js';
@@ -724,11 +724,6 @@ async function hostTmux(id, args) {
 }
 /** The same, after a fresh list when the name is unknown (meowttyd just started, or the session is new). */
 const hostedNow = async name => isHosted(name) || (existsSync(PTYHOST_SOCK) && (await hostSessions()).some(x => x.id === name));
-
-// The pane with the lines above it: a long answer scrolls its start out of the visible part.
-async function screenHistory(session) {
-  try { return await tmux('capture-pane', '-p', '-S', '-40', '-t', session); } catch { return ''; }
-}
 
 const screenState = (text, window) => screenStateOf(text, window, isClaude(window));
 
@@ -3401,12 +3396,10 @@ function reader(send, images) {
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
   let hlStartError; // the start error sent for a headless window that has no chat file (an agent that is not signed in)
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
-  const live = new Map(); // session -> { at, text, sig }: the answer text and the spinner last sent from the screen
-  const answers = new Map(); // session -> the answer that the transcript sent last: the screen copy of it is not new
-  const answerItems = new Map(); // session -> the chat item of that answer
-  // Claude Code writes a text block to the transcript only when it ends. The screen has the text while it streams.
+  const live = new Map(); // session -> { at, sig }: the spinner last sent from the screen
+  // The spinner of a terminal window comes from the screen. Its text comes only from the transcript, as in a chat-only window.
   async function liveClaude(session) {
-    const st = live.get(session) ?? { at: 0, text: null, sig: 'null' };
+    const st = live.get(session) ?? { at: 0, sig: 'null' };
     live.set(session, st);
     if (Date.now() - st.at < 600) return;
     st.at = Date.now();
@@ -3414,8 +3407,7 @@ function reader(send, images) {
     const shown = await screen(session);
     const busy = screenState(shown, 'claude').busy;
     const status = busy ? spinnerStatus(shown) : null; // the word of the spinner, the time of the turn and the tokens that came down
-    const text = busy ? liveReply(await screenHistory(session)) : null;
-    for (const msg of liveStep(st, { busy, status, text, answer: answers.get(session), lastItem: answerItems.get(session) })) send(msg);
+    for (const msg of liveStep(st, { busy, status })) send(msg);
   }
   // The usage message is sent again only when it changed.
   const sendUsage = usage => {
@@ -3545,26 +3537,18 @@ function reader(send, images) {
     if (want === null && tail.file) return;
     if (want !== tail.file) {
       tail.switchTo(want);
-      answers.delete(session); answerItems.delete(session);
       const items = tail.file ? tail.read(parse, fromEnd) : [];
-      remember(session, items);
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
       return;
     }
     if (!tail.file) return;
     const items = tail.read(parse);
     if (!items.length) return;
-    remember(session, items);
     send({ t: 'chat', items });
   }
 
   return check;
 
-  // The last reply of the transcript, so the screen copy of it is not sent as new text.
-  function remember(session, items) {
-    const item = items.filter(i => i.kind === 'text' && i.id !== 'live').pop();
-    if (item) { answers.set(session, item.text); answerItems.set(session, item); }
-  }
 }
 
 // Slash commands for the chat box hints: the Claude Code built-ins, then skills and command files.

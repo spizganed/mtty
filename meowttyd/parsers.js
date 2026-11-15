@@ -124,7 +124,6 @@ export function opencodeNews(text) {
   return { question: lines[i].replace(/\s+esc\s*$/, '').trim(), detail: detail.join('\n'), options: ['Close'], selected: 0, escape: true };
 }
 
-
 export function ocAuthState(text) {
   const lines = text.split('\n').map(l => l.replace(/\s+$/, ''));
   const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));
@@ -191,99 +190,6 @@ export function spinnerStatus(text) {
     return { verb: m[1].replace(/\s*\(esc to interrupt\)\s*$/, '').trim(), elapsedMs, tokens };
   }
   return null;
-}
-
-// Claude Code writes its answer to the transcript only when a text block ends. The screen shows the text while it streams.
-// liveReply takes the last block of answer text above the input box, or null. Tool lines (⎿) and the spinner are not text.
-// The spinner frame changes many times a second ("✶ Coalescing… (12s · ↓ 253 tokens)"): every frame of SPINNER_FRAME
-// counts, else a frame that is not listed lands in the bubble and the word shows twice, there and below the chat.
-const SPINNER_TEXT = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*\\(`, 'u');
-// The first frames of a turn have no timer yet: "· Booping…".
-const SPINNER_BARE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*$`, 'u');
-// The line a turn leaves when it ends: "✻ Cooked for 1s · done 12:43 PM".
-const SPINNER_DONE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+\\p{L}+ for \\d`, 'u');
-// The summary line of a thinking step: "∴ Thought for 3s (ctrl+o to expand)", and "∴ Thinking…" while it runs.
-const THOUGHT = /^\s*(?:[∴·✢✳✶✻✽*]\s*)?(?:Thought for \d|Thinking…)/;
-const TIP = /^\s*(?:[⎿⏺💡]\s*)*Tip:/;
-// The notice of a background task that ends: "● Background command \"npm test\" completed (exit code 0)". It is not an answer.
-// The handback of a background subagent: "› Message from @general-purpose (ctrl+o to expand)".
-const TASK_NOTE = /^\s*(?:[●⏺›]\s*)?(?:(?:Background command|Agent|Monitor) "|Message from @)/;
-const LIVE_NOISE = /^\s*(?:⎿|⏺|Tip:)|^\s*[─━]{8,}\s*$/;
-// The noun can be two words: "Running 1 shell command…". Was: one word, and that line leaked into the chat.
-const TOOL_SUMMARY = /^\s*(?:[●⏺]\s*)?(?:(?:Searched for|Read|Ran|Listed|Wrote|Edited|Updated|Fetched|Running|Reading|Searching for)\s+\d+\s+\w+(?:\s+\w+)?(?:,\s*)?)+(?:…|\s*\(ctrl\+o to expand\))?\s*$/i;
-/** The letters and digits of a reply: the screen copy and the Markdown of the transcript then compare equal. */
-export function replyCore(text) {
-  return String(text).replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
-}
-export function liveReply(text) {
-  const lines = text.split('\n').map(l => l.trimEnd());
-  // The input box at the foot: the "❯" prompt, else the last rule line.
-  let cut = lines.findLastIndex(l => /^❯/.test(l));
-  if (cut < 0) cut = lines.findLastIndex(l => /^\s*[─━]{20,}\s*$/.test(l));
-  if (cut < 0) cut = lines.length;
-  // A tool block is the "⎿" line and the deeper lines under it. A diff line ("  12 + code") is a tool block too.
-  // A prompt of the user starts with "❯" and wraps under it: it is not an answer.
-  // A tip wraps like a tool block: its next lines, indented, belong to it.
-  // A spinner line wraps on a narrow screen: its next lines, up to a blank line, belong to it.
-  // A prompt of the user can have blank lines: its next paragraph is at indent 2 with no marker, so it stays the user's.
-  // A diff block: a line with a line number at indent 4 or more ("  221      }", "  125 +  code"), and the wrapped rest of a long line.
-  // Its header ("⎿  Updated …") can be above the screen.
-  let tool = false, user = false, tip = false, spin = false, note = false, diff = false;
-  const width = Math.max(0, ...lines.map(l => l.length));
-  const kind = [];
-  lines.forEach((l, k) => { kind.push(kindOf(l, k)); });
-  function kindOf(l, k) {
-    // The rest of a row that the terminal cut at the full width (it goes on at column 0) is the same kind as that row.
-    // Was: a long tool output row went on at column 0, ended the tool block, and its rest showed as the answer.
-    // A rule line or a row with a marker of its own (❯, ●, ⎿) is no rest.
-    if (k > 0 && width > 20 && lines[k - 1].length >= width && /^[^\s❯●⏺⎿─━]/.test(l) && !/^\s*[─━]{20,}\s*$/.test(lines[k - 1]) && kind[k - 1] !== 'blank') return kind[k - 1];
-    if (!l.trim()) { tool = false; tip = false; spin = false; note = false; diff = false; return 'blank'; }
-    if (user && /^ {2}\S/.test(l) && !/^\s*[⎿●⏺]/.test(l)) return 'user';
-    user = false;
-    if (spin && !/^\s*❯/.test(l)) return 'noise';
-    // The notice wraps on a narrow screen: its next lines, up to a blank line, belong to it.
-    if (note && !/^\s*[❯●⏺]/.test(l)) return 'noise';
-    note = false;
-    if (TASK_NOTE.test(l)) { note = true; return 'noise'; }
-    if (SPINNER_TEXT.test(l) || SPINNER_BARE.test(l)) { spin = true; return 'noise'; }
-    if (TIP.test(l)) { tip = true; return 'noise'; }
-    if (tip && /^\s{2,}\S/.test(l)) return 'noise';
-    tip = false;
-    if (/^\s*❯/.test(l)) { user = true; return 'user'; }
-    const ind = l.length - l.trimStart().length;
-    if (/^\s*⎿/.test(l)) { tool = true; return 'noise'; }
-    if (tool && ind >= 4) return 'noise';
-    tool = false;
-    if (/^\s{4,}\d+ /.test(l)) { diff = true; return 'noise'; }
-    if (diff && ind >= 4) return 'noise';
-    diff = false;
-    if (LIVE_NOISE.test(l) || THOUGHT.test(l) || SPINNER_TEXT.test(l) || SPINNER_DONE.test(l) || /^\s*\d+\s+[+-]/.test(l)) return 'noise';
-    return 'text';
-  }
-  // The notice row sits on the top rule of the input box: "✔ Update installed · /restart to apply", "You've used 78% of…".
-  const rule = lines.findLastIndex((l, k) => k < cut && /^\s*[─━]{20,}\s*$/.test(l));
-  if (rule > 0 && kind[rule - 1] !== 'blank') kind[rule - 1] = 'noise';
-  let i = cut - 1;
-  while (i >= 0 && kind[i] !== 'text' && kind[i] !== 'user') i--;
-  if (i < 0 || kind[i] === 'user') return null;
-  // A "⎿" line right under the block makes it a tool call: "● Running 1 shell command…" or "● Running git status".
-  if (/^\s*⎿/.test(lines[i + 1] ?? '')) return null;
-  // A folded summary of finished tool calls: "Searched for 2 patterns, read 1 file".
-  if (TOOL_SUMMARY.test(lines[i])) return null;
-  const block = [];
-  for (; i >= 0 && kind[i] === 'text'; i--) block.unshift(lines[i]);
-  // A Markdown table shows as a box drawing that wraps its cells: the chat waits for the transcript copy.
-  if (block.some(l => /[│┌├└┬┼┴]/.test(l))) return null;
-  const lens = block.map(l => l.length); // the screen widths, before the marker goes
-  // The first line carries the marker and the timer: "● Write the parser · 12s".
-  block[0] = block[0]
-    .replace(/^\s*[●⏺]\s?/, '')
-    .replace(/\s+·\s+\d+[hms](?:\s+\d+[ms])*$/, '')
-    .replace(/\s*\(esc to interrupt\)\s*$/, '');
-  // A tool call has no marker: its name comes first, in front of a parenthesis.
-  if (/^\s*(?:Bash|Read|Edit|Write|Grep|Glob|WebFetch|WebSearch|Task|NotebookEdit)\(/.test(block[0])) return null;
-  const out = joinWrapped(block, width, lens).join('\n').trim(); // the length of a row tells a word cut
-  return out || null;
 }
 
 /**

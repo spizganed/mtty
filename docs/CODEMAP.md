@@ -71,7 +71,7 @@ Largest files first.
   9. Commands and answers: `commands`, `answer`, `setMode`, `watchSessions`, `planLimits`.
   10. Projects: `projects`, `watchProjects`, `gitState`. (Storage moved to `storage.js`.)
   11. `paneScreen`, `paneCommands`, then `serve` (WebSocket server, the `handlers` object, the two tick timers of a connection).
-- `livestate.js`: the rules for the live state of a window (busy hold, screen state, dialog rules, `liveStep`: the live text and spinner rule of `reader`). Pure, with a clock parameter. Tests: `livestate.test.js`.
+- `livestate.js`: the rules for the live state of a window (busy hold, screen state, dialog rules, `liveStep`: the spinner rule of `reader`). Pure, with a clock parameter. Tests: `livestate.test.js`.
 - `harness.js`: what each agent can do (Claude Code, pi, chat-only, chat source). Tests: `harness.test.js`.
 - `sessionstate.js`: the Maps of per-session state. `forget(session)` clears them all when a session has ended.
 - `protocol.test.js`: keeps `server.js`, `Meowttyd.kt` and `docs/PROTOCOL.md` from drifting (the known gaps are listed in it).

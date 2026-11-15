@@ -110,8 +110,8 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
 - **meowttyd inside the Linux system.** The agents, tmux and their files are there. One small server reads transcripts
   and screens where they are, and the app only draws. A second client (`pt`) uses the same protocol.
 - **A PTY host for every session.** It lives on when the app closes or meowttyd restarts. Was: tmux. Is: the host (`docs/PTYHOST.md`).
-- **Transcript plus screen.** The transcript gives exact items. The screen gives the live text, the spinner, prompts
-  and login cards, which the transcript does not have.
+- **Transcript plus screen.** The transcript gives the chat items. The screen gives the spinner, prompts and login cards.
+  Was: the screen also gave the live reply of a terminal window. Is: no, screen rows leaked into the chat.
 - **The harness is not changed.** meowttyd types into the real CLI. So a new version of Claude Code or Codex needs no new
   app, only a parser fix when its transcript changes (`docs/HARNESSES.md`).
 - **The meowttyd overlay.** A change to meowttyd is tested with no APK build: edit `~/.config/meowtty/meowttyd`, then stop

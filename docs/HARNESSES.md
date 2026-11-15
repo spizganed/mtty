@@ -27,7 +27,7 @@ The source for each state is in the last column. Change a state only with a test
 | Queued message in a running turn | works | ? | ? | ? | Claude Code: its own queue, the queued message as its bubble, take-back with Up and Ctrl+U (`claudeUnqueue`, tested 2026-11-06). Others: `queues`, `drainQueue`, the busy test differs |
 | Busy and idle | works (`steadyBusy`) | code (`CODEX_WORKING`) | code (spinner) | ? | `screenState`, `busyNow` |
 | Stop | ? | ? | ? | ? | read `server.js` for the key |
-| Live reply while a turn runs | works | ? | ? | ? | `liveReply` in `parsers.js` |
+| Live reply while a turn runs | chat only: the stream; terminal: none, the transcript only (2026-11-15) | ? | ? | ? | `readHeadless` in `server.js` |
 | Chat items from the transcript | works | works (fixture `codex/rollout-hi-and-echo.jsonl`, Codex 0.166) | works (fixture `opencode/export-hi-and-echo.json`) | code (`piItems`, none) | `parsers.js`, `parsers.test.js` |
 | Tool cards | works | works (fixture; the tool is `custom_tool_call` `exec`) | works (fixture; `shell` maps to `Bash` since 2026-11-05) | code | the `*Items` functions |
 | Thinking cards | works | code (reasoning) | missing (the export has `reasoning`; `opencodeItems` drops it) | ? | the `*Items` functions |
