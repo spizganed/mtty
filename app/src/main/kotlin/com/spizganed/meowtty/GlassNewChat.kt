@@ -310,7 +310,7 @@ private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?,
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
     val p = glassPaletteOf()
-    val sources = when (harness) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
+    val sources = modelSources(harness)
     // The same id can sit in two sources: both show, each under its own source, so a tap says which harness serves it.
     val picks = sources.flatMap { h -> models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it } }
     if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {

@@ -111,7 +111,7 @@ internal fun AgentSection(
     }
     if (harness != "shell") {
         // Claude Code also runs the OpenRouter models, and pi also runs the models on this phone.
-        val sources = when (harness) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(harness) }
+        val sources = modelSources(harness)
         // The same id can sit in two sources (Claude Haiku 5.5 is a Claude model and an OpenCode Go model).
         // Both show, each under its own source, so a tap says which harness serves it.
         val picks = sources.flatMap { h ->

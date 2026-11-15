@@ -378,6 +378,8 @@ fun SettingsScreen(
     var forward by remember { mutableStateOf(true) }
     // The agent whose page shows (SettingsPage.Agent).
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
+    // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
+    var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() { forward = false; page = from; from = null }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
@@ -412,7 +414,7 @@ fun SettingsScreen(
                     GlassGroup(header = "Agents") {
                         row { GlassRow("Agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true) { page = SettingsPage.Agents } }
                         row { GlassRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
-                        row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { page = SettingsPage.Models } }
+                        row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { modelsOf = null; page = SettingsPage.Models } }
                     }
                     GlassGroup(header = "System") {
                         row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, chevron = true) { page = SettingsPage.Linux } }
@@ -440,7 +442,7 @@ fun SettingsScreen(
                     SettingsGroup("Agents") {
                         SettingsRow(Icons.Rounded.SmartToy, "Agents", "") { page = SettingsPage.Agents }
                         SettingsRow(Icons.Rounded.Key, "Accounts", "") { page = SettingsPage.AllAccounts }
-                        SettingsRow(Icons.Rounded.AutoAwesome, "Models", "") { page = SettingsPage.Models }
+                        SettingsRow(Icons.Rounded.AutoAwesome, "Models", "") { modelsOf = null; page = SettingsPage.Models }
                     }
                     SettingsGroup("System") {
                         SettingsRow(Icons.Rounded.Layers, "Linux systems", "") { page = SettingsPage.Linux }
@@ -482,7 +484,7 @@ fun SettingsScreen(
                             "pi", "pimono" -> { { openFrom(SettingsPage.Agent, SettingsPage.Pi) } }
                             else -> null
                         },
-                        onModels = { openFrom(SettingsPage.Agent, SettingsPage.Models) },
+                        onModels = { modelsOf = a.id; openFrom(SettingsPage.Agent, SettingsPage.Models) },
                         onRemoved = { back() },
                     )
                 }
@@ -530,7 +532,7 @@ fun SettingsScreen(
                 SettingsPage.Models -> if (glass) {
                     GlassGroup { row { GlassRow("Local AI", icon = Icons.Rounded.Memory, chevron = true) { openFrom(SettingsPage.Models, SettingsPage.Local) } } }
                     var open by remember { mutableStateOf(emptySet<String>()) }
-                    models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") }.forEach { (harness, m) ->
+                    models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") && modelsOf.let { it == null || h in modelSources(it) } }.forEach { (harness, m) ->
                         val long = m.list.size > 8
                         val shownAll = !long || harness in open
                         val on = m.list.count { it.id !in hidden[harness].orEmpty() }
@@ -552,7 +554,7 @@ fun SettingsScreen(
                     var open by remember { mutableStateOf(emptySet<String>()) }
                     SettingsRow(Icons.Rounded.Memory, "Local AI", "") { openFrom(SettingsPage.Models, SettingsPage.Local) }
                     // Each Claude account has the same models: only the main account shows its list.
-                    models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") }.forEach { (harness, m) ->
+                    models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") && modelsOf.let { it == null || h in modelSources(it) } }.forEach { (harness, m) ->
                         // A long catalog (OpenCode lists 78 models) starts collapsed: the sections below it stay in reach.
                         val long = m.list.size > 8
                         val shown = !long || harness in open

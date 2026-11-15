@@ -21,7 +21,7 @@ internal fun isPiHarness(h: String?) = h == "pi" || h == "pimono" || h == "local
 
 /** The harness that meowttyd starts: the chip names the agent, the model says which source runs it. */
 internal fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
-    val sources = when (chip) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(chip) }
+    val sources = modelSources(chip)
     val found = sources.filter { h -> models[h]?.list.orEmpty().any { it.id == model } }
     // A model id can live in more than one harness (Claude Code lists the Go ids too): take the one with a login.
     return found.firstOrNull { models[it]?.ready == true } ?: found.firstOrNull() ?: chip
@@ -38,3 +38,6 @@ internal fun effortsFor(harness: String, model: String?, models: Map<String, Mod
 /** True when an OpenCode chat picks a Go plan model and OpenCode has no Go key yet: the app asks for the key before the chat starts. */
 internal fun needsGoKey(harness: Any?, model: Any?, models: Map<String, Models>): Boolean =
     harness == "opencode" && models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == model }?.group == "Go plan" } == true
+
+/** The model lists of an agent: Claude Code also runs OpenRouter models, Oh My Pi also runs local models. */
+internal fun modelSources(agent: String): List<String> = when (agent) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(agent) }
