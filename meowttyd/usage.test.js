@@ -39,6 +39,7 @@ test('headlessCache: 5 min, or 1 h when the reply wrote the 1 h cache; none with
   assert.deepEqual(headlessCache(base), { ttl: '5m', expiresAt: 1300, hitRatio: null, coldTokens: 15 });
   const hour = { ...base, lastUsage: { ...base.lastUsage, cache_creation: { ephemeral_1h_input_tokens: 4 } } };
   assert.equal(headlessCache(hour).ttl, '1h');
+  assert.equal(headlessCache({ ...base, cacheTtl: '1h' }).expiresAt, 4600); // a read-only reply keeps the 1 h TTL
   assert.equal(headlessCache(hour).expiresAt, 4600);
   assert.equal(headlessCache({ ...base, lastUsage: { input_tokens: 5 } }), null);
   assert.equal(headlessCache({ ...base, lastUsageAt: null }), null);

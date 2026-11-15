@@ -25,11 +25,11 @@ export function headlessContext(st) {
   return { used_percentage: Math.min(100, (used / size) * 100), total_input_tokens: used, context_window_size: size };
 }
 
-/** The prompt cache of a chat-only session: it lives from the last reply on, 1 h if that reply wrote to the 1 h cache, else 5 min. */
+/** The prompt cache of a chat-only session: it lives from the last reply on, 1 h if the last cache write went to the 1 h cache, else 5 min. */
 export function headlessCache(st) {
   const u = st.lastUsage;
   if (!u || !st.lastUsageAt || !((u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0))) return null;
-  const ttl = u.cache_creation?.ephemeral_1h_input_tokens > 0 ? '1h' : '5m';
+  const ttl = u.cache_creation?.ephemeral_1h_input_tokens > 0 ? '1h' : st.cacheTtl || '5m';
   const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   return { ttl, expiresAt: st.lastUsageAt + (ttl === '1h' ? 3600 : 300), hitRatio: null, coldTokens: used };
 }

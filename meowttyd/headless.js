@@ -74,7 +74,13 @@ export function streamParser(chatItems) {
       case 'assistant':
       case 'user':
         if (e.type === 'user') { state.busy = true; if (!state.since) state.since = Date.now(); }
-        if (e.type === 'assistant' && e.message?.usage) { state.lastUsage = e.message.usage; state.lastUsageAt = Math.floor(Date.now() / 1000); }
+        // A subagent reply (parent_tool_use_id) has its own model, context and cache (Sonnet: 5 min): only main replies set the usage.
+        if (e.type === 'assistant' && e.message?.usage && !e.parent_tool_use_id) {
+          const u = e.message.usage, c = u.cache_creation;
+          // A reply that only reads the cache keeps the TTL of the last write.
+          if (c?.ephemeral_1h_input_tokens > 0) state.cacheTtl = '1h'; else if (c?.ephemeral_5m_input_tokens > 0) state.cacheTtl = '5m';
+          state.lastUsage = u; state.lastUsageAt = Math.floor(Date.now() / 1000);
+        }
         state.live = ''; state.think = '';
         return { items: chatItems(line) };
       case 'result':

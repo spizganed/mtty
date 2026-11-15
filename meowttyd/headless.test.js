@@ -90,3 +90,12 @@ test('headless: the lifecycle of a message is kept by its uuid', () => {
   assert.equal(p.state.cmd.get('u1'), 'cancelled');
   assert.equal(userMessage('hi', [], 'u2').uuid, 'u2');
 });
+
+test('headless: a subagent reply does not change the usage or the cache TTL', () => {
+  const p = streamParser(items);
+  const reply = (usage, parent) => line({ type: 'assistant', parent_tool_use_id: parent, message: { content: [{ type: 'text', text: 'x' }], usage } });
+  p.feed(reply({ input_tokens: 9, cache_creation: { ephemeral_1h_input_tokens: 4 } }, null));
+  p.feed(reply({ input_tokens: 99, cache_creation: { ephemeral_5m_input_tokens: 40 } }, 'toolu_1'));
+  assert.equal(p.state.lastUsage.input_tokens, 9);
+  assert.equal(p.state.cacheTtl, '1h');
+});
