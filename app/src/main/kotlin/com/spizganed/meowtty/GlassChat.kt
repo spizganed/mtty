@@ -140,7 +140,11 @@ fun GlassChat(
     var modelOpen by remember { mutableStateOf(false) }
     val attachments = remember { mutableStateListOf<String>() }
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(session?.name, session?.window) {
+    // Ask again once the link is up: a bubble opens its own link, and a message sent before it connects is lost.
+    // Was: no key on the link, so a bubble chat had no command hints.
+    val linked by meowttyd.connected.collectAsState()
+    LaunchedEffect(session?.name, session?.window, linked) {
+        if (!linked) return@LaunchedEffect
         meowttyd.send("commands")
         session?.window?.let { meowttyd.send("models", "harness" to it) }
     }
