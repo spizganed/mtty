@@ -111,7 +111,6 @@ toybox `tar` keeps no xattrs: the export writes the stored owners of fastroot to
   and screens where they are, and the app only draws. A second client (`pt`) uses the same protocol.
 - **A PTY host for every session.** It lives on when the app closes or meowttyd restarts. Was: tmux. Is: the host (`docs/PTYHOST.md`).
 - **Transcript plus screen.** The transcript gives the chat items. The screen gives the spinner, prompts and login cards.
-  Was: the screen also gave the live reply of a terminal window. Is: no, screen rows leaked into the chat.
 - **The harness is not changed.** meowttyd types into the real CLI. So a new version of Claude Code or Codex needs no new
   app, only a parser fix when its transcript changes (`docs/HARNESSES.md`).
 - **The meowttyd overlay.** A change to meowttyd is tested with no APK build: edit `~/.config/meowtty/meowttyd`, then stop
@@ -153,6 +152,7 @@ control requests carry `/model`, `/compact`, `/review` and the other commands (`
 **Agent notes.** `notes.js` builds them from facts (distro, engine, tools, modules) at each session start; each agent gets them in the file it reads (Hermes: a marked block in its SOUL.md).
 
 **Chat only for the ACP agents.** The same shape; `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT` in `server.js`). A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
+Hermes: a switch resumes the session id (`hermes chat -r`); a new terminal gets `-m` and `--provider`.
 **Glass style.** The default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code). `GlassShell` is the home: five pages in a `HorizontalPager`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
 The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass. Storage and Settings are the shared screens: `GlassTheme`

@@ -113,9 +113,16 @@ class BubbleActivity : ComponentActivity() {
                             )
                         })
                     }
-                } else
+                } else GlassTheme(glass, keepAccent = true) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        // Glass: the terminal gets the same bar as the terminal screen of the app. The bubble shows one session: no tabs.
+                        if (glass) GlassTerminalBar(
+                            current, emptyList(), connected, canChat = chatAvailable && current?.headless != true, usage, headless = current?.headless == true,
+                            onView = { terminalWanted = false },
+                            onTerminal = { meowttyd.send("interface", "session" to session, "to" to "terminal"); terminalWanted = false },
+                            onUsage = { usageOpen = true }, onClose = { meowttyd.kill(session); closeBubble() }, onSearch = null, onTab = {},
+                        ) else
                         // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                             var menu by remember { mutableStateOf(false) }
@@ -166,6 +173,7 @@ class BubbleActivity : ComponentActivity() {
                         onDismiss = { modelOpen = false },
                     )
                     if (usageOpen) UsageScreen(usage, current?.title?.ifBlank { null } ?: session, meowttyd.localAi.stats.collectAsState().value) { usageOpen = false }
+                }
                 }
             }
         }

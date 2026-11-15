@@ -1327,6 +1327,23 @@ async function switchInterface(session, to) {
     await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
     return;
   }
+  if (win === 'hermes') {
+    // Hermes: chat only and the terminal share ~/.hermes/state.db, so both modes resume the same session id.
+    // A resumed session keeps its own model: `hermes chat -r` refuses -m and --provider.
+    let resume, model, mode;
+    if (hl) {
+      const st = headlessSync(hl).parser.state;
+      if (st.busy) throw new Error('Wait until Hermes has finished its answer');
+      resume = st.sessionId; model = st.model; mode = HL_MODES[st.permissionMode];
+    } else {
+      if (screenState(await screen(session), win).busy) throw new Error('Wait until Hermes has finished its answer');
+      resume = hermesTerminalSession(Number((await tmux('display', '-p', '-t', `${session}:${win}`, '#{window_created}')).trim()));
+    }
+    if (resume && !/^[\w-]{1,80}$/.test(resume)) resume = undefined;
+    const command = withShell(win, harnessCommand(win, { resume, model: resume ? undefined : model, mode, headless: to === 'chat' }));
+    await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', fresh(session, win, undefined, to === 'chat' ? resume || randomUUID() : undefined, mode), command);
+    return;
+  }
   const transcript = id => id && existsSync(join(CONFIG_DIR(win), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)) ? id : undefined;
   let id, mode, model, effort;
   if (hl) {
@@ -2530,6 +2547,27 @@ function acpHeadlessCommand(harness, model, mode, resume) {
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/omp.env" ] && . "$HOME/.config/meowtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
+// The Hermes terminal. A model id of the ACP list is "<provider>:<model>" (claude-subscription-...:claude-sonnet-5-5[1m]):
+// the terminal takes the two parts as --provider and -m. With no model, Hermes uses model.default of ~/.hermes/config.yaml.
+function hermesTerminalCommand(model, resume) {
+  if (resume) {
+    if (!/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
+    return `hermes chat -r ${resume}`;
+  }
+  if (!model) return HARNESS.hermes;
+  if (!/^[\w./:-]{1,80}(\[1m\])?$/.test(model)) throw new Error('bad model name');
+  const at = model.indexOf(':');
+  return at > 0 ? `hermes chat -m '${model.slice(at + 1)}' --provider '${model.slice(0, at)}'` : `hermes chat -m '${model}'`;
+}
+// The session of a Hermes terminal window: the newest CLI session that started after the window. Null if none.
+function hermesTerminalSession(createdSec) {
+  let db;
+  try {
+    db = new DatabaseSync(join(HOME, '.hermes', 'state.db'), { readOnly: true });
+    return db.prepare("SELECT id FROM sessions WHERE source = 'cli' AND started_at >= ? ORDER BY started_at DESC LIMIT 1").get(createdSec - 5)?.id || null;
+  } catch { return null; } finally { try { db?.close(); } catch {} }
+}
+
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to meowttyd like `claude -p` does (pipe in, file out).
 // The chat is a Claude-format transcript that the bridge writes to OPENCODE_CHAT/<session id>.jsonl.
 const OPENCODE_CHAT = join(HOME, '.local', 'share', 'meowtty', 'opencode-chat');
@@ -3678,8 +3716,10 @@ const claudeAdapter = {
 function acpAdapter(harness, name, info) {
   return {
     command: (h, { resume, headless, model, mode }) => {
-      if (resume && !headless) throw new Error(`${name} resumes a chat only in chat only mode`);
-      return headless ? acpHeadlessCommand(harness, model, mode, resume) : HARNESS[h];
+      if (headless) return acpHeadlessCommand(harness, model, mode, resume);
+      if (harness === 'hermes') return hermesTerminalCommand(model, resume);
+      if (resume) throw new Error(`${name} resumes a chat only in chat only mode`);
+      return HARNESS[h];
     },
     models: async () => {
       const list = (() => { try { return JSON.parse(readFileSync(ACP_CHAT[harness].models, 'utf8')); } catch { return []; } })();
