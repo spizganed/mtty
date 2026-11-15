@@ -133,7 +133,10 @@ class RfbClient(private val port: Int) : DesktopLink {
         }, "rfb").apply { isDaemon = true }.start()
     }
 
+    @Volatile private var stopped = false
+
     override fun stop() {
+        stopped = true
         runCatching { socket?.close() }
         writer.shutdownNow()
     }
@@ -141,6 +144,7 @@ class RfbClient(private val port: Int) : DesktopLink {
     private fun run() {
         val s = Socket().also { it.tcpNoDelay = true; it.connect(InetSocketAddress("127.0.0.1", port), 3000) }
         socket = s
+        if (stopped) { runCatching { s.close() }; return } // stop() came while the connection was made
         val input = DataInputStream(s.getInputStream().buffered(1 shl 16))
         val o = s.getOutputStream().also { out = it }
         input.readFully(ByteArray(12)) // "RFB 003.008\n"
@@ -361,9 +365,20 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     val userland = (LocalContext.current.applicationContext as App).userland
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
-    val defs = remember { userland.desktopDefs() }
-    var kind by remember { mutableStateOf(userland.desktopDef()) }
-    var installed by remember { mutableStateOf(kind?.let { userland.desktopInstalled(it) } ?: false) }
+    // The first read of the desktops writes files: it runs off the main thread.
+    var defs by remember { mutableStateOf(emptyList<DesktopDef>()) }
+    var kind by remember { mutableStateOf<DesktopDef?>(null) }
+    var installed by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val l = userland.desktopDefs()
+            val k = userland.desktopDef()
+            val i = k?.let { userland.desktopInstalled(it) } ?: false
+            defs = l; kind = k; installed = i
+        }
+        loaded = true
+    }
     var running by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -391,7 +406,8 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     }
     if (LocalGlassStyle.current) Column {
         val k = kind
-        if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/meowtty/desktops (see README.txt there).")
+        if (!loaded) Unit
+        else if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/meowtty/desktops (see README.txt there).")
         else {
             if (defs.size > 1) GlassGroup(header = "Desktop", footer = k.line) {
                 defs.forEach { def -> row { GlassRow(def.label, value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().label) }) { pick(def) } } }
@@ -414,7 +430,9 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
         )
         Spacer(Modifier.height(Space.md))
         val k = kind
-        if (k == null) {
+        if (!loaded) {
+            Unit
+        } else if (k == null) {
             Text("No desktop fits this Linux system. Add a folder in ~/.config/meowtty/desktops (see README.txt there).", color = MaterialTheme.colorScheme.onSurface)
         } else {
             if (defs.size > 1) {
@@ -494,7 +512,7 @@ fun DesktopLaunch(onClose: () -> Unit) {
     var ready by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<DesktopLink?>(null) }
     LaunchedEffect(Unit) {
-        val k = userland.desktopDef()
+        val k = withContext(Dispatchers.IO) { userland.desktopDef() }
         // The port check is network work: off the main thread.
         if (k != null && userland.startDesktop(k)) { picked = withContext(Dispatchers.IO) { userland.desktopLink() }; ready = true }
         else {

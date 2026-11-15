@@ -113,7 +113,7 @@ class Userland(private val context: Context) {
         if (d == installed.value) return@withContext
         runCatching { ProcessBuilder("/system/bin/chmod", "-R", "u+rwX", root(d).path).start().waitFor() }
         runCatching { ProcessBuilder("/system/bin/rm", "-rf", root(d).path).start().waitFor() }
-        for (i in 0..3) mark(d, i).delete()
+        for (i in 0..3 + MODULES.size) mark(d, i).delete() // steps 0..3, then one step for each module
         tarball(d).delete(); File(tarball(d).path + ".part").delete()
     }
 
@@ -127,7 +127,7 @@ class Userland(private val context: Context) {
     @Volatile private var copyCancelled = false
 
     /** Stops a running [copyHome]. The files that tar wrote stay. */
-    fun cancelCopy() { copyCancelled = true; copyProcess?.let { killTree(it) } }
+    fun cancelCopy() { copyProcess?.let { copyCancelled = true; killTree(it) } }
 
     /** Stops [p] and the programs under it: proot starts them as its children, and they do not end with it. */
     fun killTree(p: Process) {
@@ -157,8 +157,8 @@ class Userland(private val context: Context) {
         val parts = when (what) {
             CopyWhat.Logins -> ".claude .claude-* .claude.json .local/share/claude .local/bin/claude .codex .config/opencode .local/share/opencode .config/gh .config/glab-cli .gitconfig .ssh"
             CopyWhat.Projects -> "projects"
-            // Every entry of the home folder. The caches are not part of a setup.
-            CopyWhat.Everything -> "$(ls -A | grep -vx -e .cache -e .npm -e .gradle)"
+            // Every entry of the home folder (the loop below skips the caches: they are not part of a setup).
+            CopyWhat.Everything -> ".[!.]* ..?* *"
         }
         // The token and the port of the running meowttyd stay those of the target: the app holds them.
         val script = """
@@ -169,22 +169,29 @@ class Userland(private val context: Context) {
               if [ -e /mnt/meowtty-to/.config/meowtty/${'$'}k ]; then cp -p /mnt/meowtty-to/.config/meowtty/${'$'}k ${'$'}keep/; fi
             done
             set --
-            for p in $parts; do [ -e "${'$'}p" ] && set -- "${'$'}@" "${'$'}p"; done
+            for p in $parts; do
+              case "${'$'}p" in .cache|.npm|.gradle) continue ;; esac
+              if [ -e "${'$'}p" ] || [ -L "${'$'}p" ]; then
+                case "${'$'}p" in -*) p="./${'$'}p" ;; esac
+                set -- "${'$'}@" "${'$'}p"
+              fi
+            done
             echo "Copying: ${'$'}*"
             # tar, not cp: proot shows a hard link as a link to a path of this system, which the target cannot follow.
             # --hard-dereference stores each hard link as a file, symlinks stay links, and the .l2s helper files of proot stay out.
             if [ ${'$'}# -gt 0 ]; then
-              tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" | tar -xpf - -C /mnt/meowtty-to
+              # tar exits 1 when a file changed while it read it (an agent writes): the copy is still good. 2 and more fail.
+              { r=0; tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" || r=${'$'}?; [ ${'$'}r -le 1 ]; } | tar -xpf - -C /mnt/meowtty-to
             fi
             # proot can keep a hard link as a symlink to a hidden .l2s.* file with an absolute path. The tar above leaves the
             # .l2s files out, so such a link breaks in the target: store the content of the file in its place.
             if [ ${'$'}# -gt 0 ]; then
-              find "${'$'}@" -type l -lname '*/.l2s.*' -print0 2>/dev/null | tar --null -T - -chf - | tar -xpf - -C /mnt/meowtty-to
+              find "${'$'}@" -type l -lname '*/.l2s.*' -print0 2>/dev/null | tar --null -T - -chf - | tar -xpf - -C /mnt/meowtty-to || true
             fi
             # The session folders of Claude can be symlinks into a Syncthing folder. A part copy has no Syncthing folder: it copies
             # their current files, not the links. The whole setup brings the Syncthing folder, so the links stay links.
             if [ -d .claude/projects ] && [ "$what" != Everything ]; then
-              tar --exclude='.l2s.*' -chvf - .claude/projects | tar -xpf - -C /mnt/meowtty-to
+              { r=0; tar --exclude='.l2s.*' -chvf - .claude/projects || r=${'$'}?; [ ${'$'}r -le 1 ]; } | tar -xpf - -C /mnt/meowtty-to
             fi
             for k in token meowttyd.port; do
               if [ -e ${'$'}keep/${'$'}k ]; then cp -p ${'$'}keep/${'$'}k /mnt/meowtty-to/.config/meowtty/; fi
@@ -197,8 +204,9 @@ class Userland(private val context: Context) {
             echo Done
         """.trimIndent()
         runCatching {
-            val p = prootEnv(ProcessBuilder(proot(from, "/bin/bash", "-c", "set -e\n$script", binds = listOf("${root(to).path}/root:/mnt/meowtty-to", "${root(to).path}/usr/local/bin:/mnt/meowtty-to-bin"))))
+            val p = prootEnv(ProcessBuilder(proot(from, "/bin/bash", "-c", "set -e -o pipefail\n$script", binds = listOf("${root(to).path}/root:/mnt/meowtty-to", "${root(to).path}/usr/local/bin:/mnt/meowtty-to-bin"))))
                 .redirectErrorStream(true).start()
+            copyCancelled = false
             copyProcess = p
             var last = ""
             // tar -v prints one file name per line: the caller counts them and shows the last one.
@@ -218,7 +226,11 @@ class Userland(private val context: Context) {
         val extra = MODULES.filter { it.id in modules && d in it.distros }
         val work = mutableListOf<Pair<String, (Int) -> Unit>>(
             "Download ${d.label}" to { i -> downloadAndUnpack(d, i) },
-            "Unpack" to { i -> unpack(d, i); tarball(d).delete() },
+            "Unpack" to { i ->
+                // A tarball that does not unpack is bad: delete it, so a retry downloads it again.
+                try { unpack(d, i) } catch (e: Exception) { tarball(d).delete(); mark(d, 0).delete(); throw e }
+                tarball(d).delete()
+            },
             "Set up the package manager" to { i -> shell(i, d, setupScript(d)) },
             "Update the system, install bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and tools for agents" to { i -> shell(i, d, packagesScript(d)) },
         )
@@ -234,7 +246,7 @@ class Userland(private val context: Context) {
                 update(i) { it.copy(state = Step.State.Running, progress = null, detail = "") }
                 try {
                     w.second(i)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     update(i) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }
                     return@withContext false
                 }
@@ -318,6 +330,7 @@ class Userland(private val context: Context) {
         }
         t.join()
         failure?.let { e ->
+            tarball(d).delete(); File(tarball(d).path + ".part").delete() // a retry downloads again
             update(i + 1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }
             throw e
         }
@@ -342,8 +355,8 @@ class Userland(private val context: Context) {
             Distro.Ubuntu -> {
                 val base = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release"
                 val name = "ubuntu-base-26.04.1-base-arm64.tar.gz"
-                val sums = File(files, "ubuntu.sums").apply { writeBytes(URL("$base/SHA256SUMS").readBytes()) }
-                check(sums, URL("$base/SHA256SUMS.gpg").readBytes(), "ubuntu-cdimage.gpg")
+                val sums = File(files, "ubuntu.sums").apply { writeBytes(request("$base/SHA256SUMS", emptyMap())) }
+                check(sums, request("$base/SHA256SUMS.gpg", emptyMap()), "ubuntu-cdimage.gpg")
                 val want = sums.readLines().firstOrNull { it.endsWith(name) }?.take(64) ?: error("$name is not in SHA256SUMS")
                 val f = fetch("$base/$name", tarball(d), i)
                 if (sha256(f) != want) { f.delete(); error("The Ubuntu download is damaged. Try again.") }
@@ -362,7 +375,7 @@ class Userland(private val context: Context) {
      */
     private fun dockerLayer(repo: String, tag: String, d: Distro, i: Int) {
         val reg = "https://registry-1.docker.io/v2/$repo"
-        val token = JSONObject(URL("https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull").readText()).getString("token")
+        val token = JSONObject(String(request("https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull", emptyMap()))).getString("token")
         val auth = mapOf("Authorization" to "Bearer $token")
         fun manifest(ref: String, type: String) = JSONObject(String(request("$reg/manifests/$ref", auth + ("Accept" to type))))
         val index = manifest(tag, "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json")
@@ -378,10 +391,10 @@ class Userland(private val context: Context) {
     /** Downloads the newest arm64 rootfs of [name] from the LXC image server to the tarball of [d], after the signature and sum checks. */
     private fun lxcImage(name: String, d: Distro, i: Int) {
         val host = "https://images.linuxcontainers.org"
-        val dir = URL("$host/meta/1.0/index-system").readText().lines()
+        val dir = String(request("$host/meta/1.0/index-system", emptyMap())).lines()
             .firstOrNull { it.startsWith("$name;current;arm64;default;") }?.substringAfterLast(';') ?: error("The LXC server has no arm64 image of $name.")
-        val sums = File(files, "$name.sums").apply { writeBytes(URL("$host$dir" + "SHA256SUMS").readBytes()) }
-        check(sums, URL("$host$dir" + "SHA256SUMS.asc").readBytes(), "lxc-images.gpg")
+        val sums = File(files, "$name.sums").apply { writeBytes(request("$host$dir" + "SHA256SUMS", emptyMap())) }
+        check(sums, request("$host$dir" + "SHA256SUMS.asc", emptyMap()), "lxc-images.gpg")
         val want = sums.readLines().firstOrNull { it.endsWith(" rootfs.tar.xz") }?.take(64) ?: error("rootfs.tar.xz is not in SHA256SUMS")
         sums.delete()
         val f = fetch("$host${dir}rootfs.tar.xz", tarball(d), i)
@@ -405,7 +418,10 @@ class Userland(private val context: Context) {
     }.getOrDefault(0.0)
 
     private fun request(url: String, headers: Map<String, String>): ByteArray =
-        (URL(url).openConnection() as HttpURLConnection).apply { headers.forEach { (k, v) -> setRequestProperty(k, v) } }.inputStream.use { it.readBytes() }
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000; readTimeout = 60000 // no timeout would hang the install for ever
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }.inputStream.use { it.readBytes() }
 
     /** Downloads [url] to [f]. A .part file from a broken download resumes with HTTP Range. */
     private fun fetch(url: String, f: File, i: Int, headers: Map<String, String> = emptyMap()): File {
@@ -473,6 +489,7 @@ class Userland(private val context: Context) {
                 for (f in listOf(tarball(d), File(tarball(d).path + ".part"))) {
                     try { return java.io.FileInputStream(f) } catch (_: java.io.IOException) { }
                 }
+                if (downloadDone) throw java.io.IOException("The download file is missing.")
                 Thread.sleep(100)
             }
         }
@@ -486,6 +503,7 @@ class Userland(private val context: Context) {
                 // Read the flag before the size: the size can only grow after it.
                 val finished = downloadDone
                 val avail = f.channel.size() - pos
+                if (avail < 0) throw java.io.IOException("The download started again. Try again.") // the file got shorter
                 if (avail > 0) {
                     val n = f.read(b, off, minOf(len.toLong(), avail).toInt())
                     if (n > 0) { pos += n; return n }
@@ -876,7 +894,6 @@ class Userland(private val context: Context) {
                 // stays unconnected. Wait for the port itself, not for a fixed time.
                 var waited = 0
                 while (portOpen() && waited < 20) { Thread.sleep(250); waited++ }
-                versionFile.writeText(version)
             }
             // A meowttyd of the same version that still answers is the one to use: a second node could not bind anyway.
             if (meowttyd?.isAlive != true && !portOpen()) {
@@ -885,8 +902,11 @@ class Userland(private val context: Context) {
                 dir.parentFile?.listFiles()?.filter { it.name != dir.name }?.forEach { it.deleteRecursively() }
                 val tar = File(context.cacheDir, "meowttyd.tar")
                 tar.writeBytes(tarBytes)
-                ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).start().waitFor()
+                val rc = ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).redirectErrorStream(true)
+                    .redirectOutput(File("/dev/null")).start().waitFor()
                 tar.delete()
+                if (rc != 0) error("The unpack of meowttyd failed (tar code $rc). Free some space.")
+                versionFile.writeText(version) // only after a good unpack: a failed one tries again at the next start
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
                 meowttyd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/meowttyd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "meowttyd.log")).start()
@@ -1137,7 +1157,10 @@ class Userland(private val context: Context) {
      * Copies the built-in desktops (assets/desktops) into the Linux system. A built-in folder has a `.default` file: the app
      * replaces it at each start. A folder with no `.default` file is the user's own and stays as it is.
      */
+    @Volatile private var desktopsSeeded = false
+
     private fun seedDesktops(d: Distro) {
+        if (desktopsSeeded) return // once for each start of the app: the screens ask often, and the files do not change
         val assets = context.assets
         // The shared files: the README and screen.sh (the X screen and the environment that each start.sh sources).
         for (name in listOf("README.txt", "screen.sh", "firefox.sh", "gpu.sh")) File(desktopsDir(d), name).apply { parentFile?.mkdirs(); writeBytes(assets.open("desktops/$name").readBytes()) }
@@ -1148,6 +1171,7 @@ class Userland(private val context: Context) {
             for (name in assets.list("desktops/$id").orEmpty()) File(dir, name).writeBytes(assets.open("desktops/$id/$name").readBytes())
             File(dir, ".default").writeText("")
         }
+        desktopsSeeded = true
     }
 
     /** The desktops that fit the Linux system in use: the built-in ones and the user's own folders. */
@@ -1238,9 +1262,11 @@ class Userland(private val context: Context) {
         // The native X server when the APK has it; else screen.sh starts Xvfb under proot.
         val native = startNativeX(d, w and 1.inv(), h and 1.inv())
         val cmd = "${if (native) "MEOWTTY_NATIVE_X=1 " else ""}MEOWTTY_DISPLAY=$DESKTOP_DISPLAY MEOWTTY_FB_PORT=$DESKTOP_FB_PORT MEOWTTY_VNC_PORT=$DESKTOP_PORT MEOWTTY_W=${w and 1.inv()} MEOWTTY_H=${h and 1.inv()} sh /root/.config/meowtty/desktops/${k.id}/start.sh > /tmp/meowtty-desktop.log 2>&1"
-        val p = serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: return@withContext false
+        // The native X server is not a child of this process: a failed start ends it (killService) so it does not stay as an orphan.
+        val p = serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: run { killService("desktop"); return@withContext false }
         Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
         for (i in 0 until 90) { if (desktopRunning()) return@withContext true; Thread.sleep(500) }
+        killService("desktop")
         false
     }
 
@@ -1300,10 +1326,12 @@ class Userland(private val context: Context) {
         pb.environment()["MEOWTTY_XKBCOMP"] = "sh ${xkbcomp.path}"
         pb.environment()["MEOWTTY_XKM_DIR"] = "${root.path}/tmp"
         if (buffer != null) pb.environment()["MEOWTTY_XBUF"] = name
-        val p = runCatching { pb.start() }.getOrNull() ?: return false
+        // A failed start frees the screen buffer and the socket of the buffer.
+        fun fail(): Boolean { runCatching { xbufServer?.close() }; buffer?.close(); return false }
+        val p = runCatching { pb.start() }.getOrNull() ?: return fail()
         // Ready: the socket exists, and the buffer went to the server (else the screen file exists).
         for (i in 0 until 40) {
-            if (!p.isAlive) { android.util.Log.w("Desktop", "The native X server stopped: /tmp/meowtty-xserver.log"); return false }
+            if (!p.isAlive) { android.util.Log.w("Desktop", "The native X server stopped: /tmp/meowtty-xserver.log"); return fail() }
             if (File(root, "tmp/.X11-unix/X$DESKTOP_DISPLAY").exists() && (if (buffer != null) sent.get() else File(fb, "Xvfb_screen0").exists())) {
                 desktopBuffer = buffer
                 return true
@@ -1311,7 +1339,7 @@ class Userland(private val context: Context) {
             Thread.sleep(250)
         }
         p.destroy()
-        return false
+        return fail()
     }
 
     /** The screen buffer that the native X server draws into, while the desktop of this app process runs. */

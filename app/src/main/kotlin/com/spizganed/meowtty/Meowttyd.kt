@@ -381,9 +381,15 @@ class Meowttyd(private val url: String) {
         ws?.send(answer.put("t", "svc").put("req", req).toString())
     }
     private val http = OkHttpClient()
-    private var ws: WebSocket? = null
+    @Volatile private var ws: WebSocket? = null
     private var token = ""
-    private var closed = true
+    @Volatile private var closed = true
+
+    /** The pending reconnect. One runnable, so a close or a new connect can cancel it. */
+    private val retry = Runnable { if (!closed) connect() }
+
+    /** True after a refused token: the error shows once, not at each try. */
+    private var refused = false
 
     /** True after [open] and until [close]: the app wants this link up. */
     val linkWanted get() = !closed
@@ -391,6 +397,7 @@ class Meowttyd(private val url: String) {
     /** Connects, unless the link is open already with this token. */
     fun open(token: String) {
         if (!closed && this.token == token) return
+        if (this.token != token) refused = false
         this.token = token
         closed = false
         connect()
@@ -398,17 +405,26 @@ class Meowttyd(private val url: String) {
 
     fun close() {
         closed = true
+        main.removeCallbacks(retry)
         ws?.close(1000, null)
         ws = null
+        connected.value = false
     }
 
     private fun connect() {
+        main.removeCallbacks(retry)
+        // A socket that is still open (a new token, a quick close and open) goes first: no second link, no double messages.
+        ws?.close(1000, null)
         val request = Request.Builder().url("$url/?token=$token").build()
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = main.post {
+                if (webSocket !== ws) return@post
                 connected.value = true
+                refused = false
                 send("list")
                 localAi.refresh()
+                // A request that the drop lost: ask again for each image that still loads.
+                images.filterValues { it is Pic.Loading }.keys.forEach { send("image", "src" to it) }
             }.let {}
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -431,7 +447,8 @@ class Meowttyd(private val url: String) {
                     // A services command waits until the service really started or stopped: off the main thread.
                     Thread { svc(m) }.start()
                 } else {
-                    main.post { handle(m) }
+                    // A message with a missing field must not crash the app: log it and go on.
+                    main.post { runCatching { handle(m) }.onFailure { android.util.Log.e("Meowttyd", "bad message ${m.optString("t")}", it) } }
                 }
             }
 
@@ -446,8 +463,8 @@ class Meowttyd(private val url: String) {
     private fun dropped(socket: WebSocket, reason: String) = main.post {
         if (socket !== ws) return@post
         connected.value = false
-        if (reason == "bad token") events.tryEmit(Event.Failed("meowttyd refused the token"))
-        if (!closed) main.postDelayed({ if (!closed) connect() }, 2000)
+        if (reason == "bad token" && !refused) { refused = true; events.tryEmit(Event.Failed("meowttyd refused the token")) }
+        if (!closed) { main.removeCallbacks(retry); main.postDelayed(retry, 2000) }
     }.let {}
 
     /**

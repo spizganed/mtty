@@ -384,6 +384,22 @@ fun GlassChat(
                 enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, meowttyd) } }
+            // The running subagents as tabs over the message box: a tap opens the subagent as a chat of its own.
+            // Was: under the box. In a bubble the row fell off the bottom of the window.
+            // A background subagent (Claude Code: "Async agent launched") has its result at once: it runs until a notice names its call.
+            val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
+            val subagents = items.filterIsInstance<ChatItem.Tool>().filter {
+                startsSubagent(it) && (it.result == null || ((it.result.startsWith("Async agent launched") || resumesSubagent(it)) && it.id !in ended))
+            }
+            AnimatedVisibility(
+                subagents.isNotEmpty(),
+                enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+                exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
+            ) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
+                }
+            }
             // Attachments: one chip each; the cross removes it.
             if (attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
@@ -464,21 +480,6 @@ fun GlassChat(
                     ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (stop) MaterialTheme.colorScheme.onError else Color.Black) }
                 }
             }
-            // The running subagents as tabs under the message box: a tap opens the subagent as a chat of its own.
-            // A background subagent (Claude Code: "Async agent launched") has its result at once: it runs until a notice names its call.
-            val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
-            val subagents = items.filterIsInstance<ChatItem.Tool>().filter {
-                startsSubagent(it) && (it.result == null || (it.result.startsWith("Async agent launched") && it.id !in ended))
-            }
-            AnimatedVisibility(
-                subagents.isNotEmpty(),
-                enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
-                exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
-            ) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
-                }
-            }
         }
         subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
@@ -490,8 +491,9 @@ fun GlassChat(
         }
     }
     viewing?.let { src ->
-        val sources = (imageSources(items) + attachments.filter { GLASS_IMAGE.containsMatchIn(it) }).distinct()
-        ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null }
+        // A queued picture is in neither list: the viewer adds it.
+        val sources = (imageSources(items) + attachments.filter { GLASS_IMAGE.containsMatchIn(it) } + src).distinct()
+        ImageViewer(sources, sources.indexOf(src)) { viewing = null }
     }
     }
     }

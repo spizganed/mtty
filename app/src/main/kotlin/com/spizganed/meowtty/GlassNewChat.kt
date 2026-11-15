@@ -102,8 +102,9 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
     var askDirty by remember { mutableStateOf(false) }
     var waitBranch by remember { mutableStateOf(false) }
     val workspace = if (other) null else projects.firstOrNull { it.path == project }
+    // A new list of projects keeps the pick; only another folder clears it.
+    LaunchedEffect(project, other) { branchPick = null }
     LaunchedEffect(project, other, projects) {
-        branchPick = null
         if (workspace?.branch != null) meowttyd.send("branches", "path" to workspace.path)
     }
     val branches = branchInfo?.takeIf { it.path == project && !other }
@@ -140,7 +141,9 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
         waitBranch = true
         meowttyd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to how)
     }
-    LaunchedEffect(Unit) { meowttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
+    // The collector lives on: it must call the newest startChat, with the agent that is picked now.
+    val start by androidx.compose.runtime.rememberUpdatedState({ at: String? -> startChat(at) })
+    LaunchedEffect(Unit) { meowttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; start(path) } } }
 
     GlassFrame(
         "New Chat",
@@ -345,7 +348,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         }
     }
     // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
-    val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
+    // The source of the tap decides when two sources list the same model.
+    val owner = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first ?: sources.first()
     val levels = effortsFor(owner, model, models)
     if (levels.isNotEmpty()) {
         Text(

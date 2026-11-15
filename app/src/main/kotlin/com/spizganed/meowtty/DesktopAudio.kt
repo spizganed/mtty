@@ -25,9 +25,15 @@ class DesktopAudio(private val fifo: File) {
     fun stop() {
         running = false
         runCatching { input?.close() }
+        // The player can wait in open(): a FIFO opens for reading only when a writer is there. A quick open for writing wakes it.
+        if (input == null) runCatching {
+            android.system.Os.close(android.system.Os.open(fifo.path, android.system.OsConstants.O_WRONLY or android.system.OsConstants.O_NONBLOCK, 0))
+        }
     }
 
     private fun play() {
+        val s = FileInputStream(fifo).also { input = it }
+        if (!running) { runCatching { s.close() }; return } // stop() came while open() waited
         val min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -36,7 +42,6 @@ class DesktopAudio(private val fifo: File) {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-        val s = FileInputStream(fifo).also { input = it }
         // A small pipe: the delay of the sound is about the size of the pipe (64 KB by default: 340 ms).
         runCatching { android.system.Os.fcntlInt(s.fd, F_SETPIPE_SZ, PIPE_BYTES) }
         track.play()

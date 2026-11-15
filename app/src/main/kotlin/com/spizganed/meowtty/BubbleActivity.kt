@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
  */
 class BubbleActivity : ComponentActivity() {
     private var session: String? = null
+    private var term: Term? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +63,7 @@ class BubbleActivity : ComponentActivity() {
         val launch = LaunchPrefs(prefs)
         val hiddenModels = HiddenModels(prefs)
         val term = Term(this, meowttyd)
+        this.term = term
         setContent {
             MeowTheme {
                 val connected by meowttyd.connected.collectAsState()
@@ -186,6 +188,7 @@ class BubbleActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        term?.release()
         session?.let { (application as App).releaseBubbleLink(it) }
         super.onDestroy()
     }

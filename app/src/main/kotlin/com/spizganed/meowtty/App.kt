@@ -58,12 +58,16 @@ class App : Application() {
 
     /** Installs [d] and keeps the process alive with the foreground service while it runs. */
     fun install(d: Distro, modules: Set<String> = emptySet()) {
-        if (userland.running.value) return
+        if (userland.running.value || installing) return
+        installing = true
         // The first install ends in New chat with Claude picked (see Main).
         getSharedPreferences("meowtty", MODE_PRIVATE).edit().putBoolean("openNewChat", true).apply()
         if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
-        scope.launch { userland.install(d, modules) }
+        scope.launch { try { userland.install(d, modules) } finally { installing = false } }
     }
+
+    /** True from the tap on Install until the install ends: `userland.running` turns true only later, in the IO thread. */
+    private var installing = false
 
     /** True while MainActivity is in front. */
     @Volatile
@@ -230,7 +234,7 @@ object Notify {
         context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), b.build())
     }
 
-    private const val BACKGROUND = "bg"
+    const val BACKGROUND = "bg"
 
     /**
      * The app went to the background: each open agent session floats as a bubble, folded, with no entry in the shade.

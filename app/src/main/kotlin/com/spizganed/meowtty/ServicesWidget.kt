@@ -98,6 +98,8 @@ class WidgetAction : Activity() {
         super.onCreate(savedInstanceState)
         val app = application as App
         val id = intent.getStringExtra(ID)
+        // A new process has not read services.toml yet: read it now, or the tap finds no service.
+        if (!app.services.loaded) app.services.reload()
         val svc = app.services.list.value.firstOrNull { it.id == id }
         when (intent.getStringExtra(ACTION)) {
             "start" -> if (id != null) {

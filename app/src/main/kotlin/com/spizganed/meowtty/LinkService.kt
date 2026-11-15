@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import kotlinx.coroutines.launch
 
 /**
  * Keeps the app process alive in the background: the meowttyd link (so alerts reach the user), the install, and
@@ -62,13 +63,19 @@ class LinkService : Service() {
         }
         // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup).
         if (nightly == null) nightly = Thread {
-            while (running) {
+            while (alive) {
                 runCatching { if (SmallBackup.due(this)) SmallBackup.run(this) }
                 runCatching { Thread.sleep(30 * 60 * 1000L) }
             }
         }.apply { isDaemon = true; start() }
+        // Android can start this service again after it ended the process: nothing else opens the link then, and no alert would arrive.
+        val app = application as App
+        app.scope.launch { app.userland.startMeowttyd()?.let { app.meowttyd.open(it) } }
         return START_STICKY
     }
+
+    /** False after this service ends: the backup thread of this instance stops, also when a new service already runs. */
+    @Volatile private var alive = true
 
     private var nightly: Thread? = null
     private var lock: PowerManager.WakeLock? = null
@@ -76,6 +83,8 @@ class LinkService : Service() {
 
     override fun onDestroy() {
         running = false
+        alive = false
+        nightly?.interrupt()
         lock?.release()
         multicast?.let { if (it.isHeld) it.release() }
         super.onDestroy()

@@ -1497,7 +1497,7 @@ private fun SessionDrawer(
             }
             // Earlier chats, newest first, with the workspace. A tap resumes one in a new window.
             if (recent.isNotEmpty() && query.isBlank()) {
-                item(key = "h-recent") {
+                item(key = "recent-header") {
                     Text("RECENT", Modifier.padding(start = 20.dp, end = 20.dp, top = Space.lg, bottom = Space.xs), color = cs.onSurfaceVariant,
                         fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
                 }

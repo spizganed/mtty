@@ -150,17 +150,19 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
                 ?: error("The screen buffer does not make a bitmap")
         } else {
             // Xvfb writes the file at its start; the helper starts a moment later.
-            for (i in 0 until 40) { if (file!!.length() > 100) break; Thread.sleep(250) }
+            for (i in 0 until 40) { if (stopped) return; if (file!!.length() > 100) break; Thread.sleep(250) }
             map()
         }
         var s: Socket? = null
         for (i in 0 until 40) {
+            if (stopped) return
             s = runCatching { Socket().also { it.tcpNoDelay = true; it.connect(InetSocketAddress("127.0.0.1", port), 1000) } }.getOrNull()
             if (s != null) break
             Thread.sleep(250)
         }
         s ?: error("The desktop helper does not answer")
         socket = s
+        if (stopped) { runCatching { s.close() }; return } // stop() came while the connection was made
         out = s.getOutputStream()
         status = ""
         // The Android clipboard that the view gave before the connection.

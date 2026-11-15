@@ -64,13 +64,17 @@ internal fun ColumnScope.SessionPane(
     // The draft and the attached files survive a rebuild of the activity (a rotation of the bubble, a font change).
     var draft by rememberSaveable { mutableStateOf("") }
     // A tap on a queued bubble takes the message back here (Meowttyd.takeBack).
-    LaunchedEffect(meowttyd) { meowttyd.backToBox.collect { t -> draft = if (draft.isBlank()) t else "$draft\n$t" } }
+    // A pane that a Glass screen covers ignores it: the Glass chat takes the message back.
+    val hiddenPane by androidx.compose.runtime.rememberUpdatedState(covered)
+    LaunchedEffect(meowttyd) { meowttyd.backToBox.collect { t -> if (!hiddenPane) draft = if (draft.isBlank()) t else "$draft\n$t" } }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box;
     // the app moves the text from its bubble to its chat box, so the user can edit it there.
     val takenBack by meowttyd.takenBack.collectAsState()
     LaunchedEffect(takenBack) {
         val text = takenBack ?: return@LaunchedEffect
-        if (draft.isBlank()) { draft = text; meowttyd.restore(text) }
+        // A text in the box stays: the taken-back prompt goes after it. Was: the prompt was lost.
+        draft = if (draft.isBlank()) text else "$draft\n$text"
+        meowttyd.restore(text)
         meowttyd.takenBack.value = null
     }
     // The shells that run in the background now. The footer of Claude Code gives the count, as the terminal shows it:
@@ -84,7 +88,18 @@ internal fun ColumnScope.SessionPane(
     var shellsOpen by remember { mutableStateOf(false) }
     val attachments = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
     // An upload that meowttyd stored comes back as a path: it becomes a chip of the chat box.
-    LaunchedEffect(meowttyd) { meowttyd.events.collect { if (it is Event.Uploaded) attachments.add(it.path) } }
+    LaunchedEffect(meowttyd) { meowttyd.events.collect { if (it is Event.Uploaded && !hiddenPane) attachments.add(it.path) } }
+    // Each session keeps its own draft and files: a switch stores the old ones and loads the ones of the new session.
+    var draftOf by rememberSaveable { mutableStateOf(current?.name) }
+    val stash = remember { mutableMapOf<String, Pair<String, List<String>>>() }
+    if (draftOf != current?.name) {
+        draftOf?.let { stash[it] = draft to attachments.toList() }
+        val (d, a) = current?.name?.let { stash.remove(it) } ?: ("" to emptyList())
+        draft = d
+        attachments.clear()
+        attachments.addAll(a)
+        draftOf = current?.name
+    }
     val voice by launch.voice.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     // Dictation with no dialog: the words go into the message box while the user speaks, after the text already there.

@@ -181,7 +181,8 @@ internal fun AgentSection(
             }
           }
             // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
-            val owner = picks.firstOrNull { it.second.id == model }?.first ?: sources.first()
+            // The source of the tap decides when two sources list the same model.
+            val owner = (picks.firstOrNull { it.second.id == model && it.first == modelSource } ?: picks.firstOrNull { it.second.id == model })?.first ?: sources.first()
             val levels = effortsFor(owner, model, models)
             if (levels.isNotEmpty()) {
                 SectionTitle(if (isPiHarness(owner)) "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort")

@@ -36,7 +36,10 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
 /** The tools that start a subagent: Claude Code names it Agent (Task in older versions); meowttyd names the OpenCode subagent tool Task. */
-internal fun startsSubagent(tool: ChatItem.Tool) = tool.name == "Agent" || tool.name == "Task"
+internal fun startsSubagent(tool: ChatItem.Tool) = tool.name == "Agent" || tool.name == "Task" || resumesSubagent(tool)
+
+/** A SendMessage of Claude Code that resumed a finished subagent: it works again in the background until a notice names this call. */
+internal fun resumesSubagent(tool: ChatItem.Tool) = tool.name == "SendMessage" && tool.result?.contains("\"resumedAgentId\"") == true
 
 /** How often the steps of a working subagent are read again. */
 private const val SUBAGENT_POLL_MS = 2000L

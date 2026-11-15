@@ -5,6 +5,10 @@ import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The buttons of an alert: a typed reply, and an answer to the question that the agent asks. Meowttyd gets the same messages as from the chat. */
 class NotifyReceiver : BroadcastReceiver() {
@@ -18,15 +22,39 @@ class NotifyReceiver : BroadcastReceiver() {
             return
         }
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: return
-        val meowttyd = (context.applicationContext as App).meowttyd
-        when (intent.action) {
-            Notify.ACTION_REPLY -> {
-                val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notify.KEY_REPLY)?.toString()?.trim().orEmpty()
-                if (text.isNotEmpty()) meowttyd.send("send", "session" to session, "text" to text)
+        val app = context.applicationContext as App
+        val meowttyd = app.meowttyd
+        val text = if (intent.action == Notify.ACTION_REPLY)
+            RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notify.KEY_REPLY)?.toString()?.trim().orEmpty() else ""
+        val index = intent.getIntExtra(Notify.EXTRA_INDEX, 0)
+        val action = intent.action
+        if (action == Notify.ACTION_REPLY && text.isEmpty()) return
+        // The process can be new (Android ended the old one): the link is down then. Open it, wait for it, then send.
+        // goAsync keeps the receiver alive for the wait. If the link does not come up, the alert stays so the user can try again.
+        val pending = goAsync()
+        app.scope.launch {
+            try {
+                val sent = withTimeoutOrNull(8_000) {
+                    if (!meowttyd.connected.value) {
+                        app.connectLink(meowttyd)
+                        meowttyd.connected.first { it }
+                    }
+                    when (action) {
+                        Notify.ACTION_REPLY -> meowttyd.send("send", "session" to session, "text" to text)
+                        Notify.ACTION_ANSWER -> meowttyd.send("answer", "session" to session, "index" to index)
+                    }
+                    delay(300) // The socket sends from its own thread: let the message go out.
+                    true
+                }
+                if (sent == true) {
+                    // The alert has done its job: the next alert of the session comes as a new one. A background alert has a tag.
+                    val nm = context.getSystemService(NotificationManager::class.java)
+                    nm.cancel(session.hashCode())
+                    nm.cancel(Notify.BACKGROUND, session.hashCode())
+                }
+            } finally {
+                pending.finish()
             }
-            Notify.ACTION_ANSWER -> meowttyd.send("answer", "session" to session, "index" to intent.getIntExtra(Notify.EXTRA_INDEX, 0))
         }
-        // The alert has done its job: the next alert of the session comes as a new one.
-        context.getSystemService(NotificationManager::class.java).cancel(session.hashCode())
     }
 }

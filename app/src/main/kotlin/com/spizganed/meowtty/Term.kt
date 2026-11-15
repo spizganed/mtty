@@ -75,6 +75,9 @@ class Term(private val context: Context, private val meowttyd: Meowttyd) : TermV
         override fun colorsChanged() = view.invalidateAll()
     }
 
+    /** The byte sink that this terminal set on the link: [release] removes only its own. */
+    private var sink: ((ByteArray) -> Unit)? = null
+
     init {
         // The default font at once, so the first layout measures the cells of the right font. MainActivity sets the pick.
         Fonts.faces(context, Fonts.picked)?.let { view.setFaces(it.regular, it.bold) } ?: view.setTypeface(Typeface.MONOSPACE)
@@ -84,7 +87,7 @@ class Term(private val context: Context, private val meowttyd: Meowttyd) : TermV
         view.contentDescription = "Terminal"
         view.onWheel = { wheel.value++ }
         view.onScroll = { rows, history -> localScroll.value = rows to history }
-        meowttyd.onBytes = { bytes ->
+        val feed: (ByteArray) -> Unit = { bytes ->
             // While a selection shows, the text holds still: the output waits, and the selection end feeds it.
             // Was: a program that redraws in place (Claude Code, tmux) moved the text under the selection.
             if (view.hasSelection && terminal != null) {
@@ -97,6 +100,18 @@ class Term(private val context: Context, private val meowttyd: Meowttyd) : TermV
                 if (TermPerf.enabled) TermPerf.parse(System.nanoTime() - t0, bytes.size)
             }
         }
+        sink = feed
+        meowttyd.onBytes = feed
+    }
+
+
+    /** Lets go of the link and the native terminal. A bubble calls it when it closes: its link lives on for a while. */
+    fun release() {
+        if (meowttyd.onBytes === sink) meowttyd.onBytes = {}
+        sink = null
+        (terminal as? GhosttyTerminal)?.close()
+        terminal = null
+        view.terminal = null
     }
 
     /** Shows the named session. Call again after a reconnect. */

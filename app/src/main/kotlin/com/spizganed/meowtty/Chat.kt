@@ -209,7 +209,11 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
         }
     }
     CompositionLocalProvider(LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides handler) { ChatList(items, busy, cwd, localStats, ready, working, scroll) }
-    viewing?.let { src -> ImageViewer(sources, sources.indexOf(src).coerceAtLeast(0)) { viewing = null } }
+    viewing?.let { src ->
+        // A queued picture is not in the chat items yet: the viewer adds it.
+        val all = if (src in sources) sources else sources + src
+        ImageViewer(all, all.indexOf(src)) { viewing = null }
+    }
 }
 
 @Composable
@@ -1244,9 +1248,10 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
-                val pic = meowttyd.images[sources[pager.currentPage]] as? Pic.Ready
+                val current = sources.getOrNull(pager.currentPage)
+                val pic = current?.let { meowttyd.images[it] } as? Pic.Ready
                 ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) {
-                    pic?.let { saveImage(context, it.bitmap, sources[pager.currentPage]) }
+                    pic?.let { saveImage(context, it.bitmap, current!!) }
                 }
                 ViewerButton(Icons.Rounded.Close, "Close", onClick = onClose)
             }

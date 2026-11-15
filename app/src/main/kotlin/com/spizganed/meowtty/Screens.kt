@@ -1110,8 +1110,9 @@ fun NewSessionScreen(
     var askDirty by remember { mutableStateOf(false) }
     var waitBranch by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
+    // A new list of projects keeps the pick; only another folder clears it.
+    LaunchedEffect(project) { branchPick = null }
     LaunchedEffect(project, projects) {
-        branchPick = null
         val p = projects.firstOrNull { it.path == project }
         if (p?.branch != null) meowttyd.send("branches", "path" to p.path)
     }
@@ -1132,7 +1133,9 @@ fun NewSessionScreen(
         waitBranch = true
         meowttyd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to mode)
     }
-    LaunchedEffect(Unit) { meowttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startChat(path) } } }
+    // The collector lives on: it must call the newest startChat.
+    val start by androidx.compose.runtime.rememberUpdatedState({ at: String? -> startChat(at) })
+    LaunchedEffect(Unit) { meowttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; start(path) } } }
 
     ScreenFrame("New chat", onBack, icon = Icons.Rounded.Add) {
         Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState())) {

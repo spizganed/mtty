@@ -357,7 +357,8 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var lines by remember(s.id) { mutableStateOf<List<String>>(emptyList()) }
     val live by services.logs.collectAsState()
-    fun load() { scope.launch { lines = services.readLog(s.id) } }
+    // A live line that came while the file was read is newer: keep it.
+    fun load() { scope.launch { val read = services.readLog(s.id); if (live[s.id] == null) lines = read } }
     LaunchedEffect(s.id) { load() }
     LaunchedEffect(live[s.id]) { lines = live[s.id] ?: lines }
     ScreenFrame("${s.label} log", onBack, action = { TextButton({ load() }) { Text("Refresh") } }) {

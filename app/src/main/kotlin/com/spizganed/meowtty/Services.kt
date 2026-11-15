@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.PowerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -224,6 +225,7 @@ class Services(private val context: Context, private val userland: Userland) {
     fun state(id: String) = states.value[id] ?: SvcState.Stopped
 
     /** Reads the file and starts the services that ask for it. The features of the app join the list. */
+    @Synchronized
     fun reload() {
         val f = file()
         val raw = runCatching { f.readText() }.getOrDefault("")
@@ -236,10 +238,19 @@ class Services(private val context: Context, private val userland: Userland) {
             if (parsed.none { it.id == id }) { stop(id); procs.remove(id) }
             else if (!p.isAlive) procs.remove(id)
         }
-        states.value = parsed.associate { it.id to (procs[it.id]?.let { p -> if (p.isAlive) SvcState.Running else SvcState.Stopped } ?: SvcState.Stopped) }
+        // A start or a crash wait in progress keeps its state: a new read of the file must not reset it.
+        states.update { old ->
+            parsed.associate { it.id to (procs[it.id]?.let { p -> if (p.isAlive) SvcState.Running else SvcState.Stopped }
+                ?: old[it.id]?.takeIf { st -> st == SvcState.Starting || st == SvcState.Failed } ?: SvcState.Stopped) }
+        }
         for (s in parsed) if (s.autostart && s.error == null && s.id !in stopped && procs[s.id]?.isAlive != true) start(s.id)
+        loaded = true
         notifyState()
     }
+
+    /** True after the first read of the file. A start before it (a widget tap in a new process) reads the file first. */
+    @Volatile var loaded = false
+        private set
 
     /** Looks at the file every second while the app lives. */
     suspend fun watch() = withContext(Dispatchers.IO) {
@@ -283,6 +294,7 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     private fun startNow(id: String, afterCrash: Boolean) {
+        if (!loaded) reload()
         val s = list.value.firstOrNull { it.id == id } ?: return
         if (s.error != null) return
         if (procs[id]?.isAlive == true) return
@@ -311,13 +323,15 @@ class Services(private val context: Context, private val userland: Userland) {
                     val l = line.substringAfterLast('\r')
                     synchronized(tail) { tail.addLast(l); if (tail.size > 200) tail.removeFirst() }
                     append(id, l)
-                    logs.value = logs.value + (id to synchronized(tail) { tail.toList() })
+                    val snap = synchronized(tail) { tail.toList() }
+                    logs.update { it + (id to snap) }
                 }
             }
             val code = runCatching { p.waitFor() }.getOrDefault(-1)
             val lastLine = synchronized(tail) { tail.lastOrNull { it.isNotBlank() } }?.substringAfter(": line 1: ")?.trim()
             synchronized(tail) { tail.addLast("— stopped (exit $code) —") }
-            logs.value = logs.value + (id to synchronized(tail) { tail.toList() })
+            val last = synchronized(tail) { tail.toList() }
+            logs.update { it + (id to last) }
             // A newer process of this service runs already: this end changes nothing.
             if (procs[id] !== p && procs[id] != null) return@Thread
             procs.remove(id)
@@ -513,10 +527,10 @@ class Services(private val context: Context, private val userland: Userland) {
         mtime = f.lastModified()
     }
 
-    private fun setState(id: String, s: SvcState) { states.value = states.value + (id to s) }
+    private fun setState(id: String, s: SvcState) { states.update { it + (id to s) } }
 
     private fun setReason(id: String, text: String?) {
-        reasons.value = if (text == null) reasons.value - id else reasons.value + (id to text)
+        reasons.update { if (text == null) it - id else it + (id to text) }
     }
 
     private companion object {
@@ -548,6 +562,7 @@ class Services(private val context: Context, private val userland: Userland) {
         const val GONE_MS = 5_000L
     }
 
+    @Synchronized
     private fun keepAwake() {
         val running = procs.values.any { it.isAlive }
         if (running && lock == null) {

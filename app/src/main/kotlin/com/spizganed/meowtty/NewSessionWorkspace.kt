@@ -98,7 +98,9 @@ internal fun WorkspaceSection(
     // The picked folder is one row. The list of all folders starts closed; a tap on the row opens it, a pick closes it.
     var folderOpen by remember { mutableStateOf(false) }
     val pickedProject = projects.firstOrNull { it.path == project }
-    val otherOn = project != null && project != "/" && pickedProject == null
+    // "Other folder" keeps its field open while the user types, also when the text is "/" or a known folder for a moment.
+    var otherMode by remember { mutableStateOf(false) }
+    val otherOn = otherMode || (project != null && project != "/" && pickedProject == null)
     FolderRow(
         when { project == "/" -> Icons.Rounded.Dns; otherOn -> Icons.Rounded.FolderOpen; else -> Icons.Rounded.Folder },
         when { project == "/" -> "Linux system"; pickedProject != null -> pickedProject.name; project != null -> project!!.substringAfterLast('/').ifEmpty { "/" }; else -> "Pick a workspace" },
@@ -116,7 +118,7 @@ internal fun WorkspaceSection(
             projects.forEach { p ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Corners.medium).background(MaterialTheme.colorScheme.surface)
-                        .clickable { onProject(p.path); folderOpen = false }.padding(start = Space.lg),
+                        .clickable { onProject(p.path); otherMode = false; folderOpen = false }.padding(start = Space.lg),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
@@ -132,8 +134,9 @@ internal fun WorkspaceSection(
                 }
             }
             // Not only projects: the whole Linux system, so an agent can set up or repair it, and any other folder.
-            FolderRow(Icons.Rounded.Dns, "Linux system", "The whole system, from /", project == "/", compact = true) { onProject("/"); folderOpen = false }
+            FolderRow(Icons.Rounded.Dns, "Linux system", "The whole system, from /", project == "/", compact = true) { onProject("/"); otherMode = false; folderOpen = false }
             FolderRow(Icons.Rounded.FolderOpen, "Other folder", "Any folder of the Linux system", otherOn, compact = true) {
+                otherMode = true
                 onProject(otherPath.ifBlank { "/root" })
                 if (otherPath.isBlank()) onOtherPath("/root")
                 folderOpen = false

@@ -21,7 +21,31 @@ import java.util.zip.GZIPInputStream
  */
 object FilesOps {
     /** The file in the app's storage for the path [path] of the Linux system. */
-    fun host(root: File, path: String) = File(root, path.trimStart('/'))
+    fun host(root: File, path: String): File {
+        // A link in the Linux system with an absolute target (/data/x) must stay inside the root: resolve each folder link here.
+        // The last name stays as it is, so a delete removes the link and not its target.
+        val done = ArrayList<String>()
+        val todo = ArrayDeque(path.split('/').filter { it.isNotEmpty() && it != "." })
+        var links = 0
+        try {
+            while (todo.isNotEmpty()) {
+                val name = todo.removeFirst()
+                if (name == "..") { if (done.isNotEmpty()) done.removeAt(done.size - 1); continue }
+                if (todo.isNotEmpty()) {
+                    val p = File(root, (done + name).joinToString("/")).toPath()
+                    if (Files.isSymbolicLink(p)) {
+                        if (++links > 40) break
+                        val target = Files.readSymbolicLink(p).toString()
+                        if (target.startsWith("/")) done.clear()
+                        todo.addAll(0, target.split('/').filter { it.isNotEmpty() && it != "." })
+                        continue
+                    }
+                }
+                done += name
+            }
+        } catch (_: IOException) { }
+        return File(root, (done + todo).joinToString("/"))
+    }
 
     fun displayName(context: Context, uri: Uri): String =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
