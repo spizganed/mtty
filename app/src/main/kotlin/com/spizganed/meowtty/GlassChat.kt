@@ -322,7 +322,8 @@ fun GlassChat(
                         .semantics { contentDescription = "Open MeowTTY" },
                     contentAlignment = Alignment.Center,
                 ) { LogoHead(20, p.label) }
-                GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
+                // DeepSeek Harness has no terminal interface.
+                if (session?.window != "deepseek") GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
                 // The usage ring comes last, after the terminal button.
                 GlassUsageButton(usage, onClick = { usageOpen = true })
             }

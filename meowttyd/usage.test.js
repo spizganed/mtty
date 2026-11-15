@@ -9,6 +9,7 @@ test('prettyModel', () => {
   assert.equal(prettyModel('qwen3:8b'), 'Qwen3:8b');
   assert.equal(prettyModel('claude-haiku-5-5'), 'Haiku 5.5');
   assert.equal(prettyModel('gpt-5'), 'Gpt-5');
+  assert.equal(prettyModel('amd-tokenlab/DeepSeek-V4.1-Flash'), 'DeepSeek-V4.1-Flash');
 });
 
 test('headlessContext: used tokens over the window, capped at 100', () => {
