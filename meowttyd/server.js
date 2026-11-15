@@ -2511,7 +2511,7 @@ const ACP_CHAT = {
 };
 function acpHeadlessCommand(harness, model, mode, resume) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
-  if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
+  if (model && !/^[\w./:-]{1,80}(\[1m\])?$/.test(model)) throw new Error('bad model name');
   if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
   const a = ACP_CHAT[harness];
   const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
@@ -3344,7 +3344,7 @@ async function opencodeModelList() {
 
 // `/model` also saves the model as the default for new sessions, as in the terminal.
 async function switchModel(session, model) {
-  if (!/^[\w./:-]{1,100}$/.test(model || '')) throw new Error('bad model name');
+  if (!/^[\w./:-]{1,100}(\[1m\])?$/.test(model || '')) throw new Error('bad model name');
   const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const hl = await headlessOf(session);
   if (hl) { headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model })); hl.parser.state.model = model; return; }
