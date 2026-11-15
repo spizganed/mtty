@@ -120,6 +120,7 @@ const HARNESS = {
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
   hermes: 'hermes', // Hermes Agent (Nous Research): the terminal, or chat only over ACP (acp-bridge.mjs)
   cursor: 'cursor-agent', // Cursor CLI: the terminal, or chat only over ACP (`cursor-agent acp`)
+  deepseek: 'dsh', // DeepSeek Harness: chat only over ACP (`dsh --profile acp`). It has no terminal interface.
   antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI: terminal only. The script uses the Google Gemini key of Oh My Pi, if any.
   ...readJson(join(CONF, 'harness.json')),
 };
@@ -172,7 +173,7 @@ process.on('uncaughtException', e => { logError('uncaught exception', e); consol
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity', 'cursor'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity', 'cursor', 'deepseek'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -1061,6 +1062,7 @@ async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, 
     const taken = new Set([...(await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'), ...(await hostSessions()).map(x => x.id)]);
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
+  if (harness === 'deepseek') headless = true; // DeepSeek Harness has no terminal interface
   if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
   // Linked accounts share one transcript folder, so History names the first account for every chat. A resume of a chat
   // that runs already gives its session: two Claude Code processes on one transcript break it. Was: a second copy.
@@ -2335,6 +2337,12 @@ const AGENTS = {
     install: 'curl -fsSL https://cursor.com/install | bash',
     remove: 'rm -rf "$HOME/.local/share/cursor-agent" "$HOME/.local/bin/cursor-agent" "$HOME/.local/bin/agent"',
   },
+  deepseek: {
+    name: 'DeepSeek', about: 'DeepSeek Harness (dsh), the agent of DeepSeek. Chat only. Put a DeepSeek key in ~/.dsh/.env (DEEPSEEK_API_KEY), or another provider in ~/.dsh/cordis.patch.yml.',
+    check: `test -d "${NPM_ROOT}/@deepseek-ai/dsh"`,
+    install: `${NODE_SETUP}\nnpm install -g @deepseek-ai/dsh`,
+    remove: `${NPM} uninstall -g @deepseek-ai/dsh`,
+  },
   antigravity: {
     name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Chat or terminal. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
     check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
@@ -2500,20 +2508,23 @@ const HERMES_CHAT = join(HOME, '.local', 'share', 'meowtty', 'hermes-chat');
 const HERMES_MODELS = join(HOME, '.cache', 'meowtty', 'hermes-models.json');
 const CURSOR_CHAT = join(HOME, '.local', 'share', 'meowtty', 'cursor-chat');
 const CURSOR_MODELS = join(HOME, '.cache', 'meowtty', 'cursor-models.json');
+const DSH_CHAT = join(HOME, '.local', 'share', 'meowtty', 'deepseek-chat');
+const DSH_MODELS = join(HOME, '.cache', 'meowtty', 'deepseek-models.json');
 const ACP_CHAT = {
   antigravity: { dir: AGY_CHAT, models: AGY_MODELS, program: 'agy' }, hermes: { dir: HERMES_CHAT, models: HERMES_MODELS, program: 'hermes' },
   cursor: { dir: CURSOR_CHAT, models: CURSOR_MODELS, program: 'cursor-agent' },
+  deepseek: { dir: DSH_CHAT, models: DSH_MODELS, program: 'dsh', args: '--profile acp' },
 };
 function acpHeadlessCommand(harness, model, mode, resume) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,80}(\[1m\])?$/.test(model)) throw new Error('bad model name');
   if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
   const a = ACP_CHAT[harness];
-  const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, model && `MEOWTTY_AGY_MODEL=${model}`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, a.args && `MEOWTTY_AGY_ARGS='${a.args}'`, model && `MEOWTTY_AGY_MODEL='${model}'`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
     resume && `MEOWTTY_AGY_RESUME=${resume}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/omp.env" ] && . "$HOME/.config/meowtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/omp.env" ] && . "$HOME/.config/meowtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to meowttyd like `claude -p` does (pipe in, file out).
@@ -3695,6 +3706,7 @@ const ADAPTERS = {
   // (from the last start). The terminal mode has neither.
   hermes: acpAdapter('hermes', 'Hermes', 'The models of your last Hermes chat. Hermes sets its provider in `hermes model`.'),
   antigravity: acpAdapter('antigravity', 'Antigravity', 'The models of your last Antigravity chat. The name holds the thinking level.'),
+  deepseek: acpAdapter('deepseek', 'DeepSeek', 'The models of your last DeepSeek chat. Set providers in ~/.dsh/cordis.patch.yml.'),
   cursor: acpAdapter('cursor', 'Cursor', 'The models of your last Cursor chat. Cursor needs a Cursor sign-in: run cursor-agent login in a Cursor terminal.'),
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {

@@ -223,6 +223,7 @@ private fun harnessLabelOf(id: String) = when (id) {
     "hermes" -> "Hermes"
     "antigravity" -> "Antigravity"
     "cursor" -> "Cursor"
+    "deepseek" -> "DeepSeek"
     "shell" -> "Shell"
     else -> id
 }
@@ -238,6 +239,7 @@ fun harnessHint(id: String) = when (id) {
     "hermes" -> "The self-improving agent of Nous Research. Chat or terminal. Set its provider with hermes model in a Hermes terminal."
     "antigravity" -> "Google's terminal coding agent. It replaced Gemini CLI. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts."
     "cursor" -> "Cursor's coding agent. Chat or terminal. Needs a Cursor account: run cursor-agent login in a Cursor terminal."
+    "deepseek" -> "DeepSeek Harness, the agent of DeepSeek. Chat only. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
     "shell" -> "A plain terminal in the Linux system."
     else -> ""
 }

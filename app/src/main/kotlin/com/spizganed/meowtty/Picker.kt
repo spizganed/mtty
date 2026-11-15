@@ -315,8 +315,8 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** New Claude Code sessions start chat only (no terminal screen). Off: chat and terminal. */
     val chatOnly = MutableStateFlow(prefs.getBoolean(CHAT_ONLY, true))
 
-    /** A resumed or new chat of this harness starts chat only: Claude Code, Codex and OpenCode, when the setting is on. */
-    fun headlessFor(harness: String) = chatOnly.value && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor")
+    /** A resumed or new chat of this harness starts chat only when the setting is on. DeepSeek Harness has only chat only. */
+    fun headlessFor(harness: String) = harness == "deepseek" || chatOnly.value && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor")
 
     fun setChatOnly(on: Boolean) {
         chatOnly.value = on

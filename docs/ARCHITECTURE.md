@@ -32,7 +32,7 @@ Android app (Kotlin, Compose)                      Linux system (files/<distro>/
 - **meowttyd** (`meowttyd/server.js`, Node). It runs inside the Linux system and listens on `127.0.0.1`: port 18766 in
   the Dev app, 8765 in the release app (`BuildConfig.MEOWTTYD_PORT`). The token is in `~/.config/meowtty/token`.
   Messages: `docs/PROTOCOL.md`. `workspaces.js` has the saved workspaces and the branch work.
-- **The harnesses** (Claude Code, Codex, OpenCode, pi and Oh My Pi, Antigravity, Hermes, Cursor, a shell). Each one runs in a PTY host session. meowttyd
+- **The harnesses** (Claude Code, Codex, OpenCode, pi, Oh My Pi, the ACP agents, a shell). Each one runs in a PTY host session. meowttyd
   types into it and reads what it does from its transcript and its screen.
   `exactTargets()` makes every `-t` target exact (`=name:`).
 - **The terminal core** (`term/`, Gradle module `:term`). `Term.kt` in the app joins it to the meowttyd link.
@@ -152,7 +152,7 @@ chat only and the terminal with `respawn-window -k` and the same session id. Sla
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
 **Agent notes.** `notes.js` builds them from facts (distro, engine, tools, modules) at each session start; each agent gets them in the file it reads (Hermes: a marked block in its SOUL.md).
 
-**Chat only for Antigravity and Hermes.** The same shape; `acp-bridge.mjs` runs `agy acp` or `hermes acp` (`ACP_CHAT` in `server.js`). A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
+**Chat only for the ACP agents.** The same shape; `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT` in `server.js`). A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
 **Glass style.** The default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code). `GlassShell` is the home: five pages in a `HorizontalPager`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
 The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass. Storage and Settings are the shared screens: `GlassTheme`

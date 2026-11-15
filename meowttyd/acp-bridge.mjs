@@ -1,9 +1,9 @@
-// Chat-only Antigravity, Hermes and Cursor: a bridge between `agy acp`, `hermes acp` or `cursor-agent acp` (ACP: JSON-RPC lines on stdio, protocol 1) and meowttyd.
+// Chat-only Antigravity, Hermes, Cursor and DeepSeek: a bridge between `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (ACP: JSON-RPC lines on stdio, protocol 1) and meowttyd.
 // meowttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
 // requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
 // (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that meowttyd follows. Facts: docs/ANTIGRAVITY.md.
 // Env: MEOWTTY_AGY_MODEL (a model id such as gemini-3.8-flash-low), MEOWTTY_AGY_MODE (bypass: allow every action, else the app asks),
-// MEOWTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MEOWTTY_AGY_RESUME (a session id: session/load continues it),
+// MEOWTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MEOWTTY_AGY_ARGS (its arguments, default acp), MEOWTTY_AGY_RESUME (a session id: session/load continues it),
 // MEOWTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
 const KIND_TOOL = { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Bash', move: 'Bash' };
+// DeepSeek Harness sends kind "other" and the tool name as the title ("bash").
+const TITLE_TOOL = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', glob: 'Glob', grep: 'Grep' };
 
 /** Pure: the Claude tool name and input of an ACP tool call. */
 export function toolOf(call) {
@@ -22,6 +24,8 @@ export function toolOf(call) {
   // Hermes sends its subagent tool as a command titled "delegate_task: 1 tasks: <goal>". The app shows Show Steps for Task.
   const title = String(call.title || '');
   if (/^delegate_task\b/.test(title)) return { name: 'Task', input: { description: title.replace(/^delegate_task:\s*/, '') } };
+  const named = kind === 'other' && TITLE_TOOL[title.toLowerCase()];
+  if (named) return { name: named, input: raw.path && !raw.file_path ? { ...raw, file_path: raw.path } : raw };
   if (kind === 'execute') return { name: 'Bash', input: { command: raw.CommandLine || raw.command || call.title || '' } };
   if (kind === 'edit') return { name: 'Edit', input: { file_path: path, new_string: raw.Content || call.content?.find(c => c.type === 'diff')?.newText || '' } };
   if (kind === 'read') return { name: 'Read', input: { file_path: path } };
@@ -34,7 +38,25 @@ export function resultText(call) {
   if (typeof out === 'string') return out.replace(/^Command exited with code \d+\.\s*(?:Command output:\s*)?/, '').trim();
   const diff = call.content?.find(c => c.type === 'diff');
   if (diff) return 'Applied';
+  // DeepSeek Harness: the output as text content blocks.
+  const text = (call.content || []).filter(c => c.type === 'content' && c.content?.type === 'text').map(c => c.content.text).join('');
+  if (text) return text.trim();
   return call.status === 'failed' ? 'Failed' : '';
+}
+
+/**
+ * Pure: the model choice of an ACP configOptions list (DeepSeek Harness), or null. A value can be a JSON list
+ * ('["provider","model"]'): its id for the app is "provider/model", which meowttyd accepts as a model name.
+ */
+export function modelOption(options) {
+  const o = (options || []).find(x => x.category === 'model' && x.type === 'select');
+  if (!o) return null;
+  const idOf = v => { try { const a = JSON.parse(v); return Array.isArray(a) ? a.join('/') : String(v); } catch { return String(v); } };
+  const flat = (o.options || []).flatMap(x => (x.options ? x.options.map(y => ({ ...y, group: x.name })) : [x]));
+  return {
+    id: o.id, current: idOf(o.currentValue),
+    models: flat.map(x => ({ modelId: idOf(x.value), value: x.value, name: x.group ? `${x.group} · ${x.name}` : x.name })),
+  };
 }
 
 /** The slash commands of a chat-only Antigravity window: the bridge answers them. */
@@ -62,7 +84,8 @@ function main() {
 
   const cmd = process.env.MEOWTTY_AGY_COMMAND || 'agy';
   // A .mjs command (the fake agent of the tests) runs through node: it needs no exec bit.
-  const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, 'acp'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] }) : spawn(cmd, ['acp'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  const args = (process.env.MEOWTTY_AGY_ARGS || 'acp').split(' ');
+  const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, ...args], { cwd, stdio: ['pipe', 'pipe', 'inherit'] }) : spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
   agy.on('exit', code => process.exit(code ?? 1));
   let seq = 0;
   const pending = new Map();
@@ -76,20 +99,28 @@ function main() {
     try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(state.models.map(m => ({ id: m.modelId, name: m.name || m.modelId })))); } catch {}
   };
   // [resume]: session/load continues an earlier chat. agy replays the old messages as updates first: the transcript has them, so they are skipped.
+  // A model of the configOptions (DeepSeek Harness) goes through session/set_config_option; the others have session/set_model.
+  const setModel = id => state.modelConfig
+    ? call('session/set_config_option', { sessionId: state.session, configId: state.modelConfig, value: state.models.find(m => m.modelId === id)?.value ?? id })
+    : call('session/set_model', { sessionId: state.session, modelId: id });
   const startSession = async resume => {
     let r;
     if (resume) {
       state.loading = true;
-      try { r = await call('session/load', { sessionId: resume, cwd, mcpServers: [] }); } finally { state.loading = false; }
+      // session/resume (DeepSeek Harness) does not replay the chat; session/load does, and the replay is skipped.
+      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers: [] }); } finally { state.loading = false; }
       state.session = resume;
     } else {
       r = await call('session/new', { cwd, mcpServers: [] });
       state.session = r.sessionId;
     }
-    state.models = r?.models?.availableModels || state.models;
+    const opt = modelOption(r?.configOptions);
+    state.modelConfig = opt?.id || null;
+    state.models = r?.models?.availableModels || opt?.models || state.models;
     saveModels();
-    if (state.model && state.model !== r?.models?.currentModelId) await call('session/set_model', { sessionId: state.session, modelId: state.model }).catch(() => {});
-    else state.model = r?.models?.currentModelId || state.model;
+    const current = r?.models?.currentModelId || opt?.current;
+    if (state.model && state.model !== current) await setModel(state.model).catch(() => {});
+    else state.model = current || state.model;
     state.transcript = join(dir, `${state.session}.jsonl`);
     if (!resume || !existsSync(state.transcript)) writeFileSync(state.transcript, '');
     out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: state.bypass ? 'bypassPermissions' : 'default', slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
@@ -129,7 +160,7 @@ function main() {
       if (name === 'new') { await startSession(); say(echo, 'A new conversation started.'); }
       else if (name === 'model' && args) {
         const id = state.models.find(m => m.modelId === args.trim() || m.name === args.trim())?.modelId || args.trim();
-        await call('session/set_model', { sessionId: state.session, modelId: id });
+        await setModel(id);
         state.model = id; say(echo, `Model: ${id}`);
       } else if (name === 'model') say(echo, `**Models** (now ${state.model})\n\n${state.models.map(m => `- \`${m.modelId}\`: ${m.name}`).join('\n')}`);
       else if (name === 'status') say(echo, ['**Status**', '', `- Model: ${state.model}`, `- Session: \`${state.session}\``, `- Folder: \`${cwd}\``].join('\n'));
@@ -142,7 +173,7 @@ function main() {
     const r = m.request || {};
     if (r.subtype === 'slash') slash(r.command, r.args || '');
     if (r.subtype === 'interrupt' && state.busy) write({ method: 'session/cancel', params: { sessionId: state.session } });
-    if (r.subtype === 'set_model' && r.model) call('session/set_model', { sessionId: state.session, modelId: r.model }).then(() => { state.model = r.model; }).catch(() => {});
+    if (r.subtype === 'set_model' && r.model) setModel(r.model).then(() => { state.model = r.model; }).catch(() => {});
     if (r.subtype === 'set_permission_mode') state.bypass = r.mode === 'bypassPermissions';
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   };
@@ -222,15 +253,17 @@ function main() {
   });
 
   call('initialize', { protocolVersion: 1, clientCapabilities: {} })
+    .then(r => { state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities }; })
     .then(() => startSession(process.env.MEOWTTY_AGY_RESUME || null))
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
     .catch(e => {
-      const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : 'Antigravity';
+      const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity';
       const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
       // The next step of each agent, in a terminal session of it (Settings, Chat: Chat only off).
       const off = `Turn off Chat only in Settings, Chat, then start a ${name} session`;
       const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: `Cursor is not signed in. ${off} and run cursor-agent login.`,
-        Antigravity: `Antigravity is not signed in. ${off} and sign in there.` }[name];
+        Antigravity: `Antigravity is not signed in. ${off} and sign in there.`,
+        DeepSeek: 'DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.' }[name];
       out({ type: 'result', subtype: 'error', is_error: true, result: signin ? step : `${name} did not start: ${e.message}` });
       setTimeout(() => process.exit(1), 300);
     });

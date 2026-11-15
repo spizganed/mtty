@@ -52,3 +52,14 @@ test('the bridge resumes a chat: it skips the replay, keeps the transcript and s
   assert.equal(readFileSync(join(dir, 'old1.jsonl'), 'utf8').trim().split('\n').length, 1, 'the replay is not written again');
   assert.deepEqual(JSON.parse(readFileSync(models, 'utf8')).map(m => m.id), ['m-low', 'm-high']);
 });
+
+test('DeepSeek Harness: the model of configOptions, its tool names and its text results', async () => {
+  const { modelOption, toolOf, resultText } = await import('./acp-bridge.mjs');
+  const v = '["amd-tokenlab","DeepSeek-V4.1-Flash"]';
+  const o = modelOption([{ id: 'model', category: 'model', type: 'select', currentValue: v, options: [{ group: 'amd-tokenlab', name: 'AMD Token Lab', options: [{ value: v, name: 'DeepSeek V4.1 Flash' }] }] }]);
+  assert.deepEqual(o, { id: 'model', current: 'amd-tokenlab/DeepSeek-V4.1-Flash', models: [{ modelId: 'amd-tokenlab/DeepSeek-V4.1-Flash', value: v, name: 'AMD Token Lab · DeepSeek V4.1 Flash' }] });
+  assert.equal(modelOption([]), null);
+  assert.deepEqual(toolOf({ kind: 'other', title: 'bash', rawInput: { command: 'echo hi' } }), { name: 'Bash', input: { command: 'echo hi' } });
+  assert.equal(toolOf({ kind: 'other', title: 'read', rawInput: { path: '/a' } }).input.file_path, '/a');
+  assert.equal(resultText({ status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'hi\n' } }] }), 'hi');
+});

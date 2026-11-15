@@ -143,11 +143,12 @@ private fun signInHint(id: String) = when (id) {
     "codex" -> "Sign in from a shell session: run codex login. Or set an OpenAI API key in the environment."
     "antigravity" -> "Use Sign in above, or a Google Gemini key in Oh My Pi accounts."
     "cursor" -> "Sign in from a Cursor terminal chat: run cursor-agent login and open the link."
+    "deepseek" -> "Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
     else -> "This agent has no account page. Sign in from a shell session."
 }
 
 /** The command that prints the version of an agent. The folders of its program are on the PATH. */
-private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencode/bin:\$PATH; ${when (id) { "antigravity" -> "agy"; "cursor" -> "cursor-agent"; else -> id }} --version 2>&1 | head -1"
+private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencode/bin:\$PATH; ${when (id) { "antigravity" -> "agy"; "cursor" -> "cursor-agent"; "deepseek" -> "dsh"; else -> id }} --version 2>&1 | head -1"
 
 /**
  * The page of one agent: its version, an update, its accounts, the models, and the removal. [onAccounts] is null when
