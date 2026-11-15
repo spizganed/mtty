@@ -4,7 +4,7 @@
 // (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that meowttyd follows. It is the same design as codex-bridge.mjs.
 // Env: MEOWTTY_OPENCODE_MODEL (provider/model), MEOWTTY_OPENCODE_EFFORT (a variant), MEOWTTY_OPENCODE_RESUME (session id).
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -157,8 +157,10 @@ async function main() {
     const s = resume ? await api('GET', `/api/session/${resume}`) : await api('POST', '/api/session', {});
     state.session = s.id;
     state.transcript = join(dir, `${state.session}.jsonl`);
-    writeFileSync(state.transcript, '');
-    if (resume) log(messageLines(await api('GET', `/api/session/${state.session}/message`).catch(() => [])));
+    // A resume keeps the transcript it has (tools, thinking); the server messages fill only a missing file.
+    const had = !!resume && existsSync(state.transcript);
+    if (!had) writeFileSync(state.transcript, '');
+    if (resume && !had) log(messageLines(await api('GET', `/api/session/${state.session}/message`).catch(() => [])));
     await learnModel();
     // The commands and skills that OpenCode lists are the hints of the app. The bridge answers its own commands (SLASH) first.
     state.known.clear();
@@ -227,7 +229,7 @@ async function main() {
       case 'session.execution.failed': state.busy = false; state.liveBlock = false; result(true, String(d.error?.message || d.message || 'The turn failed')); break;
       case 'permission.asked': {
         const req = d.request || d;
-        if (req.sessionID && req.sessionID !== state.session) break;
+        // A subagent runs in a child session: its request is shown too, and the reply goes to its own session (w.session).
         const card = permissionRequest(req);
         state.waiting.set(req.id, { kind: 'permission', session: req.sessionID || state.session });
         out({ type: 'control_request', request_id: req.id, request: { subtype: 'can_use_tool', tool_name: card.tool_name, input: card.input, permission_suggestions: card.suggestions } });
@@ -258,8 +260,9 @@ async function main() {
   const listen = async () => {
     const r = await fetch(`http://127.0.0.1:${port}/api/event`, { headers: { authorization: auth } });
     let rest = '';
+    const decoder = new TextDecoder(); // streaming: a character split between two chunks stays whole
     for await (const chunk of r.body) {
-      rest += Buffer.from(chunk).toString('utf8');
+      rest += decoder.decode(chunk, { stream: true });
       const lines = rest.split('\n'); rest = lines.pop();
       for (const l of lines) if (l.startsWith('data:')) { try { onEvent(JSON.parse(l.slice(5))); } catch { /* a partial or foreign line */ } }
     }

@@ -1,8 +1,9 @@
 // meowttyd: runs agent harnesses in tmux and serves them to the app over a loopback WebSocket.
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { writeSync, appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { constants as FS } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -572,7 +573,7 @@ function freshStatus(session, harness, restore) {
   }
   piUsage.delete(`${f}.pisock`);
   for (const x of ['headless', 'stream', 'in', 'err']) rmSync(`${f}.${x}`, { force: true });
-  headlessRuns.delete(f);
+  dropHeadless(f);
   return `MEOWTTY_STATUS=${f}`;
 }
 
@@ -867,7 +868,8 @@ function headlessSync(run) {
   try { size = statSync(`${run.sf}.stream`).size; } catch { return run; }
   if (size < run.offset) { run.offset = 0; run.rest = ''; run.parser = streamParser(() => []); }
   if (size === run.offset) return run;
-  const fd = openSync(`${run.sf}.stream`, 'r');
+  let fd;
+  try { fd = openSync(`${run.sf}.stream`, 'r'); } catch { return run; } // a restart removed the file
   const buf = Buffer.alloc(size - run.offset);
   try { readSync(fd, buf, 0, buf.length, run.offset); } finally { closeSync(fd); }
   run.offset = size;
@@ -877,8 +879,22 @@ function headlessSync(run) {
   return run;
 }
 function headlessWrite(run, message) {
-  if (run.fd == null) run.fd = openSync(`${run.sf}.in`, 'r+'); // read and write: it does not wait for the reader
-  writeSync(run.fd, JSON.stringify(message) + '\n');
+  // Read and write: it does not wait for the reader. Non-blocking: a full pipe (a dead process) must not freeze meowttyd.
+  if (run.fd == null) run.fd = openSync(`${run.sf}.in`, FS.O_RDWR | FS.O_NONBLOCK);
+  const data = Buffer.from(JSON.stringify(message) + '\n');
+  const until = Date.now() + 2000;
+  for (let at = 0; at < data.length;) {
+    try { at += writeSync(run.fd, data, at); } catch (e) {
+      if (e.code !== 'EAGAIN' || Date.now() > until) throw new Error('The agent does not read its input. Restart the window.');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+}
+// Closes the pipe of a headless run and forgets the run.
+function dropHeadless(sf) {
+  const run = headlessRuns.get(sf);
+  if (run?.fd != null) { try { closeSync(run.fd); } catch {} }
+  headlessRuns.delete(sf);
 }
 // The headless run of the window of a session, or null.
 async function headlessOf(session) {
@@ -1051,8 +1067,15 @@ async function chatOpenIn(id) {
   return (await sessionsNow()).find(x => x.chat === id)?.name || null;
 }
 
-async function newSession({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort, resume, headless }) {
-  const cmd = HARNESS[harness];
+// One start at a time: two starts with one name must not choose the same id.
+let newChain = Promise.resolve();
+function newSession(args) {
+  const run = newChain.then(() => newSessionNow(args));
+  newChain = run.catch(() => {});
+  return run;
+}
+async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shell, model, effort, resume, headless }) {
+  const cmd = Object.hasOwn(HARNESS, harness) ? HARNESS[harness] : null;
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
   const base = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
@@ -1305,6 +1328,22 @@ function withOpenCodeChats(list, limit = 60) {
 
 // Switches a Claude Code window between chat only (headless) and the terminal. Both modes run the same session id and write the same
 // transcript, so the chat stays. The process of the window is replaced (`respawn-window -k`): a turn that runs must end first.
+// Moves the files of a window aside before a restart. `undo` brings them back when the restart fails; `drop` deletes them.
+function stashStatus(sf) {
+  const moved = ['', '.headless', '.stream', '.in', '.err'].filter(x => existsSync(sf + x));
+  for (const x of moved) renameSync(sf + x, `${sf}${x}.keep`);
+  return {
+    undo() { for (const x of moved) { rmSync(sf + x, { force: true }); try { renameSync(`${sf}${x}.keep`, sf + x); } catch {} } dropHeadless(sf); },
+    drop() { for (const x of moved) rmSync(`${sf}${x}.keep`, { force: true }); },
+  };
+}
+// Restarts the window with fresh status files. A failed restart gives the old files back.
+async function respawnFresh(session, win, cwd, command, ...freshArgs) {
+  const kept = stashStatus(statusFile(session, win));
+  try { await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', fresh(session, win, ...freshArgs), command); }
+  catch (e) { kept.undo(); throw e; }
+  kept.drop();
+}
 async function switchInterface(session, to) {
   if (!['chat', 'terminal'].includes(to)) throw new Error(`unknown interface: ${to}`);
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
@@ -1323,8 +1362,7 @@ async function switchInterface(session, to) {
     // A thread with no message has no rollout yet: `codex resume <id>` would stop with "No saved session". Start a new one.
     const resume = st.sessionId && codexRolloutExists(st.sessionId) ? st.sessionId : undefined;
     const command = withShell(win, harnessCommand(win, { mode: st.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : undefined, model, effort: st.effort || undefined, resume, cwd }));
-    const env = fresh(session, win);
-    await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
+    await respawnFresh(session, win, cwd, command);
     return;
   }
   if (win === 'hermes') {
@@ -1341,7 +1379,7 @@ async function switchInterface(session, to) {
     }
     if (resume && !/^[\w-]{1,80}$/.test(resume)) resume = undefined;
     const command = withShell(win, harnessCommand(win, { resume, model: resume ? undefined : model, mode, headless: to === 'chat' }));
-    await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', fresh(session, win, undefined, to === 'chat' ? resume || randomUUID() : undefined, mode), command);
+    await respawnFresh(session, win, cwd, command, undefined, to === 'chat' ? resume || randomUUID() : undefined, mode);
     return;
   }
   const transcript = id => id && existsSync(join(CONFIG_DIR(win), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)) ? id : undefined;
@@ -1362,8 +1400,8 @@ async function switchInterface(session, to) {
   if (effort && !EFFORTS.includes(effort)) effort = undefined;
   const sessionId = to === 'chat' ? id || randomUUID() : undefined;
   const command = withShell(win, harnessCommand(win, { mode, bypass: mode === 'bypassPermissions', model, effort, resume: id, cwd, headless: to === 'chat', sessionId }));
-  const env = fresh(session, win, undefined, sessionId, mode, model, effort); // the old window files go, the marker of the new mode comes
-  await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
+  await respawnFresh(session, win, cwd, command, undefined, sessionId, mode, model, effort); // the marker of the new mode comes
+
   if (to === 'terminal') settleClaude(session);
 }
 
@@ -1372,7 +1410,7 @@ async function switchInterface(session, to) {
 // effort stay. A chat folder that the two accounts do not share gets a copy of the transcript first.
 async function switchAccount(session, to) {
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  if (!isClaude(win) || !isClaude(to) || !HARNESS[to]) throw new Error('Only Claude Code accounts can switch');
+  if (!isClaude(win) || !isClaude(to) || !Object.hasOwn(HARNESS, to)) throw new Error('Only Claude Code accounts can switch');
   if (win === to) return;
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
@@ -1408,13 +1446,22 @@ async function switchAccount(session, to) {
   const headless = !!hl && claudeSignedIn(to);
   const sessionId = headless ? id : undefined;
   const command = withShell(to, harnessCommand(to, { mode, bypass: mode === 'bypassPermissions', model, effort, resume: id, cwd, headless, sessionId }));
-  for (const x of safeList(STATUS)) if (x.startsWith(`${session}.${win}.json`)) rmSync(join(STATUS, x), { recursive: true, force: true });
   const env = fresh(session, to, undefined, sessionId, mode, model, effort);
-  if (await hostedNow(session)) await tmux('respawn-window', '-k', '-n', to, '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
-  else {
-    await tmux('rename-window', '-t', `${session}:${win}`, to);
-    await tmux('respawn-window', '-k', '-t', `${session}:${to}`, '-c', cwd, '-e', env, command);
+  try {
+    if (await hostedNow(session)) await tmux('respawn-window', '-k', '-n', to, '-t', `${session}:${win}`, '-c', cwd, '-e', env, command);
+    else {
+      await tmux('rename-window', '-t', `${session}:${win}`, to);
+      try { await tmux('respawn-window', '-k', '-t', `${session}:${to}`, '-c', cwd, '-e', env, command); }
+      catch (e) { await tmux('rename-window', '-t', `${session}:${to}`, win).catch(() => {}); throw e; }
+    }
+  } catch (e) {
+    // The old window still runs: keep its files, drop the files of the new one.
+    for (const x of safeList(STATUS)) if (x.startsWith(`${session}.${to}.json`)) rmSync(join(STATUS, x), { recursive: true, force: true });
+    dropHeadless(statusFile(session, to));
+    throw e;
   }
+  for (const x of safeList(STATUS)) if (x.startsWith(`${session}.${win}.json`)) rmSync(join(STATUS, x), { recursive: true, force: true });
+  dropHeadless(statusFile(session, win));
   switchedChat.set(session, id);
   if (!headless) settleClaude(session);
   // Claude Code can refuse the chat ("Failed to resume session"): the window then falls back to the shell. Say so, not nothing.
@@ -1481,7 +1528,7 @@ async function selectWindow(session, harness, opts) {
   }
   const names = (await tmux('list-windows', '-t', `=${session}`, '-F', '#{window_name}')).split('\n');
   if (!names.includes(harness)) {
-    if (!HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
+    if (!Object.hasOwn(HARNESS, harness) || !HARNESS[harness]) throw new Error(`unknown harness: ${harness}`);
     const dir = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
     await tmux('new-window', '-t', `=${session}:`, '-c', dir, '-n', harness, '-e', freshStatus(session, harness), withShell(harness, harnessCommand(harness, { ...opts, cwd: dir }), opts.shell));
   }
@@ -1764,7 +1811,9 @@ function chatItems(line, images, sidechain = false) {
   }
   // A finished background task, a monitor event or a scheduled prompt: one muted line, so the turn that follows has a reason.
   const notice = queued ? '' : queuedNotice(a);
-  if (notice) return [{ id: e.uuid, kind: 'notice', text: notice, ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
+  // A notice that came during a turn names its tool call too, so the tab of a background subagent ends. Was: no tool, the tab stayed.
+  const noticeTool = notice && /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(String(a?.prompt || ''))?.[1]?.trim();
+  if (notice) return [{ id: e.uuid, kind: 'notice', text: notice, ...(noticeTool ? { tool: noticeTool } : {}), ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
   if ((e.type !== 'user' && e.type !== 'assistant') || side || e.isMeta) return [];
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
@@ -1819,6 +1868,23 @@ function subagentSteps(transcript, tool, images) {
     try { text = readFileSync(join(dir, f.replace(/\.meta\.json$/, '.jsonl')), 'utf8'); } catch {}
     const items = text.split('\n').flatMap(l => (l ? chatItems(l, images, true) : []));
     return { found: true, title: meta.description || meta.agentType || 'Subagent', done: !!(meta.finished || meta.stoppedByUser), items: items.slice(-MAX_HISTORY) };
+  }
+  // A SendMessage that resumed a subagent: its result names the agent (resumedAgentId), which writes on in agent-<id>.jsonl.
+  if (dir) {
+    let agent = null;
+    try {
+      for (const l of readFileSync(transcript, 'utf8').split('\n')) {
+        if (!l.includes(tool) || !l.includes('resumedAgentId')) continue;
+        agent = /\\?"resumedAgentId\\?":\s*\\?"([\w-]{1,100})/.exec(l)?.[1] || agent;
+      }
+    } catch {}
+    if (agent && existsSync(join(dir, `agent-${agent}.jsonl`))) {
+      const meta = readJson(join(dir, `agent-${agent}.meta.json`));
+      let text = '';
+      try { text = readFileSync(join(dir, `agent-${agent}.jsonl`), 'utf8'); } catch {}
+      const items = text.split('\n').flatMap(l => (l ? chatItems(l, images, true) : []));
+      return { found: true, title: meta.description || meta.agentType || 'Subagent', done: false, items: items.slice(-MAX_HISTORY) };
+    }
   }
   return { found: false, title: 'Subagent', done: true, items: [] };
 }
@@ -2678,9 +2744,11 @@ function opencodeCommand(model, effort, resume) {
     const options = id.startsWith('claude-') ? { thinking: { type: 'enabled', budgetTokens: OC_BUDGET[effort] } } : { reasoningEffort: effort };
     config.provider = { [provider]: { models: { [id]: { options } } } };
   }
-  const file = join(CONF, 'opencode-run.json');
+  // One file for each config: two windows with other models must not share one file.
+  const body = JSON.stringify(config) + '\n';
+  const file = join(CONF, `opencode-run-${createHash('sha1').update(body).digest('hex').slice(0, 10)}.json`);
   mkdirSync(CONF, { recursive: true });
-  writeFileSync(file, JSON.stringify(config) + '\n');
+  writeFileSync(file, body);
   return `OPENCODE_CONFIG=${file} sh ${join(CONF, 'opencode.sh')}${tail}`;
 }
 
@@ -3921,6 +3989,7 @@ function watchSessions() {
       const n = (missing.get(name) || 0) + 1;
       if (n < 3) { missing.set(name, n); continue; }
       missing.delete(name); last.delete(name); sessionStores.forget(name); busyHold.forget(name);
+      for (const sf of [...headlessRuns.keys()]) if (basename(sf).startsWith(`${name}.`)) dropHeadless(sf);
     }
     for (const s of all) {
       try { rememberTitle(s); } catch {}
@@ -4186,7 +4255,10 @@ function serve(key) {
   const goodToken = t => { const a = Buffer.from(String(t ?? '')), b = Buffer.from(key); return a.length === b.length && timingSafeEqual(a, b); };
   const wss = new WebSocketServer({
     host: '127.0.0.1', port: PORT,
-    verifyClient: ({ req }) => !req.headers.origin && goodToken(new URL(req.url, 'http://x').searchParams.get('token')),
+    verifyClient: ({ req }) => {
+      // A bad URL must refuse the request, not throw: a throw here ends the daemon.
+      try { return !req.headers.origin && goodToken(new URL(req.url, 'http://x').searchParams.get('token')); } catch { return false; }
+    },
   });
   // A node that finds the port taken is a second copy: it can never serve, and it holds the userland open.
   wss.on('error', e => {
@@ -4204,7 +4276,8 @@ function serve(key) {
     const storageRun = { n: 0 }, cacheRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
     replayAlerts(reply);
-    const detach = () => { if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.get(session)?.delete(reply); };
+    let attachGen = 0; // a newer attach or a detach ends an attach that still waits
+    const detach = () => { attachGen++; if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.get(session)?.delete(reply); };
 
     const statusTick = async () => {
       if (!session) return;
@@ -4220,7 +4293,10 @@ function serve(key) {
     // The transcript changes fast while Claude works: check it more often than the session status.
     const images = new Map(); // image blocks of this connection's transcript, by id
     const readChat = reader(reply, images);
-    const chatTick = setInterval(() => { if (session && window) readChat(session, window, cwd); }, 200);
+    const chatTick = setInterval(() => {
+      // A throw here would end the daemon: a file that a restart removes must not.
+      try { if (session && window) Promise.resolve(readChat(session, window, cwd)).catch(() => {}); } catch {}
+    }, 200);
 
     const follow = m => {
       detach();
@@ -4242,6 +4318,7 @@ function serve(key) {
       follow: async m => follow(m),
       attach: async m => {
         follow(m);
+        const mine = attachGen;
         if (await hostedNow(session)) {
           // A host session: this view gets its own connection to the host, the kept output first, then the live bytes.
           const s = session;
@@ -4251,6 +4328,7 @@ function serve(key) {
             onEvent: e => { if (e.op === 'exit' && e.id === s && term === t) { term = null; reply({ t: 'detached', session: s }); } },
           });
           // Each view keeps its size. The session takes the size of the view that the user touched last (attach, resize, tap).
+          if (mine !== attachGen || ws.readyState !== ws.OPEN) { c.close(); return; }
           const size = { cols: m.cols || 80, rows: m.rows || 24 };
           t = term = {
             hosted: true, write: d => c.write(s, d), kill: () => c.close(),
@@ -4258,9 +4336,10 @@ function serve(key) {
             claim: () => c.request('resize', { id: s, ...size }).catch(() => {}),
           };
           await c.request('resize', { id: s, ...size });
-          await c.request('attach', { id: s });
+          if (term === t) await c.request('attach', { id: s });
           return;
         }
+        if (mine !== attachGen) return;
         // Raw bytes (encoding null): no decode to a string and back. Output waits up to 4 ms for more, so a fast program
         // sends a few big frames, not many small ones (the PTY host does the same).
         term = pty.spawn('tmux', ['-L', SOCK, 'attach', '-t', `=${session}`], {
@@ -4271,10 +4350,11 @@ function serve(key) {
         let out = [], size = 0, timer = null;
         const flush = () => {
           clearTimeout(timer); timer = null;
-          if (size && ws.readyState === ws.OPEN) ws.send(out.length === 1 ? out[0] : Buffer.concat(out, size), { binary: true });
+          if (size && term === t && ws.readyState === ws.OPEN) ws.send(out.length === 1 ? out[0] : Buffer.concat(out, size), { binary: true });
           out = []; size = 0;
         };
         t.onData(d => {
+          if (term !== t) return; // the view moved to another session
           out.push(d); size += d.length;
           if (size >= 65536) flush(); else timer ??= setTimeout(flush, 4);
         });
@@ -4584,14 +4664,25 @@ function serve(key) {
       if (m.t === 'run') {
         if (m.req != null) {
           const w = runWait.get(m.req);
-          if (w) { if (m.done) runWait.delete(m.req); w.reply({ ...m, t: 'run-res' }); }
+          if (w) {
+            clearTimeout(w.timer);
+            if (m.done) runWait.delete(m.req); else w.timer = w.idle();
+            w.reply({ ...m, t: 'run-res' });
+          }
           return;
         }
         const app = [...clients].filter(c => c !== reply);
         if (!app.length) return reply({ t: 'run-res', done: true, code: 3, error: 'The app did not answer. Open MeowTTY and try again.' });
         const req = ++runSeq;
-        runWait.set(req, { reply });
-                ws.once('close', () => {
+        // The app may never answer (it closed, or hangs): a quiet run ends after 15 minutes.
+        const idle = () => setTimeout(() => {
+          if (!runWait.delete(req)) return;
+          for (const c of clients) c({ t: 'run', req, cancel: true });
+          reply({ t: 'run-res', req, done: true, code: 3, error: 'The app did not answer.' });
+        }, 15 * 60 * 1000);
+        runWait.set(req, { reply, idle, timer: idle() });
+        ws.once('close', () => {
+          clearTimeout(runWait.get(req)?.timer);
           if (!runWait.delete(req)) return;
           for (const c of clients) c({ t: 'run', req, cancel: true });
         });

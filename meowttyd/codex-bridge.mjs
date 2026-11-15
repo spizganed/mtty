@@ -111,7 +111,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'codex-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { expanded: new Map(), personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], waiting: new Map(), contextWindow: null };
+  const state = { expanded: new Map(), personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], starting: null, results: 0, waiting: new Map(), contextWindow: null };
   const log = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
 
   const say = (user, text) => {
@@ -167,18 +167,18 @@ function main() {
       const text = expandSlash(shown, state.personal, new Set([...state.skills.keys(), ...SLASH.map(s => s.name)]));
       if (text) { input[0] = { type: 'text', text, text_elements: [] }; state.expanded.set(text, shown); }
     }
+    while (state.starting) await state.starting.catch(() => {}); // a turn is starting: wait for its id, then steer
     if (state.turn) { await call('turn/steer', { threadId: state.thread, expectedTurnId: state.turn, input }).catch(e => { if (/cannot steer/i.test(String(e.message))) state.queue.push(message); else out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); }); return; }
     out({ type: 'stream_event', event: { type: 'message_start' } });
-    try {
-      const r = await call('turn/start', { threadId: state.thread, input, approvalPolicy: state.approval, ...(state.model ? { model: state.model } : {}), ...(state.effort ? { effort: state.effort } : {}) });
-      state.turn = r.turn.id;
-    } catch (e) { out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); }
+    const start = call('turn/start', { threadId: state.thread, input, approvalPolicy: state.approval, ...(state.model ? { model: state.model } : {}), ...(state.effort ? { effort: state.effort } : {}) }).then(r => { state.turn = r.turn.id; });
+    state.starting = start;
+    try { await start; } catch (e) { out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); } finally { if (state.starting === start) state.starting = null; }
   };
 
   const slash = async (name, args) => {
     const echo = `/${name}${args ? ` ${args}` : ''}`;
     try {
-      if (name === 'compact') { say(echo, 'Compacting the conversation.'); out({ type: 'stream_event', event: { type: 'message_start' } }); await call('thread/compact/start', { threadId: state.thread }); setTimeout(() => { if (!state.turn) out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.thread }); }, 4000); return; } // the compaction is a turn: its end is the result
+      if (name === 'compact') { say(echo, 'Compacting the conversation.'); out({ type: 'stream_event', event: { type: 'message_start' } }); await call('thread/compact/start', { threadId: state.thread }); const seen = state.results; setTimeout(() => { if (!state.turn && state.results === seen) out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.thread }); }, 4000); return; } // the compaction is a turn: its end is the result
       if (name === 'review') { log([{ timestamp: new Date().toISOString(), isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: echo } }]); out({ type: 'stream_event', event: { type: 'message_start' } }); await call('review/start', { threadId: state.thread, target: { type: 'uncommittedChanges' }, delivery: 'inline' }); return; }
       if (name === 'init') return void send({ content: [{ type: 'text', text: INIT_PROMPT }] });
       if (name === 'new') { await startThread({ fresh: true }); say(echo, 'A new conversation started.'); return; }
@@ -200,9 +200,13 @@ function main() {
     // An interrupt ends the turn but leaves its commands running as background terminals (Codex does that on purpose):
     // Stop in the app must also end the command that runs, so the clean follows, as /stop does in the Codex terminal.
     // It ends every background terminal of the chat. Was: Stop ended the turn and a long command ran on.
-    if (r.subtype === 'interrupt' && state.turn) {
-      call('turn/interrupt', { threadId: state.thread, turnId: state.turn }).catch(() => {});
-      call('thread/backgroundTerminals/clean', { threadId: state.thread }).catch(() => {});
+    if (r.subtype === 'interrupt' && (state.turn || state.starting)) {
+      // A turn that is still starting has no id yet: wait for it.
+      (state.starting ? state.starting.catch(() => {}) : Promise.resolve()).then(() => {
+        if (!state.turn) return;
+        call('turn/interrupt', { threadId: state.thread, turnId: state.turn }).catch(() => {});
+        call('thread/backgroundTerminals/clean', { threadId: state.thread }).catch(() => {});
+      });
     }
     if (r.subtype === 'set_model' && r.model) state.model = r.model;
     if (r.subtype === 'set_effort' && r.effort) state.effort = r.effort;
@@ -239,7 +243,7 @@ function main() {
       case 'account/rateLimits/updated': if (p.rateLimits) out(rateLimitEvent(p.rateLimits)); break;
       case 'turn/completed': {
         const failed = p.turn.status === 'failed';
-        state.turn = null; state.liveBlock = false;
+        state.turn = null; state.liveBlock = false; state.results++;
         const queued = state.queue.shift(); // a message that a compaction or review could not take
         if (queued) setTimeout(() => send(queued), 100);
         out({ type: 'result', subtype: failed ? 'error' : 'success', is_error: failed, result: failed ? String(p.turn.error?.message || 'The turn failed') : '', total_cost_usd: 0, usage: {}, modelUsage: state.contextWindow ? { [state.model]: { contextWindow: state.contextWindow } } : undefined, session_id: state.thread });
@@ -253,22 +257,23 @@ function main() {
     if (method === 'item/tool/requestUserInput') {
       // A question of Codex: the form of the app (AskUserQuestion).
       const questions = (p.questions || []).map(q => ({ question: q.question || q.header || '', header: (q.header || q.id || '').slice(0, 12), multiSelect: false, options: (q.options || []).map(o => ({ label: o.label, description: o.description || '' })), id: q.id }));
-      state.waiting.set(id, { method, questions });
+      state.waiting.set(String(id), { id, method, questions });
       out({ type: 'control_request', request_id: String(id), request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions }, permission_suggestions: [] } });
       return;
     }
     if (method === 'mcpServer/elicitation/request') { write({ id, result: { action: 'decline' } }); return; } // a form of an MCP server: not shown in the app
     const req = approvalRequest(method, p);
     if (!req) { write({ id, error: { code: -32601, message: `unsupported: ${method}` } }); return; }
-    state.waiting.set(id, { method, params: p });
+    state.waiting.set(String(id), { id, method, params: p });
     out({ type: 'control_request', request_id: String(id), request: { subtype: 'can_use_tool', tool_name: req.tool_name, input: req.input, permission_suggestions: req.suggestions } });
   };
 
   const answer = m => {
-    const id = Number(m.response?.request_id);
-    const w = state.waiting.get(id);
+    const key = String(m.response?.request_id);
+    const w = state.waiting.get(key);
     if (!w) return;
-    state.waiting.delete(id);
+    state.waiting.delete(key);
+    const id = w.id; // the id as the server sent it (number or string)
     const a = m.response?.response || {};
     if (w.method === 'item/tool/requestUserInput') {
       const given = a.updatedInput?.answers || {};

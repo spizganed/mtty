@@ -143,9 +143,9 @@ function main() {
       const r = await call('session/prompt', { sessionId: state.session, prompt });
       flush();
       // DeepSeek Harness reports no usage here, only usage_update (the tokens in the context and the window size).
-      const u = r.usage || (state.ctx ? { inputTokens: state.ctx.used } : {});
+      const u = r?.usage || (state.ctx ? { inputTokens: state.ctx.used } : {});
       out({ type: 'assistant', message: { role: 'assistant', content: [], usage: { input_tokens: u.inputTokens || 0, cache_read_input_tokens: u.cachedReadTokens || 0, cache_creation_input_tokens: u.cachedWriteTokens || 0, output_tokens: u.outputTokens || 0 } } });
-      out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r.stopReason,
+      out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r?.stopReason,
         ...(state.ctx?.size && { modelUsage: { [state.model]: { contextWindow: state.ctx.size } } }) });
     } catch (e) {
       flush();
@@ -153,7 +153,7 @@ function main() {
     }
     state.busy = false;
     const next = state.queue.shift();
-    if (next) setTimeout(() => send(next), 50);
+    if (next) send(next); // no gap: send sets busy at once, so a new message cannot pass the queue
   };
 
   const slash = async (name, args) => {
@@ -174,7 +174,15 @@ function main() {
   const control = m => {
     const r = m.request || {};
     if (r.subtype === 'slash') slash(r.command, r.args || '');
-    if (r.subtype === 'interrupt' && state.busy) write({ method: 'session/cancel', params: { sessionId: state.session } });
+    if (r.subtype === 'interrupt' && state.busy) {
+      write({ method: 'session/cancel', params: { sessionId: state.session } });
+      // ACP: every pending permission request gets the outcome "cancelled". The app card goes away too.
+      for (const id of [...state.waiting.keys()]) {
+        state.waiting.delete(id);
+        write({ id: Number.isNaN(Number(id)) ? id : Number(id), result: { outcome: { outcome: 'cancelled' } } });
+        out({ type: 'control_cancel_request', request_id: id });
+      }
+    }
     if (r.subtype === 'set_model' && r.model) setModel(r.model).then(() => { state.model = r.model; }).catch(() => {});
     if (r.subtype === 'set_permission_mode') state.bypass = r.mode === 'bypassPermissions';
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
@@ -193,6 +201,7 @@ function main() {
       }
       case 'agent_thought_chunk': {
         const t = u.content?.text || '';
+        if (state.text) { if (state.text.trim()) assistant([{ type: 'text', text: state.text }]); endLive(); state.text = ''; state.liveBlock = false; } // the text came first: write it before the thought
         state.thought += t;
         out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: t } } });
         break;

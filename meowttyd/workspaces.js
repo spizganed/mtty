@@ -76,7 +76,10 @@ export async function useBranch(path, branch, mode, wtRoot) {
   for (let n = 1; n < 100; n++) {
     const dir = join(wtRoot, n === 1 ? base : `${base}-${n}`);
     if (existsSync(dir)) continue;
-    await git(path, 'worktree', 'add', '-b', n === 1 ? `${slug(branch)}-wt` : `${slug(branch)}-wt${n}`, dir, branch);
+    const name = n === 1 ? `${slug(branch)}-wt` : `${slug(branch)}-wt${n}`;
+    // A branch of an earlier worktree can outlive its folder: take the next number.
+    if (await git(path, 'rev-parse', '--verify', '--quiet', `refs/heads/${name}`).then(() => true, () => false)) continue;
+    await git(path, 'worktree', 'add', '-b', name, dir, branch);
     return dir;
   }
   throw new Error('too many worktrees');

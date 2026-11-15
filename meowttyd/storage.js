@@ -22,8 +22,10 @@ export function createStorage({ home: HOME, conf: CONF, fast, run }) {
     if (hit && !fresh) return Promise.resolve(hit.bytes);
     return new Promise(res => execFile(...fast('du', ['-x', '-s', '-k', p]), { maxBuffer: 1024 * 1024, timeout: 900000 }, (err, out) => {
       // du exits with 1 when it cannot read a folder, but its total is still right for the rest.
-      const kb = Number(String(out || '').split('\t')[0]);
-      const bytes = Number.isFinite(kb) ? kb * 1024 : 0;
+      const first = String(out || '').split('\t')[0];
+      // No size (killed, timeout, no du): do not cache a false 0.
+      if (!first.trim() || !Number.isFinite(Number(first))) { res(hit?.bytes ?? 0); return; }
+      const bytes = Number(first) * 1024;
       duCache.set(p, { at: Date.now(), bytes });
       saveDu();
       res(bytes);
