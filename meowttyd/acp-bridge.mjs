@@ -142,9 +142,11 @@ function main() {
     try {
       const r = await call('session/prompt', { sessionId: state.session, prompt });
       flush();
-      const u = r.usage || {};
+      // DeepSeek Harness reports no usage here, only usage_update (the tokens in the context and the window size).
+      const u = r.usage || (state.ctx ? { inputTokens: state.ctx.used } : {});
       out({ type: 'assistant', message: { role: 'assistant', content: [], usage: { input_tokens: u.inputTokens || 0, cache_read_input_tokens: u.cachedReadTokens || 0, cache_creation_input_tokens: u.cachedWriteTokens || 0, output_tokens: u.outputTokens || 0 } } });
-      out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r.stopReason });
+      out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r.stopReason,
+        ...(state.ctx?.size && { modelUsage: { [state.model]: { contextWindow: state.ctx.size } } }) });
     } catch (e) {
       flush();
       out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e), session_id: state.session });
@@ -209,6 +211,9 @@ function main() {
           log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: resultText(u), is_error: u.status === 'failed' }] });
           out({ type: 'assistant', message: { role: 'assistant', content: [] } });
         }
+        break;
+      case 'usage_update':
+        if (u.used >= 0 && u.size > 0) state.ctx = { used: u.used, size: u.size };
         break;
       default: break; // user_message_chunk, session_info_update, available_commands_update, plan
     }
