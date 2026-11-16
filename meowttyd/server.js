@@ -1869,13 +1869,21 @@ function chatItems(line, images, sidechain = false) {
     } else if (c.type === 'tool_result') {
       const pics = Array.isArray(c.content)
         ? c.content.map((b, j) => (b.type === 'image' ? keepImage(images, `${id}.${j}`, b) : null)).filter(Boolean) : [];
-      items.push({ id, kind: 'result', tool: c.tool_use_id, error: !!c.is_error, text: cut(resultText(c.content)), images: pics });
+      items.push({ id, kind: 'result', tool: c.tool_use_id, error: !!c.is_error, text: cut(resultText(c.content)), images: pics, ...subagentResult(resultText(c.content)) });
     } else if (c.type === 'image' && e.type === 'user') {
       const src = keepImage(images, id, c);
       if (src) items.push({ id, kind: 'image', src });
     }
   });
   return ts == null ? items : items.map(x => ({ ...x, ts }));
+}
+
+// The subagent marks of a Claude Code tool result (D4). running: the subagent works on after this result, until a notice
+// names its call: a background subagent ("Async agent launched"), or a SendMessage that resumed a subagent (its result names
+// resumedAgentId). subagent: the call starts a subagent (the SendMessage). Was: the app read these strings.
+function subagentResult(text) {
+  const resumed = text.includes('"resumedAgentId"');
+  return resumed ? { running: true, subagent: true } : /^Async agent launched/.test(text) ? { running: true } : {};
 }
 
 // The steps of one Claude Code subagent (the Agent or Task tool). Claude Code writes each subagent next to the chat:
@@ -1978,6 +1986,7 @@ function hermesItems(db, sessionId, after = 0) {
         let args = {};
         try { args = JSON.parse(c.function?.arguments || '{}'); } catch {}
         const name = toolName('hermes', c.function?.name || 'tool');
+        if (c.function?.name === 'delegate_task' && !args.description) args = { description: delegateTitle(args), ...args };
         items.push({ id: c.id, kind: 'tool', name, input: Object.fromEntries(Object.entries(toolInput(name, args)).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : JSON.stringify(v)])), ts });
       }
     }
@@ -2003,33 +2012,46 @@ function hermesChats() {
   } catch { return []; } finally { try { db?.close(); } catch {} }
 }
 
-// The steps of the subagents of one Hermes delegate_task call. Hermes keeps each subagent as a session in ~/.hermes/state.db
-// (source "subagent", parent_session_id = the chat, which names the transcript). The subagents of a call start with it: the
-// sessions that started from the call on, as many as its title names ("2 tasks"). Returns as subagentSteps.
-function hermesSubagent(chatFile, tool) {
+// The steps of the subagents of one Hermes delegate_task call [tool] in the chat [sessionId]. Hermes keeps each subagent as a
+// session in ~/.hermes/state.db (source "subagent", parent_session_id = the chat). The subagents of a call start with it: the
+// sessions that started from the call on, one for each task. Returns as subagentSteps.
+// Was: the call was found in the bridge transcript, so a Hermes terminal had no steps.
+function hermesSubagent(sessionId, tool) {
   if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
-  const none = { found: false, title: 'Subagent', done: true, items: [] };
-  let at = 0, title = 'Subagent', count = 1;
-  try {
-    for (const l of readFileSync(chatFile, 'utf8').split('\n')) {
-      let e;
-      try { e = JSON.parse(l); } catch { continue; }
-      const use = e.type === 'assistant' && e.message?.content?.find(c => c.type === 'tool_use' && c.id === tool);
-      if (use) { at = Date.parse(e.timestamp) / 1000; title = use.input?.description || title; }
-    }
-  } catch { return none; }
-  if (!at) return none;
-  const n = String(title).match(/^(\d+) tasks?/);
-  if (n) count = Number(n[1]);
+  if (!sessionId) return NO_STEPS;
   let db;
   try {
     db = new DatabaseSync(HERMES_DB, { readOnly: true });
+    const row = db.prepare('SELECT timestamp, tool_calls FROM messages WHERE session_id = ? AND tool_calls LIKE ? ORDER BY id DESC LIMIT 1').get(sessionId, `%${tool}%`);
+    const call = row && JSON.parse(row.tool_calls || '[]').find(c => c.id === tool || c.call_id === tool);
+    if (!call) return NO_STEPS;
+    let args = {};
+    try { args = JSON.parse(call.function?.arguments || '{}'); } catch {}
+    const count = Array.isArray(args.tasks) && args.tasks.length ? args.tasks.length : 1;
     const kids = db.prepare("SELECT id, ended_at FROM sessions WHERE parent_session_id = ? AND source = 'subagent' AND started_at >= ? ORDER BY started_at LIMIT ?")
-      .all(basename(chatFile, '.jsonl'), at - 2, count);
-    if (!kids.length) return none;
+      .all(sessionId, row.timestamp - 2, count);
+    if (!kids.length) return NO_STEPS;
     const items = kids.flatMap(k => hermesItems(db, k.id).items);
-    return { found: true, title: title.replace(/^\d+ tasks?:\s*/, ''), done: kids.every(k => k.ended_at), items: items.slice(-MAX_HISTORY) };
-  } catch { return none; } finally { try { db?.close(); } catch {} }
+    return { found: true, title: delegateTitle(args) || 'Subagent', done: kids.length === count && kids.every(k => k.ended_at), items: items.slice(-MAX_HISTORY) };
+  } catch { return NO_STEPS; } finally { try { db?.close(); } catch {} }
+}
+// The goals of a Hermes delegate_task call ({ goal } or { tasks: [{ goal }] }) as one line.
+const delegateTitle = args => [args.goal, ...(Array.isArray(args.tasks) ? args.tasks.map(t => t?.goal) : [])].filter(Boolean).map(String).join('; ');
+const NO_STEPS = Object.freeze({ found: false, title: 'Subagent', done: true, items: [] });
+
+// The subagents of a session (D4 of docs/audits/2026-11-15-agent-parity.md): the steps of the subagent that tool call [tool]
+// started, from the store of the agent, found by the conversation id of the session ([s] is an entry of sessions()).
+// Was: the file that the reader of the connection followed, so a reader with no file (a Hermes terminal) had no steps.
+function subagentsOf(s, tool, images) {
+  const how = partOf(kindOf(s.window), 'subagents');
+  if (how === 'opencode') return opencodeSubagent(tool);
+  if (how === 'pi') return piSubagent(newestPiSession(`${statusFile(s.name, s.window)}.pi`), tool);
+  if (how === 'hermes') return hermesSubagent(s.chat, tool);
+  if (how === 'claude') {
+    const file = (!s.headless && readJson(statusFile(s.name, s.window)).transcript_path) || (s.chat && bridgeTranscript(s.window, s.path, s.chat));
+    return file ? subagentSteps(file, tool, images) : NO_STEPS;
+  }
+  return NO_STEPS;
 }
 
 // Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: tools.js has the app names.
@@ -3778,7 +3800,6 @@ function reader(out, images) {
   }
   // After a new attach: the app dropped its chat, so the next read sends everything again.
   check.forget = () => { key = ''; };
-  check.file = () => tail.file; // the transcript that this reader follows, or null
 
   // Sends the new items of [want], or all of them after a change of file.
   function follow(session, want, parse, fromEnd = false) {
@@ -4635,9 +4656,8 @@ function serve(key) {
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
       subagent: async m => {
-        const how = partOf(kindOf(window), 'subagents');
-        const steps = { opencode: () => opencodeSubagent(m.tool), pi: () => piSubagent(readChat.file(), m.tool), hermes: () => hermesSubagent(readChat.file(), m.tool), claude: () => subagentSteps(readChat.file(), m.tool, images) }[how];
-        reply({ t: 'subagent', tool: m.tool, ...(steps ? steps() : { found: false, title: 'Subagent', done: true, items: [] }) });
+        const s = (await sessions()).find(x => x.name === (m.session || session));
+        reply({ t: 'subagent', tool: m.tool, ...(s ? subagentsOf(s, m.tool, images) : NO_STEPS) });
       },
       repos: async () => reply({
         t: 'repos',

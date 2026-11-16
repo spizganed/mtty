@@ -839,7 +839,7 @@ private fun ToolCard(tool: ChatItem.Tool, running: Boolean, cwd: String?) {
             exit = shrinkVertically(tween(Motion.PRESS)) + fadeOut(tween(Motion.PRESS))) {
             Column(Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md)) {
                 // A subagent has its own steps: they open as a chat of their own.
-                if (startsSubagent(tool)) androidx.compose.material3.OutlinedButton({ steps = true }, Modifier.padding(bottom = Space.sm)) { Text("Show steps") }
+                if (tool.subagent) androidx.compose.material3.OutlinedButton({ steps = true }, Modifier.padding(bottom = Space.sm)) { Text("Show steps") }
                 ToolInput(tool)
                 tool.result?.takeIf { it.isNotBlank() }?.let { r ->
                     Spacer(Modifier.height(Space.sm))

@@ -1,0 +1,37 @@
+package com.spizganed.meowtty
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The subagent tabs come from the marks of meowttyd; the Claude Code names and texts count only for an old meowttyd. */
+class SubagentMarksTest {
+    private fun tool(name: String, subagent: Boolean = false) = ChatItem.Tool("t1", name, emptyMap(), subagent = subagent)
+
+    @Test fun theMarkOfMeowttydDecides() {
+        assertTrue(subagentCall("delegate_task", field = true, marked = true))
+        assertFalse(subagentCall("Task", field = false, marked = true))
+        assertTrue(subagentCall("Agent", field = false, marked = false))
+        assertFalse(subagentCall("Bash", field = false, marked = false))
+    }
+
+    @Test fun aBackgroundSubagentWorksUntilANoticeNamesIt() {
+        val t = withSubagentResult(tool("Agent", true), "Async agent launched", running = true, subagent = false, marked = true)
+        assertTrue(subagentWorking(t, emptySet()))
+        assertFalse(subagentWorking(t, setOf("t1")))
+        val done = withSubagentResult(tool("Agent", true), "Done", running = false, subagent = false, marked = true)
+        assertFalse(subagentWorking(done, emptySet()))
+        assertTrue(subagentWorking(tool("Agent", true), emptySet()))
+    }
+
+    @Test fun anOldMeowttydUsesTheClaudeCodeTexts() {
+        val bg = withSubagentResult(tool("Agent", true), "Async agent launched in the background", running = false, subagent = false, marked = false)
+        assertTrue(bg.running)
+        val resumed = withSubagentResult(tool("SendMessage"), "{\"resumedAgentId\":\"a1\"}", running = false, subagent = false, marked = false)
+        assertTrue(resumed.subagent && resumed.running)
+        val marked = withSubagentResult(tool("SendMessage"), "{\"resumedAgentId\":\"a1\"}", running = false, subagent = false, marked = true)
+        assertFalse(marked.subagent)
+        assertEquals("{\"resumedAgentId\":\"a1\"}", marked.result)
+    }
+}

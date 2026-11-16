@@ -123,8 +123,10 @@ sealed interface ChatItem {
         val error: Boolean = false,
         val images: List<String> = emptyList(),
         val ts: Long? = null,
-        /** meowttyd says this call starts a subagent. An old meowttyd leaves it out: [startsSubagent] then reads the tool name. */
+        /** The call starts a subagent: meowttyd marks it ([subagentCall] reads the name for an old meowttyd). */
         val subagent: Boolean = false,
+        /** The subagent works on after the result (a background subagent), until a notice names this call. */
+        val running: Boolean = false,
     ) : ChatItem
 }
 
@@ -686,15 +688,15 @@ class Meowttyd(private val url: String) {
         "tool" -> {
             val input = o.optJSONObject("input")
             val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
-            items + ChatItem.Tool(o.getString("id"), o.getString("name"), fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 }, subagent = o.optBoolean("subagent"))
+            val name = o.getString("name")
+            items + ChatItem.Tool(o.getString("id"), name, fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 }, subagent = subagentCall(name, o.optBoolean("subagent"), marksSubagents))
         }
         "result" -> {
             val tool = o.getString("tool")
             items.map {
                 if (it is ChatItem.Tool && it.id == tool) {
                     val pics = o.optJSONArray("images")
-                    it.copy(
-                        result = o.getString("text"),
+                    withSubagentResult(it, o.getString("text"), o.optBoolean("running"), o.optBoolean("subagent"), marksSubagents).copy(
                         error = o.optBoolean("error"),
                         images = if (pics == null) emptyList() else (0 until pics.length()).map { i -> pics.getString(i) },
                     )
@@ -742,8 +744,11 @@ class Meowttyd(private val url: String) {
             )
         },
         o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },
-        Caps.from(o.optJSONObject("caps")),
+        Caps.from(o.optJSONObject("caps")).also { if (it != null) marksSubagents = true },
     )
+
+    /** meowttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */
+    @Volatile private var marksSubagents = false
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */
     val wanted = MutableStateFlow<String?>(null)

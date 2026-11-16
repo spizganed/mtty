@@ -20,7 +20,7 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
 | `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A request that meowttyd holds (hook or `can_use_tool`): `index` picks; a question form takes `answers` (labels joined by a comma, or typed text); none cancels. A choice on the screen: arrow keys, then Enter; `text` goes into a "Type something" row |
-| `interface` | `session`, `to` (`chat` or `terminal`) | Switches a Claude Code window between chat only and terminal, same session id. Codex and OpenCode refuse it. A running turn must end first. Replies `interface` |
+| `interface` | `session`, `to` (`chat` or `terminal`) | Switches a window between chat only and terminal on the same conversation (resume = its id). An agent with no `switch` cap refuses it with the reason. A running turn must end first. Replies `interface` |
 | `account` | `session`, `to` (a Claude Code harness) | Restarts the window on another Claude Code account with `--resume`. Copies the transcript when the folders are not linked. An account with no login gets the terminal. Replies `interface` |
 | `report` | `session` | Saves a report (screen, hook log, version) to `~/.local/share/meowtty/reports`. Replies `reported` with `path` |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
@@ -54,7 +54,7 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
 | `open` | `path` (relative to `cwd`, `~/` or absolute; a `:line` suffix is ignored), `cwd` | Replies `opened`: `{ path, dir }`, or an error when the path does not exist |
 | `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified }`, earlier chats of Claude Code, pi, Codex and OpenCode, newest first |
-| `subagent` | `tool`: the id of an Agent or Task tool call | Replies `subagent`: `tool`, `found`, `title`, `done`, `items`, and for Claude Code `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
+| `subagent` | `tool`: the id of a tool call that starts a subagent; `session` (default: the followed one) | Claude Code, OpenCode, pi and Hermes. Replies `subagent`: `tool`, `found`, `title`, `done`, `items`, and for Claude Code `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode mini --session <id>` |
 | `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |

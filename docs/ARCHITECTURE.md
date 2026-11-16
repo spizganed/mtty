@@ -63,7 +63,8 @@ The app sends `send`. If the window is idle, meowttyd pastes the text (bracketed
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
 - A transcript holds a text block only when it ends, so meowttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
 - Busy comes from the OSC 7501 state of a host session. Without it, a spinner in the last 2.5 s counts (`steadyBusy`).
-- Show Steps (`subagent`) reads Claude Code's `subagents/`, OpenCode's child chat, Oh My Pi's `<chat>/<agent>.jsonl` and Hermes' `state.db`.
+- Show Steps (`subagent`, `subagentsOf`) reads Claude Code's `subagents/`, OpenCode's child chat, Oh My Pi's `<chat>/<agent>.jsonl` and Hermes' `state.db`. It finds them by the conversation id of the session, not by the file that a reader follows. Codex: no rollout here has a subagent call, so it has none.
+- The subagent tabs come from the item marks (`subagent` on a tool, `running` on a background result). The app reads the tool names only when meowttyd sends no `caps` (an old meowttyd).
 
 In the app, `Meowttyd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them in Material, `GlassChat.kt` in Glass. In compact mode, 2 or more tool cards in a row show as one card; a thinking card ends the run.
 

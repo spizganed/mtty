@@ -383,11 +383,9 @@ fun GlassChat(
             ) { lastPrompt?.let { PermissionCard(it, meowttyd) } }
             // The running subagents as tabs over the message box: a tap opens the subagent as a chat of its own.
             // Was: under the box. In a bubble the row fell off the bottom of the window.
-            // A background subagent (Claude Code: "Async agent launched") has its result at once: it runs until a notice names its call.
+            // A background subagent has its result at once (meowttyd marks it running): it runs until a notice names its call.
             val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
-            val subagents = items.filterIsInstance<ChatItem.Tool>().filter {
-                startsSubagent(it) && (it.result == null || ((it.result.startsWith("Async agent launched") || resumesSubagent(it)) && it.id !in ended))
-            }
+            val subagents = items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
             AnimatedVisibility(
                 subagents.isNotEmpty(),
                 enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
@@ -930,7 +928,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
                 style = mono, color = if (item.error) error else p.label,
             )
             // A subagent has its own steps: they open as a chat of their own.
-            if (startsSubagent(item)) GlassButton("Show Steps", Modifier.padding(top = 8.dp, bottom = 4.dp)) { steps = true }
+            if (item.subagent) GlassButton("Show Steps", Modifier.padding(top = 8.dp, bottom = 4.dp)) { steps = true }
         }
     }
 }

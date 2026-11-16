@@ -35,11 +35,28 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
-/** The tools that start a subagent: Claude Code names it Agent (Task in older versions); meowttyd names the OpenCode subagent tool Task. */
-internal fun startsSubagent(tool: ChatItem.Tool) = tool.subagent || tool.name == "Agent" || tool.name == "Task" || resumesSubagent(tool)
+/**
+ * The subagent mark of a tool call. meowttyd marks it ([field], D4 of docs/audits/2026-11-15-agent-parity.md). An old meowttyd
+ * ([marked] false: it sends no `caps`) does not: then the tool name says it (Claude Code Agent or Task).
+ */
+internal fun subagentCall(name: String, field: Boolean, marked: Boolean) = field || (!marked && (name == "Agent" || name == "Task"))
 
-/** A SendMessage of Claude Code that resumed a finished subagent: it works again in the background until a notice names this call. */
-internal fun resumesSubagent(tool: ChatItem.Tool) = tool.name == "SendMessage" && tool.result?.contains("\"resumedAgentId\"") == true
+/**
+ * [tool] with its result [text] and the marks of the result item: [running] (the subagent works on after the result) and
+ * [subagent] (the call starts one). An old meowttyd sends no marks: then the Claude Code texts say it ("Async agent launched",
+ * a SendMessage that names resumedAgentId).
+ */
+internal fun withSubagentResult(tool: ChatItem.Tool, text: String, running: Boolean, subagent: Boolean, marked: Boolean): ChatItem.Tool {
+    val resumed = !marked && tool.name == "SendMessage" && text.contains("\"resumedAgentId\"")
+    return tool.copy(
+        result = text,
+        subagent = tool.subagent || subagent || resumed,
+        running = running || (!marked && (resumed || (tool.subagent && text.startsWith("Async agent launched")))),
+    )
+}
+
+/** The subagent of [tool] works now: it has no result yet, or it works on after it until a notice in [ended] names the call. */
+internal fun subagentWorking(tool: ChatItem.Tool, ended: Set<String>) = tool.subagent && (tool.result == null || (tool.running && tool.id !in ended))
 
 /** How often the steps of a working subagent are read again. */
 private const val SUBAGENT_POLL_MS = 2000L
@@ -87,7 +104,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             ) {
                 when {
                     steps == null -> item(key = "loading") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { WorkingSpinner() } }
-                    !steps.found -> item(key = "none") { GlassNote("No steps for this subagent. Only Claude Code writes them, once the subagent starts.") }
+                    !steps.found -> item(key = "none") { GlassNote("No steps for this subagent yet. They show once the subagent starts.") }
                     rows.isEmpty() -> item(key = "empty") { GlassNote("The subagent has no steps yet.") }
                     else -> items(rows, key = { it.key }) { item ->
                         Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {

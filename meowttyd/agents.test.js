@@ -81,6 +81,7 @@ test('the call sites ask the feature table, not the harness name', () => {
   assert.match(src, /need\(kindOf\(win\), 'setEffort', modeOf\(hl\)\)/);
   assert.match(src, /need\(kindOf\(window\), 'setModel', modeOf\(hl\)\)/);
   assert.match(src, /partOf\(kindOf\(harness\), 'conversation', modeOf\(hl\)\)/);
-  assert.match(src, /partOf\(kindOf\(window\), 'subagents'\)/);
+  assert.match(src, /partOf\(kindOf\(s.window\), 'subagents'\)/);
+  assert.doesNotMatch(src, /readChat.file\(\)/, 'subagents come from the conversation id, not from the file that a reader follows');
   assert.match(src, /caps: capsOf\(kindOf\(window\), modeOf\(hl\)\)/);
 });
