@@ -12,8 +12,7 @@ Status: a working prototype, used every day on a Nothing Phone 3a. [docs/STATUS.
 
 ## Why
 
-A phone is a small ARM computer, and Android runs on the Linux kernel. Only the normal Linux programs are missing.
-With them, an agent can do real work from the sofa or the bus, with no PC. MeowTTY itself was built partly in MeowTTY.
+A phone is a small ARM computer, and Android runs on the Linux kernel. Only the normal Linux programs are missing. With them, an agent can do real work with no PC. MeowTTY itself was built partly in MeowTTY.
 
 ## How it works
 
@@ -29,8 +28,8 @@ With them, an agent can do real work from the sofa or the bus, with no PC. MeowT
 - **[fastroot](tools/fastroot/README.md)** makes the programs see that folder as `/`. It needs no root and no unlocked phone.
   It patches the system calls instead of tracing them, so file work is many times faster than proot (`find` 86x, git 4 to 8x).
   proot is only the fallback.
-- **meowttyd** runs inside the system. It starts each agent in its own session, follows its chat and its questions, and sends them to the app.
-- **The app** draws the chat, the terminal (our own, with the libghostty-vt core) and the settings.
+- **meowttyd** runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app.
+- **The app** draws the chat, the terminal (our own, libghostty-vt core) and the settings.
 
 ## What you can do
 
@@ -67,18 +66,9 @@ sh gradlew assembleRelease             # the APK: app/build/outputs/apk/release/
 
 ## Parts
 
-```text
-app/        the Android app (Kotlin, Compose)
-meowttyd/   the daemon inside the Linux system (Node)
-term/       the terminal core (submodule)
-tools/      fastroot (submodule), the build scripts of the native parts, the PTY host (tools/ptyhost)
-setup/      pack-meowttyd.sh: puts meowttyd into the app assets
-scripts/    docs lint and the helpers for work at night
-docs/       architecture, protocol, status, handoff notes
-art/        the cat logo and the script that makes the Android icons
-```
+`app/` (Android app, Kotlin, Compose), `meowttyd/` (daemon inside the Linux system, Node), `term/` (terminal core, submodule), `tools/` (fastroot submodule, native build scripts, PTY host), `setup/`, `scripts/`, `docs/`, `art/`.
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts and the flows. [docs/PROTOCOL.md](docs/PROTOCOL.md) lists the messages between the app and meowttyd.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts and flows. [docs/PROTOCOL.md](docs/PROTOCOL.md) lists the messages between the app and meowttyd.
 
 ## Support
 

@@ -1,8 +1,6 @@
 # Claude Code features in MeowTTY
 
-This is a reference for developers. It says what the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The rule: the app is native for the daily loop and
-sends the rest to the terminal. A dialog the app cannot show sets `waiting` in meowttyd, and the app shows a card with "Open terminal".
-`tests/claude-canary.mjs` in whiskerADB-meowtty runs a real Claude Code through the first four rows after each update.
+What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The app is native for the daily loop and sends the rest to the terminal. A dialog the app cannot show sets `waiting` in meowttyd, and the app shows a card with "Open terminal". `tests/claude-canary.mjs` in whiskerADB-meowtty runs a real Claude Code through the first four rows after each update.
 
 ## Native in the app
 
@@ -22,13 +20,13 @@ sends the rest to the terminal. A dialog the app cannot show sets `waiting` in m
 
 ## Chat only mode
 
-The same cards, with no terminal screen: Claude Code runs headless (`claude -p`, stream-json). Approvals and questions come from its own protocol, not from a hook. The reply streams token by token. Slash commands: `claude -p` runs `/context`, `/cost`, `/usage`, `/model`, `/effort`, `/config`, `/mcp`, `/agents`, `/output-style`, `/compact` and `/clear`, and its answer is a reply in the chat. For the rest it says "isn't available in this environment" (checked on 2.1.319), so meowttyd answers them in `meowttyd/local-commands.js`, from files and its own state: `/help`, `/status`, `/memory`, `/permissions`, `/hooks`, `/skills`, `/plugin`, `/diff`, `/export`, `/doctor`, `/plan` (sets plan mode). Others get a one-line pointer: `/rewind`, `/theme`, `/resume`, `/add-dir`, `/tasks`, `/login`, `/logout`, `/exit`, `/ide`, `/terminal-setup`, `/remote-control`. A local answer is not in the transcript: a reload of the chat drops it. `/rewind` of files needs the terminal button.
+The same cards, with no terminal screen (`claude -p`, stream-json; flow in `docs/ARCHITECTURE.md`). Approvals and questions come from its own protocol, not a hook. Settings, Appearance, "Chat only" is on by default. Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/compact`, `/clear` and others). For the rest it says "isn't available in this environment" (checked on 2.1.319), so `meowttyd/local-commands.js` answers them from files and its own state, or with a one-line pointer to the terminal. A local answer is not in the transcript: a reload drops it.
 
 ## Terminal only
 
 Open the terminal for these. The app does not copy them.
 
-- `/config`, `/agents`, `/permissions`, `/hooks`, `/memory`, `/doctor`, `/context`, `/export`, `/rewind`, `/status`
+- `/config`, `/agents`, `/permissions`, `/hooks`, `/memory`, `/doctor`, `/context`, `/export`, `/rewind`, `/status` (chat only answers some locally)
 - The plan card (`ExitPlanMode`): a generic card from the screen shows its options, the plan text is in the terminal
 - MCP dialogs and the `/mcp` list (a generic card shows the list)
 - Vim mode, `Ctrl+R` history search, voice input, the background task panel, the subagent view
@@ -40,12 +38,11 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 
 ## Open
 
-- Chat only is built (Settings, Appearance: "Chat only", on by default). The `interface` message switches one window to the terminal and back, with the same session id. Plan limits come from `rate_limit_event`.
 - The `Notification` types are `permission_prompt`, `idle_prompt`, `auth_success` and `elicitation_dialog`. Only the first and the last set `waiting`.
 
 ## Chat only for Codex
 
-`meowttyd/codex-bridge.mjs` runs `codex app-server` and speaks the Claude stream to meowttyd, so the headless code is shared. It writes a Claude-format transcript to `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`. Checked on Codex 0.166 in the Dev app, with the bridge alone (a script as the client) and through meowttyd (`pt`).
+`codex-bridge.mjs` (`docs/ARCHITECTURE.md`). Checked on Codex 0.166 in the Dev app, with the bridge alone and through meowttyd (`pt`).
 
 | Feature | State |
 |---|---|

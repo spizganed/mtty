@@ -1,76 +1,52 @@
-# Liquid Glass: what Apple says
+# Liquid Glass
 
-This is a reference: what Apple says about Liquid Glass (Part A) and how MeowTTY maps it to Android (Part B). It is for developers who change the Glass style.
-Source: the pages of Apple on developer.apple.com: "Adopting Liquid Glass", "Applying Liquid Glass to custom views" (SwiftUI), and the Human Interface Guidelines (HIG) pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars and Sheets.
-Part A holds only what those pages say. Part B is our own plan and is marked as such. Do not read Part B as Apple advice.
-Liquid Glass is the Glass style of the app (Settings, Appearance, Style). It is the default. Every screen has a Glass layout; the structure is in `docs/ARCHITECTURE.md`.
+What Apple says about Liquid Glass (Part A, from "Adopting Liquid Glass", "Applying Liquid Glass to custom views" and the HIG pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars, Sheets) and how MeowTTY maps it to Android (Part B, our own plan, not Apple advice). Liquid Glass is the Glass style (Settings, Appearance, Style), the default. Every screen has a Glass layout (`docs/ARCHITECTURE.md`).
 
 ## Part A: the Apple specification
 
-### The idea
+Liquid Glass is a material: it blurs the content behind it, reflects color and light, and reacts to touch. It forms a functional layer for controls and navigation (tab bars, toolbars) that floats above the content layer.
 
-- Liquid Glass is a material. It combines the optical properties of glass with a sense of fluidity. It blurs the content behind it, reflects color and light of the surroundings, and reacts to touch and pointer in real time.
-- It forms a distinct functional layer for controls and navigation (tab bars, sidebars, toolbars). This layer floats above the content layer. Content scrolls and peeks through from beneath it.
-- The goals are hierarchy, harmony and consistency. The material brings attention to the content under it.
+**The 6 rules that matter most**
 
-### The 6 rules that matter most
+1. **No glass in the content layer.** Use standard materials for backgrounds and content. Exception: controls in the content layer, such as sliders and toggles.
+2. **Use it sparingly on custom controls**, only on the most important functional elements.
+3. **Two variants.** `regular` blurs and adjusts the luminosity, so text stays legible (most parts). `clear` is highly translucent: use it only over visually rich backgrounds (photo, video), with a 35 % dark dimming layer when the content is bright.
+4. **Color is rare.** Glass takes the color of the content behind it. Use color for emphasis (a primary action, a status), on the background of the control, not on its symbol or text. Do not color the background of many controls.
+5. **No custom backgrounds on bars.** Remove custom backgrounds, effects and overlays from tab bars, toolbars and split views.
+6. Keep content away from the glass layer's edges: the layer must not crowd or overlap other glass elements.
 
-1. **Content layer has no glass.** Do not use Liquid Glass in the content layer. Use standard materials for app backgrounds and content. One exception: controls in the content layer, such as sliders and toggles, can take the effect.
-2. **Use it sparingly on custom controls.** Limit it to the most important functional elements. Too many glass controls distract from the content.
-3. **Two variants.** `regular` blurs and adjusts the luminosity of the background, so text stays legible. Most system parts use it. `clear` is highly translucent. Use clear only over visually rich backgrounds, such as photos and video.
-4. **Dimming for clear glass.** If the content under clear glass is bright, consider a dark dimming layer of 35 % opacity. If the content is dark enough, no dimming layer is needed.
-5. **Color is rare.** Glass has no color of its own: it takes the color of the content behind it. Color is for emphasis, such as a primary action or a status. Put the color on the background of the control, not on its symbol or text. Do not color the background of many controls.
-6. **No custom backgrounds on bars.** Remove custom backgrounds, effects and overlays from tab bars, toolbars and split views. They interfere with the glass and with the scroll edge effect.
+**Parts of the interface**
 
-### Parts of the interface
+- **Concentric shapes.** Nested elements use rounded shapes concentric with their container. A custom component in a bar needs a corner radius concentric with the bar.
+- **Scroll edge effect.** The content that scrolls under a bar blurs and fades. System bars have it; a custom bar needs it added.
+- **Navigation.** Tab bars float in the glass layer and can shrink when scrolling down and grow when scrolling up. A clear separation between navigation and content matters.
+- **Menus and toolbars.** Menu items for common actions have icons. Group toolbar items that do similar work. Prefer icons to text, and never mix text and icons in items that share one background. Every icon has an accessibility label.
+- **Sheets.** A larger corner radius. A half sheet is inset from the screen edge; at full height it becomes more opaque. Keep content away from the rounder corners. No custom visual effect view behind a sheet or popover.
+- **Lists, tables, forms.** Larger row height and padding, larger section corner radius. Section headers use title-style capitals, not all capitals.
+- **Search.** The search field slides up when the keyboard opens. A search tab sits at the trailing end of the tab bar.
 
-- **Controls.** The knob of a slider or toggle turns into glass while the person touches it. Buttons morph into menus and popovers. The shape of the hardware sets the curvature: controls are rounder. Controls have an extra-large size option for more room for labels. Use standard spacing. Do not crowd glass elements or put them on top of each other.
-- **Concentric shapes.** Nested elements use rounded shapes that are concentric with their container (controls in bars, sheets, popovers, windows). A custom component in a bar needs a corner radius that is concentric with the bar.
-- **Scroll edge effect.** A scroll view can blur and fade the content that scrolls under a bar. This keeps controls legible. System bars have it by default. A custom bar needs the effect added.
-- **Navigation.** Tab bars and sidebars float in the glass layer. A clear separation between navigation and content is more important than before. A tab bar can shrink when the person scrolls down and grow when the person scrolls up (an option). A tab bar can turn into a sidebar on wide screens.
-- **Background extension.** A mirrored and blurred copy of the adjacent content makes the content look like it runs under a sidebar or inspector. This gives an edge-to-edge look without real content under the panel.
-- **Menus and toolbars.** Menu items for common actions have icons. The top actions of a context menu match the swipe actions of the same item. Group toolbar items that do similar work. Prefer icons to text for common actions, and never mix text and icons in items that share one background. Every icon has an accessibility label. Hide a whole toolbar item, never only its view.
-- **Sheets.** A sheet has a larger corner radius. A half sheet is inset from the screen edge, so content peeks through. When it grows to full height it becomes more opaque, to keep the focus on the task. Keep content away from the rounder corners. Do not add a custom visual effect view to the background of a sheet or popover. An action sheet starts at the element that opened it, not at the bottom edge.
-- **Lists, tables, forms.** Larger row height and padding. Larger corner radius for sections. Section headers use title-style capitals, not all capitals.
-- **Search.** On iOS the search field slides up when the keyboard opens. A search tab sits at the trailing end of the tab bar.
-- **App icon.** Layers (foreground, middle, background). The system adds reflection, refraction, shadow, blur and highlights. Variants: default (light), dark, clear and tinted. The system applies the mask.
+**Standard materials (the content layer).** 4 materials: ultra-thin, thin, regular (default), thick. Thicker is more opaque with better contrast; thinner keeps more context. Choose by meaning. Labels have 4 vibrancy levels (label, secondary, tertiary, quaternary): do not use quaternary on thin and ultra-thin materials.
 
-### Standard materials (the content layer)
+**Color, accessibility and motion**
 
-- iOS has 4 standard materials: ultra-thin, thin, regular (the default) and thick. Thicker is more opaque and gives better contrast for fine text. Thinner is more translucent and keeps the context visible.
-- Choose a material by its meaning, not by the color it gives. System settings can change the look.
-- Use vibrant colors on top of a material. Labels have 4 levels of vibrancy: label (default), secondaryLabel, tertiaryLabel, quaternaryLabel. Do not use quaternary on thin and ultra-thin materials: the contrast is too low. Fills have 3 levels: fill, secondaryFill, tertiaryFill. A separator has 1 level.
+- Glass in small elements adapts between light and dark to the content below. Its symbols and text are monochrome by default. Large elements (sidebars) are more opaque.
+- Over colorful backgrounds prefer a monochrome toolbar and tab bar, or an accent that differs enough from the content. The resting state of scrollable content must stay legible.
+- Every color needs a light, a dark and an increased contrast variant. Meet WCAG or APCA minimum contrast; give a higher contrast scheme when Increase Contrast is on.
+- Test custom elements, colors and animations with Reduce Transparency and Reduce Motion on. With Reduce Motion, reduce automatic and repeated animation.
 
-### Color, accessibility and motion
+## Part B: our plan
 
-- Glass in small elements (toolbars, tab bars) adapts between a light and a dark look to the content below. Its symbols and text are monochrome by default: darker over light content, lighter over dark content. In large elements (sidebars) glass is more opaque, for legibility over complex backgrounds.
-- Over colorful backgrounds prefer a monochrome toolbar and tab bar, or an accent color that differs enough from the content. Do not use a similar color for tab or toolbar labels and for the content behind them. The resting state of scrollable content (the top of a screen) must stay legible.
-- Every color needs a light, a dark and an increased contrast variant. Prefer system colors: they adapt.
-- Meet the minimum contrast standards (WCAG or APCA). If the default does not, give a higher contrast scheme when Increase Contrast is on.
-- People can choose a preferred look for glass in the device settings, and turn on Reduce Transparency and Reduce Motion. These settings remove or change effects. Test custom elements, colors and animations with them. With Reduce Motion, reduce automatic and repeated animations: zoom, scale, peripheral motion.
-- Motion: glass reacts to direct touch with more emphasis and to a trackpad with less.
+`docs/DESIGN.md` and the theme tokens (`Space`, `Corners`, `Motion`, `TextSize`, colors) hold the style. A second style means a second set of tokens, not new screens.
 
-### How Apple builds it (SwiftUI, for reference)
+**Android mapping**
+- Blur (`RenderEffect`, `Modifier.blur`) needs Android 12 (API 31). Real refraction has no standard API: we draw an approximation (blur, light edge, soft highlight, thin border).
+- A flat fallback (solid surface, same shape) for older Android and for reduced transparency. Android has no system switch for it, so the app has its own setting ("Glass blur" in Settings, Appearance). Android Remove animations maps to Reduce Motion.
+- Only the functional layer gets glass: top bar, drawer, key row, chat input, pills and sheets. Chat bubbles, content cards and the terminal stay in the content layer.
 
-- `glassEffect(_:in:)`: default is the `regular` variant in a `Capsule`. Other shapes (`rect(cornerRadius:)`, `Circle`) fit larger parts. `.tint(color)` suggests prominence. `.interactive()` makes a part react to touch.
-- `GlassEffectContainer(spacing:)`: put many glass views in one container. It gives the best rendering speed. It also lets shapes blend and morph into each other. A larger spacing makes shapes merge sooner. A spacing larger than the inner layout spacing makes them blend at rest.
-- Apply `glassEffect` after the other modifiers that change the look of the view.
-- Standard button styles give the look with no custom effect. Performance: profile on every platform.
-- `UIDesignRequiresCompatibility` keeps the old look when an app builds with the new SDK.
+**Rules we take from Part A**: rules 1, 2, 4 and 5. Concentric corners (one radius token: container radius minus padding). Scroll edge effect under the top bar and the chat input. A half sheet that gets opaque at full height. Title-style section headers. An icon plus an accessibility label for every toolbar action.
 
-## Part B: our plan (not Apple advice)
+**Decided**: the system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode.
 
-**Facts about our code.** `docs/DESIGN.md` and the theme tokens (`Space`, `Corners`, `Motion`, `TextSize`, colors) hold the style of the app. A second style means a second set of tokens, not new screens.
+**Speed** (Dev app, `dumpsys gfxinfo`, hidden display, a chat of 70 items): blur costs about 3 ms of GPU per frame when scrolling (median frame 16 ms on, 12 ms off). Streaming a long reply costs the same either way, so Markdown and layout cost more than blur. Both fit the 16.6 ms of 60 Hz. Not measured: 120 Hz (8.3 ms) and heat.
 
-**What maps to Android.**
-- Blur of the content behind a surface: `RenderEffect` or `Modifier.blur` need Android 12 (API 31) or newer. Blur of what is behind a window needs a window blur flag. Real refraction has no standard Android API: we draw an approximation (blur, a light edge, a soft highlight, a thin border). Test the cost on the Nothing Phone 3a.
-- A flat fallback (solid surface with the same shape) for older Android and for Reduce Transparency. Android has no system "Reduce Transparency" switch: the app needs its own setting. Android Remove animations maps to Reduce Motion.
-- Only the functional layer gets glass: the top bar, the drawer, the key row, the chat input, the pills and sheets. Chat bubbles, cards of the content and the terminal stay in the content layer.
-
-**Rules we take from Part A.** Rules 1, 2, 5 and 6 above. Concentric corners (one radius token from the container radius minus the padding). Scroll edge effect under the top bar and the chat input. A half-sheet that gets opaque at full height. Title-style section headers. An icon plus an accessibility label for every toolbar action.
-
-**Decided.** The system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (version 2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode. The blur works (seen on the tab bar, the title and the composer in the Dev app).
-
-**Speed (measured in the Dev app, `dumpsys gfxinfo`, hidden display, a chat of 70 list items).** Scrolling the chat: blur on has a median frame of 16 ms and GPU 10 ms; blur off has 12 ms and GPU 7 ms. So the blur costs about 3 ms of GPU for each frame. Streaming a long reply: the same either way (90th percentile 23 ms), so Markdown and layout cost more than the blur. Both are inside the 16.6 ms of a 60 Hz screen. Not measured: a 120 Hz screen (budget 8.3 ms) and heat. Settings, Appearance has the switch "Glass blur" (flat fill when off).
-
-**Ideas for the Classic style too.** The scroll edge effect under the bars, concentric corners, title-style headers, a color rule (accent on the background of the one primary action only), and a half sheet that gets opaque at full height.
+**Ideas for the Classic style too**: scroll edge effect under the bars, concentric corners, title-style headers, accent only on the one primary action, a half sheet that gets opaque at full height.

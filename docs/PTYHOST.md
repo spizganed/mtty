@@ -1,16 +1,11 @@
 # PTY host
 
 The PTY host (`meowtty-ptyhost`) is a small C program that owns the terminals of the sessions, apart from meowttyd. It replaces tmux as the default for new sessions.
-This file explains why it exists, how it works and what it keeps. It is for developers who change meowttyd or the terminal. The idea comes from Rex (Superlogical, 2026): the host owns the terminals and sends their bytes, and each client parses them with libghostty and keeps its own view.
+For developers who change meowttyd or the terminal. The idea comes from Rex (Superlogical, 2026): the host owns the terminals and sends their bytes, and each client parses them with libghostty and keeps its own view.
 
 ## Why
 
-With tmux, meowttyd put every session in tmux. The app attached through `node-pty` running `tmux attach`, and meowttyd made about 90 tmux calls (`send-keys`, `capture-pane`, `display-message`). That caused these problems:
-- A drag scrolled too far, because tmux copy mode scrolls, not the scrollback of the app.
-- One tmux window has one size, so a bubble resized the session of the main app.
-- tmux parsed all output with its own terminal code and drew it again for the client. The output was parsed twice, and tmux changed some escape codes.
-
-The host sends raw bytes, and each view has its own size and its own history.
+With tmux, the app attached through `node-pty` running `tmux attach`, and meowttyd made about 90 tmux calls. Problems: a drag scrolled too far (tmux copy mode scrolls, not the app scrollback); one tmux window has one size, so a bubble resized the session of the main app; tmux parsed and redrew all output, and changed some escape codes. The host sends raw bytes, and each view has its own size and history.
 
 ## Default and fallback
 
@@ -21,9 +16,9 @@ Was: a Node host with `@xterm/headless` (63 MB at start, 144 MB for 5 full sessi
 
 ## Parts
 
-- `tools/ptyhost/host.c` is the host. `tools/ptyhost/build.sh` builds `meowtty-ptyhost` (arm64, glibc 2.28 or newer) into `meowttyd/prebuilt`. See `bash tools/ptyhost/build.sh` (needs `tools/libghostty/build.sh host` once).
+- `tools/ptyhost/host.c` is the host. `tools/ptyhost/build.sh` builds `meowtty-ptyhost` (arm64, glibc 2.28 or newer) into `meowttyd/prebuilt` (needs `tools/libghostty/build.sh host` once).
   One process runs for each socket (`~/.config/meowtty/ptyhost.sock`). It owns the PTYs, parses each session with libghostty-vt (5000 history lines) and sends the output to each attached client in batches of at most 4 ms.
-- `meowttyd/ptyhost-client.mjs` is the meowttyd side and the frame code. `ensureHost` connects, or starts the host as a detached process (a new session leader) and connects. An older host with no session is asked to `quit` and replaced.
+- `meowttyd/ptyhost-client.mjs` is the meowttyd side and the frame code. `ensureHost` connects, or starts the host detached (a new session leader). An older host with no session is asked to `quit` and replaced.
 
 ### The protocol
 
@@ -52,11 +47,11 @@ Events to every client: `exit`, `status` (OSC 7501), `progress` (OSC 9;4) and `n
 
 ## What it keeps
 
-- The host lives on when meowttyd stops, crashes or updates. Seen in the Dev app on fastroot: meowttyd was killed and started again, the host kept its session running, and a new client got the kept output.
+- The host lives on when meowttyd stops, crashes or updates; a new client gets the kept output.
 - A host on a socket that answers stays, and a second host exits. A dead socket (a killed host) is removed.
 - An update of the host: meowttyd keeps an older host while sessions run in it, and asks it to `quit` only when it is empty. A newer host than meowttyd is an error.
 - Limit: Android ends the host when it ends the whole app (Force stop, low memory). The tmux server has the same limit.
 
 ## Status
 
-Seen in the Dev app: typed input, a meowttyd restart, reattach with the old output, the app screen, Close, and 5 agents over `pt`. `setup/pack-meowttyd.sh` copies the host binary into the app. Open: the user check on the real screen.
+Works in the Dev app (input, meowttyd restart, reattach, Close, 5 agents over `pt`). `setup/pack-meowttyd.sh` copies the host binary into the app. Open: the user check on the real screen.
