@@ -592,7 +592,7 @@ function freshStatus(session, harness, restore) {
     mkdirSync(`${f}.pi`, { recursive: true });
     copyFileSync(join(piHistory(harness), restore), join(`${f}.pi`, restore));
   }
-  piUsage.delete(`${f}.pisock`);
+  for (const m of [piUsage, piCost, piLiveText, piLivePending, piThinkText, piThinkPending]) m.delete(`${f}.pisock`);
   for (const x of ['headless', 'stream', 'in', 'err', 'external']) rmSync(`${f}.${x}`, { force: true });
   dropHeadless(f);
   return `MEOWTTY_STATUS=${f}`;

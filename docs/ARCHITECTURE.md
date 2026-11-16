@@ -140,6 +140,15 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 
 **The feature table.** `meowttyd/agents.js` lists what each agent can do (terminal, chat, switch, attach, stop, model, effort, subagents, history, resume, slash). `server.js` dispatches on it (`adapterOf`), and the app gets the `caps` booleans.
 
+## Instances and outside chats
+
+Each agent window is its own instance. Nothing of one window reaches another.
+- **State.** Per-session state lives in `sessionStores` maps. `forgetSession` clears them at a kill and at a new session of that name; `freshStatus` clears the status files and the pi maps of the window. The reader state (`tail`, `hmId`, `statusMtime`, `sentUsage`) belongs to one link. Usage and limits are keyed by the account (`seenLimits`, `limits.json`) and come only from the status file of that account's window.
+- **Env.** meowttyd drops the per-window variables (`STRIP_ENV`) from its own env. The Bash tool of Claude Code loses `MEOWTTY_STATUS`, `MEOWTTY_PI_SOCK` and `CLAUDE_CODE_ENTRYPOINT` (a SessionStart hook writes `unset` to `$CLAUDE_ENV_FILE`). `pi-bridge.ts` removes them from pi's env. `MEOWTTY_SESSION` stays: agents give it to scripts that reach their own session.
+  No full allow-list: fastroot needs `FR_*`, `PROOT_*` and the Android variables from the app.
+- **Outside chats.** `external.js` finds a chat that another process runs: the Claude Code process files (`<config>/sessions/<pid>.json`, alive when `/proc/<pid>/stat` has the same start time) and ids on command lines. A process under a window root with no agent between is MeowTTY's own. Such a chat is "active"; its window follows the store read only and refuses a second writer until the process ends (`docs/PROTOCOL.md`, `external`).
+- **Resume.** A resume with no model and effort gets them from the agent's own store (`stores.js`).
+
 ## The app UI
 
 **Glass** is the default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code).
