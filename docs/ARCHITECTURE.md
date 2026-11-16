@@ -142,7 +142,7 @@ lists what is native and what is terminal only. The tests: `meowttyd/fixtures/cl
 the pipe (`headlessWrite`): user messages (with images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`.
 `pendingPermission()` turns a `can_use_tool` request into the same card as the hook path, so the app has one card for both modes. The reader of a client follows
 the stream file with its own parser (`follow`): live text grows one item, the assistant line replaces it. The usage pill shows the model and the context of the
-last request and the plan limits (`rate_limit_event`); the last limits of each account stay in `limits.json` for the next chat, model windows (Fable) from a `claude -p` `get_usage` (`probeClaudeUsage`, 5 min), and the context window of each model in `context-windows.json`. Sessions, kill, alerts and the queue work because the window is a tmux window.
+last request and the plan limits (`rate_limit_event`); the last limits of each account stay in `limits.json` for the next chat, model windows (Fable) from a `claude -p` `get_usage` (`probeClaudeUsage`, 5 min), and the context window of each model in `context-windows.json`.
 The chat is the transcript file of Claude Code, which meowttyd follows; the stream adds the text that grows now. `interface` (`switchInterface`) swaps the window between
 chat only and the terminal with `respawn-window -k` and the same session id. Slash commands that `claude -p` refuses are answered in `local-commands.js` (`tryLocalCommand`).
 
@@ -151,14 +151,14 @@ chat only and the terminal with `respawn-window -k` and the same session id. Sla
 control requests carry `/model`, `/compact`, `/review` and the other commands (`tryCodexSlash`). The way back to the terminal is `codex resume <thread id>`.
 **Agent notes.** `notes.js` builds them from facts (distro, engine, tools, modules) at each session start; each agent gets them in the file it reads (Hermes: a marked block in its SOUL.md).
 
-**Chat only for the ACP agents.** The same shape; `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT` in `server.js`). A permission request becomes a `can_use_tool` card. Resume and the model list: `docs/ANTIGRAVITY.md`.
+**Chat only for the ACP agents.** The same shape; `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT` in `server.js`). A permission request becomes a `can_use_tool` card.
 Hermes: a switch resumes the session id (`hermes chat -r`); a new terminal gets `-m` and `--provider`.
 **Glass style.** The default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code). `GlassShell` is the home: five pages in a `HorizontalPager`
 (Chats, History, Storage, Tools, Settings) under a floating tab bar whose lens follows the swipe. A chat opens as a push (`GlassMotion.push`, a spring).
 The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass. Storage and Settings are the shared screens: `GlassTheme`
 gives them the Glass palette, type and shapes, and `LocalGlassStyle` makes `ScreenFrame` a large-title frame with no back arrow (the system Back goes back).
 Each shared page branches to a Glass layout from the kit in `GlassKit.kt`; the logic stays shared. A shell, and the
-terminal of a chat, open the Classic session screen in `GlassTheme`, no drawer, top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom. A bubble in Glass shows `GlassChat`.
+terminal of a chat, open the Classic session screen in `GlassTheme`, no drawer, top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom. A bubble in Glass shows `GlassChat`; a Classic bubble and the app share `SessionColumnContent`, `SessionSheets` and the link effects of `SessionScreen.kt`.
 
 **Chat only for OpenCode.** The same shape with `opencode-bridge.mjs`. It starts `opencode serve` on a free port (basic auth, a random password), follows `GET /api/event`
 (server-sent events) and sends `POST /api/session/<id>/prompt`. Text, reasoning and tool events become the stream of `claude -p` and a transcript in

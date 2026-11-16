@@ -68,18 +68,21 @@ class BubbleActivity : ComponentActivity() {
         setContent {
             MeowTheme { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides sessionWindow.switch) {
                 val connected by meowttyd.connected.collectAsState()
-                val chat by meowttyd.chat.collectAsState()
                 val chatAvailable by meowttyd.chatAvailable.collectAsState()
-                val usage by meowttyd.usage.collectAsState()
                 val sessions by meowttyd.sessions.collectAsState()
                 val current by meowttyd.current.collectAsState()
                 val snackbar = remember { SnackbarHostState() }
-                var terminalWanted by remember { mutableStateOf(false) }
-                var usageOpen by remember { mutableStateOf(false) }
-                var modelOpen by remember { mutableStateOf(false) }
-                val models by meowttyd.models.collectAsState()
-                val hidden by hiddenModels.map.collectAsState()
-                val bypassAllowed by launch.bypass.collectAsState()
+                // The bubble shows one session. What differs from the app is only where a request goes (SessionHost).
+                val host = remember {
+                    object : SessionHost {
+                        override val tabs = false
+                        override val onOpenApp: (() -> Unit) = { openApp() }
+                        override fun onClosed() = closeBubble()
+                        override fun onGone() = closeBubble()
+                        override fun openPath(opened: Event.Opened) = openApp { it.putExtra(EXTRA_OPEN_PATH, opened.path).putExtra(EXTRA_OPEN_DIR, opened.dir) }
+                        override fun openSettings(page: String) = openApp { it.putExtra(EXTRA_SETTINGS_PAGE, page) }
+                    }
+                }
                 // A new session starts in its own bubble: wait for its name in the list, then open the bubble.
                 var known by remember { mutableStateOf<Set<String>?>(null) }
                 LaunchedEffect(sessions) {
@@ -90,97 +93,46 @@ class BubbleActivity : ComponentActivity() {
                     }
                     if (sessions.isNotEmpty() || connected) known = names
                 }
-                // An error of the agent (for example "Wait until Claude Code has finished its answer") shows as in the app.
-                LaunchedEffect(Unit) { meowttyd.events.collect { e -> if (e is Event.Failed) snackbar.showSnackbar(e.error) } }
+                SessionEvents(meowttyd, snackbar, host)
+                SessionGoneEffect(meowttyd, session, host::onGone)
                 SessionInputEffects(meowttyd, sessionWindow)
-                // The terminal view attaches the session once the link is up, and again after a reconnect.
-                // The chat follows the session at once ("follow": no terminal, so no wait for the view to get its size).
-                // A Glass bubble has no terminal view at all: without this it stayed empty.
-                LaunchedEffect(connected) { if (connected) { meowttyd.send("follow", "session" to session); term.show(session) } }
-                val terminal = terminalWanted || !chatAvailable
-                val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-                LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
+                // The chat follows the session at once ("follow": no wait for the terminal view to get its size). A Glass bubble
+                // has no terminal view at all. The terminal view attaches the session when it shows.
+                val terminal = terminalShown(sessionWindow.terminalWanted, current, chatAvailable)
+                SessionLinkEffects(meowttyd, term, session, follow = true, termView = true)
+                TermLookEffects(term)
                 // Glass: the bubble shows the Glass chat. Its terminal button shows the terminal here; Back returns to the chat.
                 val glass = remember { prefs.getString("app_style", APP_STYLE_DEFAULT) == "glass" }
                 val blur = remember { prefs.getBoolean("glass_blur", true) }
-                androidx.activity.compose.BackHandler(enabled = glass && terminalWanted) { terminalWanted = false }
+                androidx.activity.compose.BackHandler(enabled = glass && sessionWindow.terminalWanted) { sessionWindow.terminalWanted = false }
                 if (glass && !terminal) GlassTheme(true) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
-                        GlassChat(meowttyd, sessionWindow.of(session), snackbar, onClosed = ::closeBubble, onClassic = {
-                            if (current?.headless == true) meowttyd.send("interface", "session" to session, "to" to "terminal")
-                            terminalWanted = true
-                        }, onOpenApp = {
-                            startActivity(
-                                Intent(this@BubbleActivity, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                            )
-                        })
+                        GlassChat(meowttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onClassic = {
+                            if (openTerminal(meowttyd, session, current)) sessionWindow.terminalWanted = true
+                        }, onOpenApp = host.onOpenApp)
                     }
                 } else GlassTheme(glass, keepAccent = true) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        // Glass: the terminal gets the same bar as the terminal screen of the app. The bubble shows one session: no tabs.
-                        if (glass) GlassTerminalBar(
-                            current, emptyList(), connected, canChat = chatAvailable && current?.headless != true, usage, headless = current?.headless == true,
-                            onView = { terminalWanted = false },
-                            onTerminal = { meowttyd.send("interface", "session" to session, "to" to "terminal"); terminalWanted = false },
-                            onUsage = { usageOpen = true }, onClose = { meowttyd.kill(session); closeBubble() }, onSearch = null, onTab = {},
-                        ) else
-                        // The header is the surface colour, not the black ground: the pointer arrow of the bubble takes its colour from the top of the window.
-                        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).hairline().padding(start = Space.md, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                            var menu by remember { mutableStateOf(false) }
-                            Row(Modifier.weight(1f).heightIn(min = 48.dp).sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
-                                SessionMenu(menu, { menu = false }, "Close session", onClose = { meowttyd.kill(session); closeBubble() })
-                                brandOfHarness(current?.window ?: "")?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 20.dp); Spacer(Modifier.width(Space.sm)) }
-                                Text(
-                                    sessionTitle(current?.window, current?.path) ?: session, Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
-                                    fontSize = TextSize.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                )
-                                // The chevron shows that the title opens the session menu.
-                                Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            // In order: the app (opens it on this session), the chat or terminal switch, the usage ring.
-                            IconButton({
-                                startActivity(
-                                    Intent(this@BubbleActivity, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                                )
-                            }, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, MaterialTheme.colorScheme.onSurface) }
-                            // A chat-only window has no terminal screen: this button starts the terminal in the same session, as in the app.
-                            if (current?.headless == true) IconButton({ meowttyd.send("interface", "session" to session, "to" to "terminal"); terminalWanted = false }) {
-                                Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = MaterialTheme.colorScheme.primary)
-                            }
-                            else if (chatAvailable) IconButton({ terminalWanted = !terminalWanted }) {
-                                Icon(
-                                    if (terminal) Icons.Rounded.ChatBubbleOutline else Icons.Rounded.Terminal,
-                                    if (terminal) "Show chat" else "Show terminal", tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            // The same ring as the app: the use of the plan and of the context.
-                            if (chatAvailable || current?.headless == true || usage != null) UsageRing(usage ?: Usage.EMPTY) { usageOpen = true }
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        Column(Modifier.fillMaxSize().sessionInsets(terminal)) {
+                            SessionColumnContent(
+                                meowttyd, term, launch, sessionWindow, session, terminal, snackbar, host,
+                                onView = { sessionWindow.terminalWanted = !sessionWindow.terminalWanted },
+                            )
                         }
-                        SessionPane(
-                            meowttyd, term, launch, current, session, connected, terminal, usage, chat, snackbar, sessionWindow.of(session), onModel = { modelOpen = true },
-                            empty = {},
-                        )
+                        SessionSheets(meowttyd, launch, hiddenModels, sessionWindow, session)
                     }
-                    // The same sheet as the app: model, effort and permission mode. The list can be old: ask again on open.
-                    LaunchedEffect(modelOpen, current?.window) {
-                        if (modelOpen) current?.window?.let { meowttyd.send("models", "harness" to it) }
-                    }
-                    if (modelOpen) ModelSheet(
-                        current?.window, models[current?.window], hidden[current?.window].orEmpty(), usage, current?.mode, bypassAllowed,
-                        onModel = { meowttyd.send("model", "model" to it); modelOpen = false },
-                        onEffort = { meowttyd.send("effort", "level" to it) },
-                        onMode = { meowttyd.send("mode", "mode" to it); modelOpen = false },
-                        onDismiss = { modelOpen = false },
-                    )
-                    if (usageOpen) UsageScreen(usage, current?.title?.ifBlank { null } ?: session, meowttyd.localAi.stats.collectAsState().value) { usageOpen = false }
-                }
                 }
             } }
         }
+    }
+
+    /** Open the app on this session. [extra] adds what the app opens: a path in Files, a page of Settings. */
+    private fun openApp(extra: (Intent) -> Intent = { it }) {
+        startActivity(
+            extra(Intent(this, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
     }
 
     /** The session closed from this bubble: remove the bubble and close its window. */
