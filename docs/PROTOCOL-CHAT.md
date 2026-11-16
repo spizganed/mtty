@@ -8,7 +8,7 @@ A `chat` message carries items. An item is one of:
 - `{ id, kind: 'user', text }`: a message of the user (also one sent during a turn: a `queued_command` of the transcript)
 - `{ id, kind: 'notice', text }`: one muted line for a finished background task, a monitor event or a scheduled prompt
 - `{ id, kind: 'text', text }`: a reply in Markdown
-- `{ id, kind: 'tool', name, input }`: a tool call. Long strings end after 4000 characters.
+- `{ id, kind: 'tool', name, input, subagent? }`: a tool call. Long strings end after 4000 characters. `subagent: true`: the call starts a subagent (the app opens a tab).
 - `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
 - `{ id, kind: 'image', src }`: an image the user sent
 

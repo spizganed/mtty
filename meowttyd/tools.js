@@ -21,3 +21,9 @@ export function toolName(agent, name) {
 
 /** True when the table of [agent] names [name]. */
 export const knownTool = (agent, name) => Object.hasOwn(TOOLS[agent] || {}, String(name ?? '').toLowerCase());
+
+/** The tools that start a subagent, by their app name. */
+const SUBAGENT_TOOLS = new Set(['Agent', 'Task']);
+
+/** Marks each tool item that starts a subagent (`subagent: true`). The app opens a tab from this field, not from the tool name. */
+export const withSubagentMarks = items => items.map(i => (i.kind === 'tool' && SUBAGENT_TOOLS.has(i.name) && !i.subagent ? { ...i, subagent: true } : i));

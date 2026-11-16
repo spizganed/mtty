@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
 /** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
-data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList())
+data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null)
 
 /** One limit of a model group of Antigravity: [pct] is what remains; [note] is the reset time or "Quota available". */
 data class AgyLimit(val label: String, val pct: Double?, val note: String)
@@ -64,7 +64,7 @@ class AgentSetupClient(private val meowttyd: Meowttyd) {
                 agents.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
                     Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"),
-                        o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
+                        o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), Caps.from(o.optJSONObject("caps")))
                 }
             }
             else -> return false

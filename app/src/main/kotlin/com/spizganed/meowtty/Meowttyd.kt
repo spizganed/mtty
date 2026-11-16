@@ -44,7 +44,17 @@ data class Session(
     val limit: UsageLimit? = null,
     /** Chat only: a newer version of the agent is out (Codex checks it itself). The terminal asks on its own screen. */
     val update: AgentUpdate? = null,
+    /** What the agent can do in this mode (meowttyd, agents.js). Null: an old meowttyd, so the app keeps its old rules. */
+    val caps: Caps? = null,
 )
+
+/** The capability booleans of a session or an agent. A key that meowttyd leaves out is false. */
+data class Caps(private val on: Set<String>) {
+    fun has(key: String) = key in on
+    companion object {
+        fun from(o: JSONObject?): Caps? = o?.let { c -> Caps(c.keys().asSequence().filter { c.optBoolean(it) }.toSet()) }
+    }
+}
 
 /** A newer agent: [agent] is the id for agent-install, [have] the installed version. */
 data class AgentUpdate(val agent: String, val name: String, val version: String, val have: String)
@@ -113,11 +123,26 @@ sealed interface ChatItem {
         val error: Boolean = false,
         val images: List<String> = emptyList(),
         val ts: Long? = null,
+        /** meowttyd says this call starts a subagent. An old meowttyd leaves it out: [startsSubagent] then reads the tool name. */
+        val subagent: Boolean = false,
     ) : ChatItem
 }
 
 /** The steps of one subagent: its own chat. [done] is false while it works. [found] is false when meowttyd has no steps for it. */
-data class Subagent(val tool: String, val title: String, val found: Boolean, val done: Boolean, val items: List<ChatItem>)
+data class Subagent(val tool: String, val title: String, val found: Boolean, val done: Boolean, val items: List<ChatItem>, val stats: SubagentStats? = null)
+
+/** What meowttyd knows of a subagent (null fields: no data). Times are epoch ms. [cacheTtl] is "5m" or "1h". */
+data class SubagentStats(
+    val model: String?, val contextUsed: Long?, val contextWindow: Long?, val cacheTtl: String?, val cacheAt: Long?,
+    val turns: Int, val toolCalls: Int, val startedAt: Long?, val endedAt: Long?,
+) {
+    companion object {
+        fun from(o: JSONObject?) = o?.let {
+            fun long(k: String) = if (it.has(k)) it.optLong(k) else null
+            SubagentStats(it.optString("model").ifEmpty { null }, long("contextUsed"), long("contextWindow"), it.optString("cacheTtl").ifEmpty { null }, long("cacheAt"), it.optInt("turns"), it.optInt("toolCalls"), long("startedAt"), long("endedAt"))
+        }
+    }
+}
 
 /** [percent] is 0 to 100. [resetsAt] is in epoch seconds. */
 data class Limit(val percent: Float, val resetsAt: Long)
@@ -526,7 +551,7 @@ class Meowttyd(private val url: String) {
                 val list = m.getJSONArray("items")
                 var items = emptyList<ChatItem>()
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
-                subagent.value = Subagent(m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items)
+                subagent.value = Subagent(m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items, SubagentStats.from(m.optJSONObject("stats")))
             }
             "history" -> {
                 val list = m.getJSONArray("list")
@@ -661,7 +686,7 @@ class Meowttyd(private val url: String) {
         "tool" -> {
             val input = o.optJSONObject("input")
             val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
-            items + ChatItem.Tool(o.getString("id"), o.getString("name"), fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 })
+            items + ChatItem.Tool(o.getString("id"), o.getString("name"), fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 }, subagent = o.optBoolean("subagent"))
         }
         "result" -> {
             val tool = o.getString("tool")
@@ -717,6 +742,7 @@ class Meowttyd(private val url: String) {
             )
         },
         o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },
+        Caps.from(o.optJSONObject("caps")),
     )
 
     /** The session the UI wants. The terminal view attaches it when it knows its size. */

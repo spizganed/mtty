@@ -36,7 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
 /** The tools that start a subagent: Claude Code names it Agent (Task in older versions); meowttyd names the OpenCode subagent tool Task. */
-internal fun startsSubagent(tool: ChatItem.Tool) = tool.name == "Agent" || tool.name == "Task" || resumesSubagent(tool)
+internal fun startsSubagent(tool: ChatItem.Tool) = tool.subagent || tool.name == "Agent" || tool.name == "Task" || resumesSubagent(tool)
 
 /** A SendMessage of Claude Code that resumed a finished subagent: it works again in the background until a notice names this call. */
 internal fun resumesSubagent(tool: ChatItem.Tool) = tool.name == "SendMessage" && tool.result?.contains("\"resumedAgentId\"") == true
@@ -114,8 +114,27 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                     Text(steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" }, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listOfNotNull("Subagent", state).joinToString(" · "), style = GlassTokens.caption1, color = if (steps?.done == true && steps.found) p.green else p.secondary, maxLines = 1)
+                    steps?.stats?.let { SubagentStatsLine(it, steps.done, p.secondary) }
                 }
             }
         }
     }
+}
+
+/** One short line of the subagent numbers: model, context, the live clock of the prompt cache, turns, tool calls and run time. */
+@Composable
+private fun SubagentStatsLine(s: SubagentStats, done: Boolean, color: androidx.compose.ui.graphics.Color) {
+    // The cache clock ticks while the subagent works. A finished subagent shows no clock: its cache does not matter any more.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(done) { while (!done) { now = System.currentTimeMillis(); delay(1000) } }
+    val cacheLeft = if (done || s.cacheAt == null) null else s.cacheAt + (if (s.cacheTtl == "1h") 3_600_000L else 300_000L) - now
+    val context = if (s.contextUsed != null && s.contextWindow != null && s.contextWindow > 0) "${(s.contextUsed * 100 / s.contextWindow).coerceIn(0, 100)} % context" else null
+    val cache = cacheLeft?.let { if (it > 0) "cache ${it / 60_000}:${"%02d".format(it / 1000 % 60)}" else "cache cold" }
+    val run = if (s.startedAt != null && s.endedAt != null) (s.endedAt - s.startedAt) / 1000 else null
+    val text = listOfNotNull(
+        s.model?.removePrefix("claude-"), context, cache,
+        s.turns.takeIf { it > 0 }?.let { "$it turns" }, s.toolCalls.takeIf { it > 0 }?.let { "$it tools" },
+        run?.let { if (it >= 60) "${it / 60} min ${it % 60} s" else "$it s" },
+    ).joinToString(" · ")
+    if (text.isNotEmpty()) Text(text, style = GlassTokens.caption1, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }

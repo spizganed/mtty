@@ -30,7 +30,8 @@ import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
-import { toolName } from './tools.js';
+import { toolName, withSubagentMarks } from './tools.js';
+import { subagentStats } from './subagent-stats.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
@@ -1885,6 +1886,8 @@ function chatItems(line, images, sidechain = false) {
 // The steps of one Claude Code subagent (the Agent or Task tool). Claude Code writes each subagent next to the chat:
 // <chat>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json names the tool call (toolUseId) that started it.
 // [transcript] is the chat file that the app follows. Returns { found, title, done, items }.
+// The numbers of a Claude Code subagent (subagent-stats.js); the context window comes from the windows that meowttyd learned.
+const claudeSubagentStats = text => subagentStats(text, id => (knownWindows ??= readJson(WINDOWS_FILE))[id]?.contextWindow);
 function subagentSteps(transcript, tool, images) {
   if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
   const dir = transcript && transcript.endsWith('.jsonl') ? join(transcript.slice(0, -6), 'subagents') : null;
@@ -1894,7 +1897,7 @@ function subagentSteps(transcript, tool, images) {
     let text = '';
     try { text = readFileSync(join(dir, f.replace(/\.meta\.json$/, '.jsonl')), 'utf8'); } catch {}
     const items = text.split('\n').flatMap(l => (l ? chatItems(l, images, true) : []));
-    return { found: true, title: meta.description || meta.agentType || 'Subagent', done: !!(meta.finished || meta.stoppedByUser), items: items.slice(-MAX_HISTORY) };
+    return { found: true, title: meta.description || meta.agentType || 'Subagent', done: !!(meta.finished || meta.stoppedByUser), items: items.slice(-MAX_HISTORY), stats: claudeSubagentStats(text) };
   }
   // A SendMessage that resumed a subagent: its result names the agent (resumedAgentId), which writes on in agent-<id>.jsonl.
   if (dir) {
@@ -1910,7 +1913,7 @@ function subagentSteps(transcript, tool, images) {
       let text = '';
       try { text = readFileSync(join(dir, `agent-${agent}.jsonl`), 'utf8'); } catch {}
       const items = text.split('\n').flatMap(l => (l ? chatItems(l, images, true) : []));
-      return { found: true, title: meta.description || meta.agentType || 'Subagent', done: false, items: items.slice(-MAX_HISTORY) };
+      return { found: true, title: meta.description || meta.agentType || 'Subagent', done: false, items: items.slice(-MAX_HISTORY), stats: claudeSubagentStats(text) };
     }
   }
   return { found: false, title: 'Subagent', done: true, items: [] };
@@ -3552,7 +3555,7 @@ function reader(out, images) {
   const send = msg => {
     if (msg.t !== 'chat' || !msg.items) return out(msg);
     if (msg.reset) sentSt = { used: new Set(), prevImage: false };
-    return out({ ...msg, items: withSentImages(msg.items, SENT.records(), shownCwd, sentSt) });
+    return out({ ...msg, items: withSubagentMarks(withSentImages(msg.items, SENT.records(), shownCwd, sentSt)) });
   };
   const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window

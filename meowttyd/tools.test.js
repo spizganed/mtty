@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOOLS, knownTool, toolName } from './tools.js';
+import { TOOLS, knownTool, toolName, withSubagentMarks } from './tools.js';
 import { codexItems } from './parsers.js';
 import { toolUse } from './opencode-bridge.mjs';
 import { toolOf } from './acp-bridge.mjs';
@@ -35,4 +35,9 @@ test('no parser or bridge keeps a tool table of its own', () => {
     const src = readFileSync(join(here, f), 'utf8');
     assert.doesNotMatch(src, /\{ (?:write|bash|terminal|execute): '(?:Write|Bash)'/, `${f} has its own tool table`);
   }
+});
+
+test('withSubagentMarks marks Agent and Task tool items only', () => {
+  const out = withSubagentMarks([{ id: '1', kind: 'tool', name: 'Agent' }, { id: '2', kind: 'tool', name: 'Task' }, { id: '3', kind: 'tool', name: 'Bash' }, { id: '4', kind: 'text', name: 'Task' }]);
+  assert.deepEqual(out.map(i => !!i.subagent), [true, true, false, false]);
 });
