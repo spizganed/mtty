@@ -132,9 +132,15 @@ private fun SubagentStatsLine(s: SubagentStats, done: Boolean, color: androidx.c
     val cache = cacheLeft?.let { if (it > 0) "cache ${it / 60_000}:${"%02d".format(it / 1000 % 60)}" else "cache cold" }
     val run = if (s.startedAt != null && s.endedAt != null) (s.endedAt - s.startedAt) / 1000 else null
     val text = listOfNotNull(
-        s.model?.removePrefix("claude-"), context, cache,
+        s.model?.let(::subagentModelLabel), context, cache,
         s.turns.takeIf { it > 0 }?.let { "$it turns" }, s.toolCalls.takeIf { it > 0 }?.let { "$it tools" },
         run?.let { if (it >= 60) "${it / 60} min ${it % 60} s" else "$it s" },
     ).joinToString(" · ")
     if (text.isNotEmpty()) Text(text, style = GlassTokens.caption1, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** "claude-haiku-5-5" becomes "Haiku 5.5". An id with another shape stays as meowttyd sent it. */
+internal fun subagentModelLabel(id: String): String {
+    val m = Regex("""^claude-([a-z]+)-(\d+)-(\d+)""").find(id) ?: return id
+    return "${m.groupValues[1].replaceFirstChar { it.uppercase() }} ${m.groupValues[2]}.${m.groupValues[3]}"
 }
