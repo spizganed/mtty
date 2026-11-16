@@ -1148,7 +1148,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
       const taken = new Set([...(await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'), ...(await hostSessions()).map(x => x.id)]);
       for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
     }
-    missingPolls.delete(id);
+    forgetSession(id); // a host session is always new: one program for each
     if (resume) chatIds.set(id, resume); else chatIds.delete(id);
     const env = envPair(harness === 'shell' ? freshStatus(id, harness) : fresh(id, harness, restore, sessionId, mode, model, effort));
     await (await host()).request('spawn', { id, name: harness, file: '/bin/sh', args: ['-c', command], cwd: dir, env: hostEnv(id, env), cols: 80, rows: 24 });
@@ -1157,11 +1157,12 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
     return ready(id);
   }
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
-  missingPolls.delete(id); // a poll that missed this name before now must not forget the state written below
+  const have = await tmux('has-session', '-t', `=${id}`).then(() => true, () => false);
+  // A new session starts empty; a poll that missed this name before now must not forget the state written below.
+  if (have) missingPolls.delete(id); else forgetSession(id);
   if (resume) chatIds.set(id, resume); else chatIds.delete(id);
   if (resume) {
     // The project may have a session already: the resumed chat gets a window in it.
-    const have = await tmux('has-session', '-t', `=${id}`).then(() => true, () => false);
     if (have) {
       const names = (await tmux('list-windows', '-t', `=${id}`, '-F', '#{window_name}')).split('\n');
       if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
@@ -1485,7 +1486,7 @@ const historyIndex = () => historyIndexMem || (historyIndexMem = readJson(HISTOR
 const TITLES_FILE = join(HOME, '.cache', 'meowtty', 'session-titles.json');
 let titlesMem = null;
 const savedTitles = () => titlesMem || (titlesMem = readJson(TITLES_FILE) || {});
-const titleSeen = new Map(); // session name -> the last title looked at: the transcript lookup runs only when the title changes
+const titleSeen = sessionStores.store(); // session name -> the last title looked at: the transcript lookup runs only when the title changes
 function rememberTitle(s) {
   if (!isClaude(s.window)) return;
   const title = (s.title || '').replace(/^[^\p{L}\p{N}]+\s*/u, '').trim();
@@ -1673,7 +1674,7 @@ async function switchAccount(session, to) {
     if (!headless && readJson(statusFile(session, to)).session_id) return;
   }
 }
-const switchedChat = new Map(); // session -> the chat id of the last account switch, until the new window names it
+const switchedChat = sessionStores.store(); // session -> the chat id of the last account switch, until the new window names it
 const realpathOr = p => { try { return realpathSync(p); } catch { return p; } };
 
 // The last plan limits seen for each Claude Code account (harness): the limit card compares the accounts with them.
@@ -4325,6 +4326,15 @@ async function setMode(session, mode) {
 
 // session name -> polls in a row with no such session. newSession clears the count of its name.
 const missingPolls = new Map();
+// Drops all that meowttyd keeps for the session [name]: a new session with this name is a new instance and starts empty.
+// Was: only the poll forgot a session, 3 polls after it ended. A session killed and started again in that time got the queue,
+// the chosen model and the last prompt of the old one.
+function forgetSession(name) {
+  missingPolls.delete(name);
+  sessionStores.forget(name);
+  busyHold.forget(name);
+  for (const sf of [...headlessRuns.keys()]) if (basename(sf).startsWith(`${name}.`)) dropHeadless(sf);
+}
 
 // Alerts for the app notifications: a session that finished its work, or one that waits for an answer.
 // "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
@@ -4346,8 +4356,7 @@ function watchSessions() {
       if (names.has(name)) { missing.delete(name); continue; }
       const n = (missing.get(name) || 0) + 1;
       if (n < 3) { missing.set(name, n); continue; }
-      missing.delete(name); last.delete(name); sessionStores.forget(name); busyHold.forget(name);
-      for (const sf of [...headlessRuns.keys()]) if (basename(sf).startsWith(`${name}.`)) dropHeadless(sf);
+      missing.delete(name); last.delete(name); forgetSession(name);
     }
     for (const s of all) {
       try { rememberTitle(s); } catch {}
@@ -4988,7 +4997,9 @@ function serve(key) {
       // A session that already exited gets the same answer: the app drops the row in both cases.
       kill: async m => {
         if (await hostedNow(m.session)) { await (await host()).request('kill', { id: m.session }).catch(() => {}); sessionsCache = null; }
-        else await tmux('kill-session', '-t', `=${m.session}`).catch(() => {}); reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
+        else await tmux('kill-session', '-t', `=${m.session}`).catch(() => {});
+        forgetSession(m.session);
+        reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
     };
 
     ws.on('message', async (raw, isBinary) => {
