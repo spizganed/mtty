@@ -33,6 +33,7 @@ import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
 import { claudeLast, codexLast, opencodeLast, piLast } from './stores.js';
+import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
@@ -582,7 +583,7 @@ function freshStatus(session, harness, restore) {
     copyFileSync(join(piHistory(harness), restore), join(`${f}.pi`, restore));
   }
   piUsage.delete(`${f}.pisock`);
-  for (const x of ['headless', 'stream', 'in', 'err']) rmSync(`${f}.${x}`, { force: true });
+  for (const x of ['headless', 'stream', 'in', 'err', 'external']) rmSync(`${f}.${x}`, { force: true });
   dropHeadless(f);
   return `MEOWTTY_STATUS=${f}`;
 }
@@ -1018,7 +1019,9 @@ async function sessionsNow() {
     const rl = isClaude(window) && !hl ? readJson(sf).rate_limits : null;
     const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text) : null;
     const update = window === 'codex' && hl ? codexUpdate() : null;
-    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit, update, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    // A window that follows a chat that runs outside MeowTTY (markExternal): the other process while it lives.
+    const ext = externalOf(name, window);
+    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1104,6 +1107,11 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   // Linked accounts share one transcript folder, so History names the first account for every chat. A resume of a chat
   // that runs already gives its session: two Claude Code processes on one transcript break it. Was: a second copy.
   if (resume) { const open = await chatOpenIn(resume); if (open) return open; }
+  // A chat that runs outside MeowTTY gets a window that follows it read only: a second process on it would break it.
+  // A send takes it over after the other process ended (takeOver).
+  const outside = resume ? await outsideOf(harness, dir, resume) : null;
+  const wanted = { headless: !!headless, mode, bypass, shell, model, effort };
+  if (outside) headless = false;
   // `claude -p` cannot sign in: an account with no login starts in the terminal, where the sign-in becomes a card.
   if (headless && isClaude(harness) && !claudeSignedIn(harness)) headless = false;
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
@@ -1115,8 +1123,13 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   const kept = !!resume && !model && !effort;
   if (kept) ({ model, effort } = resumeSettings(harness, dir, resume));
   const opts = { mode, bypass, shell, model: model || undefined, effort: effort || undefined, resume, cwd: dir, headless, sessionId };
-  const command = withShell(harness, kept ? commandWithFallback(harness, opts, u => ({ model, effort } = u)) : harnessCommand(harness, opts), shell);
+  const command = outside ? watchCommand(outside) : withShell(harness, kept ? commandWithFallback(harness, opts, u => ({ model, effort } = u)) : harnessCommand(harness, opts), shell);
   const restore = isPi(harness) ? resume : undefined;
+  const ready = name => {
+    if (outside) markExternal(name, harness, dir, resume, outside, { ...wanted, model: wanted.model || model, effort: wanted.effort || effort });
+    else if (isClaude(harness) && !headless) settleClaude(name);
+    return name;
+  };
   if (hostNew()) {
     // One program for each host session: a resumed chat gets its own session, not a window in the session of its project.
     if (resume) {
@@ -1129,8 +1142,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
     await (await host()).request('spawn', { id, name: harness, file: '/bin/sh', args: ['-c', command], cwd: dir, env: hostEnv(id, env), cols: 80, rows: 24 });
     sessionsCache = null;
     await hostSessions();
-    if (isClaude(harness) && !headless) settleClaude(id);
-    return id;
+    return ready(id);
   }
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   missingPolls.delete(id); // a poll that missed this name before now must not forget the state written below
@@ -1142,12 +1154,11 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
       const names = (await tmux('list-windows', '-t', `=${id}`, '-F', '#{window_name}')).split('\n');
       if (names.includes(harness)) throw new Error(`This project has a ${harness} window open. Close it first.`);
       await tmux('new-window', '-t', `=${id}:`, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), '-e', `MEOWTTY_SESSION=${id}`, command);
-      if (isClaude(harness) && !headless) settleClaude(id);
-      return id;
+      return ready(id);
     }
   }
   await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), '-e', `MEOWTTY_SESSION=${id}`, command);
-  if (isClaude(harness) && !headless) settleClaude(id);
+  ready(id);
   return id;
 }
 
@@ -1174,6 +1185,76 @@ function commandWithFallback(harness, opts, used) {
     try { const command = harnessCommand(harness, o); used({ model: o.model, effort: o.effort }); return command; } catch (e) { error ??= e; }
   }
   throw error;
+}
+
+// A chat that runs outside MeowTTY: { pid, since }, or null. A Codex rollout with no process to name: pid null (withExternal).
+async function outsideOf(harness, cwd, id) {
+  const x = (await externalNow()).get(id);
+  if (x) return x;
+  if (harness !== 'codex') return null;
+  const file = codexResumeFile(id);
+  let m = 0;
+  try { m = statSync(file).mtimeMs; } catch { return null; }
+  const live = await sessions().catch(() => []);
+  return Date.now() - m < RECENT_MS && !live.some(s => s.window === 'codex' && s.path === cwd) ? { pid: null, since: Math.round(m) } : null;
+}
+// The program of a window that follows an outside chat: a note on the screen, then nothing. It never writes to the chat.
+function watchCommand(outside) {
+  const who = outside.pid ? `process ${outside.pid}` : 'another program';
+  return `printf '%s\\n' 'This chat runs outside MeowTTY (${who}).' 'MeowTTY shows it here and does not write to it.' 'When that process ends, send a message to continue the chat here.'; exec sleep 2147483647`;
+}
+// The marker of a window that follows an outside chat (<status file>.external): the other process, the chat, and the
+// options that a takeover starts the agent with. A Claude Code window also gets a status file that names the transcript,
+// the model and the effort: the reader of a terminal window then follows the chat with no Claude Code process.
+function markExternal(session, harness, cwd, id, outside, wanted) {
+  const sf = statusFile(session, harness);
+  writeFileSync(`${sf}.external`, JSON.stringify({ ...outside, procStart: outside.pid ? procStart(outside.pid) : null, id, harness, cwd, wanted }));
+  if (isClaude(harness)) {
+    const name = claudeModels(harness).find(m => m.id === wanted.model)?.name || wanted.model || null;
+    const transcript = join(CONFIG_DIR(harness), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
+    writeFileSync(sf, JSON.stringify({ session_id: id, transcript_path: transcript, ...(wanted.model ? { model: { id: wanted.model, display_name: name } } : {}), ...(wanted.effort ? { effort: { level: wanted.effort } } : {}) }));
+  }
+  sessionsCache = null;
+}
+// The outside chat of a window: { pid, since, alive, marker }, or null for a normal window. The process is alive while
+// /proc has it with the same start time; a Codex rollout with no process is alive while it was written in the last 30 s.
+function externalOf(session, harness) {
+  const marker = readJson(`${statusFile(session, harness)}.external`);
+  if (!marker.id) return null;
+  let alive;
+  if (marker.pid) alive = !!marker.procStart && procStart(marker.pid) === marker.procStart;
+  else { try { alive = Date.now() - statSync(codexResumeFile(marker.id)).mtimeMs < RECENT_MS; } catch { alive = false; } }
+  return { pid: marker.pid, since: marker.since, alive, marker };
+}
+// Refuses a write to a window that follows a chat that still runs outside MeowTTY.
+function refuseOutside(session, harness) {
+  const x = externalOf(session, harness);
+  if (x?.alive) throw new Error(`This chat runs outside MeowTTY${x.pid ? ` (process ${x.pid})` : ''}. It stays read only until that process ends.`);
+  return x;
+}
+// Takes over a followed chat after the outside process ended: the window starts the agent on the chat, with the options of
+// the first open. Then it waits until the agent can take a message.
+async function takeOver(session, harness, x) {
+  const { id, cwd, wanted } = x.marker;
+  const headless = wanted.headless && headlessCapable(harness) && (!isClaude(harness) || claudeSignedIn(harness));
+  const sessionId = headless ? id : undefined;
+  const opts = { mode: wanted.mode, bypass: wanted.bypass, shell: wanted.shell, model: wanted.model || undefined, effort: wanted.effort || undefined, resume: id, cwd, headless, sessionId };
+  let used = {};
+  const command = withShell(harness, commandWithFallback(harness, opts, u => (used = u)), wanted.shell);
+  rmSync(`${statusFile(session, harness)}.external`, { force: true });
+  chatIds.set(session, id);
+  await respawnFresh(session, harness, cwd, command, isPi(harness) ? id : undefined, sessionId, wanted.mode, used.model, used.effort);
+  sessionsCache = null;
+  if (headless) return;
+  if (isClaude(harness)) return settleClaude(session);
+  // The other agents: the screen holds still for 1 s once the agent is ready, at most 15 s.
+  let last = '', same = 0;
+  for (let i = 0; i < 30 && same < 2; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    const text = await screen(session).catch(() => '');
+    same = text && text === last ? same + 1 : 0;
+    last = text;
+  }
 }
 
 // The environment of a new window. A headless window also gets its marker file: the sign for the readers that it has no screen.
@@ -1316,6 +1397,7 @@ function chatHistory(limit = 60) {
   found.sort((a, b) => b.modified - a.modified);
   // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
   const old = historyIndex(), index = {};
+  const owners = claudeOwners();
   const list = [];
   for (const h of found) {
     if (list.length >= limit) break;
@@ -1326,11 +1408,62 @@ function chatHistory(limit = 60) {
       entry = { m: h.modified, e: head && { ...head, title: (h.text === claudeText && claudeTitle(h.file)) || head.title } };
     }
     if (!h.entry) index[key] = entry;
-    if (entry.e) list.push({ id: h.id, harness: h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });
+    if (entry.e) list.push({ id: h.id, harness: (h.text === claudeText && owners.get(h.id)) || h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });
   }
   try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeFileSync(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
   return list;
 }
+// The Claude Code harnesses, one for each config folder.
+const claudeConfigs = () => {
+  const seen = new Map();
+  for (const h of harnessList()) if (h !== 'shell' && isClaude(h) && !seen.has(CONFIG_DIR(h))) seen.set(CONFIG_DIR(h), h);
+  return seen;
+};
+// The account that runs or ran each Claude Code chat: chat id -> harness, from the process files of each config folder
+// (external.js). Linked accounts share one transcript folder, so the folder does not tell the account. Was: History named
+// the first account for every chat, and a resume of a chat of account B ran on the main account.
+function claudeOwners() {
+  const best = new Map();
+  for (const [dir, harness] of claudeConfigs()) {
+    for (const p of claudeProcesses(dir)) if (!best.has(p.id) || (p.since || 0) > best.get(p.id).since) best.set(p.id, { harness, since: p.since || 0 });
+  }
+  return new Map([...best].map(([id, x]) => [id, x.harness]));
+}
+
+// The chats that run outside MeowTTY (external.js): id -> { pid, since }. The root processes of the agent windows are the
+// shells of the host sessions and the tmux panes. A shell window is no root: a `claude` that the user starts in it is not
+// the agent of a MeowTTY chat. Cached for 2 s: History and the session list both ask.
+let externalCache = null;
+async function externalNow() {
+  if (externalCache && Date.now() - externalCache.at < 2000) return externalCache.map;
+  // meowttyd itself is a root too: its probes (`claude -p` for the usage and the commands) are not outside chats.
+  const roots = new Set([process.pid, ...(await hostSessions()).filter(x => x.name !== 'shell').map(x => x.pid).filter(Boolean)]);
+  const panes = await tmux('list-panes', '-a', '-F', '#{pane_pid} #{window_name}').catch(() => '');
+  for (const line of String(panes).split('\n')) {
+    const [pid, win] = line.split(' ');
+    if (Number(pid) && win !== 'shell') roots.add(Number(pid));
+  }
+  const map = externalChats({ configDirs: [...claudeConfigs().keys()], roots });
+  externalCache = { at: Date.now(), map };
+  return map;
+}
+// A Codex rollout written in the last 30 s with no MeowTTY Codex window in its folder runs elsewhere too: a `codex` with no
+// id on its command line. Claude Code has its process files; the other agents have no file for one chat that tells it.
+const RECENT_MS = 30 * 1000;
+// History with the `external` mark: { pid, since } for a chat that runs outside MeowTTY (pid null: only its file shows it).
+async function withExternal(list) {
+  const ext = await externalNow();
+  const live = await sessions().catch(() => []);
+  const held = new Set(live.map(s => s.chat).filter(Boolean));
+  return list.map(e => {
+    const x = ext.get(e.id);
+    if (x) return { ...e, external: x };
+    const busyHere = live.some(s => s.window === 'codex' && s.path === e.cwd);
+    if (e.harness === 'codex' && !held.has(e.id) && !busyHere && Date.now() - e.modified < RECENT_MS) return { ...e, external: { pid: null, since: Math.round(e.modified) } };
+    return e;
+  });
+}
+
 const HISTORY_INDEX = join(HOME, '.cache', 'meowtty', 'history-index.json');
 let historyIndexMem = null;
 const historyIndex = () => historyIndexMem || (historyIndexMem = readJson(HISTORY_INDEX));
@@ -1399,6 +1532,7 @@ async function switchInterface(session, to) {
   const kind = kindOf(win);
   need(kind, to);
   const how = need(kind, 'switchTo', to);
+  if (refuseOutside(session, win)) throw new Error('Send a message first: it takes the chat over from the program that ended');
   if (how !== 'resume') throw new Error(`no switch for ${win}`);
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
@@ -1462,6 +1596,7 @@ async function switchAccount(session, to) {
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   if (!isClaude(win) || !isClaude(to) || !Object.hasOwn(HARNESS, to)) throw new Error('Only Claude Code accounts can switch');
   if (win === to) return;
+  if (refuseOutside(session, win)) throw new Error('Send a message first: it takes the chat over from the program that ended');
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const hl = headlessFor(sf);
@@ -4599,6 +4734,9 @@ function serve(key) {
         // Claude Code has a queue of its own: a message during a turn goes in at once. Claude Code shows it and reads it at its
         // next step; the transcript then has a "queued_command" (see chatItems). Was: meowttyd held it until the turn ended.
         const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
+        // A followed outside chat: read only while the other process runs, then the first message takes it over.
+        const outside = win && refuseOutside(s, win);
+        if (outside) await takeOver(s, win, outside);
         const busy = await busyNow(s);
         const queued = { id: `q${++queueSeq}`, text, files };
         if (!isClaude(win) && busy) {
@@ -4686,7 +4824,7 @@ function serve(key) {
       },
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
-      history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
+      history: async () => reply({ t: 'history', list: await withExternal(withOpenCodeChats(chatHistory())) }),
       subagent: async m => {
         const s = (await sessions()).find(x => x.name === (m.session || session));
         reply({ t: 'subagent', tool: m.tool, ...(s ? subagentsOf(s, m.tool, images) : NO_STEPS) });
