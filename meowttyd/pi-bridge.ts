@@ -3,7 +3,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { connect } from "node:net";
 
-const SOCKET = process.env.MEOWTTY_PI_SOCK;
+// The tools of pi start programs with this env. A nested pi with this extension must not reach the socket of this window.
+// A /reload loads this file again: the socket path stays on globalThis.
+const g = globalThis as { meowttyPiSock?: string };
+const SOCKET = (g.meowttyPiSock ??= process.env.MEOWTTY_PI_SOCK);
+delete process.env.MEOWTTY_PI_SOCK;
+delete process.env.MEOWTTY_STATUS;
 
 export default function (pi: ExtensionAPI) {
   if (!SOCKET) return;
