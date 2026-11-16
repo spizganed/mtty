@@ -114,7 +114,8 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 - The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, usage.
 - The ACP agents with no store that meowttyd reads (Antigravity, Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
-- Was: each bridge wrote its own transcript. Is: one store for both modes.
+- Was: one transcript for each bridge. Is: one store for both modes.
+- A terminal claims the first chat of its folder that began after the window (`startOf`) and no other window follows; an unknown start claims none. Hermes follows `/new` (`hermesFollow`).
 
 **Claude Code.** `new` with `headless: true` starts `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` in a window with no screen.
 - The shell makes a pipe `<status file>.in` (opened with `<>`, so Claude Code starts with the chat, not at the first message) and redirects stdout to `<status file>.stream`. The marker `<status file>.headless` names such a window.
