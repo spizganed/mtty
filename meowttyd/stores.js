@@ -1,0 +1,114 @@
+// The model and the effort that a chat used last, read from the store of its agent. A resume passes them to the new
+// process: a resume with no --model starts on the default model of the account (Sonnet), not on the model of the chat.
+// Each function returns { model, effort }; a value that the store does not hold is null.
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
+
+const CHUNK = 256 * 1024;
+const MAX_BACK = 32 * 1024 * 1024; // a resume reads at most this much from the end of a big chat file
+
+/**
+ * Calls [visit] with each line of [file], from the last line to the first, until it returns true. A half-written last line
+ * is skipped by the JSON parse of the caller.
+ */
+export function eachLineBack(file, visit) {
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    let pos = statSync(file).size, rest = Buffer.alloc(0), read = 0;
+    while (pos > 0 && read < MAX_BACK) {
+      const n = Math.min(CHUNK, pos);
+      pos -= n; read += n;
+      const buf = Buffer.alloc(n);
+      readSync(fd, buf, 0, n, pos);
+      const all = Buffer.concat([buf, rest]);
+      let end = all.length;
+      for (let i = all.length - 1; i >= 0; i--) {
+        if (all[i] !== 10) continue;
+        if (i + 1 < end && visit(all.toString('utf8', i + 1, end))) return;
+        end = i;
+      }
+      rest = all.subarray(0, end);
+    }
+    if (pos === 0 && rest.length) visit(rest.toString('utf8'));
+  } catch {} finally { try { if (fd !== undefined) closeSync(fd); } catch {} }
+}
+
+const parse = line => { try { return JSON.parse(line); } catch { return null; } };
+
+/**
+ * Claude Code transcript: the model of the last assistant message (`message.model`; "<synthetic>" is an error message of
+ * Claude Code, not a model) and the effort of the last API request (`params.output_config.effort`, newer versions only).
+ */
+export function claudeLast(file) {
+  let model = null, effort = null, sawRequest = false;
+  eachLineBack(file, line => {
+    if (!model && line.includes('"assistant"')) {
+      const e = parse(line);
+      const m = e?.type === 'assistant' ? e.message?.model : null;
+      if (m && m !== '<synthetic>') model = m;
+    }
+    if (!sawRequest && line.includes('"api-request"')) {
+      const e = parse(line);
+      if (e?.type === 'api-request') { sawRequest = true; effort = e.params?.output_config?.effort || null; }
+    }
+    return model && sawRequest;
+  });
+  return { model, effort };
+}
+
+/** Codex rollout: the last `turn_context` names the model and the reasoning effort. */
+export function codexLast(file) {
+  let out = { model: null, effort: null };
+  eachLineBack(file, line => {
+    if (!line.includes('"turn_context"')) return false;
+    const p = parse(line)?.payload;
+    if (!p) return false;
+    out = { model: p.model || null, effort: p.effort || p.collaboration_mode?.settings?.reasoning_effort || null };
+    return true;
+  });
+  return out;
+}
+
+/**
+ * pi and Oh My Pi session file: the last `model_change` (provider, modelId) and `thinking_level_change` (thinkingLevel).
+ * An assistant message names its provider and model too.
+ */
+export function piLast(file) {
+  let model = null, effort = null;
+  eachLineBack(file, line => {
+    const e = (line.includes('model') || line.includes('thinking')) ? parse(line) : null;
+    if (!e) return false;
+    if (!model && e.type === 'model_change' && e.modelId) model = e.provider ? `${e.provider}/${e.modelId}` : e.modelId;
+    if (!model && e.type === 'message' && e.message?.role === 'assistant' && e.message.model) model = e.message.provider ? `${e.message.provider}/${e.message.model}` : e.message.model;
+    if (!effort && e.type === 'thinking_level_change' && e.thinkingLevel) effort = e.thinkingLevel;
+    return model && effort;
+  });
+  return { model, effort };
+}
+
+/**
+ * OpenCode database [db] (node:sqlite, read only), chat [id]. OpenCode 2.x: the last assistant row of `session_message`
+ * has `model: { id, providerID, variant }`; the variant is the effort ("default" is none). Older: `message` rows with
+ * `providerID` and `modelID`.
+ */
+export function opencodeLast(db, id) {
+  const has = name => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  if (has('session_message')) {
+    const row = db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' ORDER BY seq DESC LIMIT 1").get(id);
+    const m = row && parse(row.data)?.model;
+    if (m?.id) return { model: m.providerID ? `${m.providerID}/${m.id}` : m.id, effort: m.variant && m.variant !== 'default' ? m.variant : null };
+  }
+  if (has('message')) {
+    for (const row of db.prepare('SELECT data FROM message WHERE session_id = ? ORDER BY time_created DESC LIMIT 20').all(id)) {
+      const d = parse(row.data);
+      if (d?.role === 'assistant' && d.modelID) return { model: d.providerID ? `${d.providerID}/${d.modelID}` : d.modelID, effort: null };
+    }
+  }
+  return { model: null, effort: null };
+}
+
+/** Hermes `state.db`: the model of the session. Hermes keeps it itself on a resume (`hermes chat -r` refuses -m). */
+export function hermesLast(db, id) {
+  const row = db.prepare('SELECT model FROM sessions WHERE id = ?').get(id);
+  return { model: row?.model || null, effort: null };
+}

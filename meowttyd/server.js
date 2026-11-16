@@ -32,6 +32,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
+import { claudeLast, codexLast, opencodeLast, piLast } from './stores.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
@@ -1109,7 +1110,12 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   const sessionId = headless ? resume || randomUUID() : undefined;
   // A module or a tool installed since the last start shows in the notes of the new session (Claude Code writes its own).
   if (!isClaude(harness)) writeAgentNotes();
-  const command = withShell(harness, harnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd: dir, headless, sessionId }), shell);
+  // A resume keeps the model and the effort of the chat. Was: no --model, so Claude Code started on the default of the account.
+  // An explicit model or effort of the app wins. A value that the harness refuses now (a model that left the list) is dropped.
+  const kept = !!resume && !model && !effort;
+  if (kept) ({ model, effort } = resumeSettings(harness, dir, resume));
+  const opts = { mode, bypass, shell, model: model || undefined, effort: effort || undefined, resume, cwd: dir, headless, sessionId };
+  const command = withShell(harness, kept ? commandWithFallback(harness, opts, u => ({ model, effort } = u)) : harnessCommand(harness, opts), shell);
   const restore = isPi(harness) ? resume : undefined;
   if (hostNew()) {
     // One program for each host session: a resumed chat gets its own session, not a window in the session of its project.
@@ -1143,6 +1149,31 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   await tmux('new-session', '-d', '-s', id, '-c', dir, '-n', harness, '-e', fresh(id, harness, restore, sessionId, mode, model, effort), '-e', `MEOWTTY_SESSION=${id}`, command);
   if (isClaude(harness) && !headless) settleClaude(id);
   return id;
+}
+
+// The model and the effort that the chat [id] used last, from the store of its agent (stores.js). Hermes keeps its own on a
+// resume (`hermes chat -r` refuses -m); an agent with no store that meowttyd reads gives none.
+function resumeSettings(harness, cwd, id) {
+  const none = { model: null, effort: null };
+  const kind = kindOf(harness);
+  if (kind === 'claude') return claudeLast(join(CONFIG_DIR(harness), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`));
+  if (kind === 'codex') { const f = codexResumeFile(id); return f ? codexLast(f) : none; }
+  if (kind === 'pi') return /^[\w.-]+\.jsonl$/.test(id) ? piLast(join(piHistory(harness), id)) : none;
+  if (kind === 'opencode') {
+    let db;
+    try { db = ocDb(); return opencodeLast(db, id); } catch { return none; } finally { try { db?.close(); } catch {} }
+  }
+  return none;
+}
+// The command of [harness] with [opts] and the model and effort of a resumed chat. A value that the harness refuses now
+// (a model that left its list) is dropped: the window still starts. [used] gets the values in the command.
+function commandWithFallback(harness, opts, used) {
+  let error;
+  for (const drop of [{}, { effort: undefined }, { model: undefined }, { model: undefined, effort: undefined }]) {
+    const o = { ...opts, ...drop };
+    try { const command = harnessCommand(harness, o); used({ model: o.model, effort: o.effort }); return command; } catch (e) { error ??= e; }
+  }
+  throw error;
 }
 
 // The environment of a new window. A headless window also gets its marker file: the sign for the readers that it has no screen.

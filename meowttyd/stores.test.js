@@ -1,0 +1,104 @@
+// Run: node --test meowttyd/stores.test.js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { claudeLast, codexLast, eachLineBack, hermesLast, opencodeLast, piLast } from './stores.js';
+
+const setup = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
+  return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
+};
+const jsonl = rows => rows.map(r => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n');
+
+test('eachLineBack gives the lines from the end, also across chunks, and stops when asked', () => {
+  const t = setup();
+  const file = join(t.dir, 'a.jsonl');
+  const long = 'x'.repeat(300 * 1024); // longer than one chunk
+  writeFileSync(file, `first\n${long}\nlast\n`);
+  const seen = [];
+  eachLineBack(file, l => { seen.push(l.length > 20 ? 'long' : l); return false; });
+  assert.deepEqual(seen, ['last', 'long', 'first']);
+  const one = [];
+  eachLineBack(file, l => { one.push(l); return true; });
+  assert.deepEqual(one, ['last']);
+  t.done();
+});
+
+test('claudeLast: the model of the last assistant message and the effort of the last request', () => {
+  const t = setup();
+  const file = join(t.dir, 'c.jsonl');
+  writeFileSync(file, jsonl([
+    { type: 'api-request', params: { model: 'claude-sonnet-5-5', output_config: { effort: 'low' } } },
+    { type: 'assistant', message: { model: 'claude-sonnet-5-5', content: [] } },
+    { type: 'api-request', params: { model: 'claude-opus-5-5', output_config: { effort: 'medium' } } },
+    { type: 'assistant', message: { model: 'claude-opus-5-5', content: [] } },
+    { type: 'assistant', message: { model: '<synthetic>', content: [] } },
+    '{"type":"assistant","mess', // half written
+  ]));
+  assert.deepEqual(claudeLast(file), { model: 'claude-opus-5-5', effort: 'medium' });
+  t.done();
+});
+
+test('claudeLast: an old transcript with no request lines has a model and no effort; a missing file has neither', () => {
+  const t = setup();
+  const file = join(t.dir, 'c.jsonl');
+  writeFileSync(file, jsonl([{ type: 'user', message: { content: 'hi' } }, { type: 'assistant', message: { model: 'claude-haiku-5-5' } }]));
+  assert.deepEqual(claudeLast(file), { model: 'claude-haiku-5-5', effort: null });
+  assert.deepEqual(claudeLast(join(t.dir, 'none.jsonl')), { model: null, effort: null });
+  t.done();
+});
+
+test('codexLast: the last turn_context, with the effort in either place', () => {
+  const t = setup();
+  const file = join(t.dir, 'r.jsonl');
+  writeFileSync(file, jsonl([
+    { type: 'turn_context', payload: { model: 'gpt-old', effort: 'low' } },
+    { type: 'turn_context', payload: { model: 'gpt-6-luna', collaboration_mode: { settings: { reasoning_effort: 'high' } } } },
+    { type: 'event_msg', payload: { type: 'token_count' } },
+  ]));
+  assert.deepEqual(codexLast(file), { model: 'gpt-6-luna', effort: 'high' });
+  t.done();
+});
+
+test('piLast: the last model change and thinking level', () => {
+  const t = setup();
+  const file = join(t.dir, 'p.jsonl');
+  writeFileSync(file, jsonl([
+    { type: 'session', cwd: '/root' },
+    { type: 'model_change', provider: 'opencode-go', modelId: 'old' },
+    { type: 'thinking_level_change', thinkingLevel: 'high' },
+    { type: 'model_change', provider: 'opencode-go', modelId: 'beam-free' },
+    { type: 'message', message: { role: 'user', content: 'hi' } },
+  ]));
+  assert.deepEqual(piLast(file), { model: 'opencode-go/beam-free', effort: 'high' });
+  const msg = join(t.dir, 'm.jsonl');
+  writeFileSync(msg, jsonl([{ type: 'message', message: { role: 'assistant', provider: 'deepseek', model: 'v4' } }]));
+  assert.deepEqual(piLast(msg), { model: 'deepseek/v4', effort: null });
+  t.done();
+});
+
+test('opencodeLast: 2.x session_message with a variant, and the old message table', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE session_message (id TEXT, session_id TEXT, seq INTEGER, type TEXT, data TEXT)');
+  const add = (seq, type, data) => db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)').run(`m${seq}`, 'ses_a', seq, type, JSON.stringify(data));
+  add(1, 'assistant', { model: { id: 'big-pickle', providerID: 'opencode', variant: 'default' } });
+  add(2, 'assistant', { model: { id: 'claude-haiku-5-5', providerID: 'opencode-go', variant: 'high' } });
+  add(3, 'idle', { outcome: 'succeeded' });
+  assert.deepEqual(opencodeLast(db, 'ses_a'), { model: 'opencode-go/claude-haiku-5-5', effort: 'high' });
+  assert.deepEqual(opencodeLast(db, 'ses_none'), { model: null, effort: null });
+  const old = new DatabaseSync(':memory:');
+  old.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT)');
+  old.prepare('INSERT INTO message VALUES (?, ?, ?, ?)').run('m1', 'ses_b', 1, JSON.stringify({ role: 'assistant', providerID: 'opencode', modelID: 'big-pickle' }));
+  assert.deepEqual(opencodeLast(old, 'ses_b'), { model: 'opencode/big-pickle', effort: null });
+});
+
+test('hermesLast: the model of the session', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE sessions (id TEXT, model TEXT)');
+  db.prepare('INSERT INTO sessions VALUES (?, ?)').run('s1', 'DeepSeek-V4.1-Flash');
+  assert.deepEqual(hermesLast(db, 's1'), { model: 'DeepSeek-V4.1-Flash', effort: null });
+  assert.deepEqual(hermesLast(db, 's2'), { model: null, effort: null });
+});
