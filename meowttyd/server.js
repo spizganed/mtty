@@ -104,7 +104,11 @@ const toSession = (session, msg) => { for (const r of sessionReply.get(session) 
 
 // Variables of the shell that started meowttyd. A window must start clean, as a new login does:
 // SSH_CONNECTION makes some rc files start a login menu, and CLAUDE* makes Claude Code think it is a child.
-const STRIP_ENV = /^(SSH_\w+|CLAUDE\w*|CLAUDECODE|TMUX\w*)$/;
+// The variables of one window (its status file, its pi socket, the options of its bridge) never reach meowttyd from the
+// shell that started it, so no other window gets them. MEOWTTY_PORT stays: it names this meowttyd.
+const STRIP_ENV = /^(SSH_\w+|CLAUDE\w*|CLAUDECODE|TMUX\w*|MEOWTTY_(STATUS|SESSION|PI_SOCK|TRANSCRIPT_DIR|CODEX_\w+|AGY_\w+|OPENCODE_\w+))$/;
+// The variables that the Bash tool of a Claude Code window loses (claudeCommand): the status of the window and the entry point.
+const SCRUB_ENV = 'MEOWTTY_STATUS MEOWTTY_PI_SOCK CLAUDE_CODE_ENTRYPOINT';
 for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.env[k];
 
 // The shell of the user's own windows: fish (default) or bash. Agents always run their commands in bash ($SHELL stays bash).
@@ -515,13 +519,17 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   // A permission request waits in hook.mjs for the answer of the app. Any later event means the request is over: the user answered in the terminal.
   const release = { type: 'command', command: 'rm -f "$MEOWTTY_STATUS.notify"; for f in "$MEOWTTY_STATUS".perm.*.json; do [ -e "$f" ] && echo {} > "${f%.json}.answer"; done; true' };
   const bridge = { type: 'command', command: `node ${join(dirname(fileURLToPath(import.meta.url)), 'hook.mjs')}` };
+  // The Bash tool of the agent gets no status variables: a program that it starts (a `claude -p` job, a script) cannot write
+  // the status of this window. Claude Code sources $CLAUDE_ENV_FILE before each Bash command; its own hooks keep the variables.
+  const scrub = { type: 'command', command: `[ -n "$CLAUDE_ENV_FILE" ] && echo 'unset ${SCRUB_ENV}' >> "$CLAUDE_ENV_FILE"; true` };
   const hooks = {
+    SessionStart: [{ hooks: [scrub] }],
     Stop: [{ hooks: [{ type: 'command', command: 'echo stop >> "$MEOWTTY_STATUS.events"' }, release] }],
     PermissionRequest: [{ hooks: [{ ...bridge, timeout: 3600 }] }], Notification: [{ hooks: [bridge] }],
     PostToolUse: [{ hooks: [release] }], PostToolUseFailure: [{ hooks: [release] }], UserPromptSubmit: [{ hooks: [release] }],
   };
   // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
-  writeFileSync(file, JSON.stringify(headless ? { hooks: { Stop: hooks.Stop } } : { statusLine, hooks }));
+  writeFileSync(file, JSON.stringify(headless ? { hooks: { SessionStart: hooks.SessionStart, Stop: hooks.Stop } } : { statusLine, hooks }));
   // The notes say if this session has a terminal: chat only and the terminal mode each get their own file.
   const prompt = join(CONF, headless ? 'claude-prompt-headless.md' : 'claude-prompt.md');
   writeFileSync(prompt, envNotes(noteFacts(), 'claude', !!headless) + (reactionsOn() ? REACT_NOTES : ''));
