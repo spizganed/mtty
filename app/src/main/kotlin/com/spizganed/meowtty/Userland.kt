@@ -642,11 +642,11 @@ class Userland(private val context: Context) {
             ?.map { it.path }?.sorted().orEmpty()
         val lib = (mains + sub).joinToString(":")
         val shim = "$nld/libfastroot.so"
-        val binds = listOf("/dev/shm=${files.path}/shm", "/dev/fd=/proc/self/fd",
+        val binds = listOf("/dev/shm=${files.canonicalPath}/shm", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
             .plus(if (phoneStorage) listOf("/sdcard=/storage/emulated/0", "/storage=/storage") else emptyList())
             .plus(fakeProc.map { (guest, host) -> "$guest=$host" })
-            .plus(extra.map { it.substringAfter(':') + "=" + it.substringBefore(':') }).joinToString(";") // "host:guest" like proot -b
+            .plus(extra.map { it.substringAfter(':') + "=" + File(it.substringBefore(':')).canonicalPath }).joinToString(";") // "host:guest" like proot -b; the host path is canonical: the kernel shows canonical paths and fastroot compares strings
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
             "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
