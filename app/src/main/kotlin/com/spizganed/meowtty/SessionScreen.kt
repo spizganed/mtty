@@ -262,7 +262,10 @@ internal fun SessionEvents(link: Meowttyd, snackbar: SnackbarHostState, host: Se
 /** How long a session may be missing from the list before it counts as ended: a new session reaches the list a moment after it starts. */
 internal const val SESSION_GONE_MS = 1500L
 
-/** The session [name] ended elsewhere: [onGone] runs once it is missing from the list for [SESSION_GONE_MS]. */
+/**
+ * The session [name] ended: [onGone] runs once it is missing from the list for [SESSION_GONE_MS]. A session that this app
+ * closed (Close Chat, a swipe) is gone at once. Was: a close waited the full 1.5 s too, so the closed chat stayed on screen.
+ */
 @Composable
 internal fun SessionGoneEffect(link: Meowttyd, name: String?, onGone: () -> Unit) {
     val sessions by link.sessions.collectAsState()
@@ -270,8 +273,8 @@ internal fun SessionGoneEffect(link: Meowttyd, name: String?, onGone: () -> Unit
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(sessions, known, name) {
         if (!known || name == null || sessions.any { it.name == name }) return@LaunchedEffect
-        delay(SESSION_GONE_MS)
-        if (link.sessions.value.none { it.name == name }) gone()
+        if (!link.closedHere(name)) delay(SESSION_GONE_MS)
+        if (link.sessions.value.none { it.name == name }) { Timing.mark("close:$name", "screen gone"); gone() }
     }
 }
 

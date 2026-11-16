@@ -527,7 +527,9 @@ class Meowttyd(private val url: String) {
                 val list = m.getJSONArray("list")
                 val all = (0 until list.length()).map { session(list.getJSONObject(it)) }
                 // A session the user just closed stays out of the list until meowttyd confirms it is gone.
+                if (BuildConfig.DEBUG) closing.filter { c -> all.none { it.name == c } }.forEach { Timing.mark("close:$it", "list without it came") }
                 closing.retainAll(all.map { it.name }.toSet())
+                closedHere.listed(all.map { it.name })
                 sessions.value = all.filter { it.name !in closing }
                 val h = m.getJSONArray("harness")
                 harness.value = (0 until h.length()).map { h.getString(it) }
@@ -543,7 +545,7 @@ class Meowttyd(private val url: String) {
             }
             "reported" -> events.tryEmit(Event.Reported(m.getString("path")))
             "interface" -> send("list")
-            "killed" -> send("list")
+            "killed" -> { Timing.mark("close:${m.optString("session")}", "meowttyd answered killed"); send("list") }
             // The terminal of the shown session ended (the user typed exit, or the agent quit): drop its row at once, then ask for the truth.
             "detached" -> {
                 m.optString("session").takeIf { it.isNotEmpty() }?.let { n -> sessions.value = sessions.value.filter { it.name != n } }
@@ -580,6 +582,7 @@ class Meowttyd(private val url: String) {
             "chat" -> {
                 val list = m.getJSONArray("items")
                 // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
+                if (m.optBoolean("reset")) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.length()} items)") }
                 var items = if (m.optBoolean("reset")) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
                 chat.value = items
@@ -770,6 +773,9 @@ class Meowttyd(private val url: String) {
         if (wanted.value != name) {
             chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
+            // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
+            // new screen, and its attach follows the same session again. Was: the chat waited for that frame (100-175 ms).
+            send("follow", "session" to name)
         }
         wanted.value = name
     }
@@ -826,13 +832,20 @@ class Meowttyd(private val url: String) {
 
     private val closing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    private val closedHere = ClosedSessions()
+
+    /** True when this app closed [session]: its screen can leave at once, with no wait for the list ([SessionGoneEffect]). */
+    fun closedHere(session: String) = session in closedHere
+
     /**
      * Closes a session in the UI at once. meowttyd kills it in the background. If the session is still listed after 5 s,
      * the close failed: the row comes back and an error shows.
      */
     fun kill(session: String) {
         val name = sessions.value.firstOrNull { it.name == session }?.name ?: session
+        Timing.start("close:$session")
         closing += session
+        closedHere.add(session)
         sessions.value = sessions.value.filter { it.name != session }
         send("kill", "session" to session)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -907,4 +920,16 @@ internal class PendingRequests {
     companion object {
         val KEPT = setOf("commands", "models", "follow", "list", "history", "agents")
     }
+}
+
+/** The sessions that this app closed. A list that names one again (a new session with that name, or a failed close) drops it. */
+internal class ClosedSessions {
+    private val names: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun add(session: String) { names += session }
+
+    /** meowttyd sent the session list [listed]: a name in it is a live session. */
+    fun listed(listed: Collection<String>) { names.removeAll(listed.toSet()) }
+
+    operator fun contains(session: String) = session in names
 }

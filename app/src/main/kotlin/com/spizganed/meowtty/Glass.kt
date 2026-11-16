@@ -523,7 +523,7 @@ fun GlassShell(
                 else if (name != null) GlassChat(meowttyd, window.of(name), snackbar, onClassic = { onClassic(name) }, barMotion = bar, onSwitch = { other, back ->
                     // A shell has no chat: its tab opens its terminal.
                     if (sessions.firstOrNull { it.name == other }?.window == "shell") onClassic(other)
-                    else { switchBack = back; meowttyd.attach(other); onChat(other) }
+                    else { Timing.start("switch:$other"); switchBack = back; meowttyd.attach(other); onChat(other) }
                 })
                 else Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(

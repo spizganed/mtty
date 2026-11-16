@@ -127,6 +127,7 @@ fun GlassChat(
     val items = steadyItems(if (attached == name) live else kept)
     val sessions by meowttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
+    MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
     // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of meowttyd.
     val chats = sessions.filter { it.window != "shell" }

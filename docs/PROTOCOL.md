@@ -15,7 +15,7 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | --- | --- | --- |
 | `list` | | Replies `sessions` |
 | `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell` (`fish` or `bash`), `model`, `effort`, `headless` (all optional) | Starts a session. Replies `created`. `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the shell harness program; `model` and `effort` go to Claude Code as flags |
-| `follow` | `session` | Like `attach`, with no terminal stream. Glass bubbles use it |
+| `follow` | `session` | Like `attach`, with no terminal stream. Glass bubbles use it. The app also sends it at once on a switch, before the terminal view attaches, so the chat does not wait for the terminal |
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |

@@ -32,3 +32,30 @@ object Redraws {
 internal fun CountRedraws(part: String) {
     if (BuildConfig.DEBUG) SideEffect { Redraws.hit(part) }
 }
+
+/**
+ * Debug build only: the time from a tap to the change that it makes, with the tag Perf. [start] marks the tap of an action
+ * (for example "switch:<session>" or "close:<session>"); [mark] logs the time since that tap. `pp perf show` prints the lines.
+ */
+object Timing {
+    private val starts = ConcurrentHashMap<String, Long>()
+
+    fun start(key: String) { if (BuildConfig.DEBUG) starts[key] = android.os.SystemClock.uptimeMillis() }
+
+    fun mark(key: String, what: String) {
+        if (!BuildConfig.DEBUG) return
+        val t = starts[key] ?: return
+        android.util.Log.d("Perf", "$key: $what after ${android.os.SystemClock.uptimeMillis() - t} ms")
+    }
+}
+
+/** Logs [what] for the action [key] once a frame with [shown] true is on the screen (debug build only). */
+@Composable
+internal fun MarkDrawn(key: String, what: String, shown: Boolean) {
+    if (BuildConfig.DEBUG) androidx.compose.runtime.LaunchedEffect(key, shown) {
+        if (!shown) return@LaunchedEffect
+        // The effect starts after the frame that composed the change. The next frame starts after that frame drew.
+        androidx.compose.runtime.withFrameNanos { }
+        Timing.mark(key, what)
+    }
+}
