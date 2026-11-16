@@ -997,6 +997,7 @@ internal fun Composer(
     listening: Boolean = false,
     voiceLevel: Float = 0f,
     suggestion: String? = null,
+    hint: String = "Message",
 ) {
     val context = LocalView.current.context
     // The picker takes many files at once: each becomes its own attachment.
@@ -1072,7 +1073,7 @@ internal fun Composer(
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { inner ->
-                    if (draft.isEmpty()) Text("Message", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
+                    if (draft.isEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
                     inner()
                 },
             )
@@ -1439,7 +1440,7 @@ private fun SessionDrawer(
                             Text(s.name, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             val folder = s.path.substringAfterLast('/')
                             Text(
-                                (if (s.prompt != null) "Waiting for you" else if (s.busy) "Working" else "Idle") +
+                                (if (s.external) OUTSIDE_LABEL else if (s.prompt != null) "Waiting for you" else if (s.busy) "Working" else "Idle") +
                                     (if (s.window == "local") " · on this phone" else "") + " · $folder",
                                 color = if (s.prompt != null || s.busy) cs.primary else cs.onSurfaceVariant, fontSize = TextSize.caption,
                                 fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
@@ -1463,7 +1464,7 @@ private fun SessionDrawer(
                         brandOfHarness(e.harness)?.let { BrandIcon(it, cs.onSurfaceVariant, 16.dp); Spacer(Modifier.width(Space.md)) }
                         Column(Modifier.weight(1f)) {
                             Text(e.title.ifBlank { "Chat" }, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(e.cwd.substringAfterLast('/').ifEmpty { "Linux system" }, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1)
+                            Text(e.cwd.substringAfterLast('/').ifEmpty { "Linux system" } + (if (e.external) " · $OUTSIDE_LABEL" else ""), color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1)
                         }
                     }
                 }

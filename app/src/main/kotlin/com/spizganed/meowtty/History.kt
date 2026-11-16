@@ -88,9 +88,10 @@ fun HistoryScreen(meowttyd: Meowttyd, launch: LaunchPrefs, onBack: () -> Unit, o
                     item { Chip("All", project == null) { project = null } }
                     items(projects) { p -> Chip(p, project == p) { project = if (project == p) null else p } }
                 }
-                val shown = entries.filter { project == null || it.cwd.substringAfterLast('/') == project }.sortedByDescending { it.modified }
+                val shown = entries.filter { project == null || it.cwd.substringAfterLast('/') == project }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, bottom = Space.xl)) {
-                    shown.groupBy { dayGroup(it.modified) }.forEach { (group, rows) ->
+                    // A chat that runs outside MeowTTY is active, not history: its group comes first.
+                    shown.groupBy { if (it.external) "Active" else dayGroup(it.modified) }.forEach { (group, rows) ->
                         item(key = "g-$group") {
                             Text(
                                 group, color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold,
@@ -132,7 +133,7 @@ internal fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(e.cwd.substringAfterLast('/'), color = cs.primary, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
-                    " · ${harnessLabel(e.harness)} · ${ago(e.modified)}",
+                    " · ${harnessLabel(e.harness)} · ${e.whenText()}",
                     color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -213,6 +213,7 @@ internal fun ColumnScope.SessionPane(
         attachments = attachments,
         meowttyd = meowttyd,
         suggestion = current?.suggestion,
+        hint = if (current?.external == true) OUTSIDE_LABEL else "Message",
         busy = busy,
         enabled = connected && wanted != null && (current?.ready == true),
         onUpload = { name, bytes ->

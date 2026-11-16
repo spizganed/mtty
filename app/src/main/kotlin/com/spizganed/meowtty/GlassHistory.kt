@@ -24,6 +24,9 @@ import dev.chrisbanes.haze.hazeSource
  * The History screen of the Glass style: earlier chats, newest first. A tap resumes one (the chat opens when its session shows up).
  * Same rules as the Chats screen: a large title, one list on solid black, and a scroll edge fade. Back is the system Back.
  */
+// The key of the group of active chats: no folder path has this name.
+private const val ACTIVE = "\u0000active"
+
 @Composable
 fun GlassHistory(meowttyd: Meowttyd, onResume: (HistoryEntry) -> Unit) {
     val p = glassPalette()
@@ -38,13 +41,15 @@ fun GlassHistory(meowttyd: Meowttyd, onResume: (HistoryEntry) -> Unit) {
             if (list == null) item { GlassNote("Loading") }
             else if (list.orEmpty().isEmpty()) item { GlassNote("No earlier chat yet.") }
             // One group for each folder: the folder with the newest chat comes first, and the chats of a folder are newest first.
-            val groups = list.orEmpty().groupBy { it.cwd }.entries
+            // A chat that runs outside MeowTTY is active, not history: the group "Active" comes first.
+            val active = list.orEmpty().filter { it.external }.sortedByDescending { it.modified }
+            val groups = (if (active.isEmpty()) emptyList() else listOf(ACTIVE to active)) + list.orEmpty().filter { !it.external }.groupBy { it.cwd }.entries
                 .sortedByDescending { g -> g.value.maxOf { it.modified } }
                 .map { g -> g.key to g.value.sortedByDescending { it.modified } }
             groups.forEach { (cwd, rows) ->
                 item(key = "g-$cwd") {
                     Text(
-                        cwd.substringAfterLast('/').ifEmpty { "root" },
+                        if (cwd == ACTIVE) "Active" else cwd.substringAfterLast('/').ifEmpty { "root" },
                         Modifier.padding(start = GlassTokens.margin, top = GlassTokens.margin + GlassTokens.gap, bottom = 8.dp),
                         style = GlassTokens.footnote, color = p.secondary,
                     )
@@ -53,7 +58,7 @@ fun GlassHistory(meowttyd: Meowttyd, onResume: (HistoryEntry) -> Unit) {
                     Column(Modifier.fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
                         GlassRow(
                             e.title.ifBlank { "Chat" }, copy = false,
-                            detail = "${agentLabel(e.harness)} · ${ago(e.modified)}",
+                            detail = "${agentLabel(e.harness)} · ${e.whenText()}",
                             leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
                         ) { onResume(e) }
                         if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))

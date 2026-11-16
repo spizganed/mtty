@@ -439,7 +439,7 @@ fun GlassChat(
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(start = GlassTokens.gap, top = 10.dp, bottom = 10.dp), contentAlignment = Alignment.CenterStart) {
-                    if (draft.isEmpty()) Text("Message", style = GlassTokens.body, color = p.secondary)
+                    if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else "Message", style = GlassTokens.body, color = p.secondary)
                     BasicTextField(
                         draft, { draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
                         textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = SolidColor(p.accent), maxLines = 6,

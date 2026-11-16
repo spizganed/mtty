@@ -424,6 +424,7 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
 
 /** What a row of the Chats list shows. */
 private fun statusOf(s: Session): String = when {
+    s.external -> OUTSIDE_LABEL
     s.prompt != null || s.waiting != null -> "Waiting for you"
     s.busy -> "Working"
     else -> "Ready"
@@ -660,7 +661,7 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onS
                     GlassGroupRow(
                         groupShape(i, recent.size), last = i == recent.lastIndex, brand = e.harness,
                         title = e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd.substringAfterLast('/').ifEmpty { "root" }}",
-                        trailing = ago(e.modified), trailingColor = p.secondary, onClick = { onResume(e) },
+                        trailing = e.whenText(), trailingColor = if (e.external) p.accent else p.secondary, onClick = { onResume(e) },
                     )
                 }
             }

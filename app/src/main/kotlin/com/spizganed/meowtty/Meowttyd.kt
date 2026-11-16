@@ -46,6 +46,8 @@ data class Session(
     val update: AgentUpdate? = null,
     /** What the agent can do in this mode (meowttyd, agents.js). Null: an old meowttyd, so the app keeps its old rules. */
     val caps: Caps? = null,
+    /** The chat runs in a process outside MeowTTY: the window follows it read only (meowttyd refuses a send while it runs). */
+    val external: Boolean = false,
 )
 
 /** The capability booleans of a session or an agent. A key that meowttyd leaves out is false. */
@@ -184,8 +186,14 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 /** The scroll state of a tmux pane. [pos] counts lines up from the bottom; [hist] is the lines above the screen. */
 data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int = 0, val rows: Int = 0)
 
-/** One earlier chat that can be resumed. [modified] is epoch milliseconds. */
-data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long)
+/** One earlier chat that can be resumed. [modified] is epoch milliseconds. [external]: it runs in a process outside MeowTTY now. */
+data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false)
+
+/** The label of a chat that another process runs (a `claude -p` job, an agent in another terminal). */
+const val OUTSIDE_LABEL = "Running outside MeowTTY"
+
+/** When a chat of History ran: its age, or [OUTSIDE_LABEL] while it runs outside MeowTTY. */
+internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else ago(modified)
 
 /**
  * What a working Claude Code window says about itself: its spinner word ("Cascading"), the time of the turn at the
@@ -559,7 +567,7 @@ class Meowttyd(private val url: String) {
                 val list = m.getJSONArray("list")
                 history.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
-                    HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"))
+                    HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null)
                 }
             }
             "repos" -> {
@@ -745,6 +753,7 @@ class Meowttyd(private val url: String) {
         },
         o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },
         Caps.from(o.optJSONObject("caps")).also { if (it != null) marksSubagents = true },
+        o.optJSONObject("external") != null,
     )
 
     /** meowttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */
