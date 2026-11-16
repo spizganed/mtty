@@ -593,7 +593,9 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meo
         is ChatItem.Tool -> Box(Modifier.popIn(popped)) { GlassToolCapsule(item, p) }
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
-        is ChatItem.Notice -> Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+        // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
+        is ChatItem.Notice -> if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp), style = GlassTokens.caption1, color = p.secondary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        else Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             Text(item.text, style = GlassTokens.subhead, color = p.secondary)
         } }
         is ChatItem.Image -> GlassImageRow(listOf(item.src), meowttyd)

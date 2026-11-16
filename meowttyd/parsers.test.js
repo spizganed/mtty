@@ -267,6 +267,12 @@ test('queuedNotice: a system message becomes one line', () => {
   assert.equal(queuedNotice({ type: 'other' }), '');
 });
 
+test('queuedNotice: a long background command is cut and its entities are decoded', () => {
+  const cmd = 'export A=1 &amp;&amp; (sh tools/fetch-xvfb.sh; sh gradlew assembleDebug --max-workers=2)';
+  const out = queuedNotice({ type: 'queued_command', commandMode: 'task-notification', prompt: `<summary>Background command "${cmd}" completed (exit code 0)</summary>` });
+  assert.equal(out, 'Background command "export A=1 && (sh tools/fetch-xvfb.sh..." completed (exit code 0)');
+});
+
 test('agyQuotaState reads the groups of the /usage panel', async () => {
   const { agyQuotaState } = await import('./parsers.js');
   const text = `└ Models & Quota\n\n  Account: a@b.c\n\nGEMINI MODELS\n  Models within this group: Gemini Flash, Gemini Pro\n\n  Weekly Limit Remaining\n    [███████████████████] 99.79%\n    Refreshes in 167h 58m\n\nCLAUDE AND GPT MODELS\n  Weekly Limit Remaining\n    [███████████████████] 100.0%\n    Quota available\n`;

@@ -429,11 +429,15 @@ export function queuedPrompt(attachment) {
  * A line of status for a system message that Claude Code queues: a finished background task or monitor event
  * (`<task-notification>` with a `<summary>`), or a prompt from a schedule. It is no bubble of the user. Returns '' for a human prompt.
  */
+const decodeEntities = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 export function queuedNotice(attachment) {
   const a = attachment;
   if (a?.type !== 'queued_command' || queuedPrompt(a)) return '';
   const raw = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map(b => b?.text || '').join('\n') : '';
-  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(raw)?.[1]?.trim();
+  const summary = decodeEntities(/<summary>([\s\S]*?)<\/summary>/.exec(raw)?.[1]?.trim() || '');
+  // A finished background command names the whole command: keep its first words. Was: the full command, and "&amp;&amp;".
+  const task = /^Background command "([\s\S]*)" (completed|failed|was stopped)(.*)$/.exec(summary);
+  if (task) { const cmd = task[1].replace(/\s+/g, ' ').trim(); return `Background command "${cmd.length > 40 ? `${cmd.slice(0, 37)}...` : cmd}" ${task[2]}${task[3]}`; }
   if (summary) return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary;
   if (a.commandMode === 'task-notification' || a.origin?.kind === 'task-notification') return 'A background task sent an update';
   const text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
