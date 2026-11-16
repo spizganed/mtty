@@ -28,7 +28,7 @@ import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.j
 import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
-import { createSessionStores } from './sessionstate.js';
+import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
@@ -253,13 +253,11 @@ async function opencodeRead(send, session, cwd, current = () => true, id = null)
   let st = ocState.get(stKey);
   if (!st) {
     for (const k of ocState.keys()) if (k.startsWith(`${key}.`)) ocState.delete(k);
-    st = { inProgress: false, last: 0, sessionId: null, chat: new WeakMap() };
+    st = { gate: createLinkGate(), sessionId: null, chat: new WeakMap() };
     ocState.set(stKey, st);
   }
-  if (st.inProgress) return;
-  if (Date.now() - st.last < (st.db === false ? 2000 : 700)) return; // the database is cheap to read; the CLI is not
-  st.inProgress = true;
-  st.last = Date.now();
+  // Each link reads on its own time: the result goes only to the link that read it.
+  if (!st.gate.enter(send, st.db === false ? 2000 : 700)) return; // the database is cheap to read; the CLI is not
   try {
     if (id) st.sessionId = id;
     else if (!st.sessionId && chatIds.has(session)) st.sessionId = chatIds.get(session);
@@ -312,7 +310,7 @@ async function opencodeRead(send, session, cwd, current = () => true, id = null)
     if (st.error !== e.message) { st.error = e.message; try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} opencode chat read failed for ${session}: ${e.message}\n`); } catch {} }
     st.sessionId = null;
   } finally {
-    st.inProgress = false;
+    st.gate.leave(send);
   }
 }
 

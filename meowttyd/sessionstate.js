@@ -17,3 +17,24 @@ export function createSessionStores() {
     },
   };
 }
+
+/**
+ * The read gate of a poll that each link (each app connection) runs on its own: a link may read when no read of it runs and
+ * its last read began [ms] or more ago. Was: one gate for the window, so the link whose 200 ms tick came first after the
+ * wait read each time, and another link could wait for ever (the OpenCode terminal chat stayed empty).
+ */
+export function createLinkGate() {
+  const last = new WeakMap();
+  const busy = new WeakSet();
+  return {
+    /** True when [link] may read now. It marks the read of [link] as begun. */
+    enter(link, ms, now = Date.now()) {
+      if (busy.has(link) || now - (last.get(link) ?? -Infinity) < ms) return false;
+      busy.add(link);
+      last.set(link, now);
+      return true;
+    },
+    /** The read of [link] ended. */
+    leave(link) { busy.delete(link); },
+  };
+}

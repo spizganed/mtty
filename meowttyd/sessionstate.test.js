@@ -1,7 +1,7 @@
 // Run: node --test meowttyd/sessionstate.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSessionStores } from './sessionstate.js';
+import { createLinkGate, createSessionStores } from './sessionstate.js';
 
 test('forget clears a session from every store, by name and by window key', () => {
   const stores = createSessionStores();
@@ -32,4 +32,15 @@ test('forget of an unknown session does nothing', () => {
   m.set('a', 1);
   stores.forget('zzz');
   assert.equal(m.size, 1);
+});
+
+test('the link gate lets each link read on its own time', () => {
+  const gate = createLinkGate();
+  const a = {}, b = {};
+  assert.equal(gate.enter(a, 700, 1000), true);
+  assert.equal(gate.enter(b, 700, 1100), true, 'a read of another link does not block this one');
+  assert.equal(gate.enter(a, 700, 1800), false, 'a read of the link still runs');
+  gate.leave(a);
+  assert.equal(gate.enter(a, 700, 1500), false, 'the wait has not passed');
+  assert.equal(gate.enter(a, 700, 1700), true);
 });
