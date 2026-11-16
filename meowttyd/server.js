@@ -1090,6 +1090,9 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   const cmd = Object.hasOwn(HARNESS, harness) ? HARNESS[harness] : null;
   if (!cmd) throw new Error(`unknown harness: ${harness}`);
   const dir = cwd || HOME;
+  // A missing folder: tmux and the host start the agent in HOME, and the chat reader looks in the project of the asked folder,
+  // so the chat stays empty. Was: no check.
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`No such folder: ${dir}`);
   const base = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
   // A second session in one folder gets a number, so a new shell does not land in the window of the chat.
   let id = base;
