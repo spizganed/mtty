@@ -176,6 +176,18 @@ interface SessionHost {
 internal fun terminalShown(wanted: Boolean, session: Session?, chatAvailable: Boolean) = (wanted && session?.headless != true) || !chatAvailable
 
 /**
+ * The chat can show a terminal: a terminal window shows its own; a chat-only window switches to the terminal when its agent
+ * can (caps "switch": the same conversation in both modes). An old meowttyd sends no caps: the old rule (all but DeepSeek).
+ */
+internal fun canOpenTerminal(session: Session?): Boolean {
+    val caps = session?.caps ?: return session?.window != "deepseek"
+    return if (session.headless) caps.has("switch") else caps.has("terminal")
+}
+
+/** A terminal window can go on in chat only, on the same conversation (caps "switch"). */
+internal fun canSwitchToChat(session: Session?) = session != null && !session.headless && session.caps?.has("switch") == true
+
+/**
  * The chat asks for its terminal. A chat-only window has none: it asks meowttyd to switch the session to the terminal. During
  * a turn meowttyd refuses the switch and says why, so the chat stays (false). True: show the terminal now.
  * Was: the bubble showed the empty terminal of a chat-only window (B1).
@@ -294,6 +306,7 @@ internal fun ColumnScope.SessionColumnContent(
         onMenu = onMenu,
         onView = onView,
         onTerminal = { link.send("interface", "session" to current?.name, "to" to "terminal"); window.terminalWanted = false },
+        onChatOnly = if (canSwitchToChat(current)) ({ link.send("interface", "session" to current?.name, "to" to "chat") }) else null,
         onUsage = { window.usageOpen = true },
         // The session menu of the title: Close ends the agent. The chat stays in History.
         onClose = { current?.name?.let(link::kill); host.onClosed() },

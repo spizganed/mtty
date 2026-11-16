@@ -59,7 +59,7 @@ The app sends `send`. If the window is idle, meowttyd pastes the text (bracketed
 ### The chat
 
 `reader()` follows the transcript of the window in front. Every 200 ms it reads what is new and sends only new items as `chat`.
-- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database, else `opencode export`. pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes terminal: `~/.hermes/state.db`. The parsers are in `parsers.js`.
+- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database (an older OpenCode: `opencode session export`). pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes: `~/.hermes/state.db`. Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
 - A transcript holds a text block only when it ends, so meowttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
 - Busy comes from the OSC 7501 state of a host session. Without it, a spinner in the last 2.5 s counts (`steadyBusy`).
@@ -109,12 +109,12 @@ The app shows `WaitingCard` with "Open terminal" and "Save report". `report` wri
 
 No terminal screen, only a chat. Each agent has a bridge, and all bridges write the same stream, so the chat code is shared.
 
-**One store per agent (D1).** Both modes read the chat from the store of the agent: the Claude Code transcript, the Codex rollout, the OpenCode database, `~/.hermes/state.db`. The reader (`check` in `reader()`) keys on the window; the chat comes from the conversation id.
+**One store per agent (D1).** Both modes read the chat from the store of the agent: the Claude Code transcript, the Codex rollout, the OpenCode database, `~/.hermes/state.db`. The reader (`check`) keys on the window and reads by the conversation id.
 - A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Codex, OpenCode and Hermes switch both ways.
 - The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, usage.
 - The ACP agents with no store that meowttyd reads (Antigravity, Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
-- Was: each bridge wrote its own transcript. Is: one store, so a switch, a resume and History show the whole chat.
+- Was: each bridge wrote its own transcript. Is: one store for both modes.
 
 **Claude Code.** `new` with `headless: true` starts `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` in a window with no screen.
 - The shell makes a pipe `<status file>.in` (opened with `<>`, so Claude Code starts with the chat, not at the first message) and redirects stdout to `<status file>.stream`. The marker `<status file>.headless` names such a window.
@@ -148,6 +148,8 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 - Storage and Settings are shared screens. `GlassTheme` gives them the Glass palette. `LocalGlassStyle` makes `ScreenFrame` a large-title frame with no back arrow. Each shared page branches to a Glass layout from `GlassKit.kt`; the logic stays shared.
 - A shell and the terminal of a chat open the Classic session screen in `GlassTheme`, with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.
 - A bubble in Glass shows `GlassChat`. A Classic bubble and the app share `SessionColumnContent`, `SessionSheets` and the link effects of `SessionScreen.kt`.
+- Each bubble activity counts on its link (`App.bubbleLink`). A bubble opens no other bubbles. Its Glass chat attaches the terminal only when it shows.
+- The buttons come from the session `caps` (`canOpenTerminal`, `canSwitchToChat`): the terminal button of a chat-only window, and "Continue in chat only" in the session menu of a terminal.
 
 ## Why it is built this way
 

@@ -319,8 +319,9 @@ fun GlassChat(
             ) {
                 // A bubble: the cat opens the app on this chat (as the Classic bubble does).
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
-                // An agent with no terminal (DeepSeek Harness) has no button. An old meowttyd sends no caps: the old rule.
-                if (session?.caps?.has("terminal") ?: (session?.window != "deepseek")) GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
+                // The caps say if this chat has a terminal (canOpenTerminal). Was: a chat-only Antigravity showed the button, and
+                // meowttyd refused the switch.
+                if (canOpenTerminal(session)) GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
                 // The usage ring comes last, after the terminal button.
                 GlassUsageButton(usage, onClick = { usageOpen = true })
             }

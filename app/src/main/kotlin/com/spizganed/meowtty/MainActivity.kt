@@ -721,8 +721,9 @@ internal fun TopBar(
     sessions: List<Session> = emptyList(),
     onTab: (Session) -> Unit = {},
     onOpenApp: (() -> Unit)? = null,
+    onChatOnly: (() -> Unit)? = null,
 ) {
-    if (LocalGlassStyle.current) { GlassTerminalBar(session, sessions, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch, onTab, onOpenApp); return }
+    if (LocalGlassStyle.current) { GlassTerminalBar(session, sessions, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch, onTab, onOpenApp, onChatOnly); return }
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -740,7 +741,7 @@ internal fun TopBar(
                 if (!connected) Text("Not connected", color = cs.error, maxLines = 1, fontSize = TextSize.small)
                 else Spacer(Modifier.fillMaxWidth())
             } else Row(Modifier.sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
-                SessionMenu(menu, { menu = false }, "Close session", onClose, onSearch)
+                SessionMenu(menu, { menu = false }, "Close session", onClose, onSearch, onChatOnly)
                 val brand = brandOfHarness(open.second)
                 // An agent with no brand mark gets the terminal symbol. The ring around it shows the state.
                 // No spinner on the mark: the working row below the chat shows that the agent works.
@@ -770,7 +771,7 @@ internal fun TopBar(
         // A bubble: the cat opens the app on this session.
         if (onOpenApp != null) IconButton(onOpenApp, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, cs.onSurface) }
         // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
-        if (headless) IconButton(onTerminal) { Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = cs.primary) }
+        if (headless && canOpenTerminal(session)) IconButton(onTerminal) { Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = cs.primary) }
         if (canChat) {
             IconButton(onView) {
                 AnimatedContent(terminal, transitionSpec = { (fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f)) togetherWith (fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f)) }, label = "view") { t ->
@@ -793,10 +794,12 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
  * The same action as the long press (or the swipe) in the session list.
  */
 @Composable
-internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null) {
+internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null, onChatOnly: (() -> Unit)? = null) {
     DropdownMenu(open, onDismiss) {
         // Only while the terminal shows: the search finds text in its history.
         if (onSearch != null) DropdownMenuItem(text = { Text("Search the terminal") }, onClick = { onDismiss(); onSearch() })
+        // The agent goes on with the same conversation in chat only (no terminal screen).
+        if (onChatOnly != null) DropdownMenuItem(text = { Text("Continue in chat only") }, onClick = { onDismiss(); onChatOnly() })
         DropdownMenuItem(text = { Text(closeLabel, color = MaterialTheme.colorScheme.error) }, onClick = { onDismiss(); onClose() })
     }
 }

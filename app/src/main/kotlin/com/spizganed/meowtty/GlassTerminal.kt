@@ -183,6 +183,7 @@ internal fun GlassTerminalBar(
     session: Session?, sessions: List<Session>, connected: Boolean, canChat: Boolean, usage: Usage?, headless: Boolean,
     onView: () -> Unit, onTerminal: () -> Unit, onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)?, onTab: (Session) -> Unit,
     onOpenApp: (() -> Unit)? = null,
+    onChatOnly: (() -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     var menu by remember { mutableStateOf(false) }
@@ -199,12 +200,12 @@ internal fun GlassTerminalBar(
         sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else if (waiting) p.accent else p.secondary,
         brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
         tabs = sessions, current = session?.name, onTab = onTab,
-        menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch) },
+        menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch, onChatOnly) },
     ) {
         // A bubble: the cat opens the app on this session (as in the bubble chat).
         if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
         // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
-        if (headless) GlassIconButton(Icons.Rounded.Terminal, "Open in the terminal", onTerminal)
+        if (headless && canOpenTerminal(session)) GlassIconButton(Icons.Rounded.Terminal, "Open in the terminal", onTerminal)
         if (canChat) GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Show chat", onView)
         // A shell window has no chat and no usage: no usage button.
         if (harness != null && (canChat || headless || usage != null)) GlassUsageButton(usage, onUsage)

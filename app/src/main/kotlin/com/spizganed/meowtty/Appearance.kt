@@ -349,3 +349,19 @@ private fun GlassAppearance(onStyle: (String) -> Unit) {
         }
     }
 }
+
+/**
+ * A value of [prefs] that follows changes of [key]: a screen that stays open (a bubble, the Glass shell) sees a new pick in
+ * Settings at once. Was: read once with `remember`, so an open bubble kept the old style and blur (B11).
+ */
+@Composable
+internal fun <T> rememberPref(prefs: android.content.SharedPreferences, key: String, read: (android.content.SharedPreferences) -> T): T {
+    var value by androidx.compose.runtime.remember(prefs, key) { androidx.compose.runtime.mutableStateOf(read(prefs)) }
+    val reader by androidx.compose.runtime.rememberUpdatedState(read)
+    androidx.compose.runtime.DisposableEffect(prefs, key) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, k -> if (k == key) value = reader(p) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return value
+}

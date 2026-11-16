@@ -49,14 +49,24 @@ class App : Application() {
     /** The session state of the bubble of [session]. Call on the main thread. */
     fun bubbleWindow(session: String): SessionWindow = bubbleWindows.getOrPut(session) { SessionWindow() }
 
-    /** The link for the bubble of [session]. Call on the main thread. */
+    /** The bubble activities that use the link of each session: a session can have two (documentLaunchMode "always"). */
+    private val bubbleUsers = mutableMapOf<String, Int>()
+
+    /** The link for the bubble of [session]. Call on the main thread, once for each activity; [releaseBubbleLink] gives it back. */
     fun bubbleLink(session: String): Meowttyd {
         bubbleClose.remove(session)?.cancel()
+        bubbleUsers[session] = (bubbleUsers[session] ?: 0) + 1
         return bubbleLinks.getOrPut(session) { newLink().also { it.attach(session); scope.launch { connectLink(it) } } }
     }
 
-    /** The bubble of [session] closed: its link stays for a while, in case the bubble opens again. */
+    /**
+     * A bubble activity of [session] closed. When it was the last one, the link stays for a while, in case the bubble opens again.
+     * Was: the first close scheduled the end of the link, and a second activity of the session lost its connection for good (B4).
+     */
     fun releaseBubbleLink(session: String) {
+        val left = (bubbleUsers[session] ?: 1) - 1
+        if (left > 0) { bubbleUsers[session] = left; return }
+        bubbleUsers.remove(session)
         bubbleClose.remove(session)?.cancel()
         bubbleClose[session] = scope.launch {
             kotlinx.coroutines.delay(BUBBLE_KEEP_MS)

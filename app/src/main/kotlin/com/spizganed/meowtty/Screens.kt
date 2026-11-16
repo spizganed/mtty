@@ -1127,7 +1127,7 @@ fun NewSessionScreen(
         // A level kept from another harness is not valid here: meowttyd would refuse it.
         val level = effort?.takeIf { it in effortsFor(real, model, models) }
         Haptic.confirm(startView)
-        onStart(arrayOf("cwd" to cwd, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if ((harness == "claude" || real == "codex" || real == "opencode") && launch.chatOnly.value) arrayOf("headless" to true) else emptyArray())))
+        onStart(arrayOf("cwd" to cwd, "harness" to real, "model" to model, "effort" to level, *launch.fields(), *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray())))
     }
     fun useBranch(mode: String) {
         waitBranch = true

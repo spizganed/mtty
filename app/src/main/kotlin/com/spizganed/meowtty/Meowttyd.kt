@@ -38,7 +38,7 @@ data class Session(
     val headless: Boolean = false,
     /** Chat only: the tool call ids of the shells that still run, so the chip lists those and no finished one. */
     val shellTools: List<String> = emptyList(),
-    /** Claude Code: the id of the chat that runs here. A resume of it opens this session. */
+    /** The conversation id of the agent (any agent since D1). A resume of it opens this session. */
     val chat: String? = null,
     /** Claude Code at a plan limit: the reset and the other accounts. Null when no limit stops it. */
     val limit: UsageLimit? = null,

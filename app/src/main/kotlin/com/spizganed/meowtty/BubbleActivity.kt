@@ -84,27 +84,22 @@ class BubbleActivity : ComponentActivity() {
                         override fun openSettings(page: String) = openApp { it.putExtra(EXTRA_SETTINGS_PAGE, page) }
                     }
                 }
-                // A new session starts in its own bubble: wait for its name in the list, then open the bubble.
-                var known by remember { mutableStateOf<Set<String>?>(null) }
-                LaunchedEffect(sessions) {
-                    val names = sessions.map { it.name }.toSet()
-                    val before = known
-                    if (before != null && Build.VERSION.SDK_INT >= 30) {
-                        sessions.filter { it.name !in before }.forEach { Notify.openBubble(this@BubbleActivity, it.name, it.window, it.path) }
-                    }
-                    if (sessions.isNotEmpty() || connected) known = names
-                }
+                // A bubble opens no bubbles for other sessions: it has no New button, and each bubble saw every new session.
+                // Was: a session started anywhere opened a bubble from each open bubble (B8).
                 SessionEvents(meowttyd, snackbar, host)
                 SessionGoneEffect(meowttyd, session, host::onGone)
                 SessionInputEffects(meowttyd, sessionWindow)
                 // The chat follows the session at once ("follow": no wait for the terminal view to get its size). A Glass bubble
                 // has no terminal view at all. The terminal view attaches the session when it shows.
                 val terminal = terminalShown(sessionWindow.terminalWanted, current, chatAvailable)
-                SessionLinkEffects(meowttyd, term, session, follow = true, termView = true)
-                TermLookEffects(term)
                 // Glass: the bubble shows the Glass chat. Its terminal button shows the terminal here; Back returns to the chat.
-                val glass = remember { prefs.getString("app_style", APP_STYLE_DEFAULT) == "glass" }
-                val blur = remember { prefs.getBoolean("glass_blur", true) }
+                // A change in Settings, Appearance reaches an open bubble (B11).
+                val glass = rememberPref(prefs, "app_style") { it.getString("app_style", APP_STYLE_DEFAULT) == "glass" }
+                val blur = rememberPref(prefs, "glass_blur") { it.getBoolean("glass_blur", true) }
+                // The Glass chat has no terminal view: the session attaches only when the terminal shows (B9). The Classic
+                // pane keeps the terminal laid out under its chat.
+                SessionLinkEffects(meowttyd, term, session, follow = true, termView = !glass || terminal)
+                TermLookEffects(term)
                 androidx.activity.compose.BackHandler(enabled = glass && sessionWindow.terminalWanted) { sessionWindow.terminalWanted = false }
                 if (glass && !terminal) GlassTheme(true) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }

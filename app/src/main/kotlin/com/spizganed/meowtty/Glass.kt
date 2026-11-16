@@ -499,7 +499,7 @@ fun GlassShell(
     }
     // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
     val blurContext = androidx.compose.ui.platform.LocalContext.current
-    val blurOn = remember { blurContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE).getBoolean("glass_blur", true) }
+    val blurOn = rememberPref(remember { blurContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             // A switch between two open chats slides only the content: the bar stays, its labels fade and its tab pill slides.
