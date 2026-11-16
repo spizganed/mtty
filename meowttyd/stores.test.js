@@ -1,11 +1,11 @@
 // Run: node --test meowttyd/stores.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, hermesLast, opencodeLast, piLast } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, firstCodexRollout, hermesLast, opencodeLast, piLast } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -101,4 +101,22 @@ test('hermesLast: the model of the session', () => {
   db.prepare('INSERT INTO sessions VALUES (?, ?)').run('s1', 'DeepSeek-V4.1-Flash');
   assert.deepEqual(hermesLast(db, 's1'), { model: 'DeepSeek-V4.1-Flash', effort: null });
   assert.deepEqual(hermesLast(db, 's2'), { model: null, effort: null });
+});
+
+test('firstCodexRollout: the first rollout of the folder after the window start, not one of another window', () => {
+  const root = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  const day = join(root, '2026', '11', '16');
+  mkdirSync(day, { recursive: true });
+  const id = n => `0000000${n}-aaaa-bbbb-cccc-dddddddddddd`;
+  const add = (n, cwd, at) => writeFileSync(join(day, `rollout-2026-11-16T10-00-0${n}-${id(n)}.jsonl`), JSON.stringify({ type: 'session_meta', payload: { id: id(n), cwd, timestamp: new Date(at).toISOString() } }) + '\n');
+  const start = Date.parse('2026-11-16T10:00:00Z');
+  add(1, '/p', start - 60000); // an old chat of the folder
+  add(2, '/p', start + 1000); // the window's own chat
+  add(3, '/p', start + 9000); // a `codex exec` that the agent ran later in the folder
+  add(4, '/q', start + 500); // another folder
+  assert.equal(firstCodexRollout(root, '/p', start - 5000), join(day, `rollout-2026-11-16T10-00-02-${id(2)}.jsonl`));
+  // A second window in the same folder: the first chat belongs to the first window.
+  assert.equal(firstCodexRollout(root, '/p', start - 5000, new Set([id(2)])), join(day, `rollout-2026-11-16T10-00-03-${id(3)}.jsonl`));
+  assert.equal(firstCodexRollout(root, '/none', start), null);
+  rmSync(root, { recursive: true, force: true });
 });

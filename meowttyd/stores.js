@@ -1,7 +1,8 @@
 // The model and the effort that a chat used last, read from the store of its agent. A resume passes them to the new
 // process: a resume with no --model starts on the default model of the account (Sonnet), not on the model of the chat.
 // Each function returns { model, effort }; a value that the store does not hold is null.
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 const CHUNK = 256 * 1024;
 const MAX_BACK = 32 * 1024 * 1024; // a resume reads at most this much from the end of a big chat file
@@ -111,4 +112,34 @@ export function opencodeLast(db, id) {
 export function hermesLast(db, id) {
   const row = db.prepare('SELECT model FROM sessions WHERE id = ?').get(id);
   return { model: row?.model || null, effort: null };
+}
+
+const ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
+/**
+ * The rollout of one Codex terminal window, below [root] (~/.codex/sessions): the first rollout of [cwd] that began at or
+ * after [since] (ms) and whose chat id is not in [taken] (the chats of the other windows). The window's own Codex writes
+ * its rollout before a program that it starts can. Was: the newest rollout of the folder, so a `codex exec` that the agent
+ * ran in the same folder took over the chat of the window.
+ */
+export function firstCodexRollout(root, cwd, since, taken = new Set()) {
+  let best = null;
+  const walk = (d, depth) => {
+    let names = [];
+    try { names = readdirSync(d); } catch { return; }
+    for (const f of names) {
+      const path = join(d, f);
+      let st;
+      try { st = statSync(path); } catch { continue; }
+      if (st.isDirectory() && depth < 3) walk(path, depth + 1);
+      else if (f.startsWith('rollout-') && f.endsWith('.jsonl') && st.mtimeMs >= since && !taken.has(path.match(ROLLOUT_ID)?.[1])) {
+        try {
+          const first = JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0]);
+          const began = Date.parse(first.payload?.timestamp || first.timestamp) || st.mtimeMs;
+          if (first.payload?.cwd === cwd && began >= since && (!best || began < best.began)) best = { path, began };
+        } catch {}
+      }
+    }
+  };
+  walk(root, 0);
+  return best?.path || null;
 }

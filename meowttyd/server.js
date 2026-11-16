@@ -32,7 +32,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
-import { claudeLast, codexLast, opencodeLast, piLast } from './stores.js';
+import { claudeLast, codexLast, firstCodexRollout, opencodeLast, piLast } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -227,14 +227,15 @@ function ocUsage(send, st, session, mdl, foot, info) {
 // or null to find the newest chat of [cwd] that began after [since] (ms). Returns { id, data } ({ id: null } for no chat yet), or
 // null when the database is older (the caller runs the CLI). Was: the CLI for the list and an export every 2 s: 20 s and more
 // after a fresh start, because each run starts an OpenCode server.
-function ocDbChat(id, cwd, since) {
+function ocDbChat(id, cwd, since, taken = new Set()) {
   let db;
   try {
     db = ocDb();
     if (ocSessionTable(db) !== 'session_v2') return null;
     const row = id
       ? db.prepare('SELECT * FROM session_v2 WHERE id = ?').get(id)
-      : db.prepare('SELECT * FROM session_v2 WHERE parent_id IS NULL AND time_created >= ? AND (? = \'\' OR directory = ?) ORDER BY time_updated DESC LIMIT 1').get(since, cwd || '', cwd || '');
+      // The first chat of the folder that began after the window and that no other window follows (see firstCodexRollout in stores.js).
+      : db.prepare('SELECT * FROM session_v2 WHERE parent_id IS NULL AND time_created >= ? AND (? = \'\' OR directory = ?) ORDER BY time_created').all(since, cwd || '', cwd || '').find(r => !taken.has(r.id));
     if (!row) return { id: null };
     let model = null;
     try { model = JSON.parse(row.model || 'null'); } catch {}
@@ -263,12 +264,12 @@ async function opencodeRead(send, session, cwd, current = () => true, id = null)
   try {
     if (id) st.sessionId = id;
     else if (!st.sessionId && chatIds.has(session)) st.sessionId = chatIds.get(session);
-    const fromDb = ocDbChat(st.sessionId, cwd, (createdAt.get(session) || 0) - 5000);
+    const fromDb = ocDbChat(st.sessionId, cwd, (createdAt.get(session) || 0) - 5000, otherChats(session));
     st.db = !!fromDb;
     if (fromDb) {
       // The send of a changed chat only: the database read is cheap, the app draws again on each message.
       const items = fromDb.id ? opencodeItems(fromDb.data, { done: !!id }).slice(-MAX_HISTORY) : [];
-      if (fromDb.id) st.sessionId = fromDb.id;
+      if (fromDb.id) { st.sessionId = fromDb.id; if (!id) chatIds.set(session, fromDb.id); }
       if (!current()) return;
       const sig = JSON.stringify(items);
       if (st.chat.get(send) !== sig) { st.chat.set(send, sig); send({ t: 'chat', reset: true, items, available: true }); }
@@ -282,8 +283,9 @@ async function opencodeRead(send, session, cwd, current = () => true, id = null)
       try {
         const out = await run('opencode', ['session', 'list', '--format', 'json'], { cwd, env: ocEnv() });
         const since = (createdAt.get(session) || 0) - 5000;
-        st.sessionId = JSON.parse(out).filter(x => x.created >= since && (!cwd || x.directory === cwd))
-          .sort((x, y) => y.updated - x.updated)[0]?.id || null;
+        const taken = otherChats(session);
+        st.sessionId = JSON.parse(out).filter(x => x.created >= since && (!cwd || x.directory === cwd) && !taken.has(x.id))
+          .sort((x, y) => x.created - y.created)[0]?.id || null;
       } catch {
         const out = await run('opencode', ['session', 'list'], { cwd, env: ocEnv() });
         st.sessionId = (out || '').match(/\bses_[A-Za-z0-9]+/)?.[0] || null;
@@ -1019,8 +1021,10 @@ async function sessionsNow() {
     const rl = isClaude(window) && !hl ? readJson(sf).rate_limits : null;
     const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text) : null;
     const update = window === 'codex' && hl ? codexUpdate() : null;
-    // A window that follows a chat that runs outside MeowTTY (markExternal): the other process while it lives.
+    // A window that follows a chat that runs outside MeowTTY (markExternal): the other process while it lives. It takes a
+    // message (the takeover) only after that process ended.
     const ext = externalOf(name, window);
+    if (ext) ready = !ext.alive;
     return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
@@ -1478,9 +1482,11 @@ function rememberTitle(s) {
   if (!isClaude(s.window)) return;
   const title = (s.title || '').replace(/^[^\p{L}\p{N}]+\s*/u, '').trim();
   if (!title || /^claude( code)?$/i.test(title) || titleSeen.get(s.name) === title) return;
+  // The transcript of this window (its status line names it). Was: the newest transcript of the folder, so the title of the
+  // window went to a `claude -p` job that its agent ran in the same folder.
+  const file = readJson(statusFile(s.name, s.window)).transcript_path;
+  if (!file) return; // no chat yet: the next poll tries again
   titleSeen.set(s.name, title);
-  const file = newestTranscript(s.path, CONFIG_DIR(s.window));
-  if (!file) return;
   const titles = savedTitles();
   titles[basename(file, '.jsonl')] = title;
   try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeFileSync(TITLES_FILE, JSON.stringify(titles)); } catch {}
@@ -1569,9 +1575,9 @@ async function terminalConversation(session, win, kind, cwd, sf) {
   if (kind === 'claude') { const status = readJson(sf); return { id: status.session_id, model: status.model?.id, effort: status.effort?.level }; }
   if (kind === 'codex') {
     const last = cxLast.get(session);
-    return { id: chatIds.get(session) || codexIdOf(newestCodexSession(cwd, since)), model: last?.modelId, effort: last?.effort };
+    return { id: codexIdOf(codexWindowRollout(session, cwd)), model: last?.modelId, effort: last?.effort };
   }
-  if (kind === 'opencode') return { id: chatIds.get(session) || ocDbChat(null, cwd, since)?.id };
+  if (kind === 'opencode') return { id: chatIds.get(session) || ocDbChat(null, cwd, since, otherChats(session))?.id };
   if (kind === 'hermes') return { id: chatIds.get(session) || hermesTerminalSession(since / 1000, cwd, null, otherChats(session)) };
   return {};
 }
@@ -2344,26 +2350,13 @@ function piSend(path, message) {
   c.write(JSON.stringify(message) + '\n');
 }
 
-// The rollout of one Codex window: the newest file for the folder that began after the window did.
-function newestCodexSession(cwd, since) {
-  const root = join(HOME, '.codex', 'sessions');
-  let best = null;
-  const walk = (d, depth) => {
-    for (const f of safeList(d)) {
-      const path = join(d, f);
-      let st;
-      try { st = statSync(path); } catch { continue; }
-      if (st.isDirectory() && depth < 3) walk(path, depth + 1);
-      else if (f.startsWith('rollout-') && f.endsWith('.jsonl') && st.mtimeMs >= since && (!best || st.mtimeMs > best.m)) {
-        try {
-          const first = JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0]);
-          if (first.payload?.cwd === cwd) best = { path, m: st.mtimeMs };
-        } catch {}
-      }
-    }
-  };
-  walk(root, 0);
-  return best?.path || null;
+// The rollout that the Codex terminal window [session] follows. The first one found is kept for the window (chatIds).
+function codexWindowRollout(session, cwd) {
+  const kept = codexResumeFile(chatIds.get(session));
+  if (kept) return kept;
+  const file = firstCodexRollout(join(HOME, '.codex', 'sessions'), cwd, (createdAt.get(session) || 0) - 5000, otherChats(session));
+  if (file && createdAt.has(session)) chatIds.set(session, codexIdOf(file));
+  return file;
 }
 
 // The rollout file of a Codex chat, found by the chat id in its name. A found file is kept: the reader asks 5 times a second.
@@ -3809,7 +3802,7 @@ function reader(out, images) {
   // takes its usage from the stream.
   function readCodex(session, cwd, id) {
     if (id) return follow(session, codexResumeFile(id), codexItems);
-    const want = codexResumeFile(chatIds.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
+    const want = codexWindowRollout(session, cwd);
     if (want) {
       const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
       if (shown.dropChosen) cxChosen.delete(session);
