@@ -147,8 +147,11 @@ internal fun ColumnScope.SessionPane(
                 }
             }
             // The chat leaves the screen while the terminal shows. Its scroll place stays in the session state.
+            // A covered screen (Glass, Settings) has no chat list: nobody sees it. A list that comes back shows at once, with
+            // no enter motion. Was: the hidden list stayed composed under Glass, and on each chat switch it measured the rows of
+            // the new chat to follow its end (about 40 % of the main thread, 600-900 ms in the Dev app after a long chat).
             val scroll = st.classicScroll
-            androidx.compose.animation.AnimatedVisibility(
+            if (!covered) androidx.compose.animation.AnimatedVisibility(
                 !terminal,
                 enter = fadeIn(tween(Motion.VIEW)) + androidx.compose.animation.scaleIn(tween(Motion.VIEW, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)), 0.92f),
                 exit = fadeOut(tween(Motion.VIEW / 2)) + androidx.compose.animation.scaleOut(tween(Motion.VIEW / 2), 0.92f),
