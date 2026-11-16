@@ -58,7 +58,7 @@ The app sends `send`. If the window is idle, meowttyd pastes the text (bracketed
 
 ### The chat
 
-`reader()` follows the transcript of the window in front. Every 200 ms it reads what is new and sends only new items as `chat`.
+`reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`.
 - Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database (an older OpenCode: `opencode session export`). pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes: `~/.hermes/state.db`. Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
 - A transcript holds a text block only when it ends, so meowttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).

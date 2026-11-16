@@ -4675,7 +4675,13 @@ function serve(key) {
       lastStatus = '';
       window = null;
       // The messages that wait from an earlier look at this session.
-      if (session) { reply({ t: 'queue', session, list: queueList(session) }); statusTick().catch(() => {}); }
+      // The chat is read once the status names the window, not at the next chat tick: a tab switch shows its chat at once.
+      // Was: the first chat came at the next 200 ms tick, so a switch waited up to 200 ms more.
+      if (session) {
+        reply({ t: 'queue', session, list: queueList(session) });
+        const s = session;
+        statusTick().then(() => { if (session === s && window) return readChat(session, window, cwd); }).catch(() => {});
+      }
     };
 
     const handlers = {
