@@ -17,7 +17,8 @@ const NO_TUI = unsupported('DeepSeek Harness has no terminal');
 const ACP_TUI_STORE = unsupported('This agent writes no chat that meowttyd can read in its terminal');
 const ACP_STOP = both('Escape', 'interrupt');
 
-// An ACP agent in chat only: acp-bridge.mjs. Its terminal (if it has one) is a plain TUI.
+// An ACP agent in chat only: acp-bridge.mjs. Its terminal (if it has one) is a plain TUI. [store]: the store of the chat in chat
+// only: 'bridge' is the transcript that the bridge writes (the agent has no store that meowttyd can read).
 const acp = (name, { tui = true, store = 'bridge', subagents, tuiStore = ACP_TUI_STORE, switchTo, tuiResume } = {}) => ({
   terminal: tui ? true : NO_TUI,
   chat: true,
@@ -72,7 +73,7 @@ export const AGENT_PARTS = {
     chat: true,
     conversation: both('claude', 'claude'),
     live: both('screen', 'stream'),
-    switchTo: both('claude', 'claude'),
+    switchTo: both('resume', 'resume'),
     subagents: 'claude',
     attach: both('paste', 'base64'),
     stop: both('Escape', 'interrupt'),
@@ -85,10 +86,11 @@ export const AGENT_PARTS = {
   codex: {
     terminal: true,
     chat: true,
-    conversation: both('codex', 'bridge'),
+    conversation: both('codex', 'codex'),
     live: both(unsupported('Codex shows no live text in its terminal'), 'stream'),
-    // switchTo is { terminal: the way to the terminal, chat: the way to chat only }.
-    switchTo: both('codex', unsupported('Codex starts chat only from the New session screen: set Settings, Chat')),
+    // switchTo is { terminal: the way to the terminal, chat: the way to chat only }. 'resume': the other mode resumes the
+    // conversation id (switchInterface in server.js).
+    switchTo: both('resume', 'resume'),
     subagents: unsupported('Codex writes no subagent steps that meowttyd can read'),
     attach: both('paste', 'path'),
     stop: both('Escape', 'interrupt'),
@@ -101,9 +103,9 @@ export const AGENT_PARTS = {
   opencode: {
     terminal: true,
     chat: true,
-    conversation: both('opencode', 'bridge'),
+    conversation: both('opencode', 'opencode'),
     live: both('db', 'stream'),
-    switchTo: unsupported('OpenCode starts chat only from the New session screen: set Settings, Chat'),
+    switchTo: both('resume', 'resume'),
     subagents: 'opencode',
     attach: both('paste', 'path'),
     stop: both('Escape', 'interrupt'),
@@ -114,7 +116,7 @@ export const AGENT_PARTS = {
     resume: both('opencode', 'opencode'),
   },
   pi: PI,
-  hermes: acp('Hermes', { tuiStore: 'hermes', subagents: 'hermes', switchTo: both('hermes', 'hermes'), tuiResume: 'hermes' }),
+  hermes: acp('Hermes', { tuiStore: 'hermes', store: 'hermes', subagents: 'hermes', switchTo: both('resume', 'resume'), tuiResume: 'hermes' }),
   antigravity: acp('Antigravity'),
   cursor: acp('Cursor'),
   deepseek: acp('DeepSeek', { tui: false }),

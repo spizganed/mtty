@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOOLS, knownTool, toolName, withSubagentMarks } from './tools.js';
+import { TOOLS, knownTool, toolInput, toolName, withSubagentMarks } from './tools.js';
 import { codexItems } from './parsers.js';
-import { toolUse } from './opencode-bridge.mjs';
+import { opencodeItems } from './parsers.js';
 import { toolOf } from './acp-bridge.mjs';
 
 test('a known tool gets the app name, in any case', () => {
@@ -19,7 +19,7 @@ test('a known tool gets the app name, in any case', () => {
 
 test('an unknown tool keeps its real name in every table and every parser', () => {
   for (const agent of Object.keys(TOOLS)) assert.equal(toolName(agent, 'spawn_agent'), 'spawn_agent');
-  assert.equal(toolUse('lsp_hover', {}).name, 'lsp_hover');
+  assert.equal(opencodeItems({ messages: [{ id: 'm', type: 'assistant', content: [{ type: 'tool', id: 't', name: 'lsp_hover', state: { input: {} } }] }] })[0].name, 'lsp_hover');
   assert.equal(toolOf({ kind: 'think', title: 'plan' }).name, 'plan');
   const call = JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'update_plan', call_id: 'c1', arguments: '{"plan":[{"step":"a"}]}' } });
   const [item] = codexItems(call);
@@ -40,4 +40,11 @@ test('no parser or bridge keeps a tool table of its own', () => {
 test('withSubagentMarks marks Agent and Task tool items only', () => {
   const out = withSubagentMarks([{ id: '1', kind: 'tool', name: 'Agent' }, { id: '2', kind: 'tool', name: 'Task' }, { id: '3', kind: 'tool', name: 'Bash' }, { id: '4', kind: 'text', name: 'Task' }]);
   assert.deepEqual(out.map(i => !!i.subagent), [true, true, false, false]);
+});
+
+test('toolInput: the path and edit fields get the names of the app cards', () => {
+  assert.deepEqual(toolInput('Read', { path: '/a' }), { file_path: '/a' });
+  assert.deepEqual(toolInput('Edit', { path: '/a', oldString: 'x', newString: 'y' }), { file_path: '/a', old_string: 'x', new_string: 'y' });
+  assert.deepEqual(toolInput('Bash', { path: '/a' }), { path: '/a' });
+  assert.deepEqual(toolInput('Read', { file_path: '/b', path: '/a' }), { file_path: '/b', path: '/a' });
 });

@@ -1,6 +1,6 @@
 // The pure parsers of meowttyd: a screen text or a transcript line as chat items, a prompt or usage.
 // No state, no native modules: the tests run on any machine with `node --test meowttyd/parsers.test.js`.
-import { toolName } from './tools.js';
+import { toolInput, toolName } from './tools.js';
 import { readFileSync } from 'node:fs';
 
 const MAX_FIELD = 4000;
@@ -263,7 +263,9 @@ export const OC_PROVIDER_LABEL = { 'opencode-go': 'OpenCode Go', opencode: 'Open
 // OpenCode keeps its sessions in SQLite. `opencode session export <id>` gives a JSON document we can turn into chat items.
 // A text that is a whole JSON string loses its quotes; a text with other quotes stays as it is.
 const unquote = s => { if (!/^"[\s\S]*"$/.test(s)) return s; try { const v = JSON.parse(s); return typeof v === 'string' ? v : s; } catch { return s; } };
-export function opencodeItems(data) {
+// [done]: only the text and the thinking of finished replies. Chat only streams the reply that grows (a live item), and a
+// half reply from the database would show twice.
+export function opencodeItems(data, { done = false } = {}) {
   const items = [];
   for (const m of data.messages || []) {
     if (m.type === 'user') {
@@ -274,17 +276,20 @@ export function opencodeItems(data) {
       });
       if (m.text) items.push({ id: m.id, kind: 'user', text: unquote(String(m.text)), ts: m.time?.created });
     } else if (m.type === 'assistant') {
-      for (const c of m.content || []) {
-        if (c.type === 'text' && c.text?.trim()) items.push({ id: c.id || m.id, kind: 'text', text: c.text, ts: m.time?.created });
+      const growing = done && !m.time?.completed;
+      m.content?.forEach((c, i) => {
+        // Was: the thinking was dropped, so an OpenCode terminal showed no thinking card.
+        if (c.type === 'reasoning' && c.text?.trim() && !growing) items.push({ id: c.id || `${m.id}.r${i}`, kind: 'thinking', text: cut(c.text), ts: m.time?.created });
+        else if (c.type === 'text' && c.text?.trim() && !growing) items.push({ id: c.id || (i ? `${m.id}.t${i}` : m.id), kind: 'text', text: c.text, ts: m.time?.created });
         else if (c.type === 'tool') {
-          const input = c.state?.input || {};
-          const fields = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
           const name = toolName('opencode', c.name);
+          const input = toolInput(name, c.state?.input || {});
+          const fields = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
           items.push({ id: c.id, kind: 'tool', name, input: fields, ts: c.time?.created || m.time?.created });
           const resultText = (c.state?.content || []).map(x => x.text).filter(Boolean).join('\n');
           if (resultText) items.push({ id: `${c.id}.result`, kind: 'result', tool: c.id, error: c.state?.status !== 'completed', text: cut(resultText), images: [], ts: c.time?.completed || m.time?.completed });
         }
-      }
+      });
     }
   }
   return items;

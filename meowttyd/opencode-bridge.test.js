@@ -1,45 +1,7 @@
 // Run: node --test meowttyd/opencode-bridge.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentCall, eventLines, formAnswer, formQuestions, messageLines, permissionDecision, permissionRequest, toolUse, usageMessage, SLASH } from './opencode-bridge.mjs';
-
-test('opencode bridge: tool names and inputs follow the Claude format', () => {
-  assert.deepEqual(toolUse('shell', { command: 'ls' }), { name: 'Bash', input: { command: 'ls' } });
-  assert.deepEqual(toolUse('read', { path: '/a' }), { name: 'Read', input: { file_path: '/a' } });
-  assert.equal(toolUse('edit', { path: '/a', oldString: 'x', newString: 'y' }).input.new_string, 'y');
-  assert.equal(toolUse('lsp').name, 'lsp'); // an unknown tool keeps its real name (tools.js)
-});
-
-test('opencode bridge: a tool call is a tool_use, its end a tool_result, a question has no line', () => {
-  const tools = new Map();
-  eventLines({ type: 'session.tool.input.started', data: { id: 't1', name: 'shell' } }, tools);
-  const use = eventLines({ type: 'session.tool.called', data: { id: 't1', input: { command: 'ls' } } }, tools)[0].message.content[0];
-  assert.deepEqual([use.id, use.name, use.input.command], ['t1', 'Bash', 'ls']);
-  const res = eventLines({ type: 'session.tool.success', data: { id: 't1', content: [{ type: 'text', text: 'out' }] } }, tools)[0].message.content[0];
-  assert.deepEqual([res.tool_use_id, res.content, res.is_error], ['t1', 'out', false]);
-  const bad = eventLines({ type: 'session.tool.failed', data: { id: 't1', error: { message: 'no' } } }, tools)[0].message.content[0];
-  assert.deepEqual([bad.content, bad.is_error], ['no', true]);
-  eventLines({ type: 'session.tool.input.started', data: { id: 'q', name: 'question' } }, tools);
-  assert.deepEqual(eventLines({ type: 'session.tool.called', data: { id: 'q', input: {} } }, tools), []);
-  assert.deepEqual(eventLines({ type: 'session.tool.success', data: { id: 'q', content: [] } }, tools), []);
-});
-
-test('opencode bridge: text and reasoning keep their text, an empty one has no line', () => {
-  const t = eventLines({ type: 'session.text.ended', data: { assistantMessageID: 'm', ordinal: 0, text: 'Hi' } }, new Map())[0];
-  assert.equal(t.message.content[0].text, 'Hi');
-  assert.deepEqual(eventLines({ type: 'session.text.ended', data: { assistantMessageID: 'm', ordinal: 0, text: ' ' } }, new Map()), []);
-  assert.equal(eventLines({ type: 'session.reasoning.ended', data: { assistantMessageID: 'm', ordinal: 1, text: 'plan' } }, new Map())[0].message.content[0].thinking, 'plan');
-  assert.deepEqual(eventLines({ type: 'session.reasoning.ended', data: { assistantMessageID: 'm', ordinal: 1, text: '' } }, new Map()), []);
-});
-
-test('opencode bridge: the messages of an earlier session become transcript lines', () => {
-  const lines = messageLines([
-    { id: 'u', type: 'user', payload: { text: 'yo' } },
-    { id: 'a', type: 'assistant', content: [{ type: 'text', text: 'hey' }, { type: 'reasoning' }] },
-    { id: 'i', type: 'idle' },
-  ]);
-  assert.deepEqual(lines.map(l => [l.type, l.message.content]), [['user', 'yo'], ['assistant', [{ type: 'text', text: 'hey' }]]]);
-});
+import { agentCall, formAnswer, formQuestions, permissionDecision, permissionRequest, usageMessage, SLASH } from './opencode-bridge.mjs';
 
 test('opencode bridge: permissions', () => {
   assert.deepEqual(permissionRequest({ action: 'shell', resources: ['rm -rf x'], message: 'why' }).input, { command: 'rm -rf x', description: 'why' });

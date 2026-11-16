@@ -108,24 +108,30 @@ The app shows `WaitingCard` with "Open terminal" and "Save report". `report` wri
 
 No terminal screen, only a chat. Each agent has a bridge, and all bridges write the same stream, so the chat code is shared.
 
+**One store per agent (D1).** Both modes read the chat from the store of the agent: the Claude Code transcript, the Codex rollout, the OpenCode database, `~/.hermes/state.db`. The reader (`check` in `reader()`) keys on the window; the chat comes from the conversation id.
+- A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Codex, OpenCode and Hermes switch both ways.
+- The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
+- The stream gives the live state: busy, live text, permission requests, usage.
+- The ACP agents with no store that meowttyd reads (Antigravity, Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
+- Was: each bridge wrote its own transcript. Is: one store, so a switch, a resume and History show the whole chat.
+
 **Claude Code.** `new` with `headless: true` starts `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` in a window with no screen.
 - The shell makes a pipe `<status file>.in` (opened with `<>`, so Claude Code starts with the chat, not at the first message) and redirects stdout to `<status file>.stream`. The marker `<status file>.headless` names such a window.
 - `headlessFor()` keeps the state of each run for all clients (`headless.js`): busy, the model and the `can_use_tool` requests.
 - meowttyd writes the pipe (`headlessWrite`): user messages (images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`. `pendingPermission()` gives the same card as the hook path.
 - The chat is the transcript file, which meowttyd follows. The stream adds the text that grows now: live text grows one item, and the assistant line replaces it.
 - The usage pill shows the model, the context of the last request and the plan limits (`rate_limit_event`). The last limits of each account stay in `limits.json`, the context window of each model in `context-windows.json`. Model windows (Fable) come from a `claude -p` `get_usage` (`probeClaudeUsage`, 5 min).
-- `interface` (`switchInterface`) swaps the window between chat only and terminal with `respawn-window -k` and the same session id.
 - `local-commands.js` answers the slash commands that `claude -p` refuses.
 
-**Codex.** `codex-bridge.mjs` runs `codex app-server` (JSON-RPC on stdio), turns the events into the `claude -p` stream and writes a Claude-format transcript to `~/.local/share/meowtty/codex-chat/<thread id>.jsonl`. `slash` control requests carry `/model`, `/compact` and `/review`. The way back to the terminal is `codex resume <thread id>`.
+**Codex.** `codex-bridge.mjs` runs `codex app-server` (JSON-RPC on stdio) and turns the events into the `claude -p` stream. app-server writes the same rollout as the terminal. `slash` control requests carry `/model`, `/compact` and `/review`.
 
 **OpenCode.** `opencode-bridge.mjs` starts `opencode serve` on a free port (basic auth, random password), follows `GET /api/event` (SSE) and sends `POST /api/session/<id>/prompt`.
-- Events become the `claude -p` stream and a transcript in `~/.local/share/meowtty/opencode-chat/<session id>.jsonl`.
+- Events become the `claude -p` stream. `opencode serve` writes the same database as the terminal. A reply that still grows comes from the stream (`opencodeItems` with `done`).
 - `form.created` becomes the `AskUserQuestion` card (reply: `.../form/<id>/reply`). `permission.asked` becomes a `can_use_tool` card (`once`, `always`, `reject`). Stop is `POST .../interrupt`.
 - The model is set with `POST .../model` (`provider/model`, a variant for the effort). `/new`, `/model`, `/compact`, `/status` and `/help` run in the bridge.
-- The bridge reads the account keys (`~/.config/meowtty/opencode.env`) at start. There is no way back to the terminal yet.
+- The bridge reads the account keys (`~/.config/meowtty/opencode.env`) at start.
 
-**ACP agents.** `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT`). A permission request becomes a `can_use_tool` card. Hermes: a switch resumes the session id (`hermes chat -r`), and a new terminal gets `-m` and `--provider`.
+**ACP agents.** `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT`). A permission request becomes a `can_use_tool` card. Hermes: the bridge gets `MEOWTTY_AGY_NOTES_ONLY=1`; a terminal resumes with `hermes chat -r`, and a new terminal gets `-m` and `--provider`.
 
 **Slash hints.** The init message of each bridge carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`meowttyd/skills.mjs`), which these agents do not load. `streamParser` keeps them in `state.commands`, and `commands()` adds them. A `/name args` of a personal skill goes to the agent as the skill text. The chat keeps the `/name args`.
 

@@ -1,10 +1,10 @@
 // Chat-only OpenCode: a bridge between `opencode serve` (HTTP and server-sent events) and meowttyd.
 // meowttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
-// requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
-// (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that meowttyd follows. It is the same design as codex-bridge.mjs.
+// requests in on stdin, stream events out on stdout. The chat is in the database of OpenCode (the same as the terminal): meowttyd
+// reads it in both modes. The bridge writes only its notes to MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl, as codex-bridge.mjs does.
 // Env: MEOWTTY_OPENCODE_MODEL (provider/model), MEOWTTY_OPENCODE_EFFORT (a variant), MEOWTTY_OPENCODE_RESUME (session id).
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -14,57 +14,10 @@ import { expandSlash, personalHints, personalSkills } from './skills.mjs';
 import { toolName } from './tools.js';
 
 
-/** Pure: the tool name and input for the Claude format. A path argument is called file_path there. */
-export function toolUse(name, input = {}) {
-  const out = { ...input };
-  if (out.path !== undefined && out.file_path === undefined && ['read', 'write', 'edit'].includes(name)) { out.file_path = out.path; delete out.path; }
-  if (name === 'edit') { if (out.newString !== undefined) out.new_string = out.newString; if (out.oldString !== undefined) out.old_string = out.oldString; }
-  return { name: toolName('opencode', name), input: out };
-}
-
 /** Pure: the file parts of OpenCode for the image blocks of a message (meowttyd sends the path of its kept copy). The shape is the one OpenCode stores. */
 export function filesOf(content) {
   return (content || []).filter(b => b.type === 'image' && b.source?.type === 'path' && b.source.path)
     .map(b => ({ mime: b.source.media_type || 'image/png', name: b.source.path.split('/').pop(), source: { type: 'uri', uri: `file://${encodeURI(b.source.path)}` } }));
-}
-
-/** Pure: text of the content blocks of a tool result. */
-export const resultText = content => (content || []).map(c => c.text ?? (c.type ? `[${c.type}]` : '')).join('\n');
-
-/** Pure: transcript lines (Claude format) for one OpenCode event. `tools` maps a tool id to its name and holds the state between events. */
-export function eventLines(e, tools, now = new Date().toISOString()) {
-  const d = e.data || {};
-  const base = { timestamp: now, isSidechain: false };
-  const assistant = (id, content) => ({ ...base, type: 'assistant', uuid: id, message: { role: 'assistant', content } });
-  const result = (id, text, error) => ({ ...base, type: 'user', uuid: `${id}.r`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: !!error }] } });
-  switch (e.type) {
-    case 'session.tool.input.started': tools.set(d.id, d.name); return [];
-    case 'session.tool.called': {
-      const name = tools.get(d.id) || 'tool';
-      if (name === 'question') return []; // the form of the app shows it
-      const t = toolUse(name, d.input);
-      return [assistant(d.id, [{ type: 'tool_use', id: d.id, name: t.name, input: t.input }])];
-    }
-    case 'session.tool.success': return tools.get(d.id) === 'question' ? [] : [result(d.id, resultText(d.content), false)];
-    case 'session.tool.failed': return tools.get(d.id) === 'question' ? [] : [result(d.id, d.error?.message || d.message || resultText(d.content) || 'The tool failed', true)];
-    case 'session.text.ended': return d.text?.trim() ? [assistant(`${d.assistantMessageID}.t${d.ordinal}`, [{ type: 'text', text: d.text }])] : [];
-    case 'session.reasoning.ended': return d.text?.trim() ? [assistant(`${d.assistantMessageID}.r${d.ordinal}`, [{ type: 'thinking', thinking: d.text }])] : [];
-    default: return [];
-  }
-}
-
-/** Pure: transcript lines for the messages of an earlier session (a resume). */
-export function messageLines(messages, now = new Date().toISOString()) {
-  const base = { timestamp: now, isSidechain: false };
-  const lines = [];
-  for (const m of messages || []) {
-    if (m.type === 'user' && m.payload?.text) lines.push({ ...base, type: 'user', uuid: m.id, message: { role: 'user', content: m.payload.text } });
-    if (m.type === 'assistant') {
-      const content = (m.content || []).filter(c => c.type === 'text' && c.text?.trim()).map(c => ({ type: 'text', text: c.text }));
-      if (content.length) lines.push({ ...base, type: 'assistant', uuid: m.id, message: { role: 'assistant', content } });
-    }
-  }
-  return lines;
 }
 
 /** Pure: the can_use_tool request of the Claude stream for a permission request of OpenCode. */
@@ -128,9 +81,9 @@ async function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'opencode-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { personal: new Map(), known: new Map(), session: null, model: process.env.MEOWTTY_OPENCODE_MODEL || null, effort: process.env.MEOWTTY_OPENCODE_EFFORT || null, shown: null, transcript: null, liveBlock: false, busy: false, tools: new Map(), waiting: new Map(), contextWindow: null, lastTokens: null };
-  const log = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
-  const say = (user, text) => { const t = new Date().toISOString(); log([{ timestamp: t, isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: user } }, { timestamp: t, isSidechain: false, type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'text', text }] } }]); };
+  const state = { personal: new Map(), known: new Map(), session: null, model: process.env.MEOWTTY_OPENCODE_MODEL || null, effort: process.env.MEOWTTY_OPENCODE_EFFORT || null, shown: null, transcript: null, liveBlock: false, busy: false, waiting: new Map(), contextWindow: null, lastTokens: null };
+  const note = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
+  const say = (user, text) => { const t = new Date().toISOString(); note([{ timestamp: t, isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: user } }, { timestamp: t, isSidechain: false, type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'text', text }] } }]); };
 
   const password = randomBytes(12).toString('hex');
   const port = await freePort();
@@ -162,10 +115,6 @@ async function main() {
     const s = resume ? await api('GET', `/api/session/${resume}`) : await api('POST', '/api/session', {});
     state.session = s.id;
     state.transcript = join(dir, `${state.session}.jsonl`);
-    // A resume keeps the transcript it has (tools, thinking); the server messages fill only a missing file.
-    const had = !!resume && existsSync(state.transcript);
-    if (!had) writeFileSync(state.transcript, '');
-    if (resume && !had) log(messageLines(await api('GET', `/api/session/${state.session}/message`).catch(() => [])));
     await learnModel();
     // The commands and skills that OpenCode lists are the hints of the app. The bridge answers its own commands (SLASH) first.
     state.known.clear();
@@ -185,7 +134,6 @@ async function main() {
     // Every message ends with a result, also one with nothing to send: meowttyd set the window busy when it sent it.
     // Was: an image with no words returned here, and the window stayed busy for ever.
     if (!text && !files.length) { result(false); return; }
-    if (text) log([{ timestamp: new Date().toISOString(), isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: text } }]);
     try {
       const ref = modelRef();
       if (ref) await api('POST', `/api/session/${state.session}/model`, { model: ref });
@@ -193,7 +141,12 @@ async function main() {
       const attach = files.length ? { files } : {};
       if (call?.kind === 'command') await api('POST', `/api/session/${state.session}/command`, { name: call.name, text: call.args });
       else if (call) await api('POST', `/api/session/${state.session}/prompt`, { text: call.args || `Use the ${call.name} skill.`, skills: [{ id: call.id }] });
-      else await api('POST', `/api/session/${state.session}/prompt`, { text: (text && expandSlash(text, state.personal, new Set([...state.known.keys(), ...SLASH.map(c => c.name)]))) || text, ...attach }); // a skill of Claude Code goes as its text; the chat has the "/name"
+      else {
+        // A skill of Claude Code goes as its text. The alias line tells meowttyd to show the "/name args" in the chat.
+        const skill = text && expandSlash(text, state.personal, new Set([...state.known.keys(), ...SLASH.map(c => c.name)]));
+        if (skill) note([{ type: 'meowtty-alias', text: skill, shown: text }]);
+        await api('POST', `/api/session/${state.session}/prompt`, { text: skill || text, ...attach });
+      }
     } catch (e) { result(true, String(e.message || e)); }
   };
 
@@ -228,10 +181,10 @@ async function main() {
         out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: d.delta } } });
         break;
       case 'session.reasoning.delta': out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: d.delta } } }); break;
-      case 'session.text.ended': case 'session.reasoning.ended': case 'session.tool.called': case 'session.tool.success': case 'session.tool.failed': case 'session.tool.input.started':
+      // The live text of the stream ends at each finished part: the database has it.
+      case 'session.text.ended': case 'session.reasoning.ended': case 'session.tool.called': case 'session.tool.success': case 'session.tool.failed':
         if (e.type === 'session.text.ended') state.liveBlock = false;
-        log(eventLines(e, state.tools));
-        if (e.type !== 'session.tool.input.started') out({ type: 'assistant', message: { role: 'assistant', content: [] } });
+        out({ type: 'assistant', message: { role: 'assistant', content: [] } });
         break;
       case 'session.step.ended': if (d.tokens) out(usageMessage(d.tokens)); break;
       case 'session.execution.succeeded': case 'session.execution.interrupted': state.busy = false; state.liveBlock = false; result(false); break;

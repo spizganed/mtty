@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { toolOf, resultText, toolStep, permissionPick, commandHints } from './acp-bridge.mjs';
+import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines } from './acp-bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -53,6 +53,18 @@ test('the bridge resumes a chat: it skips the replay, keeps the transcript and s
   assert.deepEqual(JSON.parse(readFileSync(models, 'utf8')).map(m => m.id), ['m-low', 'm-high']);
 });
 
+test('the bridge resumes a chat with no transcript: it writes the replay; notes only writes nothing', async () => {
+  for (const notesOnly of [false, true]) {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+    const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MEOWTTY_TRANSCRIPT_DIR: dir, MEOWTTY_AGY_RESUME: 'old2', MEOWTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs'), ...(notesOnly ? { MEOWTTY_AGY_NOTES_ONLY: '1' } : {}) } });
+    await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { if (JSON.parse(l).subtype === 'init') res(); }));
+    p.kill();
+    if (notesOnly) { assert.equal(existsSync(join(dir, 'old2.jsonl')), false); continue; }
+    const lines = readFileSync(join(dir, 'old2.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.deepEqual(lines.map(l => l.message.content[0].text), ['old reply']);
+  }
+});
+
 test('DeepSeek Harness: the model of configOptions, its tool names and its text results', async () => {
   const { modelOption, toolOf, resultText } = await import('./acp-bridge.mjs');
   const v = '["amd-tokenlab","DeepSeek-V4.1-Flash"]';
@@ -82,4 +94,19 @@ test('permissionPick: always picks allow_always, a plain allow picks allow_once'
 
 test('commandHints drops the slash and nameless entries', () => {
   assert.deepEqual(commandHints([{ name: '/help', description: 'x' }, {}]), [{ name: 'help', description: 'x' }]);
+});
+
+test('acp bridge: the replay of a resumed chat becomes transcript lines', () => {
+  const line = (type, message) => ({ type, message });
+  const lines = replayLines([
+    { sessionUpdate: 'user_message_chunk', content: { text: 'list ' } }, { sessionUpdate: 'user_message_chunk', content: { text: 'files' } },
+    { sessionUpdate: 'agent_thought_chunk', content: { text: 'plan' } },
+    { sessionUpdate: 'tool_call', toolCallId: 't1', kind: 'execute', rawInput: { command: 'ls' }, status: 'in_progress' },
+    { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: { output: 'a.txt' } },
+    { sessionUpdate: 'agent_message_chunk', content: { text: 'One file.' } },
+    { sessionUpdate: 'session_info_update' },
+  ], line);
+  assert.deepEqual(lines.map(l => [l.type, typeof l.message.content === 'string' ? l.message.content : l.message.content[0].type]),
+    [['user', 'list files'], ['assistant', 'thinking'], ['assistant', 'tool_use'], ['user', 'tool_result'], ['assistant', 'text']]);
+  assert.equal(lines[3].message.content[0].content, 'a.txt');
 });

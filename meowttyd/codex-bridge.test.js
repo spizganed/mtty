@@ -1,22 +1,7 @@
 // Run: node --test meowttyd/codex-bridge.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalAnswer, approvalRequest, itemLines, rateLimitEvent, skillCall, SLASH } from './codex-bridge.mjs';
-
-test('codex bridge: a command becomes a tool_use at the start and a tool_result at the end', () => {
-  const item = { type: 'commandExecution', id: 'e1', command: "/bin/bash -lc 'ls'", commandActions: [{ type: 'unknown', command: 'ls' }], status: 'completed', exitCode: 1, aggregatedOutput: 'boom' };
-  const start = itemLines(item, 'started')[0];
-  assert.deepEqual(start.message.content[0], { type: 'tool_use', id: 'e1', name: 'Bash', input: { command: 'ls' } });
-  const end = itemLines(item, 'completed')[0].message.content[0];
-  assert.deepEqual([end.tool_use_id, end.content, end.is_error], ['e1', 'boom', true]);
-});
-
-test('codex bridge: messages and reasoning keep their text, an empty one has no line', () => {
-  assert.equal(itemLines({ type: 'agentMessage', id: 'a', text: 'Hi' }, 'completed')[0].message.content[0].text, 'Hi');
-  assert.deepEqual(itemLines({ type: 'agentMessage', id: 'a', text: '  ' }, 'completed'), []);
-  assert.equal(itemLines({ type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'yo' }] }, 'completed')[0].message.content, 'yo');
-  assert.equal(itemLines({ type: 'reasoning', id: 'r', summary: ['plan'] }, 'completed')[0].message.content[0].thinking, 'plan');
-});
+import { approvalAnswer, approvalRequest, rateLimitEvent, skillCall, SLASH } from './codex-bridge.mjs';
 
 test('codex bridge: windows are named by their length', () => {
   const w = rateLimitEvent({ primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 5 }, secondary: { usedPercent: 4, windowDurationMins: 43200, resetsAt: 9 } }).rate_limit_info.unifiedWindows;

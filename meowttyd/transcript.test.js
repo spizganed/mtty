@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createTail } from './transcript.js';
+import { createTail, mergeByTime } from './transcript.js';
 
 const parse = line => (line.trim() ? [line] : []);
 const setup = () => {
@@ -65,4 +65,12 @@ test('a missing file gives no items, and switchTo starts another file from its t
   tail.file = undefined; // a new key: the file is chosen again, the offset stays until switchTo
   assert.equal(tail.file, undefined);
   t.done();
+});
+
+test('mergeByTime: notes go between the items by their time', () => {
+  const items = [{ id: 'a', ts: 1 }, { id: 'b', ts: 5 }, { id: 'c' }, { id: 'd', ts: 9 }];
+  const notes = [{ id: 'n1', ts: 3 }, { id: 'n2', ts: 4 }, { id: 'n3', ts: 12 }];
+  assert.deepEqual(mergeByTime(items, notes).map(i => i.id), ['a', 'n1', 'n2', 'b', 'c', 'd', 'n3']);
+  assert.equal(mergeByTime(items, []), items);
+  assert.deepEqual(mergeByTime([], notes).map(i => i.id), ['n1', 'n2', 'n3']);
 });

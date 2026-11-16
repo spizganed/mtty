@@ -19,6 +19,15 @@ export function toolName(agent, name) {
   return TOOLS[agent]?.[raw.toLowerCase()] || raw;
 }
 
+/** The input of a tool in the field names of the app cards (the Claude Code names): file_path, old_string, new_string. */
+export function toolInput(appName, input = {}) {
+  const out = { ...input };
+  if (['Read', 'Write', 'Edit'].includes(appName) && out.file_path === undefined && out.path !== undefined) { out.file_path = out.path; delete out.path; }
+  if (out.old_string === undefined && out.oldString !== undefined) { out.old_string = out.oldString; delete out.oldString; }
+  if (out.new_string === undefined && out.newString !== undefined) { out.new_string = out.newString; delete out.newString; }
+  return out;
+}
+
 /** True when the table of [agent] names [name]. */
 export const knownTool = (agent, name) => Object.hasOwn(TOOLS[agent] || {}, String(name ?? '').toLowerCase());
 

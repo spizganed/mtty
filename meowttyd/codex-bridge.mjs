@@ -1,55 +1,18 @@
 // Chat-only Codex: a bridge between `codex app-server` (JSON-RPC lines on stdio) and meowttyd.
 // meowttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
 // requests in on stdin, stream events out on stdout. So meowttyd reads a headless Codex with the code of a headless Claude Code.
-// The bridge also writes the chat as a Claude-format transcript (MEOWTTY_TRANSCRIPT_DIR/<thread id>.jsonl) that meowttyd follows.
+// The chat is the rollout that app-server writes (the same file as the terminal): meowttyd reads it in both modes. The bridge
+// writes only its notes to MEOWTTY_TRANSCRIPT_DIR/<thread id>.jsonl: the replies to its own slash commands (Claude format) and
+// the alias lines of the skills (the text that Codex got, and the "/name args" that the chat shows).
+// Was: the bridge wrote the whole chat there, and a switch or a resume lost what the other mode wrote.
 // Env: MEOWTTY_CODEX_MODEL, MEOWTTY_CODEX_EFFORT, MEOWTTY_CODEX_APPROVAL (untrusted | on-request | never), MEOWTTY_CODEX_RESUME (thread id).
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { expandSlash, personalHints, personalSkills } from './skills.mjs';
-
-/** Pure: the translation of one app-server item into transcript lines (Claude format). Exported for the tests. */
-export function itemLines(item, phase, now = new Date().toISOString()) {
-  const base = { timestamp: now, isSidechain: false };
-  const assistant = (id, content) => ({ ...base, type: 'assistant', uuid: id, message: { role: 'assistant', content } });
-  const result = (id, tool, text, error) => ({ ...base, type: 'user', uuid: `${id}.r`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content: text, is_error: !!error }] } });
-  const done = phase === 'completed';
-  switch (item.type) {
-    case 'userMessage': {
-      if (!done) return [];
-      const text = (item.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
-      return text ? [{ ...base, type: 'user', uuid: item.id, message: { role: 'user', content: text } }] : [];
-    }
-    case 'agentMessage':
-      return done && item.text?.trim() ? [assistant(item.id, [{ type: 'text', text: item.text }])] : [];
-    case 'reasoning': {
-      const text = [...(item.summary || []), ...(item.content || [])].join('\n').trim();
-      return done && text ? [assistant(item.id, [{ type: 'thinking', thinking: text }])] : [];
-    }
-    case 'plan':
-      return done && item.text?.trim() ? [assistant(item.id, [{ type: 'text', text: item.text }])] : [];
-    case 'commandExecution': {
-      const command = (item.commandActions?.[0]?.command) || item.command;
-      if (!done) return [assistant(item.id, [{ type: 'tool_use', id: item.id, name: 'Bash', input: { command } }])];
-      return [result(item.id, item.id, item.aggregatedOutput || (item.status === 'declined' ? 'Declined' : ''), item.exitCode ? true : item.status === 'failed' || item.status === 'declined')];
-    }
-    case 'fileChange': {
-      if (!done) return [assistant(item.id, (item.changes || []).map((c, i) => ({ type: 'tool_use', id: `${item.id}.${i}`, name: 'Edit', input: { file_path: c.path, new_string: c.diff || '' } })))];
-      const failed = item.status === 'failed' || item.status === 'declined';
-      return (item.changes || []).map((c, i) => result(`${item.id}.${i}`, `${item.id}.${i}`, failed ? 'Not applied' : 'Applied', failed));
-    }
-    case 'mcpToolCall':
-      if (!done) return [assistant(item.id, [{ type: 'tool_use', id: item.id, name: `mcp__${item.server}__${item.tool}`, input: item.arguments || {} }])];
-      return [result(item.id, item.id, JSON.stringify(item.result ?? item.error ?? ''), !!item.error)];
-    case 'webSearch':
-      return done ? [] : [assistant(item.id, [{ type: 'tool_use', id: item.id, name: 'WebSearch', input: { query: item.query || '' } }])];
-    default:
-      return [];
-  }
-}
 
 /** Pure: the rate limit event of the Claude stream for the windows of Codex. A window of other length than 5 h or 7 d keeps its own key. */
 export function rateLimitEvent(limits) {
@@ -111,12 +74,12 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'codex-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { expanded: new Map(), personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], starting: null, results: 0, waiting: new Map(), contextWindow: null };
-  const log = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
+  const state = { personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], starting: null, results: 0, waiting: new Map(), contextWindow: null };
+  const note = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
 
   const say = (user, text) => {
     const stamp = new Date().toISOString();
-    log([{ timestamp: stamp, isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: user } },
+    note([{ timestamp: stamp, isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: user } },
       { timestamp: stamp, isSidechain: false, type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'text', text }] } }]);
   };
 
@@ -135,7 +98,6 @@ function main() {
     state.model = r.model || r.thread.model || state.model || 'codex';
     state.effort = state.effort || r.reasoningEffort || null;
     state.transcript = join(dir, `${state.thread}.jsonl`);
-    if (!resume) writeFileSync(state.transcript, '');
     // The skills of Codex are the hints of the app: "/name" in the box. Codex runs one with a skill item and "$name" in the text.
     state.skills.clear();
     state.personal = personalSkills(cwd);
@@ -162,7 +124,7 @@ function main() {
     else if (input[0]?.type === 'text') { // a skill of Claude Code: its text goes to Codex, the chat shows the "/name"
       const shown = input[0].text;
       const text = expandSlash(shown, state.personal, new Set([...state.skills.keys(), ...SLASH.map(s => s.name)]));
-      if (text) { input[0] = { type: 'text', text, text_elements: [] }; state.expanded.set(text, shown); }
+      if (text) { input[0] = { type: 'text', text, text_elements: [] }; note([{ type: 'meowtty-alias', text, shown }]); }
     }
     while (state.starting) await state.starting.catch(() => {}); // a turn is starting: wait for its id, then steer
     if (state.turn) { await call('turn/steer', { threadId: state.thread, expectedTurnId: state.turn, input }).catch(e => { if (/cannot steer/i.test(String(e.message))) state.queue.push(message); else out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); }); return; }
@@ -176,7 +138,7 @@ function main() {
     const echo = `/${name}${args ? ` ${args}` : ''}`;
     try {
       if (name === 'compact') { say(echo, 'Compacting the conversation.'); out({ type: 'stream_event', event: { type: 'message_start' } }); await call('thread/compact/start', { threadId: state.thread }); const seen = state.results; setTimeout(() => { if (!state.turn && state.results === seen) out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.thread }); }, 4000); return; } // the compaction is a turn: its end is the result
-      if (name === 'review') { log([{ timestamp: new Date().toISOString(), isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: echo } }]); out({ type: 'stream_event', event: { type: 'message_start' } }); await call('review/start', { threadId: state.thread, target: { type: 'uncommittedChanges' }, delivery: 'inline' }); return; }
+      if (name === 'review') { note([{ timestamp: new Date().toISOString(), isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: echo } }]); out({ type: 'stream_event', event: { type: 'message_start' } }); await call('review/start', { threadId: state.thread, target: { type: 'uncommittedChanges' }, delivery: 'inline' }); return; }
       if (name === 'init') return void send({ content: [{ type: 'text', text: INIT_PROMPT }] });
       if (name === 'new') { await startThread({ fresh: true }); say(echo, 'A new conversation started.'); return; }
       if (name === 'model' && args) { state.model = args.trim(); say(echo, `Model for the next message: ${state.model}`); return; }
@@ -214,7 +176,6 @@ function main() {
   const onNotification = (method, p) => {
     switch (method) {
       case 'turn/started': state.turn = p.turn.id; out({ type: 'stream_event', event: { type: 'message_start' } }); break;
-      case 'item/started': log(itemLines(p.item, 'started')); break;
       case 'item/agentMessage/delta':
         if (!state.liveBlock) { state.liveBlock = true; out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }); }
         out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: p.delta } } });
@@ -224,12 +185,7 @@ function main() {
         break;
       case 'item/completed':
         state.liveBlock = false;
-        if (p.item.type === 'userMessage') { // the chat shows "/name args", not the text of the skill
-          const sent = (p.item.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
-          if (state.expanded.has(sent)) p.item = { ...p.item, content: [{ type: 'text', text: state.expanded.get(sent) }] };
-        }
-        log(itemLines(p.item, 'completed'));
-        out({ type: 'assistant', message: { role: 'assistant', content: [] } }); // the live text of the stream ends here: the transcript has the item
+        out({ type: 'assistant', message: { role: 'assistant', content: [] } }); // the live text of the stream ends here: the rollout has the item
         break;
       case 'thread/tokenUsage/updated': {
         const last = p.tokenUsage?.last || {};

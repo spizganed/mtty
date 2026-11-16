@@ -18,7 +18,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Terminal | yes | yes | yes | yes | yes | yes | no |
 | Chat only | yes | yes | yes | no | yes | yes | yes |
-| Switch terminal and chat only | both ways | chat to terminal only (`codex resume`) | no | no | both ways | no | no |
+| Switch terminal and chat only | both ways | both ways | both ways | no | both ways | no | no |
 | Image attach | yes | yes | yes | yes (terminal, an `@path` mention) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes (terminal) | yes | yes | yes (chat) |
 | Model and effort | yes | yes | yes | yes | model only | model only | model only |
@@ -33,7 +33,7 @@ Images: see Attachments in `PROTOCOL-CHAT.md`.
 **Hermes** (`hermes`, Nous Research) runs in the terminal, or chat only over ACP with resume and a model list.
 - Installer: `hermes-agent.nousresearch.com/install.sh` with `--skip-computer-use` (cua-driver needs X11). Install and remove: Settings, Agents. pnpm copies files (`pnpm_config_package_import_method`).
 - Hermes keeps its own provider (`hermes model`). The Dev app uses the plugin `claude-subscription-directsdk-experimental` with Haiku (it runs the real `claude`).
-- The terminal and the chat keep one conversation (`hermes chat -r`). The terminal chat is read from `~/.hermes/state.db`.
+- The terminal and the chat keep one conversation (`hermes chat -r`). Both modes read the chat from `~/.hermes/state.db`, and History lists its chats.
 
 **Antigravity** (`agy`, Google): a chat view through `acp-bridge.mjs`. In chat only it resumes from History and has a model list.
 

@@ -65,7 +65,10 @@ test('caps: the booleans of the protocol, per session mode and per agent', () =>
   assert.equal(capsOf('deepseek').terminal, false);
   assert.equal(capsOf('pi').chat, false);
   assert.equal(capsOf('antigravity', 'terminal').switch, false);
-  assert.equal(capsOf('codex', 'chat').switch, true, 'Codex: chat only to the terminal');
+  // D1: one store per agent, so both ways of the switch resume the same conversation.
+  for (const kind of ['claude', 'codex', 'opencode', 'hermes']) for (const mode of MODES) assert.equal(capsOf(kind, mode).switch, true, `${kind} ${mode}`);
+  for (const kind of ['codex', 'opencode', 'hermes']) assert.equal(partOf(kind, 'conversation', 'chat'), partOf(kind, 'conversation', 'terminal'), `${kind}: one store`);
+  for (const kind of ['antigravity', 'cursor', 'deepseek']) assert.equal(partOf(kind, 'conversation', 'chat'), 'bridge');
   assert.equal(capsOf('opencode', 'chat').effort, true, 'chat-only OpenCode sets its effort through the bridge');
   assert.equal(capsOf('hermes', 'chat').effort, false);
   assert.equal(capsOf('shell', 'terminal').stop, false);
@@ -74,6 +77,7 @@ test('caps: the booleans of the protocol, per session mode and per agent', () =>
 test('the call sites ask the feature table, not the harness name', () => {
   assert.doesNotMatch(src, /harness === 'deepseek'|win === 'opencode'\) throw/);
   assert.match(src, /const how = need\(kind, 'switchTo', to\)/);
+  assert.doesNotMatch(src, /async function switch(Codex|Hermes|Claude)\b/, 'one switch function for all agents');
   assert.match(src, /need\(kindOf\(win\), 'setEffort', modeOf\(hl\)\)/);
   assert.match(src, /need\(kindOf\(window\), 'setModel', modeOf\(hl\)\)/);
   assert.match(src, /partOf\(kindOf\(harness\), 'conversation', modeOf\(hl\)\)/);

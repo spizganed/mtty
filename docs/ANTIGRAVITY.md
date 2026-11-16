@@ -25,7 +25,7 @@ meowttyd writes `agy.sh` (`meowttyd/server.js`, `antigravity` in the harness lis
 
 `meowttyd/acp-bridge.mjs` runs `agy acp` and speaks the Claude stream to meowttyd, as `codex-bridge.mjs` does for Codex (`acpHeadlessCommand` in `server.js`, transcript in `~/.local/share/meowtty/agy-chat`).
 - On `agy` 1.5.3 `session/new` returns `models.availableModels`; the model id carries the thinking level (`gemini-3.8-flash-low`). `session/request_permission` becomes a `can_use_tool` card; bypass mode allows all. Tests: `meowttyd/acp-bridge.test.js` with `fixtures/fake-acp.mjs`.
-- Resume: History lists `agy-chat` transcripts (harness `antigravity`). A resume starts the bridge with `MEOWTTY_AGY_RESUME`: `session/load`, and the replay of old messages is skipped (the transcript has them). Chat only; the terminal mode refuses a resume.
+- Resume: History lists `agy-chat` transcripts (harness `antigravity`). A resume starts the bridge with `MEOWTTY_AGY_RESUME`: `session/load`. A transcript that has the chat skips the replay of old messages; a missing or empty one gets it (`replayLines`). Chat only; the terminal mode refuses a resume.
 - Model list: at each start the bridge writes `availableModels` to `~/.cache/meowtty/agy-models.json`; the `models` adapter reads it (empty until the first chat-only start).
 - The bridge writes your messages and the folder (`cwd`) into the transcript: the chat keeps them after a reload, and History takes the title from them.
 - Images: the bridge sends them, not seen.

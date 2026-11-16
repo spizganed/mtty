@@ -2,6 +2,8 @@
 // meowttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
 // requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
 // (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that meowttyd follows. Facts: docs/ANTIGRAVITY.md.
+// An agent with its own store that meowttyd reads (Hermes: ~/.hermes/state.db) gets MEOWTTY_AGY_NOTES_ONLY=1: the transcript
+// then has only the replies to the slash commands of the bridge.
 // Env: MEOWTTY_AGY_MODEL (a model id such as gemini-3.8-flash-low), MEOWTTY_AGY_MODE (bypass: allow every action, else the app asks),
 // MEOWTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MEOWTTY_AGY_ARGS (its arguments, default acp), MEOWTTY_AGY_RESUME (a session id: session/load continues it),
 // MEOWTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app).
@@ -100,6 +102,38 @@ export function promptOf(content, caps = {}, read = p => readFileSync(p).toStrin
   return prompt;
 }
 
+/**
+ * Pure: the transcript lines (Claude format) of the replay of a resumed chat (the session/update messages that session/load
+ * sends first). [line](type, message) makes one line. Chunks of one kind in a row are one message.
+ */
+export function replayLines(updates, line) {
+  const lines = [];
+  let cur = null; // { kind: 'user' | 'text' | 'thought', text }
+  const end = () => {
+    const t = cur?.text.trim();
+    if (t) lines.push(cur.kind === 'user' ? line('user', { role: 'user', content: t })
+      : line('assistant', { role: 'assistant', content: [cur.kind === 'text' ? { type: 'text', text: cur.text } : { type: 'thinking', thinking: t }] }));
+    cur = null;
+  };
+  const tools = new Map();
+  const kinds = { user_message_chunk: 'user', agent_message_chunk: 'text', agent_thought_chunk: 'thought' };
+  for (const u of updates) {
+    const kind = kinds[u.sessionUpdate];
+    if (kind) {
+      if (cur?.kind !== kind) { end(); cur = { kind, text: '' }; }
+      cur.text += u.content?.text || '';
+    } else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+      end();
+      const step = toolStep(tools.get(u.toolCallId), u);
+      tools.set(u.toolCallId, step.call);
+      if (step.use) lines.push(line('assistant', { role: 'assistant', content: [{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }] }));
+      if (step.done) { tools.delete(u.toolCallId); lines.push(line('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: resultText(step.call), is_error: step.call.status === 'failed' }] })); }
+    }
+  }
+  end();
+  return lines;
+}
+
 /** The slash commands of a chat-only Antigravity window: the bridge answers them. */
 export const SLASH = [
   ['model', 'Show or change the model'], ['new', 'Start a new conversation'], ['status', 'Show the model and the folder'], ['help', 'Show the commands'],
@@ -112,9 +146,12 @@ function main() {
   const cwd = process.cwd();
   const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [] };
   // Each line carries the folder: the History list of meowttyd reads it (chatHead).
-  const log = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message }) + '\n'); };
+  const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
+  const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
+  const notesOnly = process.env.MEOWTTY_AGY_NOTES_ONLY === '1';
+  const log = notesOnly ? () => {} : note;
   const assistant = content => log('assistant', { role: 'assistant', content });
-  const say = (user, text) => { log('user', { role: 'user', content: user }); assistant([{ type: 'text', text }]); };
+  const say = (user, text) => { note('user', { role: 'user', content: user }); note('assistant', { role: 'assistant', content: [{ type: 'text', text }] }); };
   const endLive = () => out({ type: 'assistant', message: { role: 'assistant', content: [] } }); // the live text ends: the transcript has it
   const flush = () => {
     if (state.thought.trim()) assistant([{ type: 'thinking', thinking: state.thought.trim() }]);
@@ -139,7 +176,9 @@ function main() {
     if (!file || !state.models.length) return;
     try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(state.models.map(m => ({ id: m.modelId, name: m.name || m.modelId })))); } catch {}
   };
-  // [resume]: session/load continues an earlier chat. agy replays the old messages as updates first: the transcript has them, so they are skipped.
+  // [resume]: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
+  // has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
+  // Was: always skipped, so such a chat showed only its new turns.
   // A model of the configOptions (DeepSeek Harness) goes through session/set_config_option; the others have session/set_model.
   const setModel = id => state.modelConfig
     ? call('session/set_config_option', { sessionId: state.session, configId: state.modelConfig, value: state.models.find(m => m.modelId === id)?.value ?? id })
@@ -148,9 +187,15 @@ function main() {
     let r;
     if (resume) {
       state.loading = true;
-      // session/resume (DeepSeek Harness) does not replay the chat; session/load does, and the replay is skipped.
+      const file = join(dir, `${resume}.jsonl`);
+      let had = false;
+      try { had = readFileSync(file, 'utf8').trim().length > 0; } catch {}
+      state.replay = notesOnly || had ? null : [];
+      // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
       try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers: [] }); } finally { state.loading = false; }
       state.session = resume;
+      if (state.replay?.length) writeFileSync(file, replayLines(state.replay, line).map(l => JSON.stringify(l) + '\n').join(''));
+      state.replay = null;
     } else {
       r = await call('session/new', { cwd, mcpServers: [] });
       state.session = r.sessionId;
@@ -163,7 +208,7 @@ function main() {
     if (state.model && state.model !== current) await setModel(state.model).catch(() => {});
     else state.model = current || state.model;
     state.transcript = join(dir, `${state.session}.jsonl`);
-    if (!resume || !existsSync(state.transcript)) writeFileSync(state.transcript, '');
+    if (!notesOnly && (!resume || !existsSync(state.transcript))) writeFileSync(state.transcript, '');
     out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: state.bypass ? 'bypassPermissions' : 'default', slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
   };
 
@@ -226,7 +271,7 @@ function main() {
   };
 
   const onUpdate = u => {
-    if (state.loading) return; // the replay of a resumed chat
+    if (state.loading) { state.replay?.push(u); return; } // the replay of a resumed chat
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         const t = u.content?.text || '';

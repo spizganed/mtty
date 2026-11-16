@@ -36,3 +36,18 @@ export function createTail(tailBytes = TAIL_BYTES) {
     },
   };
 }
+
+/**
+ * Puts [notes] into [items] by time: each note goes before the first item that is newer. An item with no time keeps its
+ * place; the notes that are newer than every item go at the end. Both lists are in time order.
+ */
+export function mergeByTime(items, notes) {
+  if (!notes.length) return items;
+  const out = [];
+  let n = 0;
+  for (const it of items) {
+    while (n < notes.length && it.ts != null && (notes[n].ts ?? Infinity) < it.ts) out.push(notes[n++]);
+    out.push(it);
+  }
+  return out.concat(notes.slice(n));
+}

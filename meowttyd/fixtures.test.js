@@ -9,7 +9,7 @@ import { codexItems, opencodeItems } from './parsers.js';
 const fixture = (path) => readFileSync(fileURLToPath(new URL(`./fixtures/${path}`, import.meta.url)), 'utf8');
 
 test('opencode: a chat with a greeting and one shell command', () => {
-  const items = opencodeItems(JSON.parse(fixture('opencode/export-hi-and-echo.json')));
+  const items = opencodeItems(JSON.parse(fixture('opencode/export-hi-and-echo.json'))).filter(i => i.kind !== 'thinking');
   assert.deepEqual(items.map(i => i.kind), ['user', 'text', 'tool', 'result', 'text']);
   assert.equal(items[0].text, 'Say hi in three words. Then run the shell command: echo fixture-ok');
   assert.equal(items[1].text, 'Hi there friend.');
@@ -20,10 +20,10 @@ test('opencode: a chat with a greeting and one shell command', () => {
   assert.equal(items[4].text, 'Output: `fixture-ok`');
 });
 
-// The export has a "reasoning" block. opencodeItems drops it: OpenCode shows no thinking card (docs/HARNESSES.md).
-test('opencode: reasoning is not an item', () => {
+// The export has a "reasoning" block: it is a thinking card, as in chat only. Was: dropped (agent-parity bug 20).
+test('opencode: reasoning is a thinking item', () => {
   const items = opencodeItems(JSON.parse(fixture('opencode/export-hi-and-echo.json')));
-  assert.equal(items.some(i => i.kind === 'thinking'), false);
+  assert.equal(items.filter(i => i.kind === 'thinking').length, 1);
 });
 
 // Codex 0.166: a rollout with two turns. The tool is a custom_tool_call named exec (not function_call).

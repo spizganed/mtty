@@ -22,7 +22,7 @@ import { controlRequest, permissionAnswer, streamParser, userMessage } from './h
 import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
-import { createTail } from './transcript.js';
+import { createTail, mergeByTime } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
 import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
@@ -30,7 +30,7 @@ import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
-import { toolName, withSubagentMarks } from './tools.js';
+import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -192,9 +192,9 @@ const modeOf = hl => (hl ? 'chat' : 'terminal');
 // meowttyd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
 const ocState = sessionStores.store();
-const ocResume = sessionStores.store(); // session.opencode -> the OpenCode chat id that the window resumed
-const cxResume = sessionStores.store(); // session -> the Codex chat id that the window resumed
-const hmResume = sessionStores.store(); // session -> the Hermes session id that its terminal resumed (`hermes chat -r`)
+// session -> the conversation id of the window in the store of its agent: the chat that it resumed, or that a mode switch
+// carried over. The terminal reader of Codex, OpenCode and Hermes follows it. Was: one store for each agent.
+const chatIds = sessionStores.store();
 
 function ocUsage(send, st, session, mdl, foot, info) {
   const c = ocChosen.get(session);
@@ -244,7 +244,9 @@ function ocDbChat(id, cwd, since) {
 }
 
 // `current` tells if the reader still shows this window: a slow read that ends after a switch must send nothing.
-async function opencodeRead(send, session, cwd, current = () => true) {
+// [id]: the chat of a chat-only window (its bridge names it). Chat only takes the usage and the live text from the stream:
+// this read then sends neither (`opencodeItems` with `done`).
+async function opencodeRead(send, session, cwd, current = () => true, id = null) {
   const key = `${session}.opencode`;
   // A new window with the name of a closed one has its own chat: its start time is part of the state key.
   const stKey = `${key}.${createdAt.get(session) || 0}`;
@@ -259,16 +261,18 @@ async function opencodeRead(send, session, cwd, current = () => true) {
   st.inProgress = true;
   st.last = Date.now();
   try {
-    if (!st.sessionId && ocResume.has(key)) st.sessionId = ocResume.get(key);
+    if (id) st.sessionId = id;
+    else if (!st.sessionId && chatIds.has(session)) st.sessionId = chatIds.get(session);
     const fromDb = ocDbChat(st.sessionId, cwd, (createdAt.get(session) || 0) - 5000);
     st.db = !!fromDb;
     if (fromDb) {
       // The send of a changed chat only: the database read is cheap, the app draws again on each message.
-      const items = fromDb.id ? opencodeItems(fromDb.data).slice(-MAX_HISTORY) : [];
+      const items = fromDb.id ? opencodeItems(fromDb.data, { done: !!id }).slice(-MAX_HISTORY) : [];
       if (fromDb.id) st.sessionId = fromDb.id;
       if (!current()) return;
       const sig = JSON.stringify(items);
       if (st.chat.get(send) !== sig) { st.chat.set(send, sig); send({ t: 'chat', reset: true, items, available: true }); }
+      if (id) return;
       if (fromDb.id) ocUsage(send, st, session, fromDb.data.info.model, undefined, fromDb.data.info);
       else ocUsage(send, st, session, null, ocFooterModel(await screen(session), ocModelNames));
       return;
@@ -302,8 +306,8 @@ async function opencodeRead(send, session, cwd, current = () => true) {
     const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
     const data = JSON.parse(out);
     if (!current()) return;
-    sendChat(opencodeItems(data).slice(-MAX_HISTORY));
-    ocUsage(send, st, session, data.info?.model, undefined, data.info);
+    sendChat(opencodeItems(data, { done: !!id }).slice(-MAX_HISTORY));
+    if (!id) ocUsage(send, st, session, data.info?.model, undefined, data.info);
   } catch (e) {
     if (st.error !== e.message) { st.error = e.message; try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} opencode chat read failed for ${session}: ${e.message}\n`); } catch {} }
     st.sessionId = null;
@@ -1009,8 +1013,9 @@ async function sessionsNow() {
     // Claude Code puts a spinner glyph (✳, ✶, ◑, *) before its title; other agents use a braille spinner. The app shows the plain title.
     // \p{So} holds all these symbols (stars, circles, braille); a path title ("~/p/x") keeps its "~".
     const plain = (title || '').replace(/^[\p{So}·*\s]+/u, '');
-    // The chat id: a resume of a chat that is open already opens this session (see chatOpenIn).
-    const chat = isClaude(window) ? (hl ? readJson(`${sf}.headless`).sessionId : readJson(sf).session_id) || null : null;
+    // The conversation id: a resume of a chat that is open already opens this session (see chatOpenIn). Two processes on one
+    // conversation break it. Was: Claude Code only.
+    const chat = (hl ? hl.parser.state.sessionId || readJson(`${sf}.headless`).sessionId : isClaude(window) ? readJson(sf).session_id : chatIds.get(name)) || null;
     const rl = isClaude(window) && !hl ? readJson(sf).rate_limits : null;
     const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text) : null;
     const update = window === 'codex' && hl ? codexUpdate() : null;
@@ -1096,7 +1101,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
   // Linked accounts share one transcript folder, so History names the first account for every chat. A resume of a chat
   // that runs already gives its session: two Claude Code processes on one transcript break it. Was: a second copy.
-  if (resume && isClaude(harness)) { const open = await chatOpenIn(resume); if (open) return open; }
+  if (resume) { const open = await chatOpenIn(resume); if (open) return open; }
   // `claude -p` cannot sign in: an account with no login starts in the terminal, where the sign-in becomes a card.
   if (headless && isClaude(harness) && !claudeSignedIn(harness)) headless = false;
   // A headless chat names its session id at the start: the transcript file and a later switch to the terminal need it.
@@ -1112,9 +1117,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
       for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
     }
     missingPolls.delete(id);
-    if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
-    if (harness === 'hermes') { if (resume && !headless) hmResume.set(id, resume); else hmResume.delete(id); }
-    if (harness === 'opencode') { if (resume) ocResume.set(`${id}.opencode`, resume); else ocResume.delete(`${id}.opencode`); }
+    if (resume) chatIds.set(id, resume); else chatIds.delete(id);
     const env = envPair(harness === 'shell' ? freshStatus(id, harness) : fresh(id, harness, restore, sessionId, mode, model, effort));
     await (await host()).request('spawn', { id, name: harness, file: '/bin/sh', args: ['-c', command], cwd: dir, env: hostEnv(id, env), cols: 80, rows: 24 });
     sessionsCache = null;
@@ -1124,9 +1127,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   }
   // The chat reader of a resumed window follows the chat that was resumed, not a newer one of the folder.
   missingPolls.delete(id); // a poll that missed this name before now must not forget the state written below
-  if (harness === 'codex') { if (resume) cxResume.set(id, resume); else cxResume.delete(id); }
-  if (harness === 'hermes') { if (resume && !headless) hmResume.set(id, resume); else hmResume.delete(id); }
-  if (harness === 'opencode') { if (resume) ocResume.set(`${id}.opencode`, resume); else ocResume.delete(`${id}.opencode`); }
+  if (resume) chatIds.set(id, resume); else chatIds.delete(id);
   if (resume) {
     // The project may have a session already: the resumed chat gets a window in it.
     const have = await tmux('has-session', '-t', `=${id}`).then(() => true, () => false);
@@ -1273,11 +1274,13 @@ function chatHistory(limit = 60) {
     }
   };
   walk(join(HOME, '.codex', 'sessions'), 0);
-  // Antigravity and Hermes chat only: the bridge writes a Claude-format transcript for each session (<dir>/<session id>.jsonl).
-  for (const [harness, { dir }] of Object.entries(ACP_CHAT)) for (const f of safeList(dir).filter(f => f.endsWith('.jsonl'))) {
+  // The ACP agents with no own store: the bridge writes a Claude-format transcript for each session (<dir>/<session id>.jsonl).
+  // Hermes keeps the chats of both modes in its database. Was: only its chat-only chats, from the bridge folder.
+  for (const [harness, { dir }] of Object.entries(ACP_CHAT)) for (const f of partOf(harness, 'conversation', 'chat') === 'bridge' ? safeList(dir).filter(f => f.endsWith('.jsonl')) : []) {
     const file = join(dir, f);
     try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
   }
+  found.push(...hermesChats());
   found.sort((a, b) => b.modified - a.modified);
   // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
   const old = historyIndex(), index = {};
@@ -1285,12 +1288,12 @@ function chatHistory(limit = 60) {
   for (const h of found) {
     if (list.length >= limit) break;
     const key = `${h.harness}:${h.file}`;
-    let entry = old[key]?.m === h.modified ? old[key] : null;
+    let entry = h.entry ? { m: h.modified, e: h.entry } : old[key]?.m === h.modified ? old[key] : null;
     if (!entry) {
       const head = chatHead(h.file, h.text);
       entry = { m: h.modified, e: head && { ...head, title: (h.text === claudeText && claudeTitle(h.file)) || head.title } };
     }
-    index[key] = entry;
+    if (!h.entry) index[key] = entry;
     if (entry.e) list.push({ id: h.id, harness: h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });
   }
   try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeFileSync(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
@@ -1353,74 +1356,72 @@ async function respawnFresh(session, win, cwd, command, ...freshArgs) {
   catch (e) { kept.undo(); throw e; }
   kept.drop();
 }
-// The switch between chat only and the terminal: the switchTo part of the agent (agents.js) names the way. An agent with no
-// way gets its reason as the error. Was: an agent with no branch here took the Claude Code way (Antigravity and Cursor started a
-// new conversation and got Claude Code keys typed on their screen).
+// The switch between chat only and the terminal (D1 of docs/audits/2026-11-15-agent-parity.md): stop the window and start the
+// other mode on the same conversation, with resume = the conversation id in the store of the agent. Both modes read that
+// store, so the chat stays. The switchTo part of the agent (agents.js) says if it can; an agent with no way gets its reason.
+// Was: one switch function for each agent, Codex and OpenCode had no way to chat only, and an agent with no branch took the
+// Claude Code way (Antigravity and Cursor started a new conversation and got Claude Code keys typed on their screen).
 async function switchInterface(session, to) {
   if (!['chat', 'terminal'].includes(to)) throw new Error(`unknown interface: ${to}`);
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const kind = kindOf(win);
   need(kind, to);
   const how = need(kind, 'switchTo', to);
+  if (how !== 'resume') throw new Error(`no switch for ${win}`);
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const hl = headlessFor(sf);
   if ((to === 'chat') === !!hl) return;
-  const ways = { codex: switchCodex, hermes: switchHermes, claude: switchClaude };
-  if (!ways[how]) throw new Error(`no switch for ${win}`);
-  return ways[how](session, win, to, { sf, cwd, hl });
-}
-async function switchCodex(session, win, to, { cwd, hl }) {
-  // Codex: chat only to the terminal. The thread id is the id of the rollout: `codex resume <id>` goes on with the same chat.
-  const st = headlessSync(hl).parser.state;
-  if (st.busy) throw new Error('Wait until Codex has finished its answer');
-  const model = st.model && codexOwnModels().some(m => m.id === st.model) ? st.model : undefined;
-  // A thread with no message has no rollout yet: `codex resume <id>` would stop with "No saved session". Start a new one.
-  const resume = st.sessionId && codexRolloutExists(st.sessionId) ? st.sessionId : undefined;
-  const command = withShell(win, harnessCommand(win, { mode: st.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : undefined, model, effort: st.effort || undefined, resume, cwd }));
-  await respawnFresh(session, win, cwd, command);
-}
-async function switchHermes(session, win, to, { cwd, hl }) {
-  // Hermes: chat only and the terminal share ~/.hermes/state.db, so both modes resume the same session id.
-  // A resumed session keeps its own model: `hermes chat -r` refuses -m and --provider.
-  let resume, model, mode;
+  const busy = new Error('Wait until the agent has finished its answer');
+  let c;
   if (hl) {
     const st = headlessSync(hl).parser.state;
-    if (st.busy) throw new Error('Wait until Hermes has finished its answer');
-    resume = st.sessionId; model = st.model; mode = HL_MODES[st.permissionMode];
-  } else {
-    if (screenState(await screen(session), win).busy) throw new Error('Wait until Hermes has finished its answer');
-    // A resumed terminal writes to the session it resumed: `hermes chat -r` makes no new session.
-    resume = hmResume.get(session) || hermesTerminalSession(Number((await tmux('display', '-p', '-t', `${session}:${win}`, '#{window_created}')).trim()), cwd);
-  }
-  if (resume && !/^[\w-]{1,80}$/.test(resume)) resume = undefined;
-  if (to === 'terminal' && resume) hmResume.set(session, resume); else hmResume.delete(session);
-  const command = withShell(win, harnessCommand(win, { resume, model: resume ? undefined : model, mode, headless: to === 'chat' }));
-  await respawnFresh(session, win, cwd, command, undefined, to === 'chat' ? resume || randomUUID() : undefined, mode);
-}
-async function switchClaude(session, win, to, { sf, cwd, hl }) {
-  const transcript = id => id && existsSync(join(CONFIG_DIR(win), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)) ? id : undefined;
-  let id, mode, model, effort;
-  if (hl) {
-    const st = headlessSync(hl).parser.state;
-    if (st.busy) throw new Error('Wait until Claude Code has finished its answer');
-    id = transcript(st.sessionId || readJson(`${sf}.headless`).sessionId);
-    mode = HL_MODES[st.permissionMode]; model = st.model; effort = st.effort;
+    if (st.busy) throw busy;
+    c = { id: st.sessionId || readJson(`${sf}.headless`).sessionId, mode: HL_MODES[st.permissionMode], model: st.model, effort: st.effort };
   } else {
     const shown = screenState(await screen(session), win);
-    if (shown.busy || shown.prompt) throw new Error('Wait until Claude Code has finished its answer');
-    const status = readJson(sf);
-    id = transcript(status.session_id);
-    mode = shown.mode; model = status.model?.id; effort = status.effort?.level;
+    if (shown.busy || shown.prompt) throw busy;
+    c = { ...await terminalConversation(session, win, kind, cwd, sf), mode: shown.mode };
   }
-  if (model && !/^[\w./:-]{1,100}$/.test(model)) model = undefined;
-  if (effort && !EFFORTS.includes(effort)) effort = undefined;
+  // A chat with no message has nothing to resume (`codex resume <id>` stops with "No saved session"): the new mode starts a new one.
+  const id = c.id && /^[\w-]{1,100}$/.test(c.id) && conversationExists(kind, win, cwd, c.id) ? c.id : undefined;
+  if (id) chatIds.set(session, id); else chatIds.delete(session);
+  // A resumed Hermes session keeps its own model: `hermes chat -r` refuses -m and --provider.
+  const model = c.model && /^[\w./:-]{1,100}(\[1m\])?$/.test(c.model) && !(kind === 'hermes' && id) ? c.model : undefined;
+  const effort = c.effort && /^[\w-]{1,20}$/.test(c.effort) ? c.effort : undefined;
   const sessionId = to === 'chat' ? id || randomUUID() : undefined;
-  const command = withShell(win, harnessCommand(win, { mode, bypass: mode === 'bypassPermissions', model, effort, resume: id, cwd, headless: to === 'chat', sessionId }));
-  await respawnFresh(session, win, cwd, command, undefined, sessionId, mode, model, effort); // the marker of the new mode comes
-
-  if (to === 'terminal') settleClaude(session);
+  const opts = { mode: c.mode, bypass: c.mode === 'bypassPermissions', resume: id, cwd, headless: to === 'chat', sessionId };
+  // The model and the effort of one mode can be unknown to the other (a variant of OpenCode chat only): then its default.
+  let command, used = { model, effort };
+  try { command = harnessCommand(win, { ...opts, model, effort }); } catch { command = harnessCommand(win, opts); used = {}; }
+  await respawnFresh(session, win, cwd, withShell(win, command), undefined, sessionId, c.mode, used.model, used.effort);
+  if (to === 'terminal' && kind === 'claude') settleClaude(session);
 }
+// The conversation of a terminal window, from the store of its agent: { id, model, effort }.
+async function terminalConversation(session, win, kind, cwd, sf) {
+  const since = (createdAt.get(session) || 0) - 5000;
+  if (kind === 'claude') { const status = readJson(sf); return { id: status.session_id, model: status.model?.id, effort: status.effort?.level }; }
+  if (kind === 'codex') {
+    const last = cxLast.get(session);
+    return { id: chatIds.get(session) || codexIdOf(newestCodexSession(cwd, since)), model: last?.modelId, effort: last?.effort };
+  }
+  if (kind === 'opencode') return { id: chatIds.get(session) || ocDbChat(null, cwd, since)?.id };
+  if (kind === 'hermes') return { id: chatIds.get(session) || hermesTerminalSession(since / 1000, cwd, null, otherChats(session)) };
+  return {};
+}
+// True when [id] is a conversation with at least one message in the store of the agent.
+function conversationExists(kind, win, cwd, id) {
+  if (kind === 'claude') return existsSync(join(CONFIG_DIR(win), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`));
+  if (kind === 'codex') return !!codexResumeFile(id);
+  if (kind === 'opencode') return !!ocDbChat(id)?.id;
+  if (kind === 'hermes') {
+    let db;
+    try { db = new DatabaseSync(HERMES_DB, { readOnly: true }); return !!db.prepare('SELECT 1 FROM messages WHERE session_id = ? LIMIT 1').get(id); }
+    catch { return false; } finally { try { db?.close(); } catch {} }
+  }
+  return false;
+}
+const codexIdOf = path => path?.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1];
 
 // The same chat on another Claude Code account: a usage limit card offers it (limitOf). The window restarts with
 // `--resume <chat id>` under the other config folder and gets the name of that account; chat only, mode, model and
@@ -1516,12 +1517,6 @@ function limitOf(win, limits, error, text) {
     return { harness: a.harness, name: a.name, signedIn: a.signedIn, used, resetsAt: resetOf(l) };
   });
   return { resetsAt: resetOf(limits), accounts };
-}
-
-/** True when Codex saved a rollout for this thread id: sessions/Y/M/D/rollout-<time>-<id>.jsonl. */
-function codexRolloutExists(id) {
-  const walk = (d, depth) => safeList(d).some(f => (depth < 3 ? walk(join(d, f), depth + 1) : f.endsWith(`${id}.jsonl`)));
-  return walk(join(HOME, '.codex', 'sessions'), 0);
 }
 
 /**
@@ -1983,7 +1978,7 @@ function hermesItems(db, sessionId, after = 0) {
         let args = {};
         try { args = JSON.parse(c.function?.arguments || '{}'); } catch {}
         const name = toolName('hermes', c.function?.name || 'tool');
-        items.push({ id: c.id, kind: 'tool', name, input: Object.fromEntries(Object.entries(args).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : JSON.stringify(v)])), ts });
+        items.push({ id: c.id, kind: 'tool', name, input: Object.fromEntries(Object.entries(toolInput(name, args)).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : JSON.stringify(v)])), ts });
       }
     }
     if (m.role === 'tool') {
@@ -1993,6 +1988,19 @@ function hermesItems(db, sessionId, after = 0) {
     }
   }
   return { items, last };
+}
+
+// The Hermes chats of the terminal and of chat only, from its database, as History entries (with their head: no file to read).
+function hermesChats() {
+  let db;
+  try {
+    db = new DatabaseSync(HERMES_DB, { readOnly: true });
+    return db.prepare(`SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at,
+        (SELECT content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' AND m.content <> '' ORDER BY m.id LIMIT 1) AS first
+      FROM sessions s WHERE s.created_source IN ('cli', 'acp') AND s.cwd IS NOT NULL AND s.message_count > 0`).all()
+      .filter(r => r.title || r.first)
+      .map(r => ({ file: HERMES_DB, harness: 'hermes', id: r.id, modified: r.at * 1000, entry: { cwd: r.cwd, title: String(r.title || r.first).trim().replace(/\s+/g, ' ').slice(0, 120) } }));
+  } catch { return []; } finally { try { db?.close(); } catch {} }
 }
 
 // The steps of the subagents of one Hermes delegate_task call. Hermes keeps each subagent as a session in ~/.hermes/state.db
@@ -2169,9 +2177,12 @@ function newestCodexSession(cwd, since) {
   return best?.path || null;
 }
 
-// The rollout file of a Codex chat that a window resumed, found by the chat id in its name.
+// The rollout file of a Codex chat, found by the chat id in its name. A found file is kept: the reader asks 5 times a second.
+const codexFiles = new Map();
 function codexResumeFile(id) {
   if (!id) return null;
+  const known = codexFiles.get(id);
+  if (known && existsSync(known)) return known;
   let found = null;
   const walk = (d, depth) => {
     for (const f of safeList(d)) {
@@ -2181,6 +2192,7 @@ function codexResumeFile(id) {
     }
   };
   walk(join(HOME, '.codex', 'sessions'), 0);
+  if (found) codexFiles.set(id, found);
   return found;
 }
 
@@ -2605,7 +2617,7 @@ function codexCommand(model, effort, mode, resume) {
 
 // Chat only for Codex: codex-bridge.mjs runs `codex app-server` and talks to meowttyd like `claude -p` does (pipe in, file out).
 // The pipe opens with <> (read and write): a read-only open waits for the first message, and the bridge could not tell its skills before that.
-// The chat is a Claude-format transcript that the bridge writes to CODEX_CHAT/<thread id>.jsonl.
+// The chat is the rollout of Codex, as in the terminal. The bridge writes its notes to CODEX_CHAT/<thread id>.jsonl (readNotes).
 const CODEX_CHAT = join(HOME, '.local', 'share', 'meowtty', 'codex-chat');
 function codexHeadlessCommand(model, effort, mode, resume) {
   if (effort && !CODEX_ALL_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
@@ -2643,7 +2655,9 @@ function acpHeadlessCommand(harness, model, mode, resume) {
   if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
   const a = ACP_CHAT[harness];
   const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, a.args && `MEOWTTY_AGY_ARGS='${a.args}'`, a.env, model && `MEOWTTY_AGY_MODEL='${model}'`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
-    resume && `MEOWTTY_AGY_RESUME=${resume}`].filter(Boolean).join(' ');
+    resume && `MEOWTTY_AGY_RESUME=${resume}`,
+    // An agent with its own store (agents.js, conversation): the bridge writes only its notes. meowttyd reads the store.
+    partOf(harness, 'conversation', 'chat') !== 'bridge' && 'MEOWTTY_AGY_NOTES_ONLY=1'].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/omp.env" ] && . "$HOME/.config/meowtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
@@ -2661,18 +2675,28 @@ function hermesTerminalCommand(model, resume) {
   const at = model.indexOf(':');
   return at > 0 ? `hermes chat -m '${model.slice(at + 1)}' --provider '${model.slice(0, at)}'` : `hermes chat -m '${model}'`;
 }
-// The session of a Hermes terminal window: the newest terminal session of its folder that started after the window. Null if none.
+// The session of a Hermes terminal window: the first terminal session of its folder that started after the window and that is
+// not in [taken] (the sessions of the other windows). Null if none.
 // Hermes writes source "local" and created_source "cli" for a terminal session. Was: source "cli", which matched no row.
-function hermesTerminalSession(createdSec, cwd, db) {
+function hermesTerminalSession(createdSec, cwd, db, taken = new Set()) {
   const own = !db;
   try {
     db ??= new DatabaseSync(HERMES_DB, { readOnly: true });
-    return db.prepare("SELECT id FROM sessions WHERE created_source = 'cli' AND cwd = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 1").get(cwd, createdSec - 5)?.id || null;
+    return db.prepare("SELECT id FROM sessions WHERE created_source = 'cli' AND cwd = ? AND started_at >= ? ORDER BY started_at").all(cwd, createdSec - 5)
+      .find(r => !taken.has(r.id))?.id || null;
   } catch { return null; } finally { if (own) { try { db?.close(); } catch {} } }
+}
+// The conversation ids that the windows other than [session] follow.
+const otherChats = session => new Set([...chatIds].filter(([name]) => name !== session).map(([, id]) => id));
+// The transcript that the bridge of a chat-only window writes (all of the chat, or only its notes when the agent has its own
+// store), or the Claude Code transcript.
+function bridgeTranscript(harness, cwd, id) {
+  const dir = harness === 'codex' ? CODEX_CHAT : harness === 'opencode' ? OPENCODE_CHAT : ACP_CHAT[harness]?.dir;
+  return dir ? join(dir, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
 }
 
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to meowttyd like `claude -p` does (pipe in, file out).
-// The chat is a Claude-format transcript that the bridge writes to OPENCODE_CHAT/<session id>.jsonl.
+// The chat is in the database of OpenCode, as in the terminal. The bridge writes its notes to OPENCODE_CHAT/<session id>.jsonl (readNotes).
 const OPENCODE_CHAT = join(HOME, '.local', 'share', 'meowtty', 'opencode-chat');
 function opencodeHeadlessCommand(model, effort, resume) {
   if (model && !/^[\w./-]{1,80}$/.test(model)) throw new Error('bad model name');
@@ -3552,10 +3576,15 @@ function reader(out, images) {
   let key = '', statusMtime = 0, sentUsage;
   // Every chat message passes the sent images layer (attachments.js): the pictures the user sent show for every agent.
   let shownCwd = null, sentSt = { used: new Set(), prevImage: false };
+  const notesTail = createTail(); // chat only, an agent with its own store: the notes of its bridge (readNotes)
+  let notes = [];
+  const aliases = new Map(); // the text that the agent got for a skill -> the "/name args" that the user typed
+  const shownText = i => (i.kind === 'user' && aliases.has(i.text?.trim()) ? { ...i, text: aliases.get(i.text.trim()) } : i);
   const send = msg => {
     if (msg.t !== 'chat' || !msg.items) return out(msg);
     if (msg.reset) sentSt = { used: new Set(), prevImage: false };
-    return out({ ...msg, items: withSubagentMarks(withSentImages(msg.items, SENT.records(), shownCwd, sentSt)) });
+    const items = (msg.reset ? mergeByTime(msg.items, notes) : msg.items).map(shownText);
+    return out({ ...msg, items: withSubagentMarks(withSentImages(items, SENT.records(), shownCwd, sentSt)) });
   };
   const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
@@ -3587,20 +3616,11 @@ function reader(out, images) {
     if (key !== '-') { key = '-'; tail.file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
   }
   // One function for each kind of window. They share the state above: the key, the file followed and the last usage sent.
-  function readOpenCode(session, harness, cwd) {
-    // A new OpenCode window shows no usage or model of the window before it.
-    const k = windowKey(session, harness);
-    if (key !== k) {
-      key = k;
-      for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
-      send({ t: 'usage', usage: null }); send({ t: 'chat', reset: true, items: [], available: true });
-    }
-    opencodeRead(send, session, cwd, () => key === k);
-  }
-  function readCodex(session, cwd) {
-    const k = windowKey(session, 'codex');
-    if (k !== key) { key = k; tail.file = undefined; sentUsage = undefined; send({ t: 'usage', usage: null }); }
-    const want = codexResumeFile(cxResume.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
+  // Codex: the rollout of the chat. Chat only names its thread [id] (app-server writes the same rollout as the terminal), and
+  // takes its usage from the stream.
+  function readCodex(session, cwd, id) {
+    if (id) return follow(session, codexResumeFile(id), codexItems);
+    const want = codexResumeFile(chatIds.get(session)) || newestCodexSession(cwd, (createdAt.get(session) || 0) - 5000);
     if (want) {
       const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
       if (shown.dropChosen) cxChosen.delete(session);
@@ -3619,9 +3639,9 @@ function reader(out, images) {
     const piFile = newestPiSession(`${sf}.pi`);
     return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
   }
-  // Chat only: the state and the chat come from the stream of the process, with no screen and no status line.
-  function readHeadless(session, harness, cwd, sf, hl) {
-    const st = headlessSync(hl).parser.state;
+  // Chat only: the state comes from the stream of the process, with no screen and no status line: the usage, the working
+  // line, the start error and the live text. [hasChat]: the chat has begun in its store.
+  function headlessState(harness, st, hasChat) {
     const hu = headlessUsage({ ...st, modelUsage: modelWindows(st.modelUsage) });
     if (isClaude(harness) && hu) rememberLimits(harness, hu.fiveHour, hu.sevenDay);
     // Claude Code names its model only at the first message, and the plan limits after the first request: the default
@@ -3631,21 +3651,35 @@ function reader(out, images) {
       : hu ? seedLimits(hu, accountLimits(harness), now) : claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness), now)));
     const { working: w, sig: wsig } = headlessWorking(st, Date.now());
     if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
-    // The chat comes from the transcript, as in the terminal mode: it holds the whole chat, also what an earlier mode wrote.
-    // The stream adds the text that grows now.
-    const id = st.sessionId || readJson(`${sf}.headless`).sessionId;
-    const tp = !id ? null : harness === 'codex' ? join(CODEX_CHAT, `${id}.jsonl`) : harness === 'opencode' ? join(OPENCODE_CHAT, `${id}.jsonl`) : ACP_CHAT[harness] ? join(ACP_CHAT[harness].dir, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
-    const have = !!(tp && existsSync(tp));
-    const r = follow(session, have ? tp : null, line => chatItems(line, images), true);
-    // The agent failed before its chat began (no chat file): the error of the stream is the only answer the user gets.
-    if (!have && st.error && st.error !== hlStartError) { hlStartError = st.error; send({ t: 'chat', items: [{ id: 'start-error', kind: 'error', text: st.error }] }); }
+    // The agent failed before its chat began: the error of the stream is the only answer the user gets.
+    if (!hasChat && st.error && st.error !== hlStartError) { hlStartError = st.error; send({ t: 'chat', items: [{ id: 'start-error', kind: 'error', text: st.error }] }); }
     const liveSig = `${st.live.length}|${st.think.length}`;
     if (liveSig !== hlLive) {
       hlLive = liveSig;
       if (st.think) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: st.think }] });
       if (st.live) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: st.live }] });
     }
-    return r;
+  }
+  // The replies of a bridge to its own slash commands (/status, /model, /help): the bridge writes them, and only them, to
+  // its transcript when the agent has its own store. They go into the chat by their time (mergeByTime in `send`).
+  // An alias line names the text that the agent got for a skill of Claude Code, and the "/name args" that the chat shows.
+  const noteItems = line => {
+    if (line.includes('"meowtty-alias"')) {
+      try { const e = JSON.parse(line); if (e.type === 'meowtty-alias') { aliases.set(String(e.text).trim(), String(e.shown)); return []; } } catch {}
+    }
+    return chatItems(line, images);
+  };
+  function readNotes(path) {
+    if (path !== notesTail.file) {
+      notesTail.switchTo(path);
+      aliases.clear();
+      notes = path ? notesTail.read(noteItems) : [];
+      if (notes.length) out({ t: 'chat', items: notes });
+      return;
+    }
+    if (!path) return;
+    const more = notesTail.read(noteItems);
+    if (more.length) { notes.push(...more); out({ t: 'chat', items: more }); }
   }
   // Claude Code in a terminal window: the status line JSON gives usage and the transcript path, the screen gives the live text.
   function readClaude(session, harness, cwd, sf) {
@@ -3677,19 +3711,21 @@ function reader(out, images) {
       : (tail.file && existsSync(tail.file) ? tail.file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
   }
 
-  // Hermes in a terminal writes no transcript: the chat comes from ~/.hermes/state.db, the store of both modes.
-  // Was: the Claude Code reader found no transcript, and the chat of the app stayed empty.
-  function readHermes(session, cwd) {
-    tail.file = undefined; // a later switch to chat only reads its transcript from the start again
+  // Hermes: the chat comes from ~/.hermes/state.db, the store of both modes. Chat only names its session [id]. A terminal
+  // follows the session that it resumed, else the first session of its folder that started after it and that no other
+  // window follows. Was: the newest session of the folder, so two Hermes terminals in one folder showed the same chat.
+  function readHermes(session, cwd, id) {
     let stamp = 0;
     for (const f of [HERMES_DB, `${HERMES_DB}-wal`]) { try { stamp = Math.max(stamp, statSync(f).mtimeMs); } catch {} }
-    if (hmId !== undefined && stamp === hmStamp) return;
+    if (hmId !== undefined && stamp === hmStamp && (!id || id === hmId)) return;
     hmStamp = stamp;
     let db;
     try {
       db = new DatabaseSync(HERMES_DB, { readOnly: true });
-      // A new terminal: its session shows in the database at its first message.
-      const id = hmResume.get(session) || hermesTerminalSession((createdAt.get(session) || 0) / 1000, cwd, db);
+      if (!id) {
+        id = chatIds.get(session) || hermesTerminalSession((createdAt.get(session) || 0) / 1000, cwd, db, otherChats(session));
+        if (id) chatIds.set(session, id);
+      }
       if (id !== hmId) {
         hmId = id; hmLast = 0;
         const r = id ? hermesItems(db, id) : { items: [], last: 0 };
@@ -3701,30 +3737,42 @@ function reader(out, images) {
         if (r.items.length) send({ t: 'chat', items: r.items });
       }
       const model = id && db.prepare('SELECT model FROM sessions WHERE id = ?').get(id)?.model;
-      if (model) sendUsage({ fiveHour: null, sevenDay: null, context: null, model, modelId: model, effort: null, cache: null });
+      if (model && !headless) sendUsage({ fiveHour: null, sevenDay: null, context: null, model, modelId: model, effort: null, cache: null });
     } catch {} finally { try { db?.close(); } catch {} }
   }
 
+  let headless = false; // the window that this reader shows runs chat only
   function check(session, harness, cwd) {
     shownCwd = cwd;
     if (!session || !hasChat(harness)) return clearChat();
     const sf = statusFile(session, harness);
     const hl = headlessFor(sf);
+    headless = !!hl;
     // The conversation part of the agent (agents.js) names the store of this mode. An agent with none has no chat to show.
     // Was: Antigravity and Cursor terminals took the Claude Code reader: an empty chat, and their screen read as Claude Code.
     const src = partOf(kindOf(harness), 'conversation', modeOf(hl));
     if (isUnsupported(src)) return clearChat();
-    if (src === 'opencode' && !hl) return readOpenCode(session, harness, cwd);
-    if (src === 'codex' && !hl) return readCodex(session, cwd);
+    // The key is the window. A switch between chat only and the terminal keeps it, and it keeps the conversation id: the
+    // reader goes on in the same store, so the chat stays and nothing comes twice.
     const k = windowKey(session, harness);
     if (k !== key) {
       key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined; hmId = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
+      for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
     }
+    // Chat only: the conversation id that the bridge names (its init), else the one that the window started with.
+    const st = hl && headlessSync(hl).parser.state;
+    const id = hl ? st.sessionId || readJson(`${sf}.headless`).sessionId || null : null;
+    const native = ['codex', 'opencode', 'hermes'].includes(src);
+    if (hl) headlessState(harness, st, native ? !!st.sessionId : !!(id && existsSync(bridgeTranscript(harness, cwd, id))));
+    readNotes(hl && native && id ? bridgeTranscript(harness, cwd, id) : null);
+    if (src === 'opencode') return opencodeRead(send, session, cwd, () => key === k, id);
+    if (src === 'codex') return readCodex(session, cwd, id);
+    if (src === 'hermes') return readHermes(session, cwd, id);
     if (src === 'pi') return readPi(session, sf);
-    if (hl && (src === 'claude' || src === 'bridge')) { hmId = undefined; return readHeadless(session, harness, cwd, sf, hl); }
-    if (src === 'hermes') return readHermes(session, cwd);
+    // 'bridge': the transcript that the bridge writes. Chat-only Claude Code: its own transcript, at the same place for both modes.
+    if (src === 'bridge' || (hl && src === 'claude')) return follow(session, id && existsSync(bridgeTranscript(harness, cwd, id)) ? bridgeTranscript(harness, cwd, id) : null, line => chatItems(line, images), true);
     if (src === 'claude') return readClaude(session, harness, cwd, sf);
     return clearChat();
   }
