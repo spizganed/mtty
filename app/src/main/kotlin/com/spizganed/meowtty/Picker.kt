@@ -96,6 +96,7 @@ internal fun selected(m: Model, id: String?) = id != null && (id == m.id || id.s
 fun ModelSheet(
     harness: String?,
     models: Models?,
+    levels: List<String>,
     hidden: Set<String>,
     usage: Usage?,
     mode: String?,
@@ -125,14 +126,12 @@ fun ModelSheet(
                         OptionRow(m.name, m.id, selected(m, usage.modelId), brandOfModel(m.id + " " + m.name) ?: "") { onModel(m.id) }
                     }
                 }
-                // Claude has effort levels, pi has thinking levels (meowttyd sets them through the pi bridge), OpenCode has variants (meowttyd drives its /variants list).
+                // The levels come from sessionEfforts: Claude effort, pi thinking, OpenCode variants, Codex reasoning per model.
                 val pi = isPiHarness(harness)
-                if ((pi || harness == "opencode" || harness == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()) {
+                if (levels.isNotEmpty()) {
                     SheetTitle(if (pi) "Thinking" else "Effort")
                     Row(Modifier.hScrollFaded(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         val now = usage.effort ?: if (harness == "opencode") "default" else null
-                        // Each Codex model has its own levels.
-                        val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { harness == "codex" && it.isNotEmpty() } ?: models.efforts
                         levels.forEach { e -> Chip(e, e == now) { if (e != now) onEffort(e) } }
                     }
                 }

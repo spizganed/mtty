@@ -35,6 +35,17 @@ internal fun effortsFor(harness: String, model: String?, models: Map<String, Mod
     else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
 }
 
+/**
+ * The effort levels of a running session. None when its [caps] say no effort; else the rule of [effortsFor] for the model in use
+ * ([modelId] from the status line, a Claude Code alias too). Without caps (an old meowttyd) only the rule of [effortsFor].
+ */
+internal fun sessionEfforts(window: String?, caps: Caps?, modelId: String?, models: Map<String, Models>): List<String> {
+    if (window == null || caps?.has("effort") == false) return emptyList()
+    val key = if (window.startsWith("claude_")) "claude" else window
+    val id = models[key]?.list?.firstOrNull { selected(it, modelId) }?.id ?: modelId
+    return effortsFor(window, id, models)
+}
+
 /** True when an OpenCode chat picks a Go plan model and OpenCode has no Go key yet: the app asks for the key before the chat starts. */
 internal fun needsGoKey(harness: Any?, model: Any?, models: Map<String, Models>): Boolean =
     harness == "opencode" && models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == model }?.group == "Go plan" } == true

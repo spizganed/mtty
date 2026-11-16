@@ -340,7 +340,7 @@ internal fun SessionSheets(link: Meowttyd, launch: LaunchPrefs, hiddenModels: Hi
         if (window.modelOpen) current?.window?.let { link.send("models", "harness" to it) }
     }
     if (window.modelOpen) ModelSheet(
-        current?.window, models[current?.window], hidden[current?.window].orEmpty(), usage, current?.mode, bypassAllowed,
+        current?.window, models[current?.window], sessionEfforts(current?.window, current?.caps, usage?.modelId, models), hidden[current?.window].orEmpty(), usage, current?.mode, bypassAllowed,
         onModel = { link.send("model", "model" to it); window.modelOpen = false },
         onEffort = { link.send("effort", "level" to it) },
         onMode = { link.send("mode", "mode" to it); window.modelOpen = false },

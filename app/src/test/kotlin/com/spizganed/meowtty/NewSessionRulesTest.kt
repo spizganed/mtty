@@ -45,4 +45,19 @@ class NewSessionRulesTest {
         assertEquals(listOf("minimal"), effortsFor("pi", "a", all))
         assertEquals(emptyList<String>(), effortsFor("local", "a", all))
     }
+
+    @Test fun sessionEffortsFollowTheCaps() {
+        val all = mapOf(
+            "claude" to models("claude-opus-4-1", efforts = listOf("low", "high")),
+            "codex" to Models(listOf(Model("gpt-5", "gpt-5", efforts = listOf("minimal"))), listOf("low"), true),
+            "hermes" to models("x", efforts = listOf("low")),
+        )
+        val on = Caps(setOf("effort"))
+        val off = Caps(emptySet())
+        assertEquals(listOf("low", "high"), sessionEfforts("claude_2", on, "claude-opus-4-1", all))
+        assertEquals(emptyList<String>(), sessionEfforts("claude", off, "claude-opus-4-1", all))
+        assertEquals(listOf("minimal"), sessionEfforts("codex", on, "gpt-5", all))
+        assertEquals(emptyList<String>(), sessionEfforts("hermes", null, "x", all))
+        assertEquals(emptyList<String>(), sessionEfforts(null, on, null, all))
+    }
 }

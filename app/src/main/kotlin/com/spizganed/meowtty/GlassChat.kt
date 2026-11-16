@@ -306,7 +306,7 @@ fun GlassChat(
         run {
             // The effort shows always where the agent has efforts: "default effort" when none is set (the agent's own default).
             val effortLabel = usage?.effort?.let { "$it effort" }
-                ?: if (models[session?.window.orEmpty()]?.efforts.orEmpty().isNotEmpty()) "default effort" else null
+                ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default effort" else null
             // The agent mark and the model. The working row at the end of the chat shows that the agent works. Only a question for you adds words.
             val waiting = session?.prompt != null
             GlassSessionTop(
@@ -482,7 +482,7 @@ fun GlassChat(
         subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(
-                meowttyd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], session?.mode,
+                meowttyd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
                 chats = if (onSwitch != null && chats.size > 1) chats else emptyList(), current = name, onPick = { modelOpen = false; switchTo(it) },
                 onClose = { modelOpen = false; meowttyd.kill(name); onClosed() },
             ) { modelOpen = false }
@@ -800,7 +800,7 @@ private fun GlassForm(prompt: Prompt, meowttyd: Meowttyd) {
  */
 @Composable
 private fun GlassModels(
-    meowttyd: Meowttyd, window: String, usage: Usage?, models: Models?, mode: String?,
+    meowttyd: Meowttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
     chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onDone: () -> Unit,
 ) {
     val p = glassPalette()
@@ -829,8 +829,7 @@ private fun GlassModels(
         val choices = models.list.filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
-        val hasEffort = (pi || window == "opencode" || window == "codex" || usage.modelId?.startsWith("claude-") == true) && models.efforts.isNotEmpty()
-        val levels = models.list.firstOrNull { selected(it, usage.modelId) }?.efforts?.takeIf { window == "codex" && it.isNotEmpty() } ?: models.efforts
+        val hasEffort = levels.isNotEmpty()
         val effort = usage.effort ?: if (window == "opencode") "default" else null
         // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
         var part by remember { mutableStateOf<String?>(null) }
