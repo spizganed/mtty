@@ -59,8 +59,7 @@ internal fun ColumnScope.SessionPane(
     covered: Boolean = false,
 ) {
     val commands by meowttyd.commands.collectAsState()
-    // The bubble shows this body too and has no other code that asks: each session asks meowttyd for its slash hints.
-    LaunchedEffect(current?.name, current?.window, connected) { if (connected && current != null) meowttyd.send("commands") }
+    // The slash hints come from SessionLinkEffects: the window asks for them on connect and for each session.
     // The draft, the files and the scroll place live in the session state (SessionScreenState): one for each session, kept
     // by the window, shared with the Glass chat. SessionInputEffects fills the draft from a take-back and the files from uploads.
     // Was: rememberSaveable here and a stash map for a session switch.

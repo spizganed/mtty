@@ -422,6 +422,8 @@ class Meowttyd(private val url: String) {
                 connected.value = true
                 refused = false
                 send("list")
+                // The requests for state that came while the link was down.
+                pending.drain().forEach { webSocket.send(it) }
                 localAi.refresh()
                 // A request that the drop lost: ask again for each image that still loads.
                 images.filterValues { it is Pic.Loading }.keys.forEach { send("image", "src" to it) }
@@ -801,10 +803,20 @@ class Meowttyd(private val url: String) {
         }, 5000)
     }
 
+    /** The requests for state that the link keeps while it is down ([PendingRequests]). */
+    private val pending = PendingRequests()
+
+    /**
+     * Sends a message. While the link is down, a request for state (commands, models, follow, list, history, agents) waits
+     * in [pending], and the open of the link sends it. Any other message goes to the socket as before.
+     * Was: a message sent while the link was down was lost, so each screen had to key its first request on `connected`.
+     */
     fun send(type: String, vararg fields: Pair<String, Any?>) {
         val o = JSONObject().put("t", type)
         for ((k, v) in fields) o.put(k, v)
-        ws?.send(o.toString())
+        val text = o.toString()
+        if (!connected.value && pending.keep(type, o.optString("harness").ifEmpty { null }, text)) return
+        ws?.send(text)
     }
 
     /** Asks meowttyd for an image once. The result lands in [images]. */
@@ -832,3 +844,27 @@ class Meowttyd(private val url: String) {
 
 /** A string field, or null when it is missing, JSON null or blank. */
 internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
+
+/**
+ * The requests for state that a link keeps while it is down. Each one gives the same answer when sent twice, so only the
+ * last one of each kind waits: one for each type, one for each harness for "models". Pure, for tests.
+ */
+internal class PendingRequests {
+    private val waiting = LinkedHashMap<String, String>()
+
+    /** Keeps [text] when [type] is a request for state. False: the caller sends it as it is. */
+    @Synchronized fun keep(type: String, harness: String?, text: String): Boolean {
+        if (type !in KEPT) return false
+        val key = if (type == "models") "models:${harness.orEmpty()}" else type
+        waiting.remove(key)
+        waiting[key] = text
+        return true
+    }
+
+    /** The kept requests, oldest first. The list is empty after the call. */
+    @Synchronized fun drain(): List<String> = waiting.values.toList().also { waiting.clear() }
+
+    companion object {
+        val KEPT = setOf("commands", "models", "follow", "list", "history", "agents")
+    }
+}

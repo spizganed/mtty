@@ -480,7 +480,7 @@ fun GlassShell(
     }
     // A chat that closed (Close Chat, or the agent exited) leaves the screen.
     val known by meowttyd.sessionsKnown.collectAsState()
-    LaunchedEffect(sessions, known, chat) { if (known && chat != null && sessions.none { it.name == chat }) { kotlinx.coroutines.delay(1500); if (meowttyd.sessions.value.none { it.name == chat }) onChat(null) } }
+    SessionGoneEffect(meowttyd, chat) { onChat(null) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
     // A shell has no chat: it opens in the terminal (the Classic session screen). An agent opens its chat.

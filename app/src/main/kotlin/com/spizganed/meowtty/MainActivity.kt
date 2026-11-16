@@ -283,7 +283,10 @@ class MainActivity : ComponentActivity() {
                                 ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                                 if (wanted.isNotEmpty()) ask.launch(wanted.toTypedArray())
                             }
-                            Main(meowttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false })
+                            Main(
+                                meowttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false },
+                                wantFiles = wantFiles, filesOpened = { wantFiles = null }, wantSettings = wantSettings, settingsOpened = { wantSettings = null },
+                            )
                         }
                         else -> SetupScreen(
                             app.userland,
@@ -317,7 +320,14 @@ class MainActivity : ComponentActivity() {
     private fun openFrom(intent: Intent?) {
         intent?.getStringExtra(Notify.EXTRA_SESSION)?.let { meowttyd.attach(it) }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
+        // A bubble asks the app to open a path in Files, or a page of Settings (BubbleHost).
+        intent?.getStringExtra(EXTRA_OPEN_PATH)?.let { wantFiles = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false)) }
+        intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.let { wantSettings = it }
     }
+
+    /** Set by a bubble: the next frame opens Files on this path, or Settings on this page. */
+    private var wantFiles by mutableStateOf<Event.Opened?>(null)
+    private var wantSettings by mutableStateOf<String?>(null)
 
     /** Set by the services notification: the next frame opens the Services screen. */
     private var wantServices by mutableStateOf(false)
@@ -362,6 +372,8 @@ internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSur
 private fun Main(
     meowttyd: Meowttyd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, window: SessionWindow,
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
+    wantFiles: Event.Opened? = null, filesOpened: () -> Unit = {},
+    wantSettings: String? = null, settingsOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by meowttyd.connected.collectAsState()
@@ -370,22 +382,13 @@ private fun Main(
     val wanted by meowttyd.wanted.collectAsState()
     val chat by meowttyd.chat.collectAsState()
     val chatAvailable by meowttyd.chatAvailable.collectAsState()
-    val usage by meowttyd.usage.collectAsState()
-    var terminalWanted by remember { mutableStateOf(false) }
-    var usageOpen by remember { mutableStateOf(false) }
+    // The user asked for the terminal: one choice for the window (SessionWindow), so a tab switch keeps the terminal.
+    var terminalWanted by window::terminalWanted
     val models by meowttyd.models.collectAsState()
-    var modelOpen by remember { mutableStateOf(false) }
     /** The new session that waits for the OpenCode Go key: the Go plan models of OpenCode need it before the first window. */
-    val bypassAllowed by launch.bypass.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
-    val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-    LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
-    // The terminal font. A font that is not downloaded yet leaves the system font in place.
-    LaunchedEffect(Fonts.picked, Fonts.loading.size) {
-        val faces = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Fonts.faces(appContext, Fonts.picked) }
-            ?: Fonts.faces(appContext, TermFont.System)!!
-        term.view.setFaces(faces.regular, faces.bold)
-    }
+    // The accent and the font of the terminal: the same effect as in a bubble.
+    TermLookEffects(term)
     // After the first install: New chat, once. Claude is the default agent there.
     val screenPrefs = remember { appContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
     // The style of the app (Settings, Appearance): Classic opens on the session screen; Glass opens on its own Chats screen.
@@ -417,7 +420,7 @@ private fun Main(
     val agentList by meowttyd.agentSetup.agents.collectAsState()
     val recentChats by meowttyd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
     val accounts by meowttyd.accountSetup.accounts.collectAsState()
-    LaunchedEffect(connected) { if (connected) { meowttyd.accountSetup.refresh(); meowttyd.agentSetup.refreshAgents(); meowttyd.send("history") } }
+    LaunchedEffect(connected) { if (connected) { meowttyd.accountSetup.refresh(); meowttyd.send("history") } }
     // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing.
     val screens = androidx.compose.animation.core.updateTransition(screen, label = "screen")
     val covered = screens.currentState != Screen.Main && screens.targetState != Screen.Main
@@ -427,10 +430,8 @@ private fun Main(
     // The services notification opens this screen.
     LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
     val hidden by hiddenModels.map.collectAsState()
-    val commands by meowttyd.commands.collectAsState()
-    // A window with no transcript (the shell) has only the terminal.
-    // A chat-only (headless) window has no terminal screen: the chat is all of it.
-    val terminal = (terminalWanted && current?.headless != true) || !chatAvailable
+    // The rule of the terminal is shared with the bubble (terminalShown).
+    val terminal = terminalShown(terminalWanted, current, chatAvailable)
     val drawer = rememberDrawerState(DrawerValue.Closed)
     // The drawer covers the message field: the keyboard goes, so it does not hide the buttons at the foot of the drawer.
     val focus = LocalFocusManager.current
@@ -442,44 +443,42 @@ private fun Main(
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
-    // The session in front ended (the X button, or the agent exited): show another one, or the empty screen.
-    val sessionsKnown by meowttyd.sessionsKnown.collectAsState()
-    // The drafts and scroll places of the sessions of this window; the state of a session that ended goes.
-    SessionInputEffects(meowttyd, window)
-    LaunchedEffect(sessions, sessionsKnown) { if (sessionsKnown) window.retain(sessions.map { it.name }.toSet() + listOfNotNull(meowttyd.wanted.value)) }
-    LaunchedEffect(sessions, wanted, sessionsKnown) {
-        if (!sessionsKnown || wanted == null || sessions.any { it.name == wanted }) return@LaunchedEffect
-        // A new session reaches the list a moment after it starts: look again before it counts as gone.
-        kotlinx.coroutines.delay(1500)
-        val now = meowttyd.sessions.value
-        if (meowttyd.wanted.value == wanted && now.none { it.name == wanted }) {
+    // What the shared session screen asks of the app: Files, Settings, and what to show when a session ends.
+    val host = remember {
+        object : SessionHost {
+            override val tabs = true
+            override val onOpenApp: (() -> Unit)? = null
+            // Glass returns to its screens; the chat stays in History.
+            override fun onClosed() { if (glassStyle) screen = Screen.Glass }
+            // The session in front ended (the X button, or the agent exited): show another one, or the empty screen.
             // attach() drops the chat and usage of the ended session, as on every other switch.
-            val next = now.firstOrNull()?.name
-            if (next != null) meowttyd.attach(next) else meowttyd.wanted.value = null
+            override fun onGone() {
+                val next = meowttyd.sessions.value.firstOrNull()?.name
+                if (next != null) meowttyd.attach(next) else meowttyd.wanted.value = null
+            }
+            override fun openPath(opened: Event.Opened) { filesTarget = opened; screen = Screen.Files }
+            override fun openSettings(page: String) { settingsStart = page; screen = Screen.Settings }
         }
     }
+    SessionGoneEffect(meowttyd, wanted, host::onGone)
+    SessionEvents(meowttyd, snackbar, host)
+    // Requests on connect (slash hints, models, agents) and the attach of the terminal: the same effect as in a bubble.
+    SessionLinkEffects(meowttyd, term, wanted, follow = false, termView = true)
+    // A path from a bubble or another window: Files opens it. A Settings page from a bubble: Settings opens it.
+    LaunchedEffect(wantFiles) { wantFiles?.let { host.openPath(it); filesOpened() } }
+    LaunchedEffect(wantSettings) { wantSettings?.let { host.openSettings(it); settingsOpened() } }
     LaunchedEffect(sessions, connected) {
         if (connected && wanted == null && sessions.isNotEmpty()) meowttyd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
-    // Show the wanted session. A reconnect attaches it again.
-    LaunchedEffect(wanted, connected) {
-        val name = wanted
-        if (connected && name != null) term.show(name)
-    }
     // The Go plan models of OpenCode need the key before the first window. The model list loads once.
     LaunchedEffect(connected) { if (connected) meowttyd.send("models", "harness" to "opencode") }
-    LaunchedEffect(current?.window, connected) {
-        val w = current?.window
-        if (connected && w != null && w !in models) meowttyd.send("models", "harness" to w)
-    }
     LaunchedEffect(Unit) {
         meowttyd.events.collect { e ->
             when (e) {
-                is Event.Failed -> snackbar.showSnackbar(e.error)
+                is Event.Failed, is Event.Opened -> {} // SessionEvents shows them
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
                 is Event.Reported -> snackbar.showSnackbar("Report saved: ${e.path}")
-                is Event.Opened -> { filesTarget = e; screen = Screen.Files }
                 is Event.Alert -> {} // App posts the notification
                 is Event.Uploaded -> {} // The session pane makes the chip
             }
@@ -534,51 +533,22 @@ private fun Main(
             })
         },
     ) {
-        // The usage of a closed session stays in meowttyd's last message: show it only while a session is open.
-        val usage = usage.takeIf { current != null && wanted != null }
-        // The terminal takes the end size of the keyboard at once: one resize, not one each frame of the keyboard
-        // slide, so the program redraws once. The chat follows the keyboard frame by frame.
-        val terminalShown = terminal && wanted != null
+        val terminalOnScreen = terminal && wanted != null
         // Glass opens this screen for the terminal of a chat or a shell: it gets the Glass colors, and Back returns to Glass.
         GlassTheme(glassStyle, keepAccent = true) {
-        Column(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
-                .then(if (terminalShown) Modifier.windowInsetsPadding(WindowInsets.imeAnimationTarget) else Modifier.imePadding()),
-        ) {
-            TopBar(
-                title = current?.path?.let { p -> if (p.trimEnd('/').isEmpty()) "Linux system" else p.trimEnd('/').substringAfterLast('/') } ?: "MeowTTY",
-                path = current?.path,
-                harness = current?.window,
-                busy = current?.busy == true,
-                connected = connected,
-                terminal = terminal,
-                canChat = chatAvailable && wanted != null && current?.headless != true,
-                usage = usage,
-                headless = current?.headless == true,
-                onMenu = if (glassStyle) null else ({ scope.launch { drawer.open() } }),
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
+            SessionColumnContent(
+                meowttyd, term, launch, window, wanted, terminal, snackbar, host,
                 onView = { if (glassStyle) screen = Screen.Glass else terminalWanted = !terminalWanted },
-                onTerminal = { meowttyd.send("interface", "session" to current?.name, "to" to "terminal"); terminalWanted = false },
-                onUsage = { usageOpen = true },
-                // The session menu of the title: Close ends the agent. Glass returns to its screens; the chat stays in History.
-                onClose = { current?.name?.let(meowttyd::kill); if (glassStyle) screen = Screen.Glass },
-                onSearch = if (terminalShown) ({ term.finding.value = true }) else null,
-                session = current,
-                sessions = sessions,
+                onMenu = if (glassStyle) null else ({ scope.launch { drawer.open() } }),
                 // Glass: a tab shows that session here. An agent tab also becomes the chat that Back and Show chat open.
                 // A chat-only session has no terminal: its tab goes to its Glass chat.
                 // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
                 onTab = { s ->
-                    if (!s.headless && terminalShown && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
+                    if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
                     if (s.window != "shell") glassChat = s.name; meowttyd.attach(s.name); if (s.headless) screen = Screen.Glass
                 },
-            )
-            SessionPane(
-                meowttyd, term, launch, current, wanted, connected, terminal, usage, chat, snackbar, wanted?.let(window::of),
                 covered = covered,
-                onModel = { modelOpen = true },
-                onAccounts = { settingsStart = "opencode"; screen = Screen.Settings },
-                onTerminal = { terminalWanted = true },
                 empty = {
                     EmptyState(
                         connected,
@@ -595,31 +565,7 @@ private fun Main(
         }
     }
 
-    if (usageOpen && wanted != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: "", meowttyd.localAi.stats.collectAsState().value) { usageOpen = false }
-    run {
-        // The list can be old: a harness that was installed or signed in since the start adds its models now.
-        LaunchedEffect(modelOpen, current?.window) {
-            if (modelOpen) current?.window?.let { meowttyd.send("models", "harness" to it) }
-        }
-        if (modelOpen) ModelSheet(
-            current?.window,
-            models[current?.window],
-            hidden[current?.window].orEmpty(),
-            usage,
-            current?.mode,
-            bypassAllowed,
-            onModel = {
-                meowttyd.send("model", "model" to it)
-                modelOpen = false
-            },
-            onEffort = { meowttyd.send("effort", "level" to it) },
-            onMode = {
-                meowttyd.send("mode", "mode" to it)
-                modelOpen = false
-            },
-            onDismiss = { modelOpen = false },
-        )
-    }
+    SessionSheets(meowttyd, launch, hiddenModels, window, wanted)
     goKeyFor?.let { fields ->
         GoKeySheet(onSave = {
             meowttyd.send("go-key", "key" to it)
@@ -709,9 +655,7 @@ private fun Main(
                     // A chat-only window has no terminal: it switches to one, as the terminal button of Classic does.
                     // During a turn meowttyd refuses the switch and says why: the Glass chat stays. Was: the app opened
                     // the Classic chat of the chat-only window, and the two chat views jumped and showed a message twice.
-                    val s = sessions.firstOrNull { it.name == name }
-                    if (s?.headless == true) meowttyd.send("interface", "session" to name, "to" to "terminal")
-                    if (s?.headless == true && s.busy) return@GlassShell
+                    if (!openTerminal(meowttyd, name, sessions.firstOrNull { it.name == name })) return@GlassShell
                     meowttyd.attach(name); terminalWanted = true; screen = Screen.Main
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
@@ -756,7 +700,7 @@ internal fun Modifier.blockTouches() = pointerInput(Unit) { awaitPointerEventSco
 private val HOME = Regex("^/data/data/[^/]+/files/home")
 
 @Composable
-private fun TopBar(
+internal fun TopBar(
     title: String,
     path: String?,
     harness: String?,
@@ -775,8 +719,9 @@ private fun TopBar(
     session: Session? = null,
     sessions: List<Session> = emptyList(),
     onTab: (Session) -> Unit = {},
+    onOpenApp: (() -> Unit)? = null,
 ) {
-    if (LocalGlassStyle.current) { GlassTerminalBar(session, sessions, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch, onTab); return }
+    if (LocalGlassStyle.current) { GlassTerminalBar(session, sessions, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch, onTab, onOpenApp); return }
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -821,6 +766,8 @@ private fun TopBar(
                 }
             }
         }
+        // A bubble: the cat opens the app on this session.
+        if (onOpenApp != null) IconButton(onOpenApp, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, cs.onSurface) }
         // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
         if (headless) IconButton(onTerminal) { Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = cs.primary) }
         if (canChat) {

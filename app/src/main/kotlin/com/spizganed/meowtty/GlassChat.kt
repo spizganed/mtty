@@ -145,14 +145,7 @@ fun GlassChat(
     var modelOpen by remember { mutableStateOf(false) }
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Ask again once the link is up: a bubble opens its own link, and a message sent before it connects is lost.
-    // Was: no key on the link, so a bubble chat had no command hints.
-    val linked by meowttyd.connected.collectAsState()
-    LaunchedEffect(session?.name, session?.window, linked) {
-        if (!linked) return@LaunchedEffect
-        meowttyd.send("commands")
-        session?.window?.let { meowttyd.send("models", "harness" to it) }
-    }
+    // The slash hints and the models come from SessionLinkEffects (the window asks on connect; the link keeps a request while it is down).
     // Uploads and taken-back messages reach the draft through SessionInputEffects (one collector for each window).
     // The picker takes many files: each becomes an attachment chip. meowttyd pastes an image as an image.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -325,11 +318,7 @@ fun GlassChat(
                 modifier = barMotion.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
             ) {
                 // A bubble: the cat opens the app on this chat (as the Classic bubble does).
-                if (onOpenApp != null) Box(
-                    Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open MeowTTY", onClick = onOpenApp)
-                        .semantics { contentDescription = "Open MeowTTY" },
-                    contentAlignment = Alignment.Center,
-                ) { LogoHead(20, p.label) }
+                if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
                 // DeepSeek Harness has no terminal interface.
                 if (session?.window != "deepseek") GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onClassic)
                 // The usage ring comes last, after the terminal button.
@@ -507,6 +496,16 @@ fun GlassChat(
     }
     }
     }
+}
+
+/** The cat button of a bubble: it opens the app on this session. The Glass chat and the Glass terminal bar show it. */
+@Composable
+internal fun GlassOpenAppButton(onOpenApp: () -> Unit) {
+    Box(
+        Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open MeowTTY", onClick = onOpenApp)
+            .semantics { contentDescription = "Open MeowTTY" },
+        contentAlignment = Alignment.Center,
+    ) { LogoHead(20, glassPalette().label) }
 }
 
 /** The colors of the Glass style for the current system look. */
