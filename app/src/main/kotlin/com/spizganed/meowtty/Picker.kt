@@ -315,8 +315,11 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** New Claude Code sessions start chat only (no terminal screen). Off: chat and terminal. */
     val chatOnly = MutableStateFlow(prefs.getBoolean(CHAT_ONLY, true))
 
-    /** A resumed or new chat of this harness starts chat only when the setting is on. DeepSeek Harness has only chat only. */
-    fun headlessFor(harness: String) = harness == "deepseek" || chatOnly.value && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor")
+    /** The capabilities of an agent from meowttyd (agents.js). The screens that own a link set it. Null result: an old meowttyd. */
+    var agentCaps: (String) -> Caps? = { null }
+
+    /** A resumed or new chat of this harness starts chat only when the setting is on. An agent with no terminal always does. */
+    fun headlessFor(harness: String) = startsChatOnly(harness, chatOnly.value, agentCaps(harness))
 
     fun setChatOnly(on: Boolean) {
         chatOnly.value = on
@@ -646,4 +649,13 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
         }
         if (login.back && login.url == null) TextButton(onBack) { Text("Back") }
     }
+}
+
+/**
+ * True: a new or resumed chat of [harness] starts chat only. With [caps] from meowttyd: an agent that has a chat and no terminal always does,
+ * an agent that has both follows the setting [chatOnly]. Without caps (an old meowttyd, or a Claude Code account): the old list of names.
+ */
+internal fun startsChatOnly(harness: String, chatOnly: Boolean, caps: Caps?): Boolean {
+    if (caps != null) return caps.has("chat") && (!caps.has("terminal") || chatOnly)
+    return harness == "deepseek" || chatOnly && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor")
 }

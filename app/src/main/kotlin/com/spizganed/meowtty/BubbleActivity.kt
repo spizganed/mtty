@@ -62,6 +62,7 @@ class BubbleActivity : ComponentActivity() {
         val sessionWindow = app.bubbleWindow(session)
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
+        launch.agentCaps = { id -> meowttyd.agentSetup.agents.value.firstOrNull { it.id == id }?.caps }
         val hiddenModels = HiddenModels(prefs)
         val term = Term(this, meowttyd)
         this.term = term

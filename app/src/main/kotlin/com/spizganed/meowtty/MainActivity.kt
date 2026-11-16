@@ -418,6 +418,7 @@ private fun Main(
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by meowttyd.agentSetup.agents.collectAsState()
+    launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
     val recentChats by meowttyd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
     val accounts by meowttyd.accountSetup.accounts.collectAsState()
     LaunchedEffect(connected) { if (connected) { meowttyd.accountSetup.refresh(); meowttyd.send("history") } }
