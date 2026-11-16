@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, firstCodexRollout, hermesLast, opencodeLast, piLast } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -119,4 +119,29 @@ test('firstCodexRollout: the first rollout of the folder after the window start,
   assert.equal(firstCodexRollout(root, '/p', start - 5000, new Set([id(2)])), join(day, `rollout-2026-11-16T10-00-03-${id(3)}.jsonl`));
   assert.equal(firstCodexRollout(root, '/none', start), null);
   rmSync(root, { recursive: true, force: true });
+});
+
+test('hermesFollow: a terminal goes on after /new and after a compression, not into another window', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE sessions (id TEXT, created_source TEXT, cwd TEXT, started_at REAL, ended_at REAL, end_reason TEXT, parent_session_id TEXT)');
+  const add = (...v) => db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)').run(...v);
+  add('a', 'cli', '/p', 100, 200, 'new_session', null);
+  add('b', 'cli', '/p', 200, 300, 'compression', null);
+  add('b2', 'cli', '/p', 301, null, null, 'b');
+  add('x', 'cli', '/p', 205, null, null, null); // another window
+  add('o', 'cli', '/p', 100, null, null, null);
+  assert.equal(hermesFollow(db, 'a', '/p', new Set(['x'])), 'b2');
+  assert.equal(hermesFollow(db, 'o', '/p'), 'o');
+  assert.equal(hermesFollow(db, 'a', '/other'), 'a'); // another folder: no follow
+});
+
+test('firstOpencodeChat: no chat before the window start, none while the start is unknown', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE session_v2 (id TEXT, parent_id TEXT, directory TEXT, time_created INTEGER)');
+  const add = (...v) => db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run(...v);
+  add('old', null, '/p', 100); add('mine', null, '/p', 1000); add('sub', 'mine', '/p', 1001); add('other', null, '/p', 1002);
+  assert.equal(firstOpencodeChat(db, '/p', 900)?.id, 'mine');
+  assert.equal(firstOpencodeChat(db, '/p', 900, new Set(['mine']))?.id, 'other');
+  assert.equal(firstOpencodeChat(db, '/p', Infinity), undefined);
+  assert.equal(firstOpencodeChat(db, '/q', 0), undefined);
 });

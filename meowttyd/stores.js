@@ -114,6 +114,26 @@ export function hermesLast(db, id) {
   return { model: row?.model || null, effort: null };
 }
 
+// The session that a Hermes terminal follows after [id]. `/new` ends a session with end_reason "new_session", and a context
+// compression ends it with "compression": the next terminal session of the folder (or the child row) goes on. Else [id].
+// Was: the terminal kept its first session for ever, so a `/new` in the TUI showed the old chat.
+export function hermesFollow(db, id, cwd, taken = new Set()) {
+  for (let hop = 0; hop < 20; hop++) {
+    const row = db.prepare('SELECT ended_at, end_reason FROM sessions WHERE id = ?').get(id);
+    if (!row || !['new_session', 'compression'].includes(row.end_reason)) return id;
+    const next = db.prepare("SELECT id FROM sessions WHERE (parent_session_id = ? OR (created_source = 'cli' AND cwd = ? AND started_at >= ?)) AND id != ? ORDER BY started_at")
+      .all(id, cwd, (row.ended_at || 0) - 5, id).find(r => !taken.has(r.id));
+    if (!next) return id;
+    id = next.id;
+  }
+  return id;
+}
+/** The first OpenCode 2.x chat of [cwd] (all folders when empty) that began at or after [since] (ms) and is not in [taken]. */
+export function firstOpencodeChat(db, cwd, since, taken = new Set()) {
+  return db.prepare('SELECT * FROM session_v2 WHERE parent_id IS NULL AND time_created >= ? AND (? = \'\' OR directory = ?) ORDER BY time_created')
+    .all(since, cwd || '', cwd || '').find(r => !taken.has(r.id));
+}
+
 const ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
 /**
  * The rollout of one Codex terminal window, below [root] (~/.codex/sessions): the first rollout of [cwd] that began at or

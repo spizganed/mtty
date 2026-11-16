@@ -32,7 +32,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
-import { claudeLast, codexLast, firstCodexRollout, opencodeLast, piLast } from './stores.js';
+import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -239,7 +239,7 @@ function ocDbChat(id, cwd, since, taken = new Set()) {
     const row = id
       ? db.prepare('SELECT * FROM session_v2 WHERE id = ?').get(id)
       // The first chat of the folder that began after the window and that no other window follows (see firstCodexRollout in stores.js).
-      : db.prepare('SELECT * FROM session_v2 WHERE parent_id IS NULL AND time_created >= ? AND (? = \'\' OR directory = ?) ORDER BY time_created').all(since, cwd || '', cwd || '').find(r => !taken.has(r.id));
+      : firstOpencodeChat(db, cwd, since, taken);
     if (!row) return { id: null };
     let model = null;
     try { model = JSON.parse(row.model || 'null'); } catch {}
@@ -268,7 +268,7 @@ async function opencodeRead(send, session, cwd, current = () => true, id = null)
   try {
     if (id) st.sessionId = id;
     else if (!st.sessionId && chatIds.has(session)) st.sessionId = chatIds.get(session);
-    const fromDb = ocDbChat(st.sessionId, cwd, (createdAt.get(session) || 0) - 5000, otherChats(session));
+    const fromDb = ocDbChat(st.sessionId, cwd, startOf(session), otherChats(session));
     st.db = !!fromDb;
     if (fromDb) {
       // The send of a changed chat only: the database read is cheap, the app draws again on each message.
@@ -286,14 +286,11 @@ async function opencodeRead(send, session, cwd, current = () => true, id = null)
       // Only a chat that began after this window did: an older chat of the folder is not this window's.
       try {
         const out = await run('opencode', ['session', 'list', '--format', 'json'], { cwd, env: ocEnv() });
-        const since = (createdAt.get(session) || 0) - 5000;
+        const since = startOf(session);
         const taken = otherChats(session);
         st.sessionId = JSON.parse(out).filter(x => x.created >= since && (!cwd || x.directory === cwd) && !taken.has(x.id))
           .sort((x, y) => x.created - y.created)[0]?.id || null;
-      } catch {
-        const out = await run('opencode', ['session', 'list'], { cwd, env: ocEnv() });
-        st.sessionId = (out || '').match(/\bses_[A-Za-z0-9]+/)?.[0] || null;
-      }
+      } catch { st.sessionId = null; } // Was: the first id of a plain list: an older chat of the folder.
     }
     // The export runs every 2 s: send the chat to this link only when it changed.
     const sendChat = items => {
@@ -753,6 +750,9 @@ const screenState = (text, window) => screenStateOf(text, window, isClaude(windo
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
 // When each window began, in ms: the Codex reader skips the rollouts of earlier windows.
 const createdAt = sessionStores.store();
+// The time (ms) from which a terminal window may claim a chat of its folder; Infinity while its start is unknown, so it claims none.
+// Was: 0, so a window that no poll had listed yet took the oldest chat of the folder.
+const startOf = session => createdAt.has(session) ? createdAt.get(session) - 5000 : Infinity;
 
 /**
  * The Claude Code sign-in: the OAuth link and, once it waits for it, the code prompt. The link is long and the
@@ -1580,7 +1580,7 @@ async function switchInterface(session, to) {
 }
 // The conversation of a terminal window, from the store of its agent: { id, model, effort }.
 async function terminalConversation(session, win, kind, cwd, sf) {
-  const since = (createdAt.get(session) || 0) - 5000;
+  const since = startOf(session);
   if (kind === 'claude') { const status = readJson(sf); return { id: status.session_id, model: status.model?.id, effort: status.effort?.level }; }
   if (kind === 'codex') {
     const last = cxLast.get(session);
@@ -2363,7 +2363,7 @@ function piSend(path, message) {
 function codexWindowRollout(session, cwd) {
   const kept = codexResumeFile(chatIds.get(session));
   if (kept) return kept;
-  const file = firstCodexRollout(join(HOME, '.codex', 'sessions'), cwd, (createdAt.get(session) || 0) - 5000, otherChats(session));
+  const file = firstCodexRollout(join(HOME, '.codex', 'sessions'), cwd, startOf(session), otherChats(session));
   if (file && createdAt.has(session)) chatIds.set(session, codexIdOf(file));
   return file;
 }
@@ -3914,7 +3914,8 @@ function reader(out, images) {
     try {
       db = new DatabaseSync(HERMES_DB, { readOnly: true });
       if (!id) {
-        id = chatIds.get(session) || hermesTerminalSession((createdAt.get(session) || 0) / 1000, cwd, db, otherChats(session));
+        id = chatIds.get(session) || hermesTerminalSession(startOf(session) / 1000 + 5, cwd, db, otherChats(session));
+        if (id) id = hermesFollow(db, id, cwd, otherChats(session));
         if (id) chatIds.set(session, id);
       }
       if (id !== hmId) {
