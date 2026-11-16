@@ -31,6 +31,30 @@ export function toolOf(call) {
   return { name: knownTool('acp', kind) ? toolName('acp', kind) : String(call.name || call.title || kind), input: raw };
 }
 
+/**
+ * Pure: one tool_call or tool_call_update [u] on the call [prev] that the bridge has (undefined: none yet). Returns the merged
+ * call, the tool_use to write (when the name or input changed, else null) and done (the call ended).
+ */
+export function toolStep(prev, u) {
+  const call = { ...(prev || {}), ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) };
+  const use = toolOf(call);
+  const before = prev && toolOf(prev);
+  const changed = !before || before.name !== use.name || JSON.stringify(before.input) !== JSON.stringify(use.input);
+  return { call, use: changed ? use : null, done: call.status === 'completed' || call.status === 'failed' };
+}
+
+/** Pure: the ACP option for an answer of the app. "always" (the app sends updatedPermissions) picks allow_always when the agent has it. Was: allow_once only. */
+export function permissionPick(options, answer) {
+  const allow = answer?.behavior === 'allow';
+  const always = allow && Array.isArray(answer.updatedPermissions) && answer.updatedPermissions.length > 0;
+  const kinds = allow ? (always ? ['allow_always', 'allow_once'] : ['allow_once']) : ['reject_once'];
+  for (const k of kinds) { const o = options.find(x => x.kind === k); if (o) return o; }
+  return options[allow ? 0 : options.length - 1];
+}
+
+/** Pure: the slash hints of an available_commands_update. */
+export const commandHints = list => (list || []).filter(c => c?.name).map(c => ({ name: String(c.name).replace(/^\//, ''), description: String(c.description || '') }));
+
 /** Pure: the text of the result of a finished ACP tool call. */
 export function resultText(call) {
   const out = call.rawOutput?.output;
@@ -219,25 +243,29 @@ function main() {
         out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: t } } });
         break;
       }
-      case 'tool_call': {
+      case 'tool_call': case 'tool_call_update': {
+        // An update can bring the input (rawInput, title, locations) after the first tool_call, and a tool_call can come done.
+        // The call keeps all fields it got; a changed input writes the tool_use again with the same id (the chat item updates).
+        // Was: the input of the first tool_call only, and a call that came done never got a result.
         flush();
-        const t = toolOf(u);
-        state.tools.set(u.toolCallId, t);
-        assistant([{ type: 'tool_use', id: u.toolCallId, name: t.name, input: t.input }]);
-        out({ type: 'assistant', message: { role: 'assistant', content: [] } });
+        const step = toolStep(state.tools.get(u.toolCallId), u);
+        state.tools.set(u.toolCallId, step.call);
+        if (step.use) assistant([{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }]);
+        if (step.done) {
+          state.tools.delete(u.toolCallId);
+          log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: resultText(step.call), is_error: step.call.status === 'failed' }] });
+        }
+        if (step.use || step.done) endLive();
         break;
       }
-      case 'tool_call_update':
-        if ((u.status === 'completed' || u.status === 'failed') && state.tools.has(u.toolCallId)) {
-          state.tools.delete(u.toolCallId);
-          log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: resultText(u), is_error: u.status === 'failed' }] });
-          out({ type: 'assistant', message: { role: 'assistant', content: [] } });
-        }
+      case 'available_commands_update':
+        // The slash commands of the agent: the hints of the app (the parser of meowttyd keeps them). Was: dropped.
+        out({ type: 'system', subtype: 'commands', slash_commands: commandHints(u.availableCommands) });
         break;
       case 'usage_update':
         if (u.used >= 0 && u.size > 0) state.ctx = { used: u.used, size: u.size };
         break;
-      default: break; // user_message_chunk, session_info_update, available_commands_update, plan
+      default: break; // user_message_chunk, session_info_update, plan
     }
   };
   const flushThought = () => { if (state.thought.trim()) assistant([{ type: 'thinking', thinking: state.thought.trim() }]); state.thought = ''; };
@@ -248,7 +276,9 @@ function main() {
     if (state.bypass) { write({ id, result: { outcome: { outcome: 'selected', optionId: allow?.optionId } } }); return; }
     const t = toolOf(p.toolCall || {});
     state.waiting.set(String(id), p.options || []);
-    out({ type: 'control_request', request_id: String(id), request: { subtype: 'can_use_tool', tool_name: t.name, input: { ...t.input, description: p.toolCall?.title || '' }, permission_suggestions: [] } });
+    // An "always" option of the agent is the "always" button of the app: a suggestion that the answer sends back.
+    const always = p.options?.some(o => o.kind === 'allow_always') ? [{ type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName: t.name }] }] : [];
+    out({ type: 'control_request', request_id: String(id), request: { subtype: 'can_use_tool', tool_name: t.name, input: { ...t.input, description: p.toolCall?.title || '' }, permission_suggestions: always } });
   };
 
   const answer = m => {
@@ -256,8 +286,7 @@ function main() {
     const options = state.waiting.get(id);
     if (!options) return;
     state.waiting.delete(id);
-    const allow = m.response?.response?.behavior === 'allow';
-    const pick = options.find(o => o.kind === (allow ? 'allow_once' : 'reject_once')) || options[allow ? 0 : options.length - 1];
+    const pick = permissionPick(options, m.response?.response);
     write({ id: Number.isNaN(Number(id)) ? id : Number(id), result: { outcome: pick ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } } });
   };
 

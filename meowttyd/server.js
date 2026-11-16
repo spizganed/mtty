@@ -31,6 +31,7 @@ import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js
 import { createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolName } from './tools.js';
+import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
 // The key that makes a view the latest tmux client (see the start of the tmux server). An unused function key code.
@@ -183,7 +184,9 @@ const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
 });
 
 // What each harness can do: harness.js. The chat-only bridges are codex-bridge.mjs and opencode-bridge.mjs; all speak the same stream to meowttyd.
-const { isPi, isClaude, headlessCapable, hasChat } = createHarnesses(() => HARNESS);
+const { isPi, isClaude, kindOf, headlessCapable, hasChat } = createHarnesses(() => HARNESS);
+// The mode of a window for the feature table (agents.js).
+const modeOf = hl => (hl ? 'chat' : 'terminal');
 
 // meowttyd starts with a short PATH: OpenCode installs into ~/.opencode/bin.
 const ocEnv = () => ({ ...process.env, PATH: `${HOME}/.opencode/bin:${process.env.PATH}` });
@@ -1010,7 +1013,7 @@ async function sessionsNow() {
     const rl = isClaude(window) && !hl ? readJson(sf).rate_limits : null;
     const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text) : null;
     const update = window === 'codex' && hl ? codexUpdate() : null;
-    return { name, path, window, chat, limit, update, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit, update, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1088,7 +1091,7 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
     const taken = new Set([...(await tmux('list-sessions', '-F', '#{session_name}').catch(() => '')).split('\n'), ...(await hostSessions()).map(x => x.id)]);
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   }
-  if (harness === 'deepseek') headless = true; // DeepSeek Harness has no terminal interface
+  if (isUnsupported(partOf(kindOf(harness), 'terminal'))) headless = true; // DeepSeek Harness has no terminal interface
   if (headless && !headlessCapable(harness)) throw new Error(HEADLESS_NOTE);
   // Linked accounts share one transcript folder, so History names the first account for every chat. A resume of a chat
   // that runs already gives its session: two Claude Code processes on one transcript break it. Was: a second copy.
@@ -1349,46 +1352,52 @@ async function respawnFresh(session, win, cwd, command, ...freshArgs) {
   catch (e) { kept.undo(); throw e; }
   kept.drop();
 }
+// The switch between chat only and the terminal: the switchTo part of the agent (agents.js) names the way. An agent with no
+// way gets its reason as the error. Was: an agent with no branch here took the Claude Code way (Antigravity and Cursor started a
+// new conversation and got Claude Code keys typed on their screen).
 async function switchInterface(session, to) {
   if (!['chat', 'terminal'].includes(to)) throw new Error(`unknown interface: ${to}`);
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
-  if (!headlessCapable(win)) throw new Error(HEADLESS_NOTE);
+  const kind = kindOf(win);
+  need(kind, to);
+  const how = need(kind, 'switchTo', to);
   const sf = statusFile(session, win);
   const cwd = (await tmux('display', '-p', '-t', session, '#{session_path}')).trim();
   const hl = headlessFor(sf);
   if ((to === 'chat') === !!hl) return;
-  if (win === 'opencode') throw new Error('OpenCode starts chat only from the New session screen: set Settings, Chat');
-  if (win === 'codex') {
-    // Codex: chat only to the terminal. The thread id is the id of the rollout: `codex resume <id>` goes on with the same chat.
-    if (!hl) throw new Error('Codex starts chat only from the New session screen: set Settings, Chat');
+  const ways = { codex: switchCodex, hermes: switchHermes, claude: switchClaude };
+  if (!ways[how]) throw new Error(`no switch for ${win}`);
+  return ways[how](session, win, to, { sf, cwd, hl });
+}
+async function switchCodex(session, win, to, { cwd, hl }) {
+  // Codex: chat only to the terminal. The thread id is the id of the rollout: `codex resume <id>` goes on with the same chat.
+  const st = headlessSync(hl).parser.state;
+  if (st.busy) throw new Error('Wait until Codex has finished its answer');
+  const model = st.model && codexOwnModels().some(m => m.id === st.model) ? st.model : undefined;
+  // A thread with no message has no rollout yet: `codex resume <id>` would stop with "No saved session". Start a new one.
+  const resume = st.sessionId && codexRolloutExists(st.sessionId) ? st.sessionId : undefined;
+  const command = withShell(win, harnessCommand(win, { mode: st.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : undefined, model, effort: st.effort || undefined, resume, cwd }));
+  await respawnFresh(session, win, cwd, command);
+}
+async function switchHermes(session, win, to, { cwd, hl }) {
+  // Hermes: chat only and the terminal share ~/.hermes/state.db, so both modes resume the same session id.
+  // A resumed session keeps its own model: `hermes chat -r` refuses -m and --provider.
+  let resume, model, mode;
+  if (hl) {
     const st = headlessSync(hl).parser.state;
-    if (st.busy) throw new Error('Wait until Codex has finished its answer');
-    const model = st.model && codexOwnModels().some(m => m.id === st.model) ? st.model : undefined;
-    // A thread with no message has no rollout yet: `codex resume <id>` would stop with "No saved session". Start a new one.
-    const resume = st.sessionId && codexRolloutExists(st.sessionId) ? st.sessionId : undefined;
-    const command = withShell(win, harnessCommand(win, { mode: st.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : undefined, model, effort: st.effort || undefined, resume, cwd }));
-    await respawnFresh(session, win, cwd, command);
-    return;
+    if (st.busy) throw new Error('Wait until Hermes has finished its answer');
+    resume = st.sessionId; model = st.model; mode = HL_MODES[st.permissionMode];
+  } else {
+    if (screenState(await screen(session), win).busy) throw new Error('Wait until Hermes has finished its answer');
+    // A resumed terminal writes to the session it resumed: `hermes chat -r` makes no new session.
+    resume = hmResume.get(session) || hermesTerminalSession(Number((await tmux('display', '-p', '-t', `${session}:${win}`, '#{window_created}')).trim()), cwd);
   }
-  if (win === 'hermes') {
-    // Hermes: chat only and the terminal share ~/.hermes/state.db, so both modes resume the same session id.
-    // A resumed session keeps its own model: `hermes chat -r` refuses -m and --provider.
-    let resume, model, mode;
-    if (hl) {
-      const st = headlessSync(hl).parser.state;
-      if (st.busy) throw new Error('Wait until Hermes has finished its answer');
-      resume = st.sessionId; model = st.model; mode = HL_MODES[st.permissionMode];
-    } else {
-      if (screenState(await screen(session), win).busy) throw new Error('Wait until Hermes has finished its answer');
-      // A resumed terminal writes to the session it resumed: `hermes chat -r` makes no new session.
-      resume = hmResume.get(session) || hermesTerminalSession(Number((await tmux('display', '-p', '-t', `${session}:${win}`, '#{window_created}')).trim()), cwd);
-    }
-    if (resume && !/^[\w-]{1,80}$/.test(resume)) resume = undefined;
-    if (to === 'terminal' && resume) hmResume.set(session, resume); else hmResume.delete(session);
-    const command = withShell(win, harnessCommand(win, { resume, model: resume ? undefined : model, mode, headless: to === 'chat' }));
-    await respawnFresh(session, win, cwd, command, undefined, to === 'chat' ? resume || randomUUID() : undefined, mode);
-    return;
-  }
+  if (resume && !/^[\w-]{1,80}$/.test(resume)) resume = undefined;
+  if (to === 'terminal' && resume) hmResume.set(session, resume); else hmResume.delete(session);
+  const command = withShell(win, harnessCommand(win, { resume, model: resume ? undefined : model, mode, headless: to === 'chat' }));
+  await respawnFresh(session, win, cwd, command, undefined, to === 'chat' ? resume || randomUUID() : undefined, mode);
+}
+async function switchClaude(session, win, to, { sf, cwd, hl }) {
   const transcript = id => id && existsSync(join(CONFIG_DIR(win), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)) ? id : undefined;
   let id, mode, model, effort;
   if (hl) {
@@ -1692,8 +1701,9 @@ async function sendWithFiles(session, text, files, uuid) {
     if (mime && existsSync(abs) && statSync(abs).size <= MAX_IMAGE) images.push({ path: SENT.keep(abs), mime });
     else names.push(`@${f}`);
   }
-  const how = adapterOf(win).attach(win);
+  const how = { terminal: partOf(kindOf(win), 'attach', 'terminal'), chat: partOf(kindOf(win), 'attach', 'chat') };
   if (hl) {
+    if (isUnsupported(how.chat)) how.chat = null;
     const blocks = how.chat === 'base64' ? images.map(i => ({ mime: i.mime, data: readFileSync(i.path).toString('base64') })) : how.chat === 'path' ? images : [];
     if (!how.chat) names.push(...images.map(i => `@${i.path}`));
     SENT.record(cwd, text, images.map(i => i.path));
@@ -1708,7 +1718,7 @@ async function sendWithFiles(session, text, files, uuid) {
     if (how.terminal === 'paste') {
       await pasteText(session, i.path);
       await new Promise(r => setTimeout(r, 400)); // the agent reads the file and shows [Image #n]
-    } else names.push(`@${i.path}`);
+    } else if (how.terminal === 'mention') names.push(`@${i.path}`);
   }
   await send(session, [...names, text].filter(x => x.trim()).join(' '));
 }
@@ -2466,7 +2476,7 @@ async function agentList() {
   return Promise.all(Object.entries(AGENTS).map(async ([id, a]) => {
     const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
     const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
-    return { id, name: a.name, about: a.about, installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
+    return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
   }));
 }
 const tellAgents = async () => { const list = await agentList(); for (const c of clients) c({ t: 'agents', list }); };
@@ -3486,10 +3496,11 @@ async function switchModel(session, model) {
   if (!/^[\w./:-]{1,100}(\[1m\])?$/.test(model || '')) throw new Error('bad model name');
   const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const hl = await headlessOf(session);
-  if (hl) { headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model })); hl.parser.state.model = model; return; }
-  if (window === 'opencode') return ocSwitchModel(session, model);
-  if (window === 'codex') return codexSwitch(session, model, null);
-  return send(session, `/model ${model}`);
+  const how = need(kindOf(window), 'setModel', modeOf(hl));
+  if (how === 'control') { headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model })); hl.parser.state.model = model; return; }
+  if (how === 'opencode-tui') return ocSwitchModel(session, model);
+  if (how === 'codex-tui') return codexSwitch(session, model, null);
+  return send(session, `/model ${model}`); // slash
 }
 
 // The newest plan limits of an agent account, from the status line files of its windows: a new chat shows them before
@@ -3696,18 +3707,23 @@ function reader(out, images) {
     if (!session || !hasChat(harness)) return clearChat();
     const sf = statusFile(session, harness);
     const hl = headlessFor(sf);
-    if (harness === 'opencode' && !hl) return readOpenCode(session, harness, cwd);
-    if (harness === 'codex' && !hl) return readCodex(session, cwd);
+    // The conversation part of the agent (agents.js) names the store of this mode. An agent with none has no chat to show.
+    // Was: Antigravity and Cursor terminals took the Claude Code reader: an empty chat, and their screen read as Claude Code.
+    const src = partOf(kindOf(harness), 'conversation', modeOf(hl));
+    if (isUnsupported(src)) return clearChat();
+    if (src === 'opencode' && !hl) return readOpenCode(session, harness, cwd);
+    if (src === 'codex' && !hl) return readCodex(session, cwd);
     const k = windowKey(session, harness);
     if (k !== key) {
       key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined; hmId = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
     }
-    if (isPi(harness)) return readPi(session, sf);
-    if (hl) { hmId = undefined; return readHeadless(session, harness, cwd, sf, hl); }
-    if (harness === 'hermes') return readHermes(session, cwd);
-    return readClaude(session, harness, cwd, sf);
+    if (src === 'pi') return readPi(session, sf);
+    if (hl && (src === 'claude' || src === 'bridge')) { hmId = undefined; return readHeadless(session, harness, cwd, sf, hl); }
+    if (src === 'hermes') return readHermes(session, cwd);
+    if (src === 'claude') return readClaude(session, harness, cwd, sf);
+    return clearChat();
   }
   // After a new attach: the app dropped its chat, so the next read sends everything again.
   check.forget = () => { key = ''; };
@@ -3820,10 +3836,6 @@ function claudeSlashCommands(cwd, harness) {
 // command(harness, options) is the shell command of the window, models(harness) the model list of the app,
 // slash(cwd, harness, headless, fromAgent) the slash hints. A new agent adds one entry here.
 const NO_MODELS = { list: [], efforts: [], ready: true };
-// The native input of an image (sendWithFiles): see the note there.
-const ATTACH_NATIVE = { terminal: 'paste', chat: 'path' }, ATTACH_MENTION = { terminal: 'mention', chat: 'path' };
-const ATTACH_CLAUDE = { terminal: 'paste', chat: 'base64' };
-const attachOf = h => (isClaude(h) ? ATTACH_CLAUDE : { terminal: 'mention', chat: null });
 const piAdapter = {
   command: (h, { model, effort, resume }) => (model || resume ? piCommand(model, effort, !!resume) : HARNESS[h]),
   models: async () => {
@@ -3831,7 +3843,6 @@ const piAdapter = {
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
   },
   slash: () => PI_COMMANDS,
-  attach: () => ({ terminal: 'mention', chat: null }),
 };
 // pi: the same bridge and commands as Oh My Pi; the model list comes from `pi --list-models` (a table).
 const pimonoInstalled = () => existsSync(join(HOME, '.local', 'bin', 'pi'));
@@ -3842,13 +3853,11 @@ const pimonoAdapter = {
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'pi uses the keys of Settings, section Pi providers.' };
   },
   slash: () => PI_COMMANDS,
-  attach: () => ({ terminal: 'mention', chat: null }),
 };
 const claudeAdapter = {
   command: claudeHarnessCommand,
   models: async h => ({ list: claudeModels(h), efforts: EFFORTS, ready: claudeSignedIn(h) }),
   slash: claudeSlashCommands,
-  attach: () => ATTACH_CLAUDE,
 };
 function acpAdapter(harness, name, info) {
   return {
@@ -3863,8 +3872,6 @@ function acpAdapter(harness, name, info) {
       return list.length ? { list: list.map(m => ({ id: m.id, ...acpModelLabel(m.name || m.id, name), usable: true })), efforts: [], ready: true, info } : NO_MODELS;
     },
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
-    // The terminal behaviour of a pasted image path is not checked for these agents: the path goes as a word.
-    attach: () => ATTACH_MENTION,
   };
 }
 const ADAPTERS = {
@@ -3873,19 +3880,16 @@ const ADAPTERS = {
     command: (h, { shell }) => (HARNESS[h] === 'shell' ? userShell(shell) : HARNESS[h]),
     models: async () => NO_MODELS,
     slash: () => [],
-    attach: () => ({ terminal: 'mention', chat: null }),
-  },
+    },
   opencode: {
     command: (h, { model, effort, resume, headless }) => (headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume)),
     models: opencodeModelList,
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(OPENCODE_SLASH, fromAgent) : OPENCODE_COMMANDS),
-    attach: () => ATTACH_NATIVE,
   },
   codex: {
     command: (h, { mode, model, effort, resume, headless }) => (headless ? codexHeadlessCommand(model, effort, mode, resume) : codexCommand(model, effort, mode, resume)),
     models: async () => ({ list: codexOwnModels(), efforts: CODEX_EFFORTS, ready: true, info: 'Codex models need your Codex sign-in.' }),
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(CODEX_SLASH, fromAgent) : []),
-    attach: () => ATTACH_NATIVE,
   },
   // Antigravity and Hermes: chat only runs them over ACP (acp-bridge.mjs). It resumes a chat (session/load) and has a model list
   // (from the last start). The terminal mode has neither.
@@ -3898,7 +3902,6 @@ const ADAPTERS = {
     command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),
     models: async () => ({ list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' }),
     slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
-    attach: attachOf,
   },
   pi: piAdapter,
   pimono: pimonoAdapter,
@@ -3909,21 +3912,19 @@ const ADAPTERS = {
     },
     models: async () => ({ list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 }),
     slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
-    attach: attachOf,
   },
   // A harness from harness.json that is none of the above: it runs as the user wrote it and cannot resume.
   custom: {
     command: (h, { resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return HARNESS[h]; },
     models: async () => NO_MODELS,
     slash: () => [],
-    attach: attachOf,
   },
 };
 /** The adapter of a harness: by name for the known ones, then by command (Claude Code accounts, an Oh My Pi command). */
 function adapterOf(harness) {
   if (Object.hasOwn(ADAPTERS, harness)) return ADAPTERS[harness];
   if (isClaude(harness)) return claudeAdapter;
-  if (isPi(harness)) return { ...ADAPTERS.custom, slash: piAdapter.slash, attach: piAdapter.attach }; // an Oh My Pi command under another name
+  if (isPi(harness)) return { ...ADAPTERS.custom, slash: piAdapter.slash }; // an Oh My Pi command under another name
   return ADAPTERS.custom;
 }
 
@@ -4582,7 +4583,11 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: withOpenCodeChats(chatHistory()) }),
-      subagent: async m => reply({ t: 'subagent', tool: m.tool, ...(window === 'opencode' ? opencodeSubagent(m.tool) : isPi(window) ? piSubagent(readChat.file(), m.tool) : window === 'hermes' ? hermesSubagent(readChat.file(), m.tool) : subagentSteps(readChat.file(), m.tool, images)) }),
+      subagent: async m => {
+        const how = partOf(kindOf(window), 'subagents');
+        const steps = { opencode: () => opencodeSubagent(m.tool), pi: () => piSubagent(readChat.file(), m.tool), hermes: () => hermesSubagent(readChat.file(), m.tool), claude: () => subagentSteps(readChat.file(), m.tool, images) }[how];
+        reply({ t: 'subagent', tool: m.tool, ...(steps ? steps() : { found: false, title: 'Subagent', done: true, items: [] }) });
+      },
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),
@@ -4708,23 +4713,26 @@ function serve(key) {
       shells: async () => reply({ t: 'shells', list: await shells() }),
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),
+      // The setEffort part of the agent of m.session (agents.js) names the way. Was: a chat-only OpenCode got the TUI driver,
+      // and the pi check read the window of the connection, not of m.session.
       effort: async m => {
-        const win = (await tmux('display-message', '-p', '-t', m.session || session, '#{window_name}')).trim();
-        if (win === 'opencode') return ocSwitchEffort(m.session || session, m.level);
-        if (win === 'codex') {
-          const chat = await headlessOf(m.session || session);
-          if (!chat) return codexSwitch(m.session || session, null, m.level);
-          chat.parser.state.effort = m.level; // the bridge takes it for the next turn
-          return headlessWrite(chat, controlRequest(`effort-${Date.now()}`, { subtype: 'set_effort', effort: m.level }));
+        const s = m.session || session;
+        const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}')).trim();
+        const hl = await headlessOf(s);
+        const how = need(kindOf(win), 'setEffort', modeOf(hl));
+        if (how === 'opencode-tui') return ocSwitchEffort(s, m.level);
+        if (how === 'codex-tui') return codexSwitch(s, null, m.level);
+        if (how === 'control') {
+          hl.parser.state.effort = m.level; // the bridge takes it for the next turn
+          return headlessWrite(hl, controlRequest(`effort-${Date.now()}`, { subtype: 'set_effort', effort: m.level }));
         }
-        if (isPi(window)) {
+        if (how === 'pi') {
           if (!PI_EFFORTS.includes(m.level)) throw new Error(`unknown thinking level: ${m.level}`);
-          return piSend(`${statusFile(m.session || session, window)}.pisock`, { t: 'thinking', level: m.level });
+          return piSend(`${statusFile(s, win)}.pisock`, { t: 'thinking', level: m.level });
         }
         if (!EFFORTS.includes(m.level)) throw new Error(`unknown effort: ${m.level}`);
-        const hl = await headlessOf(m.session || session);
         if (hl) hl.parser.state.effort = m.level; // `/effort` works as a message in a headless chat too
-        return send(m.session || session, `/effort ${m.level}`);
+        return send(s, `/effort ${m.level}`); // slash
       },
       'openrouter-key': async m => {
         saveOrKey(m.key || '');

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { toolOf, resultText } from './acp-bridge.mjs';
+import { toolOf, resultText, toolStep, permissionPick, commandHints } from './acp-bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -62,4 +62,24 @@ test('DeepSeek Harness: the model of configOptions, its tool names and its text 
   assert.deepEqual(toolOf({ kind: 'other', title: 'bash', rawInput: { command: 'echo hi' } }), { name: 'Bash', input: { command: 'echo hi' } });
   assert.equal(toolOf({ kind: 'other', title: 'read', rawInput: { path: '/a' } }).input.file_path, '/a');
   assert.equal(resultText({ status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'hi\n' } }] }), 'hi');
+});
+
+test('toolStep merges updates and writes a tool_use only when the input changes', () => {
+  const a = toolStep(undefined, { toolCallId: 't1', kind: 'execute', status: 'pending' });
+  assert.ok(a.use && !a.done);
+  const b = toolStep(a.call, { toolCallId: 't1', status: 'in_progress' });
+  assert.equal(b.use, null);
+  const c = toolStep(b.call, { toolCallId: 't1', rawInput: { command: 'ls' }, status: 'completed' });
+  assert.ok(c.use && c.done);
+});
+
+test('permissionPick: always picks allow_always, a plain allow picks allow_once', () => {
+  const options = [{ kind: 'allow_once', optionId: 'o' }, { kind: 'allow_always', optionId: 'a' }, { kind: 'reject_once', optionId: 'r' }];
+  assert.equal(permissionPick(options, { behavior: 'allow', updatedPermissions: [{}] }).optionId, 'a');
+  assert.equal(permissionPick(options, { behavior: 'allow' }).optionId, 'o');
+  assert.equal(permissionPick(options, { behavior: 'deny' }).optionId, 'r');
+});
+
+test('commandHints drops the slash and nameless entries', () => {
+  assert.deepEqual(commandHints([{ name: '/help', description: 'x' }, {}]), [{ name: 'help', description: 'x' }]);
 });

@@ -25,10 +25,18 @@ test('the chat-only mode: Claude Code, Codex, OpenCode, Antigravity and Hermes',
   for (const n of ['pi', 'shell', 'local']) assert.equal(h.headlessCapable(n), false, n);
 });
 
-test('the chat of a window: every agent but the shell', () => {
+test('the chat of a window: every agent but the shell and an unknown harness', () => {
   for (const n of ['claude', 'pi', 'codex', 'opencode', 'local']) assert.equal(h.hasChat(n), true, n);
   assert.equal(h.hasChat('shell'), false);
+  assert.equal(h.hasChat('unknown'), false);
   assert.equal(h.hasChat(undefined), false);
+});
+
+test('the kind: by name, then by command; an unknown harness is custom, never Claude Code', () => {
+  assert.equal(h.kindOf('codex'), 'codex');
+  assert.equal(h.kindOf('claude_2'), 'claude');
+  assert.equal(h.kindOf('local'), 'pi');
+  assert.equal(h.kindOf('unknown'), 'custom');
 });
 
 test('the table is read at each call: a harness added later counts', () => {

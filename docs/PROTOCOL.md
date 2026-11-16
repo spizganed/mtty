@@ -66,7 +66,7 @@ Text frames carry JSON. Each message has a type in `t`. A message can have an `i
 
 | `t` | Fields |
 | --- | --- |
-| `sessions` | `list`: sessions; `harness`: harness names |
+| `sessions` | `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps`: booleans `chat, terminal, switch, attach, model, effort, subagents, history, resume, slash, stop` from `meowttyd/agents.js`. A missing key is false |
 | `created` | `session` |
 | `interface` | `session`, `to` |
 | `reported` | `path` |
