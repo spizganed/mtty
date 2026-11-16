@@ -1,7 +1,7 @@
 # oh-my-pi (omp) as the pi harness
 
-Research of 2026-11-03 (Dev Ubuntu). omp is `can1357/oh-my-pi` (MIT, TypeScript and Rust), a fork of pi. Command: `omp`. Version tested: 18.16.0.
-Was: pi (npm packages). Is: Oh My Pi, done 2026-11-03. The harness id stays `pi` in the code; the app shows "Oh My Pi".
+This is a reference for how MeowTTY runs Oh My Pi. It is for developers. Facts come from a test on the Dev Ubuntu (2026-11-03). omp is `can1357/oh-my-pi` (MIT, TypeScript and Rust), a fork of pi. Command: `omp`. Version tested: 18.16.0.
+Was: pi (npm packages). Is: Oh My Pi. The harness id stays `pi` in the code; the app shows "Oh My Pi".
 
 ## What works
 

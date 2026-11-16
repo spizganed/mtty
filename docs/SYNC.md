@@ -1,5 +1,7 @@
 # Sync: requirements
 
+This is a requirements document for an own sync tool: what it must sync, the rules it follows and the model that the user decided. It is for the user and for agents that design the tool.
+
 Status: requirements only (2026-11-12). Nothing is built. It becomes a project and repo of its own, later, maybe after the public release of MeowTTY.
 Syncthing stays in the app until the new sync works better. Then Syncthing goes.
 

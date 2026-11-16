@@ -1,6 +1,7 @@
 # proot speed (the fallback engine)
 
-Measured on 2026-11-03 in the Dev app (Ubuntu 26.04, Nothing Phone 3a). Test repo: a shallow clone of `microsoft/vscode` (20 733 files).
+This is a reference of measurements: what proot costs, which tricks help and which alternatives failed. It is for developers who work on the fallback engine. fastroot is the default engine (`tools/fastroot`).
+Measured in the Dev app (Ubuntu 26.04, Nothing Phone 3a). Test repo: a shallow clone of `microsoft/vscode` (20 733 files).
 
 ## The cost of proot
 
@@ -36,7 +37,7 @@ Most of the cost is the wake-up between the program and the tracer on two cores.
 | `git status` | 3.5 s | 2.3 s |
 | `xz -T8` of 150 MB | 22 s | 76 s |
 
-Decided (user, 2026-11-03): no pin by default. meowttyd writes `/usr/local/bin/meowtty-fast <command>`: it runs the command on the core with the highest `cpuinfo_max_freq` (`taskset -c`). meowttyd uses it for its own `git status` and `du`, and the agent notes tell agents to use it for one-thread file work. `meowtty-fast du -s .`: 5.1 s against 15 s.
+Decided by the user: no pin by default. meowttyd writes `/usr/local/bin/meowtty-fast <command>`: it runs the command on the core with the highest `cpuinfo_max_freq` (`taskset -c`). meowttyd uses it for its own `git status` and `du`, and the agent notes tell agents to use it for one-thread file work. `meowtty-fast du -s .`: 5.1 s against 15 s.
 
 ## git
 
@@ -48,7 +49,7 @@ Tried with no clear gain: `index.threads=1`, `core.checkStat=minimal`, `feature.
 
 npm install and a Gradle build: the Dev Ubuntu has no npm. Bench scripts: `pbench.sh` style loops with `date +%s.%N`, and `run-as` with `$EPOCHREALTIME` for the runs without proot.
 
-## Alternatives to proot (2026-11-04)
+## Alternatives to proot
 
 | Option | Result |
 |---|---|
@@ -57,4 +58,4 @@ npm install and a Gradle build: the Dev Ubuntu has no npm. Bench scripts: `pbenc
 | QEMU in the app | No KVM for an app. Much slower than proot. Not tested. |
 | proroot v1.2.8 (`coderredlab/proroot`) | Fast. Fails on Ubuntu 26.04 and on static Go programs. See below. |
 
-Was: proroot (closed source, a patch table per glibc) was tested 2026-11-04. It was 10 times faster than proot on `du`, but it fails on Ubuntu 26.04 and on static Go programs. Is: fastroot, our own (`tools/fastroot`), the default engine since 2026-11-08.
+Was: proroot (closed source, a patch table per glibc). It was 10 times faster than proot on `du`, but it fails on Ubuntu 26.04 and on static Go programs. Is: fastroot, our own (`tools/fastroot`), the default engine.

@@ -1,18 +1,17 @@
 # Services
 
-MeowTTY starts and stops background programs in its Linux system. The list is a file, so an agent can change it too.
-The app has no shell step and no agent step for this.
+This is a how-to and reference for background services: programs that MeowTTY starts and stops in its Linux system. It is for users and for agents.
+The list is a file, so an agent can change it too. A service of one person's setup is not part of the app: it lives in `~/.config/meowtty/services.toml`, and a public build carries no entry and no program for it.
 
-The screen is for the services of the person who uses the app. A service of one person's setup is not part of the app:
-it lives in `~/.config/meowtty/services.toml`, and a public build carries no entry and no program for it.
+Quick start: add an entry to `services.toml` (see "The file"), then run `meowtty-svc status <id>`. The app picks the entry up at once.
 
 ## The screen
 
-Settings, "Servers, services and scripts" (the screen title is "Servers and services"). One card for each entry: a state dot (green running, grey stopped, red failed), the name, the state line and a switch. The foot of the card has **Open** (with a port), **Logs** and a menu. A line on top says how many run.
+Settings, "Servers" (the screen title is "Servers and services"). One card for each entry: a state dot (green running, grey stopped, red failed), the name, the state line and a switch. The foot of the card has **Open** (with a port), **Logs** and a menu. A line on top says how many run.
 A card with a port has an **Open** button that opens `http://127.0.0.1:<port>/`.
 The menu of a row has **Rename**, **Edit**, **Logs** and **Remove**.
 
-**Add** offers four presets: Syncthing, Tailscale, Run a script, Custom. Syncthing and Tailscale open their setup page (install, sign in, device ID); their rows are in the list once installed, and the row menu has **Set up** and **Logs**. Websites and game servers are examples in the screen text, not presets: an agent sets them up and adds the entry. SSH now comes from Tailscale SSH (Servers, Tailscale, Set up). A preset fills the form; nothing starts
+**Add** offers five presets: Syncthing, Tailscale, Hermes gateway (`hermes gateway run`), Run a script and Custom. Syncthing and Tailscale open their setup page (install, sign in, device ID); their rows are in the list once installed, and the row menu has **Set up** and **Logs**. Websites and game servers are examples in the screen text, not presets: an agent sets them up and adds the entry. SSH now comes from Tailscale SSH (Servers, Tailscale, Set up). A preset fills the form; nothing starts
 before you save it.
 
 The form has: name, command, working folder, port, "Start with the app", "Start again when it stops" and the
@@ -46,11 +45,11 @@ Rules:
 - A command that contains `0.0.0.0` gets a warning: it listens on every address. Use `127.0.0.1`.
 
 The app starts the entries with `autostart = true` when it opens. A service with `restart = true` starts again
-2 seconds after a crash. Each quick crash doubles the wait. Five quick crashes in a row stop it. A service that the user switches off stays off.
+2 seconds after a crash. Each quick crash (a run under 10 s) doubles the wait, up to 16 s. Five quick crashes in a row stop it. A service that the user switches off stays off.
 
 How a service starts and stops:
 - Start, stop and restart of one service run one after the other (one queue for each service). A quick off and on cannot start a second copy.
-- The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (`Userland.servicePids`). Stop sends SIGKILL to all of them and waits up to 5 s until none is left.
+- The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGKILL to all of them and waits up to 5 s until none is left.
   Was: stop killed only proot; the program inside it lived on as an orphan, and each restart added a copy. Is: the program goes too.
 - Start first ends any copy that still runs, also one of an earlier app process.
 - Syncthing and Tailscale are features of the app, not entries of `services.toml`. They use the same start and stop (ids `syncthing` and `tailscale`, see `features()` in `Services.kt`), and the Servers screen lists them. Was: their own Settings pages. Is: a row in Servers; the old setup page opens from the row menu (Set up). `meowtty-svc` still knows them.
@@ -83,7 +82,7 @@ the last 1000 lines when it grows past 512 KB. The Logs page shows the last 200 
 
 ## Ports of the two builds
 
-The Dev app and the release app have their own Linux systems, so the same port number is free in both.
+The Dev app and the release app have their own Linux systems, so the same port number is free in both. The desktop ports differ for each app: see `docs/DESKTOP.md`.
 
 ## Limits
 
@@ -96,4 +95,4 @@ The Dev app and the release app have their own Linux systems, so the same port n
   system in use (the folder of Termux:Widget). A tap runs `bash ~/.shortcuts/<name>` in the background. A notification says "NAME finished"
   or "NAME failed (exit N)", with the last output line. The list refreshes when the widget updates.
   Hidden files and names with a quote or a slash do not run. The widget needs Android 12 or later.
-- Was: a "Start at phone boot" switch. Is: removed (2026-11-12), a suspect for the Play Protect warning.
+- Was: a "Start at phone boot" switch. Is: removed (a suspect for the Play Protect warning).

@@ -1,8 +1,9 @@
 # Apple Human Interface Guidelines: the rules for a phone app
 
-Source: the Human Interface Guidelines (HIG) pages of Apple on developer.apple.com, read on 2026-11-09: Layout, Typography, Color, Dark Mode, Accessibility, Motion, Materials, SF Symbols, Gestures, Buttons, Toolbars, Tab bars, Sheets, Alerts, Action sheets, Menus, Context menus, Lists and tables, Text fields, Toggles, Segmented controls, Scroll views, Search fields, Progress indicators.
+This is a reference for the Glass style. It is for developers who write UI.
+Source: the Human Interface Guidelines (HIG) pages of Apple on developer.apple.com: Layout, Typography, Color, Dark Mode, Accessibility, Motion, Materials, SF Symbols, Gestures, Buttons, Toolbars, Tab bars, Sheets, Alerts, Action sheets, Menus, Context menus, Lists and tables, Text fields, Toggles, Segmented controls, Scroll views, Search fields, Progress indicators.
 This file keeps the rules that apply to iPhone (iOS). It leaves out macOS, tvOS, visionOS and watchOS. Numbers are the numbers of Apple. For glass and materials read `docs/LIQUID-GLASS.md`.
-The user decided (2026-11-09): the page of Apple is the final rule for the Glass style. A part of this file marked "Our note" is not Apple.
+The user decided: the page of Apple is the final rule for the Glass style. A part of this file marked "Our note" is not Apple.
 
 ## Layout
 

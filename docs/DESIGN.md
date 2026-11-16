@@ -1,8 +1,9 @@
 # MeowTTY design
 
-Rules for every screen. Read the `ui-ux` skill too. Values are for Material 3 on Android.
+This is a reference for every screen: the theme tokens and the rules for UI code. It is for anyone who writes or changes UI. Read the `ui-ux` skill too.
+The Material part below describes the Material (Classic) style. The Glass style has its own values at the end.
 
-## Now
+## Material style: the tokens
 
 - `Theme.kt` holds the schemes and `MeowTheme`. Settings, Appearance picks System, OLED, Dark or Light, and any accent colour. System is OLED in dark mode and Light in light mode.
 - OLED: black ground, near-black surfaces (`#111312`, `#232627`), warm white text (`#E8E4DE`). Dark: grey ground `#17191A`. Light: warm white ground `#F6F4F1`, white surfaces. The default accent is the cat orange `#C88814`.
@@ -15,7 +16,7 @@ Rules for every screen. Read the `ui-ux` skill too. Values are for Material 3 on
 - `Space` (Theme.kt) names the spacing scale: xxs 2, xs 4, sm 8, md 12, lg 16, xl 24, xxl 32. Padding, gaps and spacers use it.
 - `Corners` (Theme.kt) names the shapes: small 8, medium 12, large 16, extraLarge 24, pill. A screen writes `Corners.large`, never `RoundedCornerShape(16.dp)`.
 - `Outline.picked` (Theme.kt, 2 dp): a picked choice (`Chip`, option rows of the model sheet) keeps the fill of the others and gets an accent outline. No fill change, no disc behind a brand mark: brand colours stay visible on any accent.
-- 554 `.dp` literals remain in app code (2026-11-10). Most are sizes (icons, touch targets, widths). Some are spacing off the scale (6, 10, 14, 18, 20): each one is a design choice to make, one screen at a time.
+- About 590 `.dp` literals remain in app code. Most are sizes (icons, touch targets, widths). Some are spacing off the scale (6, 10, 14, 18, 20): each one is a design choice to make, one screen at a time.
 - Raw colours remain only in `Theme.kt`, `Brands.kt` (brand marks) and the image viewer of `Chat.kt` (black on purpose).
 
 ## Rules
@@ -27,19 +28,12 @@ Rules for every screen. Read the `ui-ux` skill too. Values are for Material 3 on
 - Every animation has a role (press, toggle, screen enter, screen exit, list item, dialog). Each role is defined once.
 - Every screen has default, pressed, disabled, loading, empty and error states.
 
-## Plan
+## Open
 
-Done (2026-10-31): colour, `TextSize`, `Space` and `Corners`; the spacing and shape swap; OLED, Dark and Light with a System choice; any accent colour from a hex field, presets or sliders.
-
-Open:
 1. Add dynamic colour (Android 12 and up) as an option.
-2. A Material `Typography` and `Shapes` in `MaterialTheme(...)`.
+2. Put a Material `Typography` and `Shapes` in `MaterialTheme(...)`.
 
-## Open decision
-
-Pick the look: dense and terminal-like, or softer and friendlier. The code gives no answer. Write the choice here.
-
-## Glass: our values
+## Glass style: our values
 
 The Apple pages (`docs/APPLE-HIG.md`) give no spacing, radius, size or animation numbers. These are ours, in `GlassTokens` and `GlassMotion`:
 

@@ -71,7 +71,9 @@ sh gradlew assembleRelease             # the APK: app/build/outputs/apk/release/
 app/        the Android app (Kotlin, Compose)
 meowttyd/   the daemon inside the Linux system (Node)
 term/       the terminal core (submodule)
-tools/      fastroot (submodule), the build scripts of the native parts
+tools/      fastroot (submodule), the build scripts of the native parts, the PTY host (tools/ptyhost)
+setup/      pack-meowttyd.sh: puts meowttyd into the app assets
+scripts/    docs lint and the helpers for work at night
 docs/       architecture, protocol, status, handoff notes
 art/        the cat logo and the script that makes the Android icons
 ```

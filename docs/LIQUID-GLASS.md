@@ -1,8 +1,9 @@
 # Liquid Glass: what Apple says
 
-Source: the pages of Apple on developer.apple.com, read on 2026-11-09: "Adopting Liquid Glass", "Applying Liquid Glass to custom views" (SwiftUI), and the Human Interface Guidelines (HIG) pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars and Sheets.
+This is a reference: what Apple says about Liquid Glass (Part A) and how MeowTTY maps it to Android (Part B). It is for developers who change the Glass style.
+Source: the pages of Apple on developer.apple.com: "Adopting Liquid Glass", "Applying Liquid Glass to custom views" (SwiftUI), and the Human Interface Guidelines (HIG) pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars and Sheets.
 Part A holds only what those pages say. Part B is our own plan and is marked as such. Do not read Part B as Apple advice.
-Plan of the user (2026-11-09): Liquid Glass is a second style of the app. Built 2026-11-10 as the switch Settings, Appearance, Style. Every screen has a Glass layout; the structure is in `docs/ARCHITECTURE.md`.
+Liquid Glass is the Glass style of the app (Settings, Appearance, Style). It is the default. Every screen has a Glass layout; the structure is in `docs/ARCHITECTURE.md`.
 
 ## Part A: the Apple specification
 
@@ -59,7 +60,7 @@ Plan of the user (2026-11-09): Liquid Glass is a second style of the app. Built 
 
 ## Part B: our plan (not Apple advice)
 
-**Facts about our code (checked on 2026-11-09).** `docs/DESIGN.md` and the theme tokens (`Space`, `Corners`, `Motion`, `TextSize`, colors) hold the style of the app. A second style means a second set of tokens, not new screens.
+**Facts about our code.** `docs/DESIGN.md` and the theme tokens (`Space`, `Corners`, `Motion`, `TextSize`, colors) hold the style of the app. A second style means a second set of tokens, not new screens.
 
 **What maps to Android.**
 - Blur of the content behind a surface: `RenderEffect` or `Modifier.blur` need Android 12 (API 31) or newer. Blur of what is behind a window needs a window blur flag. Real refraction has no standard Android API: we draw an approximation (blur, a light edge, a soft highlight, a thin border). Test the cost on the Nothing Phone 3a.
@@ -68,10 +69,8 @@ Plan of the user (2026-11-09): Liquid Glass is a second style of the app. Built 
 
 **Rules we take from Part A.** Rules 1, 2, 5 and 6 above. Concentric corners (one radius token from the container radius minus the padding). Scroll edge effect under the top bar and the chat input. A half-sheet that gets opaque at full height. Title-style section headers. An icon plus an accessibility label for every toolbar action.
 
-**Was (the test plan of 2026-11-09):** a style switch, then Glass for 2 screens, then a decision on the blur from the result. Is: the switch is built (Settings, Appearance, Style; Classic is the default), and every screen has a Glass layout (2026-11-10).
+**Decided.** The system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (version 2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode. The blur works (seen on the tab bar, the title and the composer in the Dev app).
 
-**Decided (2026-11-10).** The system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (version 2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode. The blur works (seen on the tab bar, the title and the composer in the Dev app).
-
-**Speed (measured 2026-11-10, Dev app, `dumpsys gfxinfo`, hidden display, a chat of 70 list items).** Scrolling the chat: blur on has a median frame of 16 ms and GPU 10 ms; blur off has 12 ms and GPU 7 ms. So the blur costs about 3 ms of GPU for each frame. Streaming a long reply: the same either way (90th percentile 23 ms), so Markdown and layout cost more than the blur. Both are inside the 16.6 ms of a 60 Hz screen. Not measured: a 120 Hz screen (budget 8.3 ms) and heat. Settings, Appearance has the switch "Glass blur" (flat fill when off).
+**Speed (measured in the Dev app, `dumpsys gfxinfo`, hidden display, a chat of 70 list items).** Scrolling the chat: blur on has a median frame of 16 ms and GPU 10 ms; blur off has 12 ms and GPU 7 ms. So the blur costs about 3 ms of GPU for each frame. Streaming a long reply: the same either way (90th percentile 23 ms), so Markdown and layout cost more than the blur. Both are inside the 16.6 ms of a 60 Hz screen. Not measured: a 120 Hz screen (budget 8.3 ms) and heat. Settings, Appearance has the switch "Glass blur" (flat fill when off).
 
 **Ideas for the Classic style too.** The scroll edge effect under the bars, concentric corners, title-style headers, a color rule (accent on the background of the one primary action only), and a half sheet that gets opaque at full height.

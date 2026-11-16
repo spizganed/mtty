@@ -1,6 +1,6 @@
 # Programs that complain about root
 
-Input for the feature "run one program as a fake normal user, with sudo" (`docs/HANDOFF.md`, next steps). fastroot shows uid 0 to every program.
+This is a reference list and a how-to for `meowtty-as-user`. It is an input for the feature "run one program as a fake normal user, with sudo" (`docs/HANDOFF.md`, next steps). fastroot shows uid 0 to every program.
 Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results and from knowledge. "Seen" means a source or the repo says it. "Likely" means not checked.
 
 ## Desktop (the main case)
@@ -28,7 +28,7 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 
 ## Run one program as a normal user
 
-Since 2026-11-12: `meowtty-as-user [program]` (`meowttyd/meowtty-as-user.sh`, installed by meowttyd). Root stays the default.
+`meowtty-as-user [program]` (`meowttyd/meowtty-as-user.sh`, installed by meowttyd). Root stays the default.
 It makes `/` 0755, adds the user `user` (uid 1000), gives `sudo` its setuid bit back and a `NOPASSWD` rule, then runs the program
 with `runuser`. With no program: a login shell of the user. fastroot honors the setuid bit at `execve` and gives the loader the
 `RUNPATH` folders, so `sudo` works (it failed before, also for root). Seen in the Dev app with the test shim.

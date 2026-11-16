@@ -1,6 +1,7 @@
 # meowttyd protocol: chat
 
-This file holds the chat part of `PROTOCOL.md`: the chat items, attachments, the capabilities of each agent and subagents.
+This file is the reference for the chat part of `PROTOCOL.md`: the items of a `chat` message and the rules for images that the user sends.
+The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `meowttyd/agents.js`. The `subagent` request and its reply are in `PROTOCOL.md` too.
 
 ## Chat items
 
@@ -8,6 +9,8 @@ A `chat` message carries items. An item is one of:
 - `{ id, kind: 'user', text }`: a message of the user (also one sent during a turn: a `queued_command` of the transcript)
 - `{ id, kind: 'notice', text }`: one muted line for a finished background task, a monitor event or a scheduled prompt
 - `{ id, kind: 'text', text }`: a reply in Markdown
+- `{ id, kind: 'thinking', text }`: the reasoning of the agent (the app shows a thinking card)
+- `{ id, kind: 'error', text }`: an error that the agent reported (Codex)
 - `{ id, kind: 'tool', name, input, subagent? }`: a tool call. Long strings end after 4000 characters. `subagent: true`: the call starts a subagent (the app opens a tab).
 - `{ id, kind: 'result', tool, error, text, images }`: the result of the tool call with the id `tool`. `images` holds image sources.
 - `{ id, kind: 'image', src }`: an image the user sent

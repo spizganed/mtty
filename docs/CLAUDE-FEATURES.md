@@ -1,6 +1,6 @@
 # Claude Code features in MeowTTY
 
-What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The rule: the app is native for the daily loop and
+This is a reference for developers. It says what the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The rule: the app is native for the daily loop and
 sends the rest to the terminal. A dialog the app cannot show sets `waiting` in meowttyd, and the app shows a card with "Open terminal".
 `tests/claude-canary.mjs` in whiskerADB-meowtty runs a real Claude Code through the first four rows after each update.
 

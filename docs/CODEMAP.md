@@ -8,7 +8,7 @@ Line numbers are not listed, because they go stale.
 
 - **A chat row** (message, tool card, diff, table, image): `Chat.kt`, `ChatList` and the `Reply`, `UserBubble`, `ToolCard`, `Diff`, `Markdown` functions.
 - **The usage ring and the usage screen**: `Chat.kt`, `usageBars`, `UsageRing`, `UsageScreen` (Classic: `GlassUsage` in a full-screen window). Order is in `UsageOrder`.
-- **What meowttyd sends as usage**: `server.js`, `reader` (Claude status line), `headlessContext`, `headlessCache`, `codexUsage` and `piUsage`.
+- **What meowttyd sends as usage**: `server.js`, `reader` (Claude status line), `codexUsage` and `piUsage`; the pure parts are in `usage.js` (`headlessContext`, `headlessCache`).
 - **The top bar, the drawer, the key tray, the composer**: `MainActivity.kt`, `TopBar`, `SessionDrawer`, `KeysTray`, `Composer`.
 - **Switch between chat and terminal, the scroll place of a chat**: `Session.kt`, `SessionPane`.
 - **The slide between two terminal tabs (Glass)**: `Session.kt`, `TermSwitch` (the picture of the old screen) and `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
@@ -38,6 +38,7 @@ Largest files first.
 - `OpenCodeAuthClient.kt`: the OpenCode sign-in step and accounts list (third feature client). The screen is `OpenCodeAuth.kt`.
 - `HuggingFaceClient.kt`: the Hugging Face search flows and messages (second feature client). The screen is `HuggingFaceSearch` in `Screens.kt`.
 - `StorageClient.kt`: the storage screen's flows, messages and decode (the first feature client taken out of `Meowttyd.kt`). `Storage.kt` is the screen.
+- `Subagent.kt`: `SubagentScreen`, the subagent tab with its stats line. `TermFind.kt`: `TermFindBar`, search in the scrollback. `LogTerminal.kt` (`LogTerm`): a read-only terminal window for the output of an install or an update.
 - `Keys.kt`, `Shortcuts.kt`: the extra keys of the terminal and the drawer shortcuts.
 - `Files.kt`, `FilesOps.kt`: the file browser and its actions.
 - `Setup.kt`, `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, Linux systems page, package search, image unpack and check.
@@ -63,13 +64,13 @@ Largest files first.
 - `server.js`: everything that runs in the Linux system. It is one file, in this order (search the function names):
   1. Files and set-up: `listDir`, `readTextFile`, `ensure...` (git, npm, shell, tools), `harnessCommand`.
   2. tmux and screen: `tmux`, `tmuxInput`, `screen`, `screenState`, `loginState`.
-  3. Chat-only (headless) sessions: `headlessFor`, `headlessSync`, `headlessContext`, `headlessCache`.
+  3. Chat-only (headless) sessions: `headlessFor`, `headlessSync`, `headlessWrite`.
   4. Sessions: `sessions`, `newSession`, `selectWindow`, `switchInterface`, `send`, the queue (`drainQueue`).
   5. Chat from transcripts: `chatHistory`, `chatItems`, `piItems`, `newestTranscript`, `newestCodexSession`.
   6. Accounts and models: `claudeAccountAdd`, `claudeModels`, `goModels`, `codexOptions`, `opencodeCommand`, `modelList`, `switchModel`.
   7. Local AI and installs: `hfSearch`, `localStats`, `installLocal`, `installPi`.
-  8. `reader` (one for each connection): a dispatcher and one function for each kind of window (`readClaude`, `readHeadless`, `readCodex`, `readOpenCode`, `readPi`); it sends `chat`, `usage` and `working` messages.
-  9. Commands and answers: `commands`, `answer`, `setMode`, `watchSessions`, `planLimits`.
+  8. `reader` (one for each connection): a dispatcher and one function for each kind of window (`readClaude`, `readHeadless`, `readCodex`, `readOpenCode`, `readPi`, `readHermes`; all are inside `reader`); it sends `chat`, `usage` and `working` messages.
+  9. Commands and answers: `commands`, `answer`, `setMode`, `watchSessions`, `rememberLimits`, `accountLimits`.
   10. Projects: `projects`, `watchProjects`, `gitState`. (Storage moved to `storage.js`.)
   11. `paneScreen`, `paneCommands`, then `serve` (WebSocket server, the `handlers` object, the two tick timers of a connection).
 - `livestate.js`: the rules for the live state of a window (busy hold, screen state, dialog rules, `liveStep`: the spinner rule of `reader`). Pure, with a clock parameter. Tests: `livestate.test.js`.
