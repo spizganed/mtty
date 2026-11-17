@@ -86,9 +86,8 @@ class BubbleActivity : ComponentActivity() {
                 }
                 // A bubble opens no bubbles for other sessions: it has no New button, and each bubble saw every new session.
                 // Was: a session started anywhere opened a bubble from each open bubble (B8).
-                SessionEvents(meowttyd, snackbar, host)
+                SessionEvents(meowttyd, sessionWindow, snackbar, host)
                 SessionGoneEffect(meowttyd, session, host::onGone)
-                SessionInputEffects(meowttyd, sessionWindow)
                 // The chat follows the session at once ("follow": no wait for the terminal view to get its size). A Glass bubble
                 // has no terminal view at all. The terminal view attaches the session when it shows.
                 val terminal = terminalShown(sessionWindow.terminalWanted, current, chatAvailable)

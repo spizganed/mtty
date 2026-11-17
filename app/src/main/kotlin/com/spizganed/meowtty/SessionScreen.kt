@@ -88,13 +88,17 @@ internal fun joinDraft(draft: String, text: String) = if (draft.isBlank()) text 
  * Was: each chat style collected them, and the one under the other screen had to ignore them.
  */
 @Composable
-internal fun SessionInputEffects(link: Meowttyd, window: SessionWindow) {
+private fun SessionInputEffects(link: Meowttyd, window: SessionWindow) {
     val wanted by link.wanted.collectAsState()
     val target by rememberUpdatedState(wanted?.let(window::of))
     LaunchedEffect(link) { link.events.collect { if (it is Event.Uploaded) target?.attachments?.add(it.path) } }
     LaunchedEffect(link) { link.backToBox.collect { t -> target?.let { it.draft = joinDraft(it.draft, t) } } }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box; the app moves the
     // text from its bubble to the chat box, so the user can edit it there. A text in the box stays: the prompt goes after it.
+    // The draft and the files of a session that ended go.
+    val sessions by link.sessions.collectAsState()
+    val known by link.sessionsKnown.collectAsState()
+    LaunchedEffect(sessions, known) { if (known) window.retain(sessions.map { it.name }.toSet() + listOfNotNull(link.wanted.value)) }
     val takenBack by link.takenBack.collectAsState()
     LaunchedEffect(takenBack) {
         val text = takenBack ?: return@LaunchedEffect
@@ -244,9 +248,15 @@ internal fun SessionLinkEffects(link: Meowttyd, term: Term, name: String?, follo
     LaunchedEffect(connected) { if (connected) link.agentSetup.refreshAgents() }
 }
 
-/** The errors of the agent go to [snackbar]; a path that the agent opens goes to the host (Files). */
+/**
+ * The events of the link for one window. The errors of the agent go to [snackbar]; a path that the agent opens goes to the
+ * host (Files). Uploads and taken-back text go to the draft of [window] ([SessionInputEffects]).
+ * Was: each window called SessionInputEffects on its own, and the app lost the call in a refactor: an attached file and a
+ * queued message that the user took back did not reach the chat box (T-09, T-13).
+ */
 @Composable
-internal fun SessionEvents(link: Meowttyd, snackbar: SnackbarHostState, host: SessionHost) {
+internal fun SessionEvents(link: Meowttyd, window: SessionWindow, snackbar: SnackbarHostState, host: SessionHost) {
+    SessionInputEffects(link, window)
     val h by rememberUpdatedState(host)
     LaunchedEffect(link) {
         link.events.collect { e ->

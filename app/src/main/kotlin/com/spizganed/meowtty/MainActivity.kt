@@ -462,7 +462,7 @@ private fun Main(
         }
     }
     SessionGoneEffect(meowttyd, wanted, host::onGone)
-    SessionEvents(meowttyd, snackbar, host)
+    SessionEvents(meowttyd, window, snackbar, host)
     // Requests on connect (slash hints, models, agents) and the attach of the terminal: the same effect as in a bubble.
     SessionLinkEffects(meowttyd, term, wanted, follow = false, termView = true)
     // A path from a bubble or another window: Files opens it. A Settings page from a bubble: Settings opens it.
