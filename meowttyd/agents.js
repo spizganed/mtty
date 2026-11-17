@@ -117,7 +117,7 @@ export const AGENT_PARTS = {
   },
   pi: PI,
   hermes: acp('Hermes', { tuiStore: 'hermes', store: 'hermes', subagents: 'hermes', switchTo: both('resume', 'resume'), tuiResume: 'hermes' }),
-  antigravity: acp('Antigravity'),
+  antigravity: acp('Antigravity', { subagents: 'agy' }),
   cursor: acp('Cursor'),
   deepseek: acp('DeepSeek', { tui: false }),
   shell: PLAIN('A shell is not an agent'),

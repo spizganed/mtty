@@ -1,0 +1,48 @@
+// The subagents of an Antigravity chat, from the files of agy (shapes from a real agy 2026-11-17).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { agyEndNotice, agyStepItems, agySubagentSteps, agySubagents } from './agy-subagents.js';
+
+const brain = mkdtempSync(join(tmpdir(), 'agy-brain-'));
+const put = (id, path, o) => { const f = join(brain, id, '.system_generated', path); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
+put('p', 'subagents/a.json', { conversationId: 'a', subagentDescriptor: { typeName: 'self', role: 'File Counter' }, state: 'SUBAGENT_STATE_ALIVE' });
+put('p', 'subagents/b.json', { conversationId: 'b', subagentDescriptor: { typeName: 'self', role: 'Timer' }, state: 'SUBAGENT_STATE_ALIVE' });
+put('a', 'messages/m1.json', { sender: 'p', recipient: 'a', content: 'count', sourceMetadata: { tool: { toolCall: { id: 'call_1', name: 'invoke_subagent' } } } });
+put('a', 'messages/read.json', { m1: true });
+put('b', 'messages/m2.json', { sender: 'p', recipient: 'b', content: 'wait', sourceMetadata: { tool: { toolCall: { id: 'call_2' } } } });
+put('p', 'messages/m3.json', { sender: 'system', recipient: 'p', content: "Subagent a has gone idle. This was the subagent's most recent response: 1520 files" });
+put('a', 'logs/transcript.jsonl', [
+  { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', created_at: '2026-11-17T22:43:17Z', content: '<SYSTEM_MESSAGE>\n[Message] sender=p content=Count the files.\n</SYSTEM_MESSAGE>' },
+  { step_index: 1, source: 'SYSTEM', type: 'ERROR_MESSAGE', error: 'API error (attempt 1): 429' },
+  { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', thinking: 'Plan.', tool_calls: [{ name: 'run_command', args: { CommandLine: '"find /usr/include | wc -l"', toolSummary: '"Count"' } }] },
+  { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', content: '1520 files' },
+].map(JSON.stringify).join('\n') + '\n');
+
+test('agySubagents: the role, the tool call and the end of each subagent', () => {
+  const list = agySubagents('p', brain).sort((x, y) => x.id.localeCompare(y.id));
+  assert.deepEqual(list, [
+    { id: 'a', role: 'File Counter', tool: 'call_1', done: true, result: '1520 files' },
+    { id: 'b', role: 'Timer', tool: 'call_2', done: false, result: null },
+  ]);
+  assert.deepEqual(agySubagents('missing', brain), []);
+  assert.deepEqual(agySubagents('../x', brain), []);
+});
+
+test('agySubagentSteps: the steps of a subagent as chat items', () => {
+  const s = agySubagentSteps('p', 'call_1', brain);
+  assert.equal(s.title, 'File Counter');
+  assert.equal(s.done, true);
+  assert.deepEqual(s.items.map(i => i.kind), ['user', 'error', 'thinking', 'tool', 'text']);
+  assert.equal(s.items[0].text, 'Count the files.');
+  assert.deepEqual([s.items[3].name, s.items[3].input.command], ['Bash', 'find /usr/include | wc -l']);
+  assert.equal(agySubagentSteps('p', 'call_x', brain), null);
+  assert.deepEqual(agyStepItems('not json'), []);
+});
+
+test('agyEndNotice: a task notification that names the call', () => {
+  assert.equal(agyEndNotice({ tool: 'call_1', role: 'R', result: 'a <b>\nc' }), '<task-notification><tool-use-id>call_1</tool-use-id><summary>R ended: a ‹b> c</summary></task-notification>');
+  assert.equal(agyEndNotice({ tool: 'call_1', role: 'R', result: null }), '<task-notification><tool-use-id>call_1</tool-use-id><summary>R ended</summary></task-notification>');
+});

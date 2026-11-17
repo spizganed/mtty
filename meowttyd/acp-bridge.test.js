@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,4 +109,29 @@ test('acp bridge: the replay of a resumed chat becomes transcript lines', () => 
   assert.deepEqual(lines.map(l => [l.type, typeof l.message.content === 'string' ? l.message.content : l.message.content[0].type]),
     [['user', 'list files'], ['assistant', 'thinking'], ['assistant', 'tool_use'], ['user', 'tool_result'], ['assistant', 'text']]);
   assert.equal(lines[3].message.content[0].content, 'a.txt');
+});
+
+test('an Antigravity subagent: a running Task tab until agy writes the idle message, then a notice', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const home = mkdtempSync(join(tmpdir(), 'acp-home-'));
+  const gen = id => join(home, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated');
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, HOME: home, MEOWTTY_TRANSCRIPT_DIR: dir, MEOWTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const ended = new Promise(res => createInterface({ input: p.stdout }).on('line', l => { if (JSON.parse(l).type === 'result') res(); }));
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'use a subagent' }] } }) + '\n');
+  await ended;
+  const file = join(dir, 's1.jsonl');
+  const lines = () => readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse);
+  const use = lines().find(l => l.message.content?.[0]?.type === 'tool_use').message.content[0];
+  assert.deepEqual([use.name, use.input.description], ['Task', 'Counter']);
+  assert.equal(lines().find(l => l.message.content?.[0]?.type === 'tool_result').message.content[0].content, 'Async agent launched: Counter');
+  // agy writes the subagent and, when it ends, the idle message to the parent.
+  mkdirSync(join(gen('s1'), 'subagents'), { recursive: true }); mkdirSync(join(gen('s1'), 'messages'), { recursive: true }); mkdirSync(join(gen('sub1'), 'messages'), { recursive: true });
+  writeFileSync(join(gen('s1'), 'subagents', 'sub1.json'), JSON.stringify({ conversationId: 'sub1', subagentDescriptor: { role: 'Counter' }, state: 'SUBAGENT_STATE_ALIVE' }));
+  writeFileSync(join(gen('sub1'), 'messages', 'm1.json'), JSON.stringify({ sender: 's1', sourceMetadata: { tool: { toolCall: { id: 'call_9' } } } }));
+  writeFileSync(join(gen('s1'), 'messages', 'm2.json'), JSON.stringify({ sender: 'system', content: "Subagent sub1 has gone idle. This was the subagent's most recent response: 42 files" }));
+  let notice;
+  for (let i = 0; i < 50 && !notice; i++) { await new Promise(r => setTimeout(r, 100)); notice = lines().find(l => typeof l.message.content === 'string' && l.message.content.startsWith('<task-notification>')); }
+  p.kill();
+  assert.ok(lines().some(l => l.message.content?.[0]?.text === 'Sub done.'), 'the text between turns is in the transcript');
+  assert.equal(notice?.message.content, '<task-notification><tool-use-id>call_9</tool-use-id><summary>Counter ended: 42 files</summary></task-notification>');
 });

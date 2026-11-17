@@ -29,6 +29,9 @@ meowttyd writes `agy.sh` (`meowttyd/server.js`, `antigravity` in the harness lis
 - Model list: at each start the bridge writes `availableModels` to `~/.cache/meowtty/agy-models.json`; the `models` adapter reads it (empty until the first chat-only start).
 - The bridge writes your messages and the folder (`cwd`) into the transcript: the chat keeps them after a reload, and History takes the title from them.
 - Images: the bridge sends them, not seen.
+- Subagents (`agy-subagents.js`): `invoke_subagent` comes done at once and the turn ends; ACP says nothing at the end. agy writes `~/.gemini/antigravity-cli/brain/<chat>/.system_generated/`: `subagents/<id>.json` (role; state stays ALIVE), `messages/*.json` (the first names the ACP `toolCallId`; at the end the parent gets "Subagent <id> has gone idle..." with the last reply), `logs/transcript.jsonl` (steps).
+- The bridge writes it as a running `Task` ("Async agent launched") and polls every 3 s. At the end it writes a task notification: the tab ends. No new turn.
+- agy then answers on its own (text, `usage_update`, no turn end): the bridge writes it after 1.5 s. A subagent that needs a permission waits for the next turn.
 
 ## Usage
 

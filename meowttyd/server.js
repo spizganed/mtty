@@ -18,6 +18,7 @@ import { localCommand as slashAnswer, LOCAL_COMMANDS } from './local-commands.js
 import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
+import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
 import { agyQuotaState, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
@@ -2260,6 +2261,10 @@ function subagentsOf(s, tool, images) {
   if (how === 'opencode') return opencodeSubagent(tool);
   if (how === 'pi') return piSubagent(newestPiSession(`${statusFile(s.name, s.window)}.pi`), tool);
   if (how === 'hermes') return hermesSubagent(s.chat, tool);
+  if (how === 'agy') {
+    if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
+    return agySubagentSteps(s.chat, tool) || NO_STEPS;
+  }
   if (how === 'claude') {
     const file = (!s.headless && readJson(statusFile(s.name, s.window)).transcript_path) || (s.chat && bridgeTranscript(s.window, s.path, s.chat));
     return file ? subagentSteps(file, tool, images) : NO_STEPS;

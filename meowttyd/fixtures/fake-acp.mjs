@@ -12,7 +12,15 @@ createInterface({ input: process.stdin }).on('line', l => {
     upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old reply' } });
     w({ id: m.id, result: { models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }, { modelId: 'm-high', name: 'M High' }] } } });
   } else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }] } } });
-  else if (m.method === 'session/prompt') {
+  // A prompt about subagents starts one in the background (invoke_subagent) and ends the turn at once, as agy does.
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('subagent')) {
+    const call = { toolCallId: 'call_9', name: 'invoke_subagent', kind: 'other', title: 'Run invoke_subagent', rawInput: { Role: 'Counter', Prompt: 'count', TypeName: 'self' } };
+    upd({ sessionUpdate: 'tool_call', ...call, status: 'in_progress' });
+    upd({ sessionUpdate: 'tool_call_update', ...call, status: 'completed' });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+    // Later agy answers on its own, with no turn: text, then a usage_update.
+    setTimeout(() => { upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Sub done.' } }); upd({ sessionUpdate: 'usage_update', used: 5, size: 100 }); }, 300);
+  } else if (m.method === 'session/prompt') {
     promptId = m.id;
     upd({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } });
     const call = { toolCallId: 't1', name: 'run_command', kind: 'execute', title: 'ls', rawInput: { CommandLine: 'ls' }, status: 'pending' };

@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { knownTool, toolName } from './tools.js';
+import { agyEndNotice, agySubagents } from './agy-subagents.js';
 
 
 /** Pure: the Claude tool name and input of an ACP tool call. */
@@ -24,6 +25,8 @@ export function toolOf(call) {
   // Hermes sends its subagent tool as a command titled "delegate_task: 1 tasks: <goal>". The app shows Show Steps for Task.
   const title = String(call.title || '');
   if (/^delegate_task\b/.test(title)) return { name: 'Task', input: { description: title.replace(/^delegate_task:\s*/, '') } };
+  // Antigravity starts a subagent with invoke_subagent ({ Role, Prompt }): the subagent runs on in the background.
+  if (isAgySubagent(call)) return { name: 'Task', input: { description: String(raw.Role || 'Subagent'), prompt: String(raw.Prompt || '') } };
   // DeepSeek Harness sends kind "other" and the tool name as the title ("bash").
   const named = kind === 'other' && knownTool('acpTitle', title) && toolName('acpTitle', title);
   if (named) return { name: named, input: raw.path && !raw.file_path ? { ...raw, file_path: raw.path } : raw };
@@ -32,6 +35,12 @@ export function toolOf(call) {
   if (kind === 'read') return { name: 'Read', input: { file_path: path } };
   return { name: knownTool('acp', kind) ? toolName('acp', kind) : String(call.name || call.title || kind), input: raw };
 }
+
+const SUBAGENT_POLL_MS = 3000;
+const IDLE_FLUSH_MS = 1500;
+
+/** Pure: the ACP tool call starts an Antigravity subagent. */
+export const isAgySubagent = call => call.name === 'invoke_subagent' || /^Run invoke_subagent\b/.test(String(call.title || ''));
 
 /**
  * Pure: one tool_call or tool_call_update [u] on the call [prev] that the bridge has (undefined: none yet). Returns the merged
@@ -144,7 +153,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [] };
+  const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null };
   // Each line carries the folder: the History list of meowttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -197,6 +206,7 @@ function main() {
       if (state.replay?.length) writeFileSync(file, replayLines(state.replay, line).map(l => JSON.stringify(l) + '\n').join(''));
       state.replay = null;
     } else {
+      state.open.clear(); // the tabs of the old conversation stay as they are
       r = await call('session/new', { cwd, mcpServers: [] });
       state.session = r.sessionId;
     }
@@ -209,6 +219,7 @@ function main() {
     else state.model = current || state.model;
     state.transcript = join(dir, `${state.session}.jsonl`);
     if (!notesOnly && (!resume || !existsSync(state.transcript))) writeFileSync(state.transcript, '');
+    if (resume && !notesOnly) reopenSubagents();
     out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: state.bypass ? 'bypassPermissions' : 'default', slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
   };
 
@@ -217,6 +228,7 @@ function main() {
     if (!prompt.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session }); return; }
     if (state.busy) { state.queue.push(message); return; }
     state.busy = true;
+    clearTimeout(state.idleFlush); flush(); // text that agy sent between turns ends before the new turn
     // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
     const said = prompt.filter(b => b.type === 'text').map(b => b.text).join('\n');
     if (said) log('user', { role: 'user', content: said });
@@ -298,7 +310,11 @@ function main() {
         if (step.use) assistant([{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }]);
         if (step.done) {
           state.tools.delete(u.toolCallId);
-          log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: resultText(step.call), is_error: step.call.status === 'failed' }] });
+          // A started Antigravity subagent works on after its call: the result says so in the words of Claude Code, so meowttyd
+          // and the app mark the tab as running. The tab ends with the notice of watchSubagents. Was: a bare result, no tab (T-25).
+          const sub = isAgySubagent(step.call) && step.call.status !== 'failed';
+          if (sub) { state.open.add(u.toolCallId); watchSubagents(); }
+          log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call), is_error: step.call.status === 'failed' }] });
         }
         if (step.use || step.done) endLive();
         break;
@@ -312,6 +328,36 @@ function main() {
         break;
       default: break; // user_message_chunk, session_info_update, plan
     }
+    // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. The bridge
+    // writes that text after a quiet second (or at the usage_update). Was: it stayed live and joined the next reply.
+    if (!state.busy && (state.text || state.thought)) {
+      clearTimeout(state.idleFlush);
+      state.idleFlush = u.sessionUpdate === 'usage_update' ? null : setTimeout(flush, IDLE_FLUSH_MS);
+      if (u.sessionUpdate === 'usage_update') flush();
+    }
+  };
+  // The open Antigravity subagents (their tool call ids). agy ends a turn before its subagents end and tells the chat nothing
+  // over ACP: the bridge reads the files of agy every 3 s (agy-subagents.js) and writes a notice for each subagent that ended.
+  // No new turn starts: the results come with the next message of the user (a turn of its own would spend quota).
+  const watchSubagents = () => {
+    if (state.watch || !state.open.size) return;
+    state.watch = setInterval(() => {
+      for (const s of agySubagents(state.session)) {
+        if (!s.done || !state.open.has(s.tool)) continue;
+        state.open.delete(s.tool);
+        note('user', { role: 'user', content: agyEndNotice(s) });
+      }
+      if (!state.open.size) { clearInterval(state.watch); state.watch = null; }
+    }, SUBAGENT_POLL_MS);
+  };
+  // A resumed chat: the subagents that it started and that have no notice yet are open again.
+  const reopenSubagents = () => {
+    let text = '';
+    try { text = readFileSync(state.transcript, 'utf8'); } catch { return; }
+    for (const s of agySubagents(state.session)) {
+      if (s.tool && text.includes(`"tool_use_id":"${s.tool}"`) && !text.includes(`<tool-use-id>${s.tool}</tool-use-id>`)) state.open.add(s.tool);
+    }
+    watchSubagents();
   };
   const flushThought = () => { if (state.thought.trim()) assistant([{ type: 'thinking', thinking: state.thought.trim() }]); state.thought = ''; };
 
