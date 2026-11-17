@@ -3810,7 +3810,8 @@ async function pollPlanUsage(harness) {
   const { status, data } = await fetchPlanUsage(CONFIG_DIR(harness));
   const next = pollStep(old, status, data, Date.now());
   planPoll.set(harness, next);
-  if (next.stale !== !!old?.stale || JSON.stringify(next.data) !== JSON.stringify(old?.data)) planVersion++;
+  // Each answer is newer than a status line that came before it, so each answer counts, even with the same numbers.
+  if (next.stale !== !!old?.stale || next.at !== old?.at) planVersion++;
   if (status === 200 && data) rememberLimits(harness, data.fiveHour, data.sevenDay);
 }
 function pollPlanAll(force) {
