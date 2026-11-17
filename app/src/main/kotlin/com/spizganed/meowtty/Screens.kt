@@ -84,6 +84,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.AccountTree
+import android.os.Build
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
@@ -277,6 +279,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
+    ChildLimit("Child process limit", Icons.Rounded.AccountTree),
     Shortcuts("Shortcuts", Icons.Rounded.Apps), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
@@ -529,7 +532,15 @@ fun SettingsScreen(
                 SettingsPage.Chat -> if (glass) GlassGroup { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
                     else { Spacer(Modifier.height(Space.sm)); SettingsCard { InterfaceSettings(launch); VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
-                SettingsPage.Permissions -> PermissionsPanel()
+                SettingsPage.Permissions -> {
+                    PermissionsPanel()
+                    val off = childLimitOff(androidx.compose.ui.platform.LocalContext.current)
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        if (glass) GlassGroup { row { GlassRow("Child process limit", value = if (off) "Off" else "On", chevron = true) { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) } } }
+                        else SettingsRow(Icons.Rounded.AccountTree, "Child process limit", if (off) "Off" else "On") { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) }
+                    }
+                }
+                SettingsPage.ChildLimit -> ChildLimitPanel()
                 SettingsPage.Guide -> { SetupGuidePanel { page = SettingsPage.Linux }; SettingsRow(Icons.Rounded.MenuBook, "More guides", "", onGuides) }
                 SettingsPage.Models -> if (glass) {
                     GlassGroup { row { GlassRow("Local AI", icon = Icons.Rounded.Memory, chevron = true) { openFrom(SettingsPage.Models, SettingsPage.Local) } } }

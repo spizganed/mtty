@@ -179,10 +179,10 @@ object Notify {
         val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
         if (System.currentTimeMillis() - prefs.getLong(STOPPED_AT, 0L) < 24 * 3600_000L) return
         prefs.edit().putLong(STOPPED_AT, System.currentTimeMillis()).apply()
-        val target = if (Build.VERSION.SDK_INT >= 34) Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) else Intent(context, MainActivity::class.java)
+        // The tap opens the page with the fix for this Android version (ChildLimitPanel).
+        val target = Intent(context, MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, ChildLimit.PAGE).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val tap = PendingIntent.getActivity(context, STOPPED_ID, target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        val text = if (Build.VERSION.SDK_INT >= 34) "MeowTTY started it again. Turn on \"Disable child process restrictions\" in Developer options, so agents keep running."
-            else "MeowTTY started it again. Lift the child process limit with adb: see Settings, Permissions."
+        val text = "MeowTTY started it again. Tap to see how to lift the child process limit, so agents keep running."
         context.getSystemService(NotificationManager::class.java).notify(
             STOPPED_ID,
             Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("Android stopped the Linux system")

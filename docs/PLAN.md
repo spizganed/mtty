@@ -24,7 +24,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
 - `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it. Was: toybox `tar` under proot (about 10 times slower).
 
-Planned: show how to switch off the phantom process killer (Android 12 and later) and ask for the battery exemption with one button; optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
+Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of meowttyd, and opens Settings, Permissions, Child process limit with the fix. Planned: ask for the battery exemption with one button; optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
 
 ## Network
 

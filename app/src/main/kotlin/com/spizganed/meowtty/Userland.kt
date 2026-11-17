@@ -1,6 +1,7 @@
 package com.spizganed.meowtty
 
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.withLock
@@ -839,6 +840,17 @@ class Userland(private val context: Context) {
     /** The meowttyd processes that the app ends itself: their SIGKILL is no sign of Android's child process limit. */
     private val ownStops: MutableSet<Process> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
+    /**
+     * meowttyd ended by SIGKILL that the app did not send. With the child process limit on (Android 12 and later), this is
+     * the phantom process killer: record it, so the app shows the fix, and post the notice. With the limit off, the kill
+     * came from somewhere else (low memory, a kill by hand): no notice.
+     */
+    private fun phantomKill(context: Context) {
+        if (Build.VERSION.SDK_INT < 31 || childLimitOff(context)) return
+        ChildLimit.killed(context)
+        Notify.stopped(context)
+    }
+
     /** True when meowttyd answers on its port. meowttyd of a previous run of the app keeps the port open. */
     private fun portOpen(): Boolean = runCatching {
         java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", BuildConfig.MEOWTTYD_PORT), 250) }
@@ -933,7 +945,7 @@ class Userland(private val context: Context) {
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
                 meowttyd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/meowtty/meowttyd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "meowttyd.log")).start()
-                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "meowttyd.log").appendText("meowttyd ended with code $c\n") }; if (c == 137 && !ownStops.remove(pr)) Notify.stopped(context) }.start() }
+                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "meowttyd.log").appendText("meowttyd ended with code $c\n") }; if (c == 137 && !ownStops.remove(pr)) phantomKill(context) }.start() }
             }
         } catch (e: Exception) {
             File(files, "meowttyd.log").writeText("meowttyd did not start: $e\n")

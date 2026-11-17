@@ -246,7 +246,7 @@ internal fun ColumnScope.KeepAliveItems() {
                 })
             }
         }
-        GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33) "Android stops the processes of an app above a limit. From a PC: adb shell device_config set_sync_disabled_for_tests persistent, then adb shell device_config put activity_manager max_phantom_processes 2147483647" else null) {
+        GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33 && !noLimit) "Android stops the processes of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else null) {
             if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
             row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
             if (Build.VERSION.SDK_INT >= 34) row {
@@ -303,11 +303,10 @@ internal fun ColumnScope.KeepAliveItems() {
                 Permission(
                     "No child process limit",
                     "Android stops the processes of an app above a limit. Run this from a PC with adb:",
-                    null, null,
+                    noLimit.takeIf { it }, null,
                 ) {}
                 Text(
-                    "adb shell device_config set_sync_disabled_for_tests persistent\n" +
-                        "adb shell device_config put activity_manager max_phantom_processes 2147483647",
+                    ChildLimit.commands.joinToString("\n"),
                     Modifier.clip(Corners.medium).background(MaterialTheme.colorScheme.surface).padding(Space.md),
                     color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption,
                 )
@@ -342,19 +341,17 @@ internal fun AccessReminder(onOpen: () -> Unit) {
 private fun notifyAllowed(context: Context) =
     Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-/** One item: [done] true shows a checkmark, false the button, null (the app cannot read it) the button too. */
 /**
  * True when Android stops no child process of the app: the developer option "Disable child process restrictions" (Android 14
- * and later) or an adb raise of max_phantom_processes. Both are global settings that any app can read.
- * Was: the row always showed "Open", also with the option on (T-01).
+ * and later) or `adb shell settings put global settings_enable_monitor_phantom_procs false` (Android 12L and later). Any app can
+ * read this global setting. max_phantom_processes is a DeviceConfig value: apps cannot read it, so Android 12 always gives false.
+ * Was: the row always showed "Open", also with the option on (T-01). Was: it also read max_phantom_processes from
+ * Settings.Global, where Android never writes it.
  */
-internal fun childLimitOff(context: Context): Boolean {
-    val cr = context.contentResolver
-    val monitor = runCatching { Settings.Global.getString(cr, "settings_enable_monitor_phantom_procs") }.getOrNull()
-    val max = runCatching { Settings.Global.getString(cr, "max_phantom_processes")?.toLongOrNull() }.getOrNull()
-    return monitor == "false" || (max != null && max >= Int.MAX_VALUE)
-}
+internal fun childLimitOff(context: Context): Boolean =
+    runCatching { Settings.Global.getString(context.contentResolver, "settings_enable_monitor_phantom_procs") }.getOrNull() == "false"
 
+/** One item: [done] true shows a checkmark, false the button, null (the app cannot read it) the button too. */
 @Composable
 private fun Permission(title: String, text: String, done: Boolean?, button: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {

@@ -337,6 +337,8 @@ class MainActivity : ComponentActivity() {
         app.foreground = true
         Notify.clearAlerts(this)
         Notify.hideBackgroundBubbles(this)
+        // Android stopped meowttyd while the child process limit is on: show the fix once for each kill.
+        if (ChildLimit.takeUnseen(this)) wantSettings = ChildLimit.PAGE
     }
 
     override fun onStop() {
