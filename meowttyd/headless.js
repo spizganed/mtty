@@ -33,6 +33,7 @@ export function streamParser(chatItems) {
     busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
     live: '', think: '', limits: null, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
     bg: new Map(), tasks: new Map(), // the background shells that still run (task id -> tool use id), and every Bash task (see trackShells)
+    turnSeen: false, // a reply of the agent came after the last user message
     cmd: new Map(), // message uuid -> its last command_lifecycle state: queued, started, completed or cancelled
   };
   // Background shells (Bash with run_in_background). Claude Code counts them in its footer, which chat only has not: the stream says it
@@ -69,7 +70,7 @@ export function streamParser(chatItems) {
         return { items: [] };
       case 'stream_event': {
         const ev = e.event || {};
-        if (ev.type === 'message_start') { state.busy = true; if (!state.since) state.since = Date.now(); state.live = ''; state.think = ''; }
+        if (ev.type === 'message_start') { state.busy = true; state.turnSeen = true; if (!state.since) state.since = Date.now(); state.live = ''; state.think = ''; }
         if (ev.type === 'content_block_start') { state.live = ''; state.think = ''; }
         const d = ev.delta;
         if (ev.type === 'content_block_delta' && d?.type === 'text_delta') { state.live += d.text; return { items: [{ id: 'live', kind: 'text', text: state.live }] }; }
@@ -79,7 +80,10 @@ export function streamParser(chatItems) {
       }
       case 'assistant':
       case 'user':
-        if (e.type === 'user') { state.busy = true; if (!state.since) state.since = Date.now(); }
+        // A replayed user line (isReplay) echoes a local command, as the answer to set_model: no turn follows it.
+        // Was: it set busy, and the chat showed "Working" until the next message.
+        if (e.type === 'user' && !e.isReplay) { state.busy = true; state.turnSeen = false; if (!state.since) state.since = Date.now(); }
+        if (e.type === 'assistant') state.turnSeen = true;
         // A subagent reply (parent_tool_use_id) has its own model, context and cache (Sonnet: 5 min): only main replies set the usage.
         if (e.type === 'assistant' && e.message?.usage && !e.parent_tool_use_id) {
           const u = e.message.usage, c = u.cache_creation;
@@ -112,6 +116,10 @@ export function streamParser(chatItems) {
           });
         }
         return { items: [], control: e };
+      case 'control_response':
+        // The answer to a Stop (meowttyd names it stop-<time>). With no reply started there is no turn to end, so no result comes.
+        if (String(e.response?.request_id || '').startsWith('stop-') && state.busy && !state.turnSeen) { state.busy = false; state.since = 0; state.tokens = 0; }
+        return { items: [] };
       case 'control_cancel_request':
         state.pending.delete(e.request_id);
         return { items: [] };

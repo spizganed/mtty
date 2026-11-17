@@ -99,3 +99,24 @@ test('headless: a subagent reply does not change the usage or the cache TTL', ()
   assert.equal(p.state.lastUsage.input_tokens, 9);
   assert.equal(p.state.cacheTtl, '1h');
 });
+
+test('headless: a replayed local command (set_model) does not start a turn (T-05)', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'user', message: { role: 'user', content: '<local-command-stdout>Set model to `claude-sonnet-5-5`</local-command-stdout>' }, isReplay: true }));
+  p.feed(line({ type: 'control_response', response: { subtype: 'success', request_id: 'model-1' } }));
+  assert.equal(p.state.busy, false);
+});
+
+test('headless: Stop with no reply started clears busy; Stop during a reply waits for the result', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'user', message: { role: 'user', content: 'hi' } }));
+  assert.equal(p.state.busy, true);
+  p.feed(line({ type: 'control_response', response: { subtype: 'success', request_id: 'stop-1', response: { still_queued: [] } } }));
+  assert.equal(p.state.busy, false);
+  p.feed(line({ type: 'user', message: { role: 'user', content: 'again' } }));
+  p.feed(line({ type: 'stream_event', event: { type: 'message_start' } }));
+  p.feed(line({ type: 'control_response', response: { subtype: 'success', request_id: 'stop-2' } }));
+  assert.equal(p.state.busy, true);
+  p.feed(line({ type: 'result', subtype: 'error_during_execution', is_error: false }));
+  assert.equal(p.state.busy, false);
+});
