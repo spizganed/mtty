@@ -395,13 +395,15 @@ private fun Main(
     var glassStyle by remember { mutableStateOf(screenPrefs.getString("app_style", APP_STYLE_DEFAULT) == "glass") }
     val home = if (glassStyle) Screen.Glass else Screen.Main
     // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
-    var glassTab by remember { mutableStateOf(0) }
-    var glassChat by remember { mutableStateOf<String?>(null) }
+    // Saved state: a new activity (a font size or dark mode change) keeps the page and the open chat. Was: plain remember,
+    // so the open chat closed (T-38).
+    var glassTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var glassChat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // Glass has Settings as a tab: the screens under Settings go back to Glass.
     val settingsHome = if (glassStyle) Screen.Glass else Screen.Settings
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     // Was: the first install opened New chat with Claude Code picked, before any agent was installed (T-02).
-    var screen by remember { mutableStateOf(if (glassStyle) Screen.Glass else Screen.Main) }
+    var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (glassStyle) Screen.Glass else Screen.Main) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
     if (killedNotice) AlertDialog(
