@@ -26,6 +26,7 @@ import { createTail, mergeByTime } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
 import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
+import { fetchPlanUsage, overlayUsage, pickLimits, pollStep } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createLinkGate, createSessionStores } from './sessionstate.js';
@@ -1688,6 +1689,7 @@ const realpathOr = p => { try { return realpathSync(p); } catch { return p; } };
 
 // The last plan limits seen for each Claude Code account (harness): the limit card compares the accounts with them.
 const seenLimits = new Map();
+const rawLimits = new Map(); // window -> { sig, at }: when its status line numbers last changed
 // The limit line of Claude Code ("⎿ 5-hour limit reached ∙ resets 3pm", "You've hit your limit · resets 6pm"). Anchored to the
 // line start: a chat about limits must not count.
 const LIMIT_TEXT = /^[\s⎿]*(?:You['’]ve hit your (?:usage )?limit|(?:5-hour|weekly|Opus weekly|session) limit reached|Claude AI usage limit reached)/im;
@@ -1699,11 +1701,18 @@ const resetOf = l => Math.max(...[l?.fiveHour, l?.sevenDay].filter(full).map(w =
  * Null when no limit stops the window. [error]: the last error of a chat only window, [text]: the screen.
  */
 function limitOf(win, limits, error, text) {
-  if (limits) seenLimits.set(win, { ...limits, at: Date.now() });
+  if (limits) {
+    // The status line numbers have a time: the poll replaces them only when it is newer.
+    const sig = JSON.stringify([limits.fiveHour, limits.sevenDay]), raw = rawLimits.get(win);
+    const at = raw?.sig === sig ? raw.at : Date.now();
+    rawLimits.set(win, { sig, at });
+    limits = pickLimits(limits, at, planPoll.get(win));
+    seenLimits.set(win, { ...limits, at: Date.now() });
+  }
   const hit = full(limits?.fiveHour) || full(limits?.sevenDay) || LIMIT_TEXT.test(error || '') || LIMIT_TEXT.test((text || '').split('\n').slice(-12).join('\n'));
   if (!hit) return null;
   const accounts = claudeAccountList().filter(a => a.harness !== win).map(a => {
-    const l = seenLimits.get(a.harness) || accountLimits(a.harness);
+    const l = accountLimits(a.harness) || seenLimits.get(a.harness); // limits.json holds the poll
     const used = l ? Math.max(l.fiveHour?.used_percentage ?? 0, l.sevenDay?.used_percentage ?? 0) : null;
     return { harness: a.harness, name: a.name, signedIn: a.signedIn, used, resetsAt: resetOf(l) };
   });
@@ -3787,6 +3796,31 @@ function accountLimits(harness, except) {
   return best;
 }
 
+// Live plan usage. While an app is connected, meowttyd asks the usage API of each signed-in Claude Code account every 30 s
+// (60 s after a 429 or a 401), and at once on `usage-refresh` (the app opens the Usage screen). The answer goes to limits.json
+// (accountLimits) and, by `planVersion`, to the usage message of each reader: the newest of poll and status line wins (planusage.js).
+// Was: the numbers came only with a Claude Code reply. The token never leaves planusage.js; a 401 marks the data stale, and
+// meowttyd does not refresh the login.
+const planPoll = new Map(); // harness -> { data, at, stale, next, busy }
+let planVersion = 0;
+async function pollPlanUsage(harness) {
+  const old = planPoll.get(harness);
+  if (old?.busy) return;
+  planPoll.set(harness, { ...old, busy: true });
+  const { status, data } = await fetchPlanUsage(CONFIG_DIR(harness));
+  const next = pollStep(old, status, data, Date.now());
+  planPoll.set(harness, next);
+  if (next.stale !== !!old?.stale || JSON.stringify(next.data) !== JSON.stringify(old?.data)) planVersion++;
+  if (status === 200 && data) rememberLimits(harness, data.fiveHour, data.sevenDay);
+}
+function pollPlanAll(force) {
+  if (!clients.size) return;
+  for (const a of claudeAccountList()) {
+    if (a.signedIn && (force || Date.now() >= (planPoll.get(a.harness)?.next || 0))) pollPlanUsage(a.harness).catch(() => {});
+  }
+}
+setInterval(() => pollPlanAll(false), 5000).unref();
+
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(out, images) {
   let key = '', statusMtime = 0, sentUsage;
@@ -3796,7 +3830,16 @@ function reader(out, images) {
   let notes = [];
   const aliases = new Map(); // the text that the agent got for a skill -> the "/name args" that the user typed
   const shownText = i => (i.kind === 'user' && aliases.has(i.text?.trim()) ? { ...i, text: aliases.get(i.text.trim()) } : i);
+  // The usage message carries the newest plan limits: the poll (planPoll) or the numbers of the agent, by time. [usageBase]
+  // is the last message of the agent; a new poll answer sends it again with the new limits. Only Claude Code accounts have a poll.
+  let usageBase = null, usageBaseAt = 0, usageOut, usageHarness = null, planSeen = 0;
+  const sendPlanUsage = () => {
+    const usage = usageHarness && isClaude(usageHarness) ? overlayUsage(usageBase, usageBaseAt, planPoll.get(usageHarness)) : usageBase;
+    const sig = JSON.stringify(usage);
+    if (sig !== usageOut) { usageOut = sig; out({ t: 'usage', usage }); }
+  };
   const send = msg => {
+    if (msg.t === 'usage') { usageBase = msg.usage; usageBaseAt = Date.now(); return sendPlanUsage(); }
     if (msg.t !== 'chat' || !msg.items) return out(msg);
     if (msg.reset) sentSt = { used: new Set(), prevImage: false };
     const items = (msg.reset ? mergeByTime(msg.items, turnError ? [...notes, turnError] : notes) : msg.items).map(shownText);
@@ -3970,6 +4013,8 @@ function reader(out, images) {
   let headless = false; // the window that this reader shows runs chat only
   function check(session, harness, cwd) {
     shownCwd = cwd;
+    usageHarness = harness;
+    if (planSeen !== planVersion) { planSeen = planVersion; if (usageBase) sendPlanUsage(); } // a new poll answer
     if (!session || !hasChat(harness)) return clearChat();
     const sf = statusFile(session, harness);
     const hl = headlessFor(sf);
@@ -4979,6 +5024,7 @@ function serve(key) {
       'agent-remove': m => agentRun(m.id, 'remove'),
       accounts: async () => reply({ t: 'accounts', list: await accountList() }),
       'claude-accounts': () => reply({ t: 'claude-accounts', list: claudeAccountList() }),
+      'usage-refresh': () => pollPlanAll(true),
       'claude-account-add': m => { claudeAccountAdd(m.name); tellClaudeAccounts(); },
       'claude-account-remove': async m => { await claudeAccountRemove(m.id); tellClaudeAccounts(); },
       'account-login': m => { if (m.id !== 'github') throw new Error('Only GitHub has a browser code'); githubLogin(); },
