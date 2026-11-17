@@ -558,6 +558,9 @@ const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.jso
 const PI_HISTORY = join(HOME, '.local', 'share', 'meowtty', 'pi-history');
 // Oh My Pi (harness pi) keeps the old folder; pi (pimono) has its own, so History resumes a chat with the agent that wrote it.
 const piHistory = harness => (harness === 'pimono' ? join(HOME, '.local', 'share', 'meowtty', 'pimono-history') : PI_HISTORY);
+// A session of Oh My Pi keeps its subagents (and its change log) in a folder with its own name: <id>/<agent>.jsonl next to
+// <id>.jsonl. Those files are not chats of the user. Was: History listed each subagent run as a chat (T-28).
+const piSubFile = path => existsSync(`${dirname(path)}.jsonl`);
 const piFiles = dir => {
   const out = [];
   const walk = (d, depth) => {
@@ -566,7 +569,7 @@ const piFiles = dir => {
       let st;
       try { st = statSync(path); } catch { continue; }
       if (st.isDirectory() && depth < 2) walk(path, depth + 1);
-      else if (f.endsWith('.jsonl')) out.push(path);
+      else if (f.endsWith('.jsonl') && !piSubFile(path)) out.push(path);
     }
   };
   walk(dir, 0);
@@ -2402,7 +2405,7 @@ function newestPiSession(dir) {
       let st;
       try { st = statSync(path); } catch { continue; }
       if (st.isDirectory() && depth < 2) walk(path, depth + 1);
-      else if (f.endsWith('.jsonl') && (!best || st.mtimeMs > best.m)) best = { path, m: st.mtimeMs };
+      else if (f.endsWith('.jsonl') && (!best || st.mtimeMs > best.m) && !piSubFile(path)) best = { path, m: st.mtimeMs };
     }
   };
   walk(dir, 0);
