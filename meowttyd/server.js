@@ -26,7 +26,7 @@ import { createTail, mergeByTime } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
 import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
-import { fetchPlanUsage, overlayUsage, pickLimits, pollStep } from './planusage.js';
+import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createLinkGate, createSessionStores } from './sessionstate.js';
@@ -3760,12 +3760,13 @@ async function switchModel(session, model) {
 // The last limits of each account, kept on disk: a chat only window writes no status line file, and a restart of meowttyd
 // keeps them. Was: only the status line files of terminal windows, so a user of chat only saw no limits before the first request.
 const LIMITS_FILE = join(STATUS, '..', 'limits.json');
-function rememberLimits(harness, fiveHour, sevenDay) {
+// [at] is the time of the numbers (ms), not of their arrival: an older sample never overwrites a newer one.
+function rememberLimits(harness, fiveHour, sevenDay, at) {
   if (!fiveHour && !sevenDay) return;
   const all = readJson(LIMITS_FILE);
   const old = all[harness];
-  if (old && JSON.stringify([old.fiveHour, old.sevenDay]) === JSON.stringify([fiveHour, sevenDay])) return;
-  all[harness] = { fiveHour: fiveHour || null, sevenDay: sevenDay || null, at: Date.now() };
+  if (old && (at <= (old.at || 0))) return;
+  all[harness] = { fiveHour: fiveHour || null, sevenDay: sevenDay || null, at };
   try { writeFileSync(LIMITS_FILE, JSON.stringify(all)); } catch {}
 }
 // The context window of each model, from the last turn end that named it. A chat-only session learns its window only at the
@@ -3787,9 +3788,9 @@ function accountLimits(harness, except) {
   try {
     for (const f of readdirSync(STATUS)) {
       if (!f.endsWith(`.${harness}.json`) || join(STATUS, f) === except) continue;
-      const m = statSync(join(STATUS, f)).mtimeMs;
+      const st = readJson(join(STATUS, f)), m = statusSampleAt(st);
       if (m <= at) continue;
-      const rl = readJson(join(STATUS, f)).rate_limits;
+      const rl = st.rate_limits;
       if (rl?.five_hour || rl?.seven_day) { best = { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }; at = m; }
     }
   } catch {}
@@ -3812,7 +3813,7 @@ async function pollPlanUsage(harness) {
   planPoll.set(harness, next);
   // Each answer is newer than a status line that came before it, so each answer counts, even with the same numbers.
   if (next.stale !== !!old?.stale || next.at !== old?.at) planVersion++;
-  if (status === 200 && data) rememberLimits(harness, data.fiveHour, data.sevenDay);
+  if (status === 200 && data) rememberLimits(harness, data.fiveHour, data.sevenDay, next.at);
 }
 function pollPlanAll(force) {
   if (!clients.size) return;
@@ -3832,9 +3833,9 @@ function reader(out, images) {
   const aliases = new Map(); // the text that the agent got for a skill -> the "/name args" that the user typed
   const shownText = i => (i.kind === 'user' && aliases.has(i.text?.trim()) ? { ...i, text: aliases.get(i.text.trim()) } : i);
   // The usage message carries the newest plan limits: the poll (planPoll) or the numbers of the agent, by time. [usageBase]
-  // is the last message of the agent and [usageSrcAt] the time of its numbers (the status file time; a change seen live; 0 when
+  // is the last message of the agent and [usageSrcAt] the time of its numbers (statusSampleAt; the live limit event; 0 when
   // unknown, so the poll wins); a new poll answer sends it again with the new limits. Only Claude Code accounts have a poll.
-  let usageBase = null, usageBaseAt = 0, usageSrcAt = 0, hlLimitsSig, usageOut, usageHarness = null, planSeen = 0;
+  let usageBase = null, usageBaseAt = 0, usageSrcAt = 0, usageOut, usageHarness = null, planSeen = 0;
   const sendPlanUsage = () => {
     const usage = usageHarness && isClaude(usageHarness) ? overlayUsage(usageBase, usageBaseAt, planPoll.get(usageHarness)) : usageBase;
     const sig = JSON.stringify(usage);
@@ -3905,9 +3906,8 @@ function reader(out, images) {
   // line, the turn error and the live text. [hasChat]: the chat has begun in its store.
   function headlessState(harness, st, hasChat, storeErrors) {
     const hu = headlessUsage({ ...st, modelUsage: modelWindows(st.modelUsage) });
-    if (isClaude(harness) && hu) rememberLimits(harness, hu.fiveHour, hu.sevenDay);
-    const lsig = JSON.stringify([hu?.fiveHour, hu?.sevenDay]);
-    if (lsig !== hlLimitsSig) { usageSrcAt = hlLimitsSig === undefined ? 0 : Date.now(); hlLimitsSig = lsig; }
+    usageSrcAt = st.limitsAt || 0;
+    if (isClaude(harness) && hu) rememberLimits(harness, hu.fiveHour, hu.sevenDay, usageSrcAt);
     // Claude Code names its model only at the first message, and the plan limits after the first request: the default
     // model and the limits of an earlier chat show until then.
     const now = Date.now() / 1000;
@@ -3968,10 +3968,10 @@ function reader(out, images) {
     else if (hasStatus && statusTranscript === undefined) statusTranscript = null;
     // Before its first request a window reports no plan limits (its first status line has the model only, or is empty):
     // the limits of an earlier chat of the account show, and the default model.
-    usageSrcAt = statusMtime;
+    if (status) usageSrcAt = status.rate_limits ? statusSampleAt(status) : 0; // seeded limits are older than a poll
     if (status?.model) {
       const u = claudeStatusUsage(status);
-      rememberLimits(harness, status.rate_limits?.five_hour, status.rate_limits?.seven_day);
+      rememberLimits(harness, status.rate_limits?.five_hour, status.rate_limits?.seven_day, usageSrcAt);
       send({ t: 'usage', usage: withModelWindows(harness, u.fiveHour && u.sevenDay ? u : seedLimits(u, accountLimits(harness, sf), Date.now() / 1000)) });
     } else if (status) {
       const seed = claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness, sf), Date.now() / 1000);
@@ -4032,7 +4032,7 @@ function reader(out, images) {
     // reader goes on in the same store, so the chat stays and nothing comes twice.
     const k = windowKey(session, harness);
     if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlLimitsSig = undefined; usageSrcAt = 0; hlStartError = undefined; turnError = null; hmId = undefined;
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; usageSrcAt = 0; hlStartError = undefined; turnError = null; hmId = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
       for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });

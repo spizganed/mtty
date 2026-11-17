@@ -31,7 +31,7 @@ export function permissionAnswer(requestId, answer) {
 export function streamParser(chatItems) {
   const state = {
     busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
-    live: '', think: '', limits: null, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
+    live: '', think: '', limits: null, limitsAt: 0, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
     bg: new Map(), tasks: new Map(), // the background shells that still run (task id -> tool use id), and every Bash task (see trackShells)
     turnSeen: false, // a reply of the agent came after the last user message
     cmd: new Map(), // message uuid -> its last command_lifecycle state: queued, started, completed or cancelled
@@ -111,6 +111,7 @@ export function streamParser(chatItems) {
         // A window of other length (Codex: 30 days on the free plan) keeps its own key and a label.
         const extra = Object.entries(w).filter(([k, x]) => k !== 'five_hour' && k !== 'seven_day' && x?.label).map(([, x]) => ({ label: x.label, ...conv(x) }));
         state.limits = { fiveHour: conv(w.five_hour), sevenDay: conv(w.seven_day), extra };
+        state.limitsAt = Date.now(); // the time of the numbers: the event comes live with the reply
         return { items: [] };
       }
       case 'control_request':

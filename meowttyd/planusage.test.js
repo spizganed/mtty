@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_MS, parsePlanUsage, pollStep, pickLimits, overlayUsage, fetchPlanUsage, POLL_MS, SLOW_MS } from './planusage.js';
+import { MAX_MS, parsePlanUsage, pollStep, pickLimits, overlayUsage, fetchPlanUsage, statusSampleAt, POLL_MS, SLOW_MS } from './planusage.js';
 
 const api = { five_hour: { utilization: 76, resets_at: '2026-11-17T14:29:59.899272+00:00' }, seven_day: { utilization: 77.5, resets_at: '2026-11-21T02:59:59+00:00' }, seven_day_opus: null, seven_day_sonnet: { utilization: 12, resets_at: '2026-11-21T02:59:59+00:00' } };
 
@@ -44,6 +44,17 @@ test('pickLimits: newest wins, stale loses', () => {
   assert.equal(pickLimits(base, 1000, null), base);
   const half = { data: { fiveHour: { used_percentage: 5 }, sevenDay: null, windows: [] }, at: 2000, stale: false };
   assert.deepEqual(pickLimits({ fiveHour: null, sevenDay: { used_percentage: 9 } }, 1000, half), { fiveHour: { used_percentage: 5 }, sevenDay: { used_percentage: 9 } });
+});
+test('statusSampleAt: the time of the last request, not of the file', () => {
+  assert.equal(statusSampleAt({ prompt_cache: { ttl: '1h', expires_at: 5000 } }), 1400 * 1000);
+  assert.equal(statusSampleAt({ prompt_cache: { ttl: '5m', expires_at: 5000 } }), 4700 * 1000);
+  assert.equal(statusSampleAt({ prompt_cache: { ttl: '2h', expires_at: 5000 } }), 0);
+  assert.equal(statusSampleAt({ rate_limits: {} }), 0);
+  assert.equal(statusSampleAt(null), 0);
+  // An old status line written again after a poll keeps its old time, so the poll still wins.
+  const poll = { data: parsePlanUsage(api), at: 5000 * 1000, stale: false };
+  const old = { fiveHour: { used_percentage: 75 }, sevenDay: null };
+  assert.equal(pickLimits(old, statusSampleAt({ prompt_cache: { ttl: '1h', expires_at: 7000 } }), poll).fiveHour.used_percentage, 76);
 });
 test('overlayUsage: limits and windows, same object when nothing changes', () => {
   const poll = { data: parsePlanUsage(api), at: 2000, stale: false };

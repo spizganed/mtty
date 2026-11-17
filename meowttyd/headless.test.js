@@ -64,6 +64,7 @@ test('headless: a rate limit event gives the plan limits as the status line does
   const p = streamParser(items);
   p.feed(line({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.16, resetsAt: 100 }, seven_day: { utilization: 0.664, resetsAt: 200 } } } }));
   assert.deepEqual(p.state.limits, { fiveHour: { used_percentage: 16, resets_at: 100 }, sevenDay: { used_percentage: 66, resets_at: 200 }, extra: [] });
+  assert.ok(Date.now() - p.state.limitsAt < 1000); // the time of the numbers, for the merge with the poll
   p.feed(line({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { window_43200: { utilization: 0.04, resetsAt: 9, label: '30 days' } } } }));
   assert.deepEqual(p.state.limits.extra, [{ label: '30 days', used_percentage: 4, resets_at: 9 }]);
 });
