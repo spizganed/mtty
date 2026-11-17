@@ -95,7 +95,7 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
             // The output of a module install, live and after a failure.
             androidx.compose.animation.AnimatedVisibility(moduleLog.isNotEmpty() && (busy != null || error != null)) { LogBox(moduleLog, Modifier.padding(bottom = GlassTokens.margin)) }
             GlassGroup(header = "Desktop") {
-                row { GlassRow("Linux Desktop", detail = "KDE Plasma or XFCE. Install and open it in Settings.", icon = Icons.Rounded.DesktopWindows, chevron = true, onClick = onDesktop) }
+                row { GlassRow("Linux Desktop", detail = "KDE Plasma or XFCE, in Settings, Desktop.", icon = Icons.Rounded.DesktopWindows, chevron = true, onClick = onDesktop) }
             }
         }
     }

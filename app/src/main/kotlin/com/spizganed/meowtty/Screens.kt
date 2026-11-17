@@ -711,7 +711,7 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(Space.xl))
             if (LocalGlassStyle.current) {
-                GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
+                GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
                     row { GlassRow("Source", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY") } }
                     row { GlassRow("Ko-fi", chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
                     row { GlassRow("Changelog", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY/releases") } }
@@ -727,7 +727,7 @@ fun AboutScreen(onBack: () -> Unit) {
             AboutTile(null, Icons.Rounded.MenuBook, "Changelog", Modifier.fillMaxWidth()) { links.openUri("https://github.com/spizganed/MeowTTY/releases") }
             Column(Modifier.fillMaxWidth()) {
                 AboutRow(null, "GNU AGPL v3.0 only", "Free and open source. Read the full text.") { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") }
-                Text("Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
+                Text("Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.small)
                 Text("Built ${build.date} · ${build.commit} · ${build.size}", Modifier.padding(top = Space.md), color = muted, fontSize = TextSize.caption)
             }
         }

@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -66,7 +68,8 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss),
+                    .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close the sheet", onClick = onDismiss)
+                    .semantics { contentDescription = "Close the sheet" }, // a screen reader names the dim area (T-37)
             )
             Column(
                 Modifier.align(Alignment.BottomCenter)

@@ -361,7 +361,7 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
     fun load() { scope.launch { val read = services.readLog(s.id); if (live[s.id] == null) lines = read } }
     LaunchedEffect(s.id) { load() }
     LaunchedEffect(live[s.id]) { lines = live[s.id] ?: lines }
-    ScreenFrame("${s.label} log", onBack, action = { TextButton({ load() }) { Text("Refresh") } }) {
+    ScreenFrame("Log", onBack, action = { TextButton({ load() }) { Text("Refresh") } }) {
         if (lines.isEmpty()) {
             Text("No lines yet.", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
         } else {

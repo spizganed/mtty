@@ -68,9 +68,12 @@ fun AppearancePanel(onStyle: (String) -> Unit = {}) {
             Chip("Glass (default)", style == "glass") { style = "glass"; onStyle("glass") }
             Chip("Material", style == "classic") { style = "classic"; onStyle("classic") }
         }
-        Text("Glass has its own screens, built from the Apple guidelines. It starts on the Chats screen. A chat has a button for the terminal. Back from there returns to Glass.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
-        var blur by remember { mutableStateOf(blurPrefs.getBoolean("glass_blur", true)) }
-        SwitchRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; blurPrefs.edit().putBoolean("glass_blur", it).apply() }
+        // The Glass text and its blur switch show only while Glass is picked (T-37).
+        if (style == "glass") {
+            Text("Glass has its own screens, built from the Apple guidelines. It starts on the Chats screen. A chat has a button for the terminal. Back from there returns to Glass.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
+            var blur by remember { mutableStateOf(blurPrefs.getBoolean("glass_blur", true)) }
+            SwitchRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; blurPrefs.edit().putBoolean("glass_blur", it).apply() }
+        }
     }
     Spacer(Modifier.height(Space.md))
     SettingsCard {
@@ -82,7 +85,7 @@ fun AppearancePanel(onStyle: (String) -> Unit = {}) {
     }
     Spacer(Modifier.height(Space.md))
     SettingsCard {
-        CardTitle("Accent colour")
+        CardTitle("Accent color")
         AccentPicker()
     }
     Spacer(Modifier.height(Space.md))

@@ -84,7 +84,7 @@ import kotlin.math.roundToInt
 private val SMALL_WORDS = setOf("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "as", "at", "by", "in", "of", "on", "to", "up", "via", "per", "vs")
 
 /** Names that keep their own spelling. */
-private val OWN_SPELLING = setOf("fastroot", "gh", "glab", "tmux", "ssh", "npm", "fish", "bash", "zsh")
+private val OWN_SPELLING = setOf("fastroot", "meowttyd", "gh", "glab", "tmux", "ssh", "npm", "fish", "bash", "zsh")
 
 /**
  * Apple's title-style capitals for UI copy: every word starts with a capital, except small words that are not first or last.
