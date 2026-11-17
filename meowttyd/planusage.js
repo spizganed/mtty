@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 export const POLL_MS = 30_000; // the poll interval while an app is connected
 export const SLOW_MS = 60_000; // after a 429 or a 401
+export const MAX_MS = 300_000; // the longest wait after 429s in a row
 
 const windowOf = w => (w && typeof w.utilization === 'number'
   ? { used_percentage: w.utilization, resets_at: Math.floor(Date.parse(w.resets_at) / 1000) || null } : null);
@@ -20,11 +21,18 @@ export function parsePlanUsage(json) {
   return { fiveHour, sevenDay, windows };
 }
 
-/** The next state of one account's poll after an answer. [status]: the HTTP status, 0 for no answer or no token. [now] is in ms. */
+/**
+ * The next state of one account's poll after an answer. [status]: the HTTP status, 0 for no answer or no token. [now] is in ms.
+ * A 429 or a 401 waits 60 s; each 429 in a row doubles the wait, up to 5 min (the endpoint limits its callers hard).
+ */
 export function pollStep(state, status, data, now) {
-  if (status === 200 && data) return { data, at: now, stale: false, next: now + POLL_MS };
+  if (status === 200 && data) return { data, at: now, stale: false, fails: 0, next: now + POLL_MS };
+  const fails = status === 429 ? (state?.fails || 0) + 1 : 0;
   // 401: the token is old; Claude Code refreshes it on its next run. The old data stays but is stale.
-  return { data: state?.data || null, at: state?.at || 0, stale: status === 401 || state?.stale || false, next: now + (status === 429 || status === 401 ? SLOW_MS : POLL_MS) };
+  return {
+    data: state?.data || null, at: state?.at || 0, stale: status === 401 || state?.stale || false, fails,
+    next: now + (status === 429 ? Math.min(SLOW_MS * 2 ** (fails - 1), MAX_MS) : status === 401 ? SLOW_MS : POLL_MS),
+  };
 }
 
 /**

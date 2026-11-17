@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parsePlanUsage, pollStep, pickLimits, overlayUsage, fetchPlanUsage, POLL_MS, SLOW_MS } from './planusage.js';
+import { MAX_MS, parsePlanUsage, pollStep, pickLimits, overlayUsage, fetchPlanUsage, POLL_MS, SLOW_MS } from './planusage.js';
 
 const api = { five_hour: { utilization: 76, resets_at: '2026-11-17T14:29:59.899272+00:00' }, seven_day: { utilization: 77.5, resets_at: '2026-11-21T02:59:59+00:00' }, seven_day_opus: null, seven_day_sonnet: { utilization: 12, resets_at: '2026-11-21T02:59:59+00:00' } };
 
@@ -27,6 +27,10 @@ test('pollStep: 200, 429, 401', () => {
   assert.deepEqual([b.stale, b.data === d, b.next], [false, true, 5000 + SLOW_MS]);
   const c = pollStep(a, 401, null, 5000);
   assert.deepEqual([c.stale, c.data === d, c.next], [true, true, 5000 + SLOW_MS]);
+  assert.equal(pollStep(b, 429, null, 9000).next, 9000 + 2 * SLOW_MS); // 429 in a row: the wait doubles
+  let x = b; for (let i = 0; i < 6; i++) x = pollStep(x, 429, null, 0);
+  assert.equal(x.next, MAX_MS);
+  assert.equal(pollStep(b, 0, null, 9000).fails, 0);
   assert.equal(pollStep(c, 0, null, 9000).stale, true); // no network does not clear a stale mark
   assert.equal(pollStep(c, 200, d, 9000).stale, false);
 });

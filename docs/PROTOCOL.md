@@ -43,7 +43,7 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `effort` | `level` | Sends `/effort <level>` |
 | `local-status` | | Replies one `local` for each model |
 | `local-install` | `model` | Starts the install of one Local AI model. Sends `local` on each output line |
-| `usage-refresh` | | Polls the plan usage of every signed-in Claude Code account now. The app sends it when the Usage screen opens. No reply: the `usage` message follows when the limits changed. Polls also run every 30 s while a client is connected (60 s after a 429 or 401) |
+| `usage-refresh` | | Polls the plan usage of every signed-in Claude Code account now. The app sends it when the Usage screen opens. No reply: the `usage` message follows when the limits changed. Polls also run every 30 s while a client is connected (60 s after a 401; a 429 waits 60 s, doubling to 5 min) |
 | `claude-accounts` | | Replies `claude-accounts`: `main` and the extra accounts, each with `harness` (`claude`, `claude_<id>`), `name`, `signedIn` |
 | `claude-account-add` | `name` | Makes an account: folder `~/.claude-<id>`, harness `claude_<id>`, stored in `~/.config/meowtty/claude-accounts.json`. Every client gets `claude-accounts` |
 | `claude-account-remove` | `id` | Deletes the account and its folder (login and chats). Refused while a session of it runs |
