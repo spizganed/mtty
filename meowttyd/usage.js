@@ -3,7 +3,13 @@
 
 /** "claude-opus-4-1-20250805" shows as "Opus 4.1". The prefix of the Hermes plugin goes: "claude-subscription-directsdk-experimental:haiku" shows as "Haiku". */
 // A "provider/model" id of an ACP agent (DeepSeek Harness) shows the model only.
-export const prettyModel = id => id.replace(/^claude-subscription[\w-]*:/, '').replace(/^[\w.-]+\//, '').replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
+// Only a Claude id gets a made name ("Haiku 5.5"). Another id keeps its spelling: the app shows the name of its model list.
+// Was: every id got a capital ("Gpt-6-luna", "Custom:DeepSeek-V4.1-Flash"), a wrong name in the pill (T-06, T-19).
+export const prettyModel = id => {
+  const bare = id.replace(/^claude-subscription[\w-]*:/, 'claude-').replace(/^[\w.-]+\//, '');
+  if (!/^claude-|^(opus|sonnet|haiku|fable)\b/.test(bare)) return bare;
+  return bare.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
+};
 
 function contextWindowOf(st) {
   const all = st.modelUsage || {};

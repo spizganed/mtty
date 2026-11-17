@@ -601,7 +601,7 @@ class Meowttyd(private val url: String) {
                 Working(s.optString("verb"), if (s.has("elapsedMs") && !s.isNull("elapsedMs")) s.getLong("elapsedMs") else null,
                     if (s.has("tokens") && !s.isNull("tokens")) s.getLong("tokens") else null)
             }
-            "usage" -> usage.value = m.optJSONObject("usage")?.let { u ->
+            "usage" -> usage.value = withModelName(m.optJSONObject("usage")?.let { u ->
                 Usage(
                     u.optJSONObject("fiveHour")?.let(::limit),
                     u.optJSONObject("sevenDay")?.let(::limit),
@@ -623,7 +623,7 @@ class Meowttyd(private val url: String) {
                             c.takeIf { it.has("coldTokens") && !it.isNull("coldTokens") }?.getLong("coldTokens"))
                     } ?: usage.value?.cache, // A status line with no cache data keeps the last clock: the bar must not vanish.
                 )
-            }
+            })
             "scrollbar" -> scrollbar.value = Scrollbar(m.optBoolean("mode"), m.optInt("pos"), m.optInt("hist"), m.optInt("rows"))
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "models" -> {
@@ -635,6 +635,7 @@ class Meowttyd(private val url: String) {
                     m.getBoolean("ready"),
                     m.optString("info"),
                 )
+                usage.value = withModelName(usage.value) // a list that comes after the usage names its model too
             }
             "commands" -> {
                 val list = m.getJSONArray("list")
@@ -792,6 +793,16 @@ class Meowttyd(private val url: String) {
         val list = chat.value.toMutableList()
         val i = list.indexOfLast { it is ChatItem.User && it.text.trim() == text.trim() }
         if (i >= 0) { list.removeAt(i); chat.value = list }
+    }
+
+    /**
+     * The usage with the name of its model from the model list of the open agent: "GPT-6-Luna", not "gpt-6-luna". Every
+     * screen (the pill, the terminal bar, Usage) reads it. Was: meowttyd guessed a name from the id (T-06, T-15, T-19).
+     */
+    private fun withModelName(u: Usage?): Usage? {
+        u ?: return null
+        val name = modelShownName(u.modelId, models.value[current.value?.window]?.list) ?: return u
+        return if (name == u.model) u else u.copy(model = name)
     }
 
     private var pendingSeq = 0

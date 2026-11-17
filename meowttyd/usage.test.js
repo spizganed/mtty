@@ -6,9 +6,11 @@ import { claudeStatusUsage, codexShownUsage, headlessCache, headlessContext, hea
 test('prettyModel', () => {
   assert.equal(prettyModel('claude-opus-4-1-20250805'), 'Opus 4.1');
   assert.equal(prettyModel('claude-subscription-directsdk-experimental:haiku'), 'Haiku');
-  assert.equal(prettyModel('qwen3:8b'), 'Qwen3:8b');
+  assert.equal(prettyModel('qwen3:8b'), 'qwen3:8b');
   assert.equal(prettyModel('claude-haiku-5-5'), 'Haiku 5.5');
-  assert.equal(prettyModel('gpt-5'), 'Gpt-5');
+  assert.equal(prettyModel('gpt-5'), 'gpt-5');
+  assert.equal(prettyModel('custom:DeepSeek-V4.1-Flash'), 'custom:DeepSeek-V4.1-Flash');
+  assert.equal(prettyModel('opus'), 'Opus');
   assert.equal(prettyModel('amd-tokenlab/DeepSeek-V4.1-Flash'), 'DeepSeek-V4.1-Flash');
 });
 

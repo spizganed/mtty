@@ -66,4 +66,13 @@ class NewSessionRulesTest {
         org.junit.Assert.assertEquals(listOf("none", "low"), newChatEfforts("opencode", "a", m))
         org.junit.Assert.assertEquals(listOf("default", "none", "low"), effortsFor("opencode", "a", m))
     }
+
+    @Test fun modelNameComesFromTheList() {
+        val list = listOf(Model("gpt-6-luna", "GPT-6-Luna"), Model("DeepSeek-V4.1-Flash", "DeepSeek V4.1 Flash"), Model("opencode/deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free"))
+        org.junit.Assert.assertEquals("GPT-6-Luna", modelShownName("gpt-6-luna", list))
+        org.junit.Assert.assertEquals("DeepSeek V4.1 Flash", modelShownName("custom:DeepSeek-V4.1-Flash", list))
+        org.junit.Assert.assertEquals("DeepSeek V4.1 Flash Free", modelShownName("deepseek-v4.1-flash-free", list))
+        org.junit.Assert.assertNull(modelShownName("other", list))
+        org.junit.Assert.assertNull(modelShownName("gpt-6-luna", null))
+    }
 }

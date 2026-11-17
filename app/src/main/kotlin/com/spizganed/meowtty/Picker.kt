@@ -83,6 +83,15 @@ fun ModelPill(usage: Usage, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The name of the model [id] in [list] (the model list of the agent), or null. An id with a provider in front ("custom:x",
+ * as Hermes reports it) matches the model "x" too.
+ */
+internal fun modelShownName(id: String?, list: List<Model>?): String? {
+    if (id == null || list == null) return null
+    return (list.firstOrNull { selected(it, id) } ?: list.firstOrNull { selected(it, id.substringAfter(':')) })?.name
+}
+
 /** True when [id] from the status line is the model [m]. Claude Code aliases ("opus") match their full id. */
 internal fun selected(m: Model, id: String?) = id != null && (id == m.id || id.startsWith("claude-${m.id}-") || m.id.endsWith("/$id")) // pi lists "provider/model" and reports "model"
 
