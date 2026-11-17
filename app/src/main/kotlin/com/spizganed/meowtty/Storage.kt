@@ -76,32 +76,7 @@ internal fun StorageOverview(meowttyd: Meowttyd) {
         meowttyd.storage.scanFolder(path, fresh > 0)
     }
     val disk = remember(scan?.done) { android.os.StatFs(context.filesDir.path) }
-    if (LocalGlassStyle.current) { GlassOverview(scan, disk, onPath = { path = it }, onScan = { fresh++ }); return }
-    Spacer(Modifier.height(Space.sm))
-    Text("${bytesText(disk.availableBytes)} free of ${bytesText(disk.totalBytes)}", color = cs.onSurface, fontSize = TextSize.small)
-    LinearProgressIndicator({ (1f - disk.availableBytes.toFloat() / disk.totalBytes).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = Space.lg))
-    val d = scan
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            if (d == null) "Measuring…" else shortPath(d.path), Modifier.weight(1f), color = cs.onSurface, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (d?.done == false || d == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        else TextButton({ fresh++ }) { Text("Scan again") }
-    }
-    if (d?.done == true) Text(scannedText(d.at), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-    d?.error?.let { Text(it, color = cs.error, fontSize = TextSize.small) }
-    if (d != null && d.parent != null) {
-        StorageRow(Icons.Rounded.Folder, "..", shortPath(d.parent), 0L, null, onClick = { path = d.parent }, onDelete = null, showSize = false)
-    }
-    val sorted = d?.entries.orEmpty().sortedByDescending { it.bytes }
-    val biggest = sorted.firstOrNull()?.bytes?.coerceAtLeast(1L) ?: 1L
-    sorted.forEach { e ->
-        StorageRow(
-            if (e.dir) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, e.name, null, e.bytes, e.bytes.toFloat() / biggest,
-            onClick = if (e.dir) ({ path = e.path }) else null, onDelete = null,
-        )
-    }
+    GlassOverview(scan, disk, onPath = { path = it }, onScan = { fresh++ })
 }
 
 /** The build caches. */
@@ -113,90 +88,8 @@ internal fun StorageCleanup(meowttyd: Meowttyd) {
     var deleting by remember { mutableStateOf<Pair<String, List<String>>?>(null) } // the question, the paths
 
     LaunchedEffect(Unit) { meowttyd.storage.scanCaches() }
-    if (LocalGlassStyle.current) {
-        GlassCleanup(caches, onAsk = { q, paths -> deleting = q to paths }, onScan = { meowttyd.storage.scanCaches(fresh = true) })
-        deleting?.let { (question, paths) -> DeleteAsk(question, onDelete = { meowttyd.storage.delete(paths); deleting = null }, onCancel = { deleting = null }) }
-        return
-    }
-
-    Spacer(Modifier.height(Space.md))
-
-    run {
-        val c = caches
-        val total = c?.items?.sumOf { it.bytes } ?: 0L
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (c == null) "Looking for build caches…" else "${bytesText(total)} in ${c.items.size} caches",
-                    color = cs.onSurface, fontWeight = FontWeight.SemiBold,
-                )
-                Text("A build or an install makes them again when it needs them.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-                if (c?.done == true) Text(scannedText(c.at), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-            }
-            if (c?.done == false) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        }
-        if (c != null && c.done && c.items.isNotEmpty()) {
-            Row(Modifier.padding(vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Button({ deleting = "Delete all ${c.items.size} caches (${bytesText(total)})?" to c.items.map { it.path } }) { Text("Delete all") }
-                TextButton({ meowttyd.storage.scanCaches(fresh = true) }) { Text("Scan again") }
-            }
-        }
-        c?.items?.forEach { item ->
-            StorageRow(
-                icon = Icons.Rounded.Folder, title = item.label, detail = item.project ?: shortPath(item.path), bytes = item.bytes,
-                fraction = null, onClick = null,
-                onDelete = { deleting = "Delete ${item.label} (${bytesText(item.bytes)})?\n${shortPath(item.path)}" to listOf(item.path) },
-            )
-        }
-        if (c?.done == true && c.items.isEmpty()) Text("No build caches found.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
-    }
-
-    deleting?.let { (question, paths) ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(question) },
-            text = { Text("This cannot be undone.") },
-            confirmButton = { TextButton({ meowttyd.storage.delete(paths); deleting = null }) { Text("Delete") } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
-        )
-    }
-}
-
-/** One cache, folder or file: icon, name, optional detail, size, a bar against the biggest, and Delete. */
-@Composable
-private fun StorageRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    detail: String?,
-    bytes: Long,
-    fraction: Float?,
-    onClick: (() -> Unit)?,
-    onDelete: (() -> Unit)?,
-    showSize: Boolean = true,
-) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 56.dp).clip(Corners.large).background(cs.surface)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(start = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = cs.primary)
-        Spacer(Modifier.width(Space.md))
-        Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), color = cs.onSurface, fontSize = TextSize.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (showSize) Text(bytesText(bytes), color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.small)
-            }
-            detail?.let { Text(it, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            fraction?.let {
-                Box(Modifier.padding(top = Space.xs).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(cs.surfaceVariant)) {
-                    Box(Modifier.fillMaxWidth(it.coerceIn(0.01f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp)).background(cs.primary))
-                }
-            }
-        }
-        if (onDelete != null) IconButton(onDelete) { Icon(Icons.Rounded.Delete, "Delete $title", tint = cs.onSurfaceVariant) }
-        else Spacer(Modifier.width(Space.lg))
-    }
+    GlassCleanup(caches, onAsk = { q, paths -> deleting = q to paths }, onScan = { meowttyd.storage.scanCaches(fresh = true) })
+    deleting?.let { (question, paths) -> DeleteAsk(question, onDelete = { meowttyd.storage.delete(paths); deleting = null }, onCancel = { deleting = null }) }
 }
 
 /** The question before a delete. Both styles use it. */

@@ -63,7 +63,6 @@ class BubbleActivity : ComponentActivity() {
         val prefs = getSharedPreferences("meowtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
         launch.agentCaps = { id -> meowttyd.agentSetup.agents.value.firstOrNull { it.id == id }?.caps }
-        val hiddenModels = HiddenModels(prefs)
         val term = Term(this, meowttyd)
         this.term = term
         setContent {
@@ -91,23 +90,21 @@ class BubbleActivity : ComponentActivity() {
                 // The chat follows the session at once ("follow": no wait for the terminal view to get its size). A Glass bubble
                 // has no terminal view at all. The terminal view attaches the session when it shows.
                 val terminal = terminalShown(sessionWindow.terminalWanted, current, chatAvailable)
-                // Glass: the bubble shows the Glass chat. Its terminal button shows the terminal here; Back returns to the chat.
+                // The bubble shows the Glass chat. Its terminal button shows the terminal here; Back returns to the chat.
                 // A change in Settings, Appearance reaches an open bubble (B11).
-                val glass = rememberPref(prefs, "app_style") { it.getString("app_style", APP_STYLE_DEFAULT) == "glass" }
                 val blur = rememberPref(prefs, "glass_blur") { it.getBoolean("glass_blur", true) }
-                // The Glass chat has no terminal view: the session attaches only when the terminal shows (B9). The Classic
-                // pane keeps the terminal laid out under its chat.
-                SessionLinkEffects(meowttyd, term, session, follow = true, termView = !glass || terminal)
+                // The Glass chat has no terminal view: the session attaches only when the terminal shows (B9).
+                SessionLinkEffects(meowttyd, term, session, follow = true, termView = terminal)
                 TermLookEffects(term)
-                androidx.activity.compose.BackHandler(enabled = glass && sessionWindow.terminalWanted) { sessionWindow.terminalWanted = false }
-                if (glass && !terminal) GlassTheme(true) {
+                androidx.activity.compose.BackHandler(enabled = sessionWindow.terminalWanted) { sessionWindow.terminalWanted = false }
+                if (!terminal) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
-                        GlassChat(meowttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onClassic = {
+                        GlassChat(meowttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
                             if (openTerminal(meowttyd, session, current)) sessionWindow.terminalWanted = true
-                        }, onOpenApp = host.onOpenApp)
+                        }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
                     }
-                } else GlassTheme(glass, keepAccent = true) {
+                } else GlassTheme(keepAccent = true) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         Column(Modifier.fillMaxSize().sessionInsets(terminal)) {
                             SessionColumnContent(
@@ -115,7 +112,7 @@ class BubbleActivity : ComponentActivity() {
                                 onView = { sessionWindow.terminalWanted = !sessionWindow.terminalWanted },
                             )
                         }
-                        SessionSheets(meowttyd, launch, hiddenModels, sessionWindow, session)
+                        SessionSheets(meowttyd, sessionWindow, session)
                     }
                 }
             } }

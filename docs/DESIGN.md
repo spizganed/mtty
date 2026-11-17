@@ -1,33 +1,26 @@
 # MeowTTY design
 
-Theme tokens and rules for UI code. Read the `ui-ux` skill too. The first part is the Material (Classic) style; the Glass style is at the end.
+Theme tokens and rules for UI code. Read the `ui-ux` skill too. Was: two styles, Glass and Classic. Is: Glass only (2026-11-17). The Glass values are at the end.
 
-## Material style: the tokens
+## Base tokens
 
-- `Theme.kt` holds the schemes and `MeowTheme`. Settings, Appearance picks System, OLED, Dark or Light, and any accent colour. System is OLED in dark mode and Light in light mode.
-- OLED: black ground, near-black surfaces (`#111312`, `#232627`), warm white text (`#E8E4DE`). Dark: grey ground `#17191A`. Light: warm white ground `#F6F4F1`, white surfaces. The default accent is the cat orange `#C88814`.
-- The accent moves toward white or black until it has 3:1 contrast on the ground. `onPrimary` is black or white, the one that reads better.
+- `Theme.kt` holds the base schemes and `MeowTheme`; `MeowTheme` wraps every screen in `GlassTheme` (`Glass.kt`), which puts the Glass palette, type and shapes into `MaterialTheme`. Settings, Appearance picks System, OLED, Dark or Light. System is OLED in dark mode and Light in light mode.
+- The base scheme picks the Glass palette (`glassPaletteOf` reads its ground) and colours the window and the splash. Its accent is the cat orange `#C88814`; there is no accent choice.
 - `LocalAppColors` holds the colours with no Material name: state (ok, warn), diff lines, code tones, and the terminal ground (always dark: the terminal text is white).
-- `ChatText` (Theme.kt): Normal or Compact (Settings, Appearance). Compact scales only the text of the chat rows by 0.87; dp sizes and touch targets stay.
+- `ChatText` (Theme.kt): Normal or Compact (Settings, Appearance). Compact scales only the text of the chat rows by 0.87; dp sizes and touch targets stay. `ChatStyle`: the chat font, Normal or Monospace.
 - `TextSize`, `Space` (2 to 32 dp) and `Corners` (Theme.kt) name every text size, spacing and shape. A screen writes `TextSize.small` and `Corners.large`, never an sp value or `RoundedCornerShape(16.dp)`. Line heights still use sp.
-- `Outline.picked` (Theme.kt, 2 dp): a picked choice (`Chip`, option rows of the model sheet) keeps the fill of the others and gets an accent outline. No fill change, no disc behind a brand mark: brand colours stay visible on any accent.
 - `.dp` literals remain for sizes (icons, touch targets, widths). Spacing off the scale (6, 10, 14, 18, 20) is a design choice to make one screen at a time.
-- Raw colours remain only in `Theme.kt`, `Brands.kt` (brand marks) and the image viewer of `Chat.kt` (black on purpose).
+- Raw colours remain only in `Theme.kt`, `Glass.kt` (`GlassTokens`), `Brands.kt` (brand marks) and the image viewer of `Chat.kt` (black on purpose).
 
 ## Rules
 
-- A screen uses `MaterialTheme.colorScheme`, `typography` and `shapes`, and writes no literal color. Spacing comes from `Space`.
+- A screen uses `glassPaletteOf()` or `MaterialTheme.colorScheme` (the Glass palette), and writes no literal color. Spacing comes from `GlassTokens` or `Space`.
 - Body is 14 sp, secondary text 12 sp. Nothing is under 12 sp.
 - Touch targets are 48 dp or more. Run `pp audit` after a UI change.
 - Every animation has a role (press, toggle, screen enter, screen exit, list item, dialog). Each role is defined once.
 - Every screen has default, pressed, disabled, loading, empty and error states.
 
-## Open
-
-1. Add dynamic colour (Android 12 and up) as an option.
-2. Put a Material `Typography` and `Shapes` in `MaterialTheme(...)`.
-
-## Glass style: our values
+## Glass: our values
 
 The Apple pages give no numbers for spacing, radius, size or animation. These are ours (`GlassTokens`, `GlassMotion`):
 

@@ -43,38 +43,7 @@ fun AgentsPanel(meowttyd: Meowttyd, agents: List<Agent>, onOpen: (Agent) -> Unit
     val system by meowttyd.agentSetup.system.collectAsState()
     LaunchedEffect(Unit) { meowttyd.agentSetup.refreshSystem() }
     var removing by remember { mutableStateOf<Agent?>(null) }
-    if (LocalGlassStyle.current) GlassAgents(meowttyd, agents, system, onOpen, onRemove = { removing = it }) else {
-    Spacer(Modifier.height(Space.sm))
-    SystemUpdateCard(meowttyd, system)
-    Spacer(Modifier.height(Space.sm))
-    agents.forEach { a ->
-        Column(Modifier.fillMaxWidth().padding(top = Space.sm).clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.lg, vertical = Space.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                brandOfHarness(a.id)?.let { b ->
-                    if (hasBrandIcon(b)) {
-                        BrandIcon(b, MaterialTheme.colorScheme.primary, 18.dp)
-                        Spacer(Modifier.width(10.dp))
-                    }
-                }
-                Text(a.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
-                when {
-                    a.busy != null -> WorkingSpinner()
-                    a.installed -> {
-                        // The page of this agent (version, update, accounts, models, remove), then the installed mark and the bin.
-                        IconButton({ onOpen(a) }) { Icon(Icons.Rounded.Settings, "${a.name} settings", tint = MaterialTheme.colorScheme.primary) }
-                        Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
-                        IconButton({ removing = a }) { Icon(Icons.Rounded.Delete, "Remove ${a.name}", tint = muted) }
-                    }
-                    else -> Button({ meowttyd.agentSetup.install(a.id) }) { Text("Install") }
-                }
-            }
-            Text(a.about.substringBefore(". ").trimEnd('.') + ".", color = muted, fontSize = TextSize.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // The output of the job in a small terminal: while it runs, and after a failure.
-            androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(top = Space.sm)) }
-            a.error?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        }
-    }
-    }
+    GlassAgents(meowttyd, agents, system, onOpen, onRemove = { removing = it })
     removing?.let { a ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -83,42 +52,6 @@ fun AgentsPanel(meowttyd: Meowttyd, agents: List<Agent>, onOpen: (Agent) -> Unit
             confirmButton = { TextButton({ meowttyd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
-    }
-}
-
-/**
- * One button updates the packages of the Linux system and each installed agent. While it runs: a progress bar by
- * steps, the step in work, and the output as a small terminal. The output of the last run stays below the button.
- */
-@Composable
-private fun SystemUpdateCard(meowttyd: Meowttyd, system: SystemUpdate) {
-    val cs = MaterialTheme.colorScheme
-    var showLog by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Updates", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
-                Text("The Linux system and every agent", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-            }
-            if (system.running) WorkingSpinner()
-            else Button({ showLog = true; meowttyd.agentSetup.updateAll() }) { Text("Update all") }
-        }
-        androidx.compose.animation.AnimatedVisibility(system.running) {
-            Column(Modifier.padding(top = Space.md)) {
-                val target = if (system.steps > 0) (system.step.toFloat() / system.steps).coerceIn(0f, 1f) else 0f
-                val shown by androidx.compose.animation.core.animateFloatAsState(target, Motion.settle(), label = "update")
-                androidx.compose.material3.LinearProgressIndicator({ shown }, Modifier.fillMaxWidth().height(6.dp).clip(Corners.pill), color = cs.primary, trackColor = cs.surfaceVariant)
-                Text(
-                    if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting",
-                    Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.caption,
-                )
-            }
-        }
-        system.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        // The output: open while it runs, and after a run until the page closes.
-        androidx.compose.animation.AnimatedVisibility(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) {
-            LogBox(system.log, Modifier.padding(top = Space.md))
-        }
     }
 }
 
@@ -168,49 +101,7 @@ fun AgentPage(meowttyd: Meowttyd, a: Agent, launch: LaunchPrefs, onAccounts: (()
             val out = StringBuilder(); userland.runIn(d, versionCommand(a.id)) { out.append(it) }; out.toString().trim().ifBlank { "unknown" }
         }
     }
-    if (LocalGlassStyle.current) {
-        GlassAgentPage(meowttyd, a, launch, version, onAccounts, onModels, onRemove = { removing = true })
-    } else {
-    Spacer(Modifier.height(Space.sm))
-    Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
-        Text(a.about, color = cs.onSurface, fontSize = TextSize.small)
-        Spacer(Modifier.height(Space.sm))
-        Text("Version", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-        Text(if (a.installed) version else "Not installed", color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small)
-        Spacer(Modifier.height(Space.md))
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            if (a.busy != null) WorkingSpinner()
-            else Button({ meowttyd.agentSetup.install(a.id) }) { Text(if (a.installed) "Update" else "Install") }
-            if (a.busy != null) Text(if (a.busy == "install") "Installing" else "Removing", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-        }
-        androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(top = Space.sm)) }
-        a.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-    }
-    if (a.installed && a.id == "antigravity") {
-        Spacer(Modifier.height(Space.md))
-        AntigravityCard(meowttyd, launch)
-    }
-    if (a.installed) {
-        Spacer(Modifier.height(Space.md))
-        Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
-            Text("Account", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-            if (onAccounts != null) OutlinedButton(onAccounts, Modifier.padding(top = Space.sm)) { Text("Accounts and keys") }
-            else Text(signInHint(a.id), Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
-            Text("Models", Modifier.padding(top = Space.md), color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-            OutlinedButton(onModels, Modifier.padding(top = Space.sm)) { Text("Choose the models in the list") }
-            Text("Default model", Modifier.padding(top = Space.md), color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-            val changes by launch.defaultsChanged.collectAsState()
-            val d = remember(a.id, changes) { launch.agentDefault(a.id) }
-            if (d == null) Text("None. Pick a model in New chat and tap \"Make this the default\".", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
-            else {
-                Text(d.model + (d.effort?.let { " · $it" } ?: ""), Modifier.padding(top = Space.xs), color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small)
-                TextButton({ launch.setAgentDefault(a.id, null) }) { Text("Remove the default") }
-            }
-        }
-        Spacer(Modifier.height(Space.md))
-        TextButton({ removing = true }) { Text("Remove ${a.name}", color = cs.error) }
-    }
-    }
+    GlassAgentPage(meowttyd, a, launch, version, onAccounts, onModels, onRemove = { removing = true })
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${a.name}?") },

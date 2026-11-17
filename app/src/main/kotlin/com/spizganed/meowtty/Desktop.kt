@@ -349,13 +349,6 @@ class RfbClient(private val port: Int) : DesktopLink {
     }
 }
 
-/** The mark of a desktop, by the id of its folder. */
-private fun desktopBrand(id: String) = when {
-    "plasma" in id || "kde" in id -> "kde"
-    "xfce" in id -> "xfce"
-    else -> null
-}
-
 /**
  * The Desktop page of Settings: installs the desktop, starts it and opens it full screen. The page reads the
  * desktops and what is installed each time it opens. An install shows its output live.
@@ -404,7 +397,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             busy = ""
         }
     }
-    if (LocalGlassStyle.current) Column {
+    Column {
         val k = kind
         if (!loaded) Unit
         else if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/meowtty/desktops (see README.txt there).")
@@ -421,75 +414,6 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             androidx.compose.animation.AnimatedVisibility(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
         }
         GlassNote("A Linux desktop on this phone. It opens in landscape. More desktops: ~/.config/meowtty/desktops (see README.txt).")
-    } else
-    Column {
-        Spacer(Modifier.height(Space.sm))
-        Text(
-            "A Linux desktop on this phone. It opens in landscape.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-        )
-        Spacer(Modifier.height(Space.md))
-        val k = kind
-        if (!loaded) {
-            Unit
-        } else if (k == null) {
-            Text("No desktop fits this Linux system. Add a folder in ~/.config/meowtty/desktops (see README.txt there).", color = MaterialTheme.colorScheme.onSurface)
-        } else {
-            if (defs.size > 1) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    defs.forEach { def ->
-                        Chip(def.label, k.id == def.id, brand = desktopBrand(def.id)) {
-                            if (busy.isEmpty()) {
-                                if (running) { scope.launch { userland.stopDesktop() }; running = false }
-                                kind = def; userland.setDesktopDef(def); installed = userland.desktopInstalled(def)
-                                log.value = emptyList(); error = null
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(Space.md))
-            }
-            SettingsCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    desktopBrand(k.id)?.let { BrandIcon(it, MaterialTheme.colorScheme.onSurface, 24.dp); Spacer(Modifier.width(Space.md)) }
-                    Column(Modifier.weight(1f)) {
-                        Text(k.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                        Text(k.line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
-                    }
-                    if (installed) Icon(Icons.Rounded.CheckCircle, "Installed", tint = MaterialTheme.colorScheme.primary)
-                }
-                Spacer(Modifier.height(Space.md))
-                if (!installed) {
-                    Button({
-                        error = null; busy = "Installing…"; log.value = emptyList()
-                        scope.launch {
-                            error = userland.installDesktop(k) { line -> busy = line; log.value = (log.value + line).takeLast(LOG_LINES) }
-                            installed = userland.desktopInstalled(k); busy = ""
-                        }
-                    }, enabled = busy.isEmpty()) { Text("Install ${k.label}") }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                        Button({
-                            error = null; busy = "Starting the desktop…"
-                            scope.launch {
-                                if (userland.startDesktop(k)) { open = true; log.value = emptyList() }
-                                else { error = "The desktop did not start. The log is below."; log.value = userland.desktopLog().lines().takeLast(LOG_LINES) }
-                                busy = ""
-                            }
-                        }, enabled = busy.isEmpty()) { Text("Open the desktop") }
-                        if (running) TextButton({ running = false; scope.launch { userland.stopDesktop() } }) { Text("Stop") }
-                    }
-                }
-                if (busy.isNotEmpty() && lines.isEmpty()) { Spacer(Modifier.height(Space.sm)); Text(busy, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small) }
-                error?.let { Spacer(Modifier.height(Space.sm)); Text(it, color = MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
-                androidx.compose.animation.AnimatedVisibility(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(top = Space.md)) }
-            }
-        }
-        Spacer(Modifier.height(Space.md))
-        Text(
-            "More desktops: ~/.config/meowtty/desktops (see README.txt).",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-        )
     }
     if (open) {
         var link by remember { mutableStateOf<DesktopLink?>(null) }
@@ -500,42 +424,6 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
 
 /** The last lines of a desktop install that the page keeps. */
 private const val LOG_LINES = 200
-
-/** True when the chosen desktop is installed: the Desktop shortcut then starts it, not its settings page. */
-fun Userland.desktopReady(): Boolean = desktopDef()?.let { desktopInstalled(it) } == true
-
-/** Starts the chosen desktop and shows it full screen. A spinner shows while it starts. */
-@Composable
-fun DesktopLaunch(onClose: () -> Unit) {
-    val context = LocalContext.current
-    val userland = (context.applicationContext as App).userland
-    var ready by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<DesktopLink?>(null) }
-    LaunchedEffect(Unit) {
-        val k = withContext(Dispatchers.IO) { userland.desktopDef() }
-        // The port check is network work: off the main thread.
-        if (k != null && userland.startDesktop(k)) { picked = withContext(Dispatchers.IO) { userland.desktopLink() }; ready = true }
-        else {
-            android.widget.Toast.makeText(context, "The desktop did not start. Settings, Desktop shows the log.", android.widget.Toast.LENGTH_LONG).show()
-            onClose()
-        }
-    }
-    if (ready) {
-        // The mapped screen of Xvfb when the desktop runs it (the fast path); else the VNC picture of Xvnc.
-        val link = remember { picked ?: RfbClient(DESKTOP_PORT) }
-        DesktopScreen(link, onClose)
-    }
-    else Dialog(onClose) {
-        Row(
-            Modifier.clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.xl),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(Space.xl), strokeWidth = Space.xxs)
-            Spacer(Modifier.width(Space.lg))
-            Text("Starting the desktop…", color = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
 
 /** The apps share the network of the phone, so each app takes its own ports and X display (release 0, Dev 10). */
 val DESKTOP_PORT = 5902 + BuildConfig.DESKTOP_SLOT
@@ -920,7 +808,7 @@ fun ToolsSettings() {
         error = null; busy = m.id; line = "Starting…"
         scope.launch { error = userland.installModule(m) { line = it }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
     }
-    if (LocalGlassStyle.current) Column {
+    Column {
         GlassGroup(header = "Modules", footer = "Big optional installs for the Linux system in use. Run an installed one again to update it.") {
             MODULES.forEach { m ->
                 val fits = distro?.let { it in m.distros } ?: false
@@ -942,38 +830,6 @@ fun ToolsSettings() {
         // The output of the install, live and after a failure.
         androidx.compose.animation.AnimatedVisibility(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = GlassTokens.margin)) }
         GlassGroup { row { GlassRow("Install log", chevron = true) { log = userland.moduleLog() } } }
-    } else
-    Column {
-        Spacer(Modifier.height(Space.sm))
-        Text("Big optional installs for the Linux system in use.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-        Spacer(Modifier.height(Space.md))
-        MODULES.forEach { m ->
-            val fits = distro?.let { it in m.distros } ?: false
-            Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
-                Text(m.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                Text("${m.line} About ${m.sizeMb} MB.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                Spacer(Modifier.height(Space.sm))
-                when {
-                    m.id in done -> Text("Installed. Run it again to update.", color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small)
-                    !fits -> Text("Needs ${m.distros.joinToString(" or ") { it.label }}. Switch in Settings, Linux systems.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                }
-                if (fits) {
-                    Spacer(Modifier.height(Space.xs))
-                    Button({
-                        error = null; busy = m.id; line = "Starting…"
-                        scope.launch {
-                            error = userland.installModule(m) { line = it }
-                            done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null
-                        }
-                    }, enabled = busy == null) { Text(if (m.id in done) "Run again" else "Install") }
-                }
-                if (busy == m.id) { Spacer(Modifier.height(Space.sm)); androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()); Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 2) }
-            }
-            Spacer(Modifier.height(Space.sm))
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        androidx.compose.animation.AnimatedVisibility(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(top = Space.md)) }
-        TextButton({ log = userland.moduleLog() }) { Text("Show the log") }
     }
     log?.let { text ->
         AlertDialog(

@@ -33,19 +33,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 
 /**
  * One open session in one window: the state that must outlive a chat/terminal switch, a re-host of the chat and a new
- * activity. The Glass chat and the Classic pane read it; they keep no copy of their own.
+ * activity. The Glass chat reads it; it keeps no copy of its own.
  * Was: plain `remember` in GlassChat, so a switch to the terminal and back started the chat at row 0 with an empty draft.
  */
 @Stable
 class SessionScreenState(val name: String) {
-    /**
-     * The scroll place of each chat style. Two, because the app can compose both at once: the Classic pane stays laid out
-     * under the Glass screen, and one list state must not drive two lists.
-     */
+    /** The scroll place of the chat. */
     val glassScroll = ChatScroll()
-    val classicScroll = ChatScroll()
 
-    /** One draft and one list of attached files for both chat styles. */
+    /** The draft and the list of attached files of the chat box. */
     var draft by mutableStateOf("")
     val attachments = mutableStateListOf<String>()
 
@@ -65,9 +61,8 @@ class SessionWindow {
     /** The user asked for the terminal of the session in front. [terminalShown] says if it shows. */
     var terminalWanted by mutableStateOf(false)
 
-    /** The Classic usage screen and model sheet are open. */
+    /** The usage screen of the terminal bar is open. */
     var usageOpen by mutableStateOf(false)
-    var modelOpen by mutableStateOf(false)
 
     private val states = mutableMapOf<String, SessionScreenState>()
 
@@ -84,8 +79,7 @@ internal fun joinDraft(draft: String, text: String) = if (draft.isBlank()) text 
 /**
  * The input that meowttyd and the link give back to the chat box, in one place for each window: an upload that meowttyd
  * stored (a chip), a queued message that the user took back, and a prompt that a Stop gave back. They go to the state of
- * the attached session, so the Glass chat and the Classic pane show the same draft.
- * Was: each chat style collected them, and the one under the other screen had to ignore them.
+ * the attached session, so a chat that comes back (after the terminal, in a bubble) shows the same draft.
  */
 @Composable
 private fun SessionInputEffects(link: Meowttyd, window: SessionWindow) {
@@ -217,7 +211,8 @@ internal fun Modifier.sessionInsets(terminal: Boolean): Modifier =
 @Composable
 internal fun TermLookEffects(term: Term) {
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val linkColor = MaterialTheme.colorScheme.primary.toArgb()
+    // The cursor and the links take the Glass accent (orange is "you" and "act now", docs/DESIGN.md).
+    val linkColor = glassPaletteOf().accent.toArgb()
     LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
     // A font that is not downloaded yet leaves the system font in place. A finished download or a new pick comes here too.
     LaunchedEffect(Fonts.picked, Fonts.loading.size) {
@@ -289,79 +284,49 @@ internal fun SessionGoneEffect(link: Meowttyd, name: String?, onGone: () -> Unit
 }
 
 /**
- * The column of one session with the Classic layout (also the terminal screen of Glass): the top bar, then the terminal or
- * the Classic chat with its cards and message box. The app and the bubble both show it.
+ * The terminal screen of one session: the Glass terminal bar, then the terminal ([SessionPane]). The app and the bubble both show
+ * it. The chat of a session is [GlassChat].
  */
 @Composable
 internal fun ColumnScope.SessionColumnContent(
     link: Meowttyd, term: Term, launch: LaunchPrefs, window: SessionWindow, name: String?, terminal: Boolean, snackbar: SnackbarHostState,
-    host: SessionHost, onView: () -> Unit, onMenu: (() -> Unit)? = null, onTab: (Session) -> Unit = {}, covered: Boolean = false,
-    empty: @Composable BoxScope.() -> Unit = {},
+    host: SessionHost, onView: () -> Unit, onTab: (Session) -> Unit = {}, covered: Boolean = false,
 ) {
     val connected by link.connected.collectAsState()
     val current by link.current.collectAsState()
-    // A covered screen shows no chat (SessionPane): it does not read the chat, so a switch or a streamed reply in the Glass chat
-    // over it does not compose this screen again. Was: each chat message composed the hidden Classic screen (T-10).
-    val chat = if (covered) emptyList() else link.chat.collectAsState().value
     val chatAvailable by link.chatAvailable.collectAsState()
     val sessions by link.sessions.collectAsState()
     // The usage of a closed session stays in meowttyd's last message: show it only while a session is open.
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
     val terminalOnScreen = terminal && name != null
-    TopBar(
-        title = current?.path?.let { p -> if (p.trimEnd('/').isEmpty()) "Linux system" else p.trimEnd('/').substringAfterLast('/') } ?: "MeowTTY",
-        path = current?.path,
-        harness = current?.window,
-        busy = current?.busy == true,
+    GlassTerminalBar(
+        session = current,
+        sessions = if (host.tabs) sessions else emptyList(),
         connected = connected,
-        terminal = terminal,
         canChat = chatAvailable && name != null && current?.headless != true,
         usage = usage,
         headless = current?.headless == true,
-        onMenu = onMenu,
         onView = onView,
         onTerminal = { link.send("interface", "session" to current?.name, "to" to "terminal"); window.terminalWanted = false },
-        onChatOnly = if (canSwitchToChat(current)) ({ link.send("interface", "session" to current?.name, "to" to "chat") }) else null,
+        // The agent goes on in chat only: the window shows its chat again.
+        onChatOnly = if (canSwitchToChat(current)) ({ link.send("interface", "session" to current?.name, "to" to "chat"); window.terminalWanted = false }) else null,
         onUsage = { window.usageOpen = true },
         // The session menu of the title: Close ends the agent. The chat stays in History.
         onClose = { current?.name?.let(link::kill); host.onClosed() },
         onSearch = if (terminalOnScreen) ({ term.finding.value = true }) else null,
-        session = current,
-        sessions = if (host.tabs) sessions else emptyList(),
         onTab = onTab,
         onOpenApp = host.onOpenApp,
     )
-    SessionPane(
-        link, term, launch, current, name, connected, terminal, usage, chat, snackbar, name?.let(window::of),
-        covered = covered,
-        onModel = { window.modelOpen = true },
-        onAccounts = { host.openSettings("opencode") },
-        onTerminal = { window.terminalWanted = true },
-        empty = empty,
-    )
+    SessionPane(link, term, launch, name, terminal, snackbar, covered)
 }
 
-/** The Classic model sheet and usage screen of the session in front. */
+/** The usage screen of the session in front (the ring of the terminal bar). */
 @Composable
-internal fun SessionSheets(link: Meowttyd, launch: LaunchPrefs, hiddenModels: HiddenModels, window: SessionWindow, name: String?) {
+internal fun SessionSheets(link: Meowttyd, window: SessionWindow, name: String?) {
     val current by link.current.collectAsState()
-    val models by link.models.collectAsState()
-    val hidden by hiddenModels.map.collectAsState()
-    val bypassAllowed by launch.bypass.collectAsState()
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
     LaunchedEffect(window.usageOpen) { if (window.usageOpen) link.send("usage-refresh") }
     if (window.usageOpen && name != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: name, link.localAi.stats.collectAsState().value) { window.usageOpen = false }
-    // The list can be old: a harness that was installed or signed in since the start adds its models now.
-    LaunchedEffect(window.modelOpen, current?.window) {
-        if (window.modelOpen) current?.window?.let { link.send("models", "harness" to it) }
-    }
-    if (window.modelOpen) ModelSheet(
-        current?.window, models[current?.window], sessionEfforts(current?.window, current?.caps, usage?.modelId, models), hidden[current?.window].orEmpty(), usage, current?.mode, bypassAllowed,
-        onModel = { link.send("model", "model" to it); window.modelOpen = false },
-        onEffort = { link.send("effort", "level" to it) },
-        onMode = { link.send("mode", "mode" to it); window.modelOpen = false },
-        onDismiss = { window.modelOpen = false },
-    )
 }
 
 /** The intent extras of a bubble that asks the app to open a path in Files or a page of Settings. */

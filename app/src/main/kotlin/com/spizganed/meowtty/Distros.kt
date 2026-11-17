@@ -88,168 +88,63 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             restartApp(context)
         }
     }
-    if (LocalGlassStyle.current) {
-        GlassGroup(footer = "Fast files runs the Linux systems on fastroot. A change restarts the app.") { row { GlassToggleRow("Fast files (fastroot)", checked = fast, onChange = ::setFast) } }
-        GlassGroup(header = "Systems") {
-            Distro.ordered.filter { it.listed || it in installedSet }.forEach { d ->
-                val installed = d in installedSet
-                val now = d == inUse
-                row {
-                    Column {
-                        GlassRow(
-                            d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "",
-                            detail = when { now -> "In use"; installing == d && running -> "Installing"; installed -> d.line; else -> "${d.size} MB" },
-                            onLongClick = if (installed && !now && !running && !copyBusy) ({ ask = DistroAsk.Remove(d) }) else null,
-                            trailing = {
-                                when {
-                                    now -> Icon(Icons.Rounded.CheckCircle, "In use", tint = glassPaletteOf().label)
-                                    installing == d && running -> WorkingSpinner()
-                                    installed -> GlassButton("Use", enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
-                                    else -> GlassButton("Install", enabled = !running) { ask = DistroAsk.Install(d) }
-                                }
-                            },
-                        )
-                        if (installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }) {
-                            GlassNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
-                            Box(Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap)) {
-                                GlassButton("Fix file modes", enabled = !running && !copyBusy) {
-                                    fixing = d; fixDone = null
-                                    scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }; changes++ }
-                                }
-                            }
-                        }
-                        if ((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-                            Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
-                        }
-                        fixDone?.takeIf { it.first == d }?.let { (_, msg) -> GlassNote(msg) }
-                    }
-                }
-                // Apple: a hidden action (the hold) also lives in the main interface.
-                if (installed && !now) row { GlassActionRow("Remove ${d.label}", destructive = true, enabled = !running && !copyBusy) { ask = DistroAsk.Remove(d) } }
-            }
-        }
-        val others = installedSet.filter { it != inUse }
-        val target = inUse
-        if (others.isNotEmpty() && target != null) {
-            others.forEach { from ->
-                GlassGroup(header = "Copy from ${from.label}", footer = if (from == others.last()) "Copies the home folder, the projects, the agent logins and the settings into ${target.label}. Programs of the package manager are not copied." else null) {
-                    listOf(CopyWhat.Everything to "The whole setup", CopyWhat.Projects to "Projects only", CopyWhat.Logins to "Agent logins only").forEach { (what, label) ->
-                        row { GlassActionRow(label, enabled = !copyBusy) { ask = DistroAsk.Copy(from, what) } }
-                    }
-                }
-            }
-            if (copyBusy) {
-                val sec = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
-                GlassGroup {
-                    row { GlassRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, copyFiles), trailing = { WorkingSpinner() }) }
-                    row { GlassActionRow("Cancel") { userland.cancelCopy() } }
-                }
-            }
-            copyLine?.let { GlassNote(it) }
-        }
-    } else {
-    Spacer(Modifier.height(Space.sm))
-    SwitchRow("Fast files (fastroot)", "", fast) { on ->
-        fast = on
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                app.services.stopAll()
-                app.meowttyd.close()
-                userland.stopAll()
-                userland.fastrootChosen = on
-            }
-            restartApp(context)
-        }
-    }
-    Spacer(Modifier.height(Space.md))
-    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Distro.ordered.filter { it.listed || it in installedSet }.forEachIndexed { n, d ->
-            // Ubuntu first, then the others under their own heading.
-            if (n == 1) Text("Other systems", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
+    GlassGroup(footer = "Fast files runs the Linux systems on fastroot. A change restarts the app.") { row { GlassToggleRow("Fast files (fastroot)", checked = fast, onChange = ::setFast) } }
+    GlassGroup(header = "Systems") {
+        Distro.ordered.filter { it.listed || it in installedSet }.forEach { d ->
             val installed = d in installedSet
             val now = d == inUse
-            Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BrandIcon(d.brand, MaterialTheme.colorScheme.onSurface, 24.dp)
-                    Spacer(Modifier.width(Space.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "",
-                            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
+            row {
+                Column {
+                    GlassRow(
+                        d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "",
+                        detail = when { now -> "In use"; installing == d && running -> "Installing"; installed -> d.line; else -> "${d.size} MB" },
+                        onLongClick = if (installed && !now && !running && !copyBusy) ({ ask = DistroAsk.Remove(d) }) else null,
+                        trailing = {
                             when {
-                                now -> "In use"
-                                installing == d && running -> "Installing…"
-                                installed -> d.line
-                                else -> "${d.size} MB"
-                            },
-                            color = if (now) MaterialTheme.colorScheme.primary else muted, fontSize = TextSize.caption,
-                        )
-                    }
-                    // Installed: a check mark, and a bin to remove it. The system in use cannot go.
-                    if (now) Icon(Icons.Rounded.CheckCircle, "In use", tint = MaterialTheme.colorScheme.primary)
-                    else if (installed) TextButton({ ask = DistroAsk.Use(d) }, enabled = !running && !copyBusy) { Text("Use") }
-                    else if (!(installing == d && running)) TextButton({ ask = DistroAsk.Install(d) }, enabled = !running) { Text("Install") }
-                    if (installed && !now) IconButton({ ask = DistroAsk.Remove(d) }, enabled = !running && !copyBusy) {
-                        Icon(Icons.Rounded.Delete, "Remove ${d.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                // An old unpack made each file without an x bit 0600: one tap gives back the modes of the tarball (Userland.fixModes).
-                if (installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }) {
-                    Text(
-                        "An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.",
-                        Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
+                                now -> Icon(Icons.Rounded.CheckCircle, "In use", tint = glassPaletteOf().label)
+                                installing == d && running -> WorkingSpinner()
+                                installed -> GlassButton("Use", enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
+                                else -> GlassButton("Install", enabled = !running) { ask = DistroAsk.Install(d) }
+                            }
+                        },
                     )
-                    OutlinedButton({
-                        fixing = d; fixDone = null
-                        scope.launch {
-                            val n = userland.fixModes(d)
-                            if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }
-                            changes++
+                    if (installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }) {
+                        GlassNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
+                        Box(Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap)) {
+                            GlassButton("Fix file modes", enabled = !running && !copyBusy) {
+                                fixing = d; fixDone = null
+                                scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }; changes++ }
+                            }
                         }
-                    }, Modifier.padding(top = Space.sm), enabled = !running && !copyBusy) { Text("Fix file modes") }
-                }
-                if (fixing == d && steps.isNotEmpty()) {
-                    Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
-                }
-                fixDone?.takeIf { it.first == d }?.let { (_, msg) ->
-                    Text(msg, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small)
-                }
-                if (installing == d && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-                    Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
+                    }
+                    if ((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
+                        Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
+                    }
+                    fixDone?.takeIf { it.first == d }?.let { (_, msg) -> GlassNote(msg) }
                 }
             }
+            // Apple: a hidden action (the hold) also lives in the main interface.
+            if (installed && !now) row { GlassActionRow("Remove ${d.label}", destructive = true, enabled = !running && !copyBusy) { ask = DistroAsk.Remove(d) } }
         }
     }
-
-    // Copy from another installed system into the one in use.
     val others = installedSet.filter { it != inUse }
     val target = inUse
     if (others.isNotEmpty() && target != null) {
-        SectionTitle("Copy files")
-        Text(
-            "Move your setup into ${target.label}: the files of the home folder, the projects, the agent logins and the settings. " +
-                "Programs that you installed with the package manager are not copied: install them again here.",
-            color = muted, fontSize = TextSize.small,
-        )
         others.forEach { from ->
-            Text("From ${from.label}", Modifier.padding(top = Space.md), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Column(Modifier.fillMaxWidth().padding(top = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            GlassGroup(header = "Copy from ${from.label}", footer = if (from == others.last()) "Copies the home folder, the projects, the agent logins and the settings into ${target.label}. Programs of the package manager are not copied." else null) {
                 listOf(CopyWhat.Everything to "The whole setup", CopyWhat.Projects to "Projects only", CopyWhat.Logins to "Agent logins only").forEach { (what, label) ->
-                    OutlinedButton({ ask = DistroAsk.Copy(from, what) }, Modifier.fillMaxWidth(), enabled = !copyBusy) { Text(label) }
+                    row { GlassActionRow(label, enabled = !copyBusy) { ask = DistroAsk.Copy(from, what) } }
                 }
             }
         }
         if (copyBusy) {
-            val s = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Space.md))
-            Text("Copying: %d:%02d, %d files".format(s / 60, s % 60, copyFiles), Modifier.padding(top = Space.xs), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
-            OutlinedButton({ userland.cancelCopy() }, Modifier.padding(top = Space.xs)) { Text("Cancel") }
+            val sec = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
+            GlassGroup {
+                row { GlassRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, copyFiles), trailing = { WorkingSpinner() }) }
+                row { GlassActionRow("Cancel") { userland.cancelCopy() } }
+            }
         }
-        copyLine?.let { Text(it, Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.caption, maxLines = 3) }
-    }
-
+        copyLine?.let { GlassNote(it) }
     }
     ask?.let { a ->
         val (title, text, ok) = when (a) {
@@ -349,23 +244,7 @@ internal fun PermissionsPanel() {
     val userland = app.userland
     val scope = rememberCoroutineScope()
     var storage by remember { mutableStateOf(userland.phoneStorage) }
-    if (LocalGlassStyle.current) GlassGroup(footer = "Shared Android storage at /sdcard: photos, downloads. The app restarts.") { row { PhoneStorageSwitch(storage) { storage = it; scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.meowttyd.close(); userland.stopAll(); userland.phoneStorage = it }; restartApp(context) } } } }
-    else SwitchRow(
-        "Agents can use phone storage",
-        "Shared Android storage at /sdcard: photos, downloads. The app restarts.",
-        storage,
-    ) { on ->
-        storage = on
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                app.services.stopAll()
-                app.meowttyd.close()
-                userland.stopAll()
-                userland.phoneStorage = on
-            }
-            restartApp(context)
-        }
-    }
+    GlassGroup(footer = "Shared Android storage at /sdcard: photos, downloads. The app restarts.") { row { PhoneStorageSwitch(storage) { storage = it; scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.meowttyd.close(); userland.stopAll(); userland.phoneStorage = it }; restartApp(context) } } } }
 }
 
 @Composable

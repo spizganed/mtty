@@ -67,7 +67,7 @@ The app sends `send`. If the window is idle, meowttyd pastes the text (bracketed
 - Show Steps (`subagent`, `subagentsOf`) reads Claude Code's `subagents/`, OpenCode's child chat, Oh My Pi's `<chat>/<agent>.jsonl` and Hermes' `state.db`. It finds them by the conversation id of the session, not by the file that a reader follows. Codex: no rollout here has a subagent call, so it has none.
 - The subagent tabs come from the item marks (`subagent` on a tool, `running` on a background result). The app reads the tool names only when meowttyd sends no `caps` (an old meowttyd).
 
-In the app, `Meowttyd.kt` turns the items into `ChatItem`s. `Chat.kt` draws them in Material, `GlassChat.kt` in Glass. In compact mode, 2 or more tool cards in a row show as one card; a thinking card ends the run.
+In the app, `Meowttyd.kt` turns the items into `ChatItem`s. `GlassChat.kt` draws them; `Chat.kt` has Markdown, images and usage bars. In compact mode, 2 or more tool cards in a row show as one card; a thinking card ends the run.
 
 ### The terminal
 
@@ -153,13 +153,14 @@ Each agent window is its own instance. Nothing of one window reaches another.
 
 ## The app UI
 
-**Glass** is the default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code).
+**Glass** is the only look (`docs/APPLE-HIG.md`). Was: two styles, Glass and Classic. Is: Glass only. The old `app_style` pref is not read.
 - `GlassShell` is the home: five pages in a pager (Chats, History, Storage, Tools, Settings) under a floating tab bar. A chat opens as a push (`GlassMotion.push`).
-- All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Was: one for each chat. A covered Classic screen reads no chat. Compose content capture is off (`App`).
-- The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass.
-- Storage and Settings are shared screens. `GlassTheme` gives them the Glass palette. `LocalGlassStyle` makes `ScreenFrame` a large-title frame with no back arrow. Each shared page branches to a Glass layout from `GlassKit.kt`; the logic stays shared.
-- A shell and the terminal of a chat open the Classic session screen in `GlassTheme`, with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.
-- A bubble in Glass shows `GlassChat`. A Classic bubble and the app share `SessionColumnContent`, `SessionSheets` and the link effects of `SessionScreen.kt`.
+- All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Was: one for each chat. Compose content capture is off (`App`).
+- The open tab and chat live in `MainActivity`: they stay under a shared screen.
+- `MeowTheme` wraps every screen in `GlassTheme` (Glass palette, type, shapes). `ScreenFrame`: a large title, no back arrow. Pages use `GlassKit.kt`.
+- A shell and the terminal of a chat open the terminal screen (`Screen.Main`: `SessionColumnContent`, `SessionPane`), with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.
+  It shows a terminal only; with no session, Show chat or chat only, Glass shows. A chat-only chat opens it after meowttyd moves it (`terminalFor`).
+- A bubble shows `GlassChat`; its terminal button shows the terminal screen. Bubble and app share `SessionScreen.kt`.
 - Each bubble activity counts on its link (`App.bubbleLink`). A bubble opens no other bubbles. Its Glass chat attaches the terminal only when it shows.
 - The buttons come from the session `caps` (`canOpenTerminal`, `canSwitchToChat`): the terminal button of a chat-only window, and "Continue in chat only" in the session menu of a terminal.
 

@@ -153,112 +153,16 @@ fun FilesScreen(meowttyd: Meowttyd, start: String?, openFile: String? = null, fr
         }
     }
 
-    if (LocalGlassStyle.current) {
-        if (distro != null) listing?.let { FileDialogs(it, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work) }
-        GlassStorage(
-            tab, { tab = it }, meowttyd, listing, system, { sys -> system = sys; meowttyd.send("ls", "path" to if (sys) "/" else PROJECTS_ROOT) },
-            open, onOpen = { e ->
-                val path = listing!!.path.trimEnd('/') + "/" + e.name
-                if (e.dir) meowttyd.files.list(path) else { meowttyd.files.file.value = null; viewing = true; meowttyd.send("cat", "path" to path) }
-            },
-            busy, message, canEdit = distro != null, onNewFile = { newFile = true }, onImport = { importPicker.launch(arrayOf("*/*")) },
-            onExport = { e -> exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) }, onDelete = { deleting = it },
-        )
-        return
-    }
-    if (open != null) {
-        // The top right corner shows the number of lines of a text file.
-        ScreenFrame(
-            open.path.substringAfterLast('/'), { viewing = false },
-            action = if (open.binary) null else ({ Text(lineCount(open), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, fontFamily = FontFamily.Monospace) }),
-        ) { FileViewer(open) }
-        return
-    }
-    ScreenFrame("Storage", onBack, icon = Icons.Rounded.Folder) {
-        Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Chip("Files", tab == 0) { tab = 0 }
-            Chip("Overview", tab == 1) { tab = 1 }
-            Chip("Cleanup", tab == 2) { tab = 2 }
-        }
-        if (tab != 0) {
-            Column(Modifier.weight(1f).padding(horizontal = Space.lg)) { if (tab == 1) StorageOverview(meowttyd) else StorageCleanup(meowttyd) }
-            return@ScreenFrame
-        }
-        // One row: the two places at the left, the file actions as icons at the right.
-        Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            // Plain text toggles: the tabs above are the chips, so only one thing looks selected.
-            for ((label, isSystem) in listOf("Projects" to false, "System" to true)) {
-                Text(
-                    label, Modifier.heightIn(min = 48.dp).clip(Corners.medium).clickable { system = isSystem; meowttyd.send("ls", "path" to if (isSystem) "/" else PROJECTS_ROOT) }
-                        .padding(horizontal = Space.md).wrapContentHeight(Alignment.CenterVertically),
-                    color = if (system == isSystem) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (system == isSystem) FontWeight.Bold else FontWeight.Normal,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            if (distro != null && listing != null) {
-                IconButton({ newFile = true }, enabled = !busy) { Icon(Icons.AutoMirrored.Rounded.NoteAdd, "New file", tint = MaterialTheme.colorScheme.primary) }
-                IconButton({ importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Icon(Icons.Rounded.Download, "Import files", tint = MaterialTheme.colorScheme.primary) }
-            }
-        }
-        val dir = listing ?: return@ScreenFrame
-        if (distro != null) FileDialogs(dir, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work)
-        message?.let { Text(it, Modifier.padding(horizontal = Space.lg, vertical = Space.xs), color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs).heightIn(min = 48.dp)
-                .clip(Corners.large).clickable(enabled = up != null) { up?.let { meowttyd.files.list(it) } },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (up != null) "Up one folder" else null, tint = MaterialTheme.colorScheme.primary.copy(alpha = if (up != null) 1f else 0.38f))
-            Spacer(Modifier.width(Space.md))
-            Text(
-                dir.path.replace(Regex("^/root"), "~"), Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small, maxLines = 1,
-            )
-        }
-        if (dir.entries.isEmpty()) {
-            Text("This folder is empty.", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = Space.lg)) {
-            items(dir.entries, key = { it.name }) { e ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 56.dp).clip(Corners.large)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable {
-                            val path = dir.path.trimEnd('/') + "/" + e.name
-                            if (e.dir) meowttyd.files.list(path) else {
-                                meowttyd.files.file.value = null
-                                viewing = true
-                                meowttyd.send("cat", "path" to path)
-                            }
-                        }.padding(horizontal = Space.lg),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        if (e.dir) Icons.Rounded.Folder else Icons.Rounded.Description, null,
-                        tint = if (e.dir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(Space.lg))
-                    Text(
-                        e.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!e.dir) Text(sizeText(e.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
-                    if (distro != null) androidx.compose.foundation.layout.Box {
-                        IconButton({ menuFor = e.name }) { Icon(Icons.Rounded.MoreVert, "Actions for ${e.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        DropdownMenu(menuFor == e.name, { menuFor = null }) {
-                            DropdownMenuItem(
-                                { Text(if (e.dir) "Export as .tar" else "Export") },
-                                { menuFor = null; exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) },
-                            )
-                            DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menuFor = null; deleting = e })
-                        }
-                    }
-                }
-            }
-        }
-    }
+    if (distro != null) listing?.let { FileDialogs(it, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work) }
+    GlassStorage(
+        tab, { tab = it }, meowttyd, listing, system, { sys -> system = sys; meowttyd.send("ls", "path" to if (sys) "/" else PROJECTS_ROOT) },
+        open, onOpen = { e ->
+            val path = listing!!.path.trimEnd('/') + "/" + e.name
+            if (e.dir) meowttyd.files.list(path) else { meowttyd.files.file.value = null; viewing = true; meowttyd.send("cat", "path" to path) }
+        },
+        busy, message, canEdit = distro != null, onNewFile = { newFile = true }, onImport = { importPicker.launch(arrayOf("*/*")) },
+        onExport = { e -> exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) }, onDelete = { deleting = it },
+    )
 }
 
 /** The dialogs of the Files screen: new file, delete, and what to do with the files picked for import. */

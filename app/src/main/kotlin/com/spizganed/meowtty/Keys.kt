@@ -233,7 +233,7 @@ class KeysPrefs(private val prefs: SharedPreferences) {
 }
 
 /**
- * The editor of the keys row, as the shortcuts editor: the row as a grid in the edit mode (drag to move, tap to
+ * The editor of the keys row: the row as a grid in the edit mode (drag to move, tap to
  * remove), the keys that can go in, and your own keys: a combo from a PC keyboard or a text key.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -266,127 +266,50 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
         }
         comboLabel = ""
     }
-    if (LocalGlassStyle.current) {
-        // Glass: grouped lists; the two sizes are steppers (Apple: a stepper for a small range of values).
-        GlassPage("Keys row") {
-            GlassGroup(footer = "Up to $MAX_KEYS keys, ${KeysLayout.perRow} a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " The row is full." else "") {
-                row { Box(Modifier.padding(GlassTokens.gap)) { KeyGrid(prefs) } }
-            }
-            GlassGroup(header = "Size") {
-                row { GlassRow("Keys in a line", value = "${KeysLayout.perRow}", trailing = { GlassStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
-                row { GlassRow("Key height", value = "${KeysLayout.height} dp", trailing = { GlassStepper(KeysLayout.height > 32, KeysLayout.height < 56, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height - 4) }, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height + 4) }) }) }
-            }
-            val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
-            GlassGroup(header = "Add", footer = if (rest.isEmpty()) "Every key is in the row." else "Tap a key to add it.") {
-                if (rest.isNotEmpty()) row {
-                    androidx.compose.foundation.layout.FlowRow(Modifier.padding(GlassTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        rest.forEach { k ->
-                            Box(
-                                Modifier.heightIn(min = GlassTokens.hit).widthIn(min = GlassTokens.hit).clip(androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.fieldRadius)).background(glassPaletteOf().label.copy(alpha = 0.10f))
-                                    .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md).semantics { contentDescription = "Add ${k.label}" },
-                                contentAlignment = Alignment.Center,
-                            ) { KeyFace(k.label, if (room) cs.onSurface else muted) }
-                        }
-                    }
-                }
-            }
-            GlassGroup(header = "Your own key combo", footer = "Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.") {
-                row { Box(Modifier.padding(GlassTokens.gap)) { ComboKeyboard(mods, base, ::pick) } }
-                row { GlassRow("Combo", value = combo?.let { Combo.pretty(it) } ?: "None") }
-                row {
-                    Box(Modifier.padding(GlassTokens.gap)) {
-                        OutlinedTextField(comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null, placeholder = { Text(combo?.let { "Label on the key: ${Combo.shortLabel(it)}" } ?: "Label on the key") })
-                    }
-                }
-                row {
-                    GlassActionRow("Add to the row", enabled = combo != null && room) {
-                        val c = combo ?: return@GlassActionRow
-                        add(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c)); mods = emptySet(); base = null; comboLabel = ""
-                    }
-                }
-            }
-            GlassGroup(header = "Your own text key", footer = "\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") {
-                row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
-                row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
-                row { GlassActionRow("Add to the row", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
-            }
-            GlassGroup { row { GlassActionRow("Back to the default keys", destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
+    // Glass: grouped lists; the two sizes are steppers (Apple: a stepper for a small range of values).
+    GlassPage("Keys row") {
+        GlassGroup(footer = "Up to $MAX_KEYS keys, ${KeysLayout.perRow} a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " The row is full." else "") {
+            row { Box(Modifier.padding(GlassTokens.gap)) { KeyGrid(prefs) } }
         }
-        return
-    }
-    ScreenFrame("Keys row", onBack, icon = androidx.compose.material.icons.Icons.Rounded.Keyboard) {
-        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
-            Text("Up to $MAX_KEYS keys, ${KeysLayout.perRow} a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key.", color = muted, fontSize = TextSize.small)
-            Spacer(Modifier.height(Space.lg))
-            KeyGrid(prefs)
-            if (!room) Text("The row is full. Remove a key to add another.", Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small)
-
-            SectionTitle("Size")
-            Text("Keys in a line: ${KeysLayout.perRow}", color = cs.onSurface, fontSize = TextSize.small)
-            androidx.compose.material3.Slider(
-                KeysLayout.perRow.toFloat(), { prefs.setLayout(it.toInt(), KeysLayout.height) }, valueRange = 4f..10f, steps = 5,
-                modifier = Modifier.semantics { contentDescription = "Keys in a line" },
-            )
-            Text("Key height: ${KeysLayout.height} dp", color = cs.onSurface, fontSize = TextSize.small)
-            androidx.compose.material3.Slider(
-                KeysLayout.height.toFloat(), { prefs.setLayout(KeysLayout.perRow, it.toInt()) }, valueRange = 32f..56f,
-                modifier = Modifier.semantics { contentDescription = "Key height" },
-            )
-
-            SectionTitle("Add")
-            val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
-            if (rest.isEmpty()) Text("Every key is in the row.", color = muted, fontSize = TextSize.small)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                rest.forEach { k ->
-                    Box(
-                        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(Corners.medium).background(cs.surface)
-                            .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md)
-                            .semantics { contentDescription = "Add ${k.label}" },
-                        contentAlignment = Alignment.Center,
-                    ) { KeyFace(k.label, if (room) cs.onSurface else muted) }
-                }
-            }
-
-            SectionTitle("Your own key combo")
-            Text("Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.", color = muted, fontSize = TextSize.small)
-            Spacer(Modifier.height(Space.sm))
-            ComboKeyboard(mods, base) { name ->
-                if (name in Combo.MODS) {
-                    // A modifier toggles. With a key picked, the combo keeps at most MAX_KEYS keys.
-                    val next = if (name in mods) mods - name else mods + name
-                    if (next.size + (if (base != null) 1 else 0) <= Combo.MAX_KEYS && next.size < Combo.MAX_KEYS) mods = next
-                } else {
-                    base = if (base == name) null else name
-                    if (base != null && mods.size >= Combo.MAX_KEYS) mods = mods.take(Combo.MAX_KEYS - 1).toSet()
-                }
-                comboLabel = ""
-            }
-            Spacer(Modifier.height(Space.md))
-            Text(combo?.let { Combo.pretty(it) } ?: "No key picked", color = if (combo != null) cs.onSurface else muted, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(Space.sm))
-            OutlinedTextField(
-                comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null,
-                label = { Text("Label on the key") }, placeholder = { Text(combo?.let { Combo.shortLabel(it) } ?: "") },
-            )
-            Spacer(Modifier.height(Space.sm))
-            Button({
-                val c = combo ?: return@Button
-                add(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c))
-                mods = emptySet(); base = null; comboLabel = ""
-            }, enabled = combo != null && room) { Text("Add to the row") }
-
-            SectionTitle("Your own text key")
-            OutlinedTextField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), label = { Text("Label (up to 5 characters)") }, singleLine = true)
-            Spacer(Modifier.height(Space.sm))
-            OutlinedTextField(
-                send, { send = it }, Modifier.fillMaxWidth(), label = { Text("Text to send") }, singleLine = true,
-                supportingText = { Text("\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") },
-            )
-            Spacer(Modifier.height(Space.sm))
-            Button({ add(KeyDef(label.trim(), send)); label = ""; send = "" }, enabled = label.isNotBlank() && send.isNotEmpty() && room) { Text("Add to the row") }
-            Spacer(Modifier.height(Space.xl))
-            OutlinedButton({ prefs.reset() }, enabled = list != DEFAULT_KEYS) { Text("Back to the default keys") }
+        GlassGroup(header = "Size") {
+            row { GlassRow("Keys in a line", value = "${KeysLayout.perRow}", trailing = { GlassStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
+            row { GlassRow("Key height", value = "${KeysLayout.height} dp", trailing = { GlassStepper(KeysLayout.height > 32, KeysLayout.height < 56, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height - 4) }, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height + 4) }) }) }
         }
+        val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
+        GlassGroup(header = "Add", footer = if (rest.isEmpty()) "Every key is in the row." else "Tap a key to add it.") {
+            if (rest.isNotEmpty()) row {
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(GlassTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    rest.forEach { k ->
+                        Box(
+                            Modifier.heightIn(min = GlassTokens.hit).widthIn(min = GlassTokens.hit).clip(androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.fieldRadius)).background(glassPaletteOf().label.copy(alpha = 0.10f))
+                                .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md).semantics { contentDescription = "Add ${k.label}" },
+                            contentAlignment = Alignment.Center,
+                        ) { KeyFace(k.label, if (room) cs.onSurface else muted) }
+                    }
+                }
+            }
+        }
+        GlassGroup(header = "Your own key combo", footer = "Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.") {
+            row { Box(Modifier.padding(GlassTokens.gap)) { ComboKeyboard(mods, base, ::pick) } }
+            row { GlassRow("Combo", value = combo?.let { Combo.pretty(it) } ?: "None") }
+            row {
+                Box(Modifier.padding(GlassTokens.gap)) {
+                    OutlinedTextField(comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null, placeholder = { Text(combo?.let { "Label on the key: ${Combo.shortLabel(it)}" } ?: "Label on the key") })
+                }
+            }
+            row {
+                GlassActionRow("Add to the row", enabled = combo != null && room) {
+                    val c = combo ?: return@GlassActionRow
+                    add(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c)); mods = emptySet(); base = null; comboLabel = ""
+                }
+            }
+        }
+        GlassGroup(header = "Your own text key", footer = "\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") {
+            row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
+            row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
+            row { GlassActionRow("Add to the row", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
+        }
+        GlassGroup { row { GlassActionRow("Back to the default keys", destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
     }
 }
 
@@ -408,7 +331,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val list by prefs.keys.collectAsState()
-    val cap = capColor(cs.surfaceVariant)
+    val cap = capColor()
     var dragging by remember { mutableStateOf<KeyDef?>(null) }
     var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val shake = if (!Motion.reduced()) {
@@ -497,7 +420,7 @@ private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> U
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 row.forEach { name ->
                     val on = name in mods || name == base
-                    val fill by androidx.compose.animation.animateColorAsState(if (on) cs.primary else capColor(cs.surfaceVariant), androidx.compose.animation.core.tween(Motion.SMALL), label = "cap")
+                    val fill by androidx.compose.animation.animateColorAsState(if (on) cs.primary else capColor(), androidx.compose.animation.core.tween(Motion.SMALL), label = "cap")
                     // Wide keys (Space, Shift and the like) take more room, as on a real keyboard.
                     val wide = if (name == "space") 3f else if (name.length > 1 && !name.startsWith("f")) 1.5f else 1f
                     Box(

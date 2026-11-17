@@ -104,78 +104,29 @@ fun OpenCodeAccounts(meowttyd: Meowttyd) {
             )
             return@Column
         }
-        if (LocalGlassStyle.current) {
-            val list = accounts
-            val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
-            GlassGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {
-                when {
-                    list == null -> row { GlassRow("Looking", trailing = { WorkingSpinner() }) }
-                    none -> row { GlassRow("Nothing is connected yet", enabled = false) }
-                    else -> list.forEach { line ->
-                        val cols = line.split(Regex("\\s{2,}"))
-                        row { GlassRow(cols.first(), copy = false, detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { TextButton({ start(cols.first(), out = true) }) { Text("Sign out") } }) }
-                    }
-                }
-            }
-            GlassGroup(header = "Connect") {
-                SERVICES.forEach { sv -> row { GlassRow(sv.name, detail = sv.about, chevron = true) { start(sv.name) } } }
-            }
-            GlassGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
-                row {
-                    Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
-                        Spacer(Modifier.width(8.dp))
-                        GlassButton("Connect", enabled = other.isNotBlank()) { start(other.trim()) }
-                    }
-                }
-            }
-            return@Column
-        }
-        Text(
-            "Free models need no account. Connect a service for its models.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-        )
-        Text("Connected", Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
         val list = accounts
-        when {
-            list == null -> Text("Looking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            list.isEmpty() || list.all { it.startsWith("No authenticated") } ->
-                Text("Nothing is connected yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> list.forEach { line ->
-                // OpenCode lists "service  account  status" with two or more spaces between the columns.
-                val cols = line.split(Regex("\\s{2,}"))
-                Row(
-                    Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(start = Space.lg, top = Space.sm, bottom = Space.sm, end = Space.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(cols.first(), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        if (cols.size > 1) Text(cols.drop(1).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-                    }
-                    TextButton({ start(cols.first(), out = true) }) { Text("Sign out") }
+        val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
+        GlassGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {
+            when {
+                list == null -> row { GlassRow("Looking", trailing = { WorkingSpinner() }) }
+                none -> row { GlassRow("Nothing is connected yet", enabled = false) }
+                else -> list.forEach { line ->
+                    val cols = line.split(Regex("\\s{2,}"))
+                    row { GlassRow(cols.first(), copy = false, detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { TextButton({ start(cols.first(), out = true) }) { Text("Sign out") } }) }
                 }
             }
         }
-        Text("Connect", Modifier.padding(top = Space.md), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-        SERVICES.forEach { s ->
-            Column(
-                Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface)
-                    .clickable { start(s.name) }.padding(Space.lg),
-            ) {
-                Text(s.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text(s.about, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
+        GlassGroup(header = "Connect") {
+            SERVICES.forEach { sv -> row { GlassRow(sv.name, detail = sv.about, chevron = true) { start(sv.name) } } }
         }
-        Column(
-            Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.sm),
-        ) {
-            Text("Another service", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Text("OpenCode knows about 300 services. Type the name, for example Groq or Mistral.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            OutlinedTextField(
-                other, { other = it }, Modifier.fillMaxWidth(), label = { Text("Service name") }, singleLine = true,
-                trailingIcon = { TextButton({ if (other.isNotBlank()) start(other.trim()) }) { Text("Connect") } },
-            )
+        GlassGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
+            row {
+                Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
+                    Spacer(Modifier.width(8.dp))
+                    GlassButton("Connect", enabled = other.isNotBlank()) { start(other.trim()) }
+                }
+            }
         }
     }
 }

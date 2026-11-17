@@ -65,7 +65,7 @@ private const val SUBAGENT_POLL_MS = 2000L
  * One subagent as a chat of its own, full screen over the app: the task of the main agent as the first bubble, then the
  * replies and tool calls in the same rows as the Glass chat. It follows the newest step while the subagent works.
  * meowttyd reads the steps from the subagent transcript ([Meowttyd.askSubagent]), again every 2 s until it is done.
- * Back closes it. Classic and Glass use the same screen. Was: a page of Markdown blocks. Is: a chat.
+ * Back closes it. Was: a page of Markdown blocks. Is: a chat.
  */
 @Composable
 fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {

@@ -4,21 +4,22 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 
 ## Where to change what
 
-- **A chat row** (message, tool card, diff, table, image): `Chat.kt`, `ChatList`, `Reply`, `UserBubble`, `ToolCard`, `Diff`, `Markdown`.
-- **Usage ring and screen**: `Chat.kt`, `usageBars`, `UsageRing`, `UsageScreen` (Glass: `GlassUsage`). Order: `UsageOrder`.
+- **A chat row** (message, tool capsule, table, image): `GlassChat.kt`, `GlassChatRows`, `GlassChatItem`, `GlassToolCapsule`; Markdown and images in `Chat.kt` (`Markdown`, `ImageViewer`).
+- **Prompt card, waiting card, background shells, voice**: `GlassChat.kt`, `PermissionCard` (`promptLayout`), `GlassShells` (`backgroundShells`), the mic in the composer.
+- **Usage screen**: `GlassUsage.kt`; `Chat.kt` has `usageBars` and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
 - **Usage that meowttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
-- **Top bar, drawer, key tray, composer**: `MainActivity.kt`, `TopBar`, `SessionDrawer`, `KeysTray`, `Composer`.
-- **Chat or terminal for one session, scroll place**: `Session.kt`, `SessionPane`. The slide between two terminal tabs (Glass): `TermSwitch`, `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
-- **New session screen**: `Screens.kt`, `NewSessionScreen`; parts in `NewSessionWorkspace.kt`, `NewSessionAgent.kt`; rules (effort, model source) with tests in `NewSessionRules.kt`.
+- **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Terminal bar**: `GlassTerminal.kt`, `GlassTerminalBar`.
+- **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
+- **New chat screen**: `GlassNewChat.kt` (`AgentChoice`); rules (effort, model source) with tests in `NewSessionRules.kt`.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, one `...Settings` function for each page.
-- **Model sheet, permission mode, slash hints, prompt and login cards**: `Picker.kt`.
+- **Chat options sheet** (model, effort, mode, account): `GlassChat.kt`, `GlassModels`. **Login card, launch prefs**: `Picker.kt`.
 - **A new message between meowttyd and the app**: `server.js`, the `handlers` object in `serve` (app to meowttyd), the `send({ t: ... })` calls (meowttyd to app) and the `when` in `Meowttyd.kt`. Document it in `PROTOCOL.md`, `PROTOCOL-SETTINGS.md` or `PROTOCOL-CHAT.md`.
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 
 ## App (`app/src/main/kotlin/com/spizganed/meowtty/`)
 
-- `Screens.kt`: all screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`, `NewSessionScreen`).
-- `Chat.kt`: the chat view and the usage rings. `MainActivity.kt`: `Main` (holds all screens), `Motion`, top bar, drawer, keys, composer.
+- `Screens.kt`: the screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`).
+- `Chat.kt`: shared chat parts (Markdown, images, file links, usage bars). `MainActivity.kt`: `Main` (holds all screens; `Screen.Main` is the terminal screen), `Motion`, keys.
 - `Meowttyd.kt`: the WebSocket client, the shared protocol data classes and the state flows. `attach(name)` drops the chat and usage of the session before; `settling` ignores late messages of that session until meowttyd answers.
 - Feature clients (each owns its flows, sends and decode; `Meowttyd.handle` offers a message to each): `StorageClient.kt`, `HuggingFaceClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `LocalAiClient.kt`, `FilesClient.kt`.
 - `Userland.kt`: install, start and stop of the Linux system. `Setup.kt`, `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, distro page, unpack and check. `ChildLimit.kt`: the phantom process killer (detect, record a kill, the fix page).
@@ -27,7 +28,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - `SessionScreen.kt`: parts of a session screen that the app and the bubble share. `Session.kt`, `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core. `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons.
 - `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `meowtty-api`, `meowtty-run`, widget, voice input.
 - `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance, fonts, brand marks, code colors.
-- Glass style (own layout; shares data, image viewer and chat text scale): `Glass.kt` (tokens, `glass()`, `GlassTabBar`, `GlassShell`), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassNewChat.kt`, `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit), `GlassStorage.kt`. Shared screens branch on `LocalGlassStyle`.
+- Glass, the only style (`MeowTheme` wraps every screen in `GlassTheme`): `Glass.kt` (tokens, `glass()`, `GlassTabBar`, `GlassShell`), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassNewChat.kt`, `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit), `GlassStorage.kt`.
 
 ## meowttyd (`meowttyd/`)
 

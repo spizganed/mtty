@@ -97,14 +97,10 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
-/** The style of a fresh install: "glass" or "classic". The UI calls Classic "Material". Was: Classic was the default. Is: Glass. */
-const val APP_STYLE_DEFAULT = "glass"
-
 /**
- * The Glass style, a second look of the app built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. It shares no layout with the
- * Classic style: only the data (sessions, history) and the brand marks. Values that Apple gives are marked "Apple"; the rest is ours
- * and says so. This file is a preview: the glass here is a translucent fill with a light edge. A real blur of the content behind
- * needs more work (see the plan in docs/LIQUID-GLASS.md, Part B).
+ * The Glass style, the look of the app, built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. Values that Apple gives are
+ * marked "Apple"; the rest is ours and says so. Was: two styles, Glass and Classic (Material). Is: Glass only. An old `app_style`
+ * pref ("classic") is not read: the app opens Glass.
  */
 object GlassTokens {
     /** Ours: the alpha of the accent behind selected text. Light enough that the text stays legible. */
@@ -223,16 +219,12 @@ object GlassMotion {
     }
 }
 
-/** True inside the Glass style. Shared screens (Settings and its pages) read it to use the Glass frame and motion. */
-val LocalGlassStyle = compositionLocalOf { false }
-
 /**
- * Gives the shared Material screens the Glass look: the Glass palette as the color scheme, and [LocalGlassStyle] for the frame.
- * [on] false: [content] as it is.
+ * Gives the Material controls the Glass look: the Glass palette as the color scheme, Glass type and shapes. [MeowTheme] wraps
+ * every screen in it.
  */
 @Composable
-fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable () -> Unit) {
-    if (!on) { content(); return }
+fun GlassTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
     val p = glassPaletteOf()
     // Remember the scheme: ColorScheme compares by identity, so a new copy on each recomposition redraws every reader below.
     // Was: a new copy each time, and the Glass chat list flashed at each tool call. Is: one scheme while the base, palette and accent stay.
@@ -242,7 +234,7 @@ fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable ()
         surfaceVariant = p.group, surfaceContainerLowest = p.group, surfaceContainerLow = p.group, surfaceContainer = p.group,
         surfaceContainerHigh = p.group, surfaceContainerHighest = p.group,
         // Apple keeps the accent for the one prominent action: the shared controls (switches, sliders, filled buttons) are neutral.
-        // [keepAccent]: the terminal screen (Classic layout) keeps the accent of the app on its buttons, links and ring.
+        // [keepAccent]: the terminal screen keeps the accent on its buttons, links and ring.
         primary = if (keepAccent) p.accent else p.label, onPrimary = if (keepAccent) Color.Black else p.content, secondaryContainer = p.label.copy(alpha = 0.16f), onSecondaryContainer = p.label,
         outline = p.separator, outlineVariant = p.separator,
     ) }
@@ -259,7 +251,6 @@ fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable ()
     MaterialTheme(colorScheme = cs, typography = type, shapes = shapes) {
         // The cursor handles and the selected text are in the accent everywhere in Glass (Apple: the tint color).
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalGlassStyle provides true,
             androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
             content = content,
         )
@@ -269,12 +260,9 @@ fun GlassTheme(on: Boolean, keepAccent: Boolean = false, content: @Composable ()
 /** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
 val LocalGlassHaze = compositionLocalOf<HazeState?> { null }
 
-/**
- * The fill of a key cap or a shortcut tile. Glass paints a tray and its caps in one colour, so a cap gets a wash of the label colour.
- * Classic keeps [classic].
- */
+/** The fill of a key cap. Glass paints a tray and its caps in one colour, so a cap gets a wash of the label colour. */
 @Composable
-internal fun capColor(classic: Color): Color = if (LocalGlassStyle.current) glassPaletteOf().label.copy(alpha = 0.14f) else classic
+internal fun capColor(): Color = glassPaletteOf().label.copy(alpha = 0.14f)
 
 @Composable
 internal fun glassPaletteOf(): GlassTokens.Palette {
@@ -452,7 +440,7 @@ internal fun groupShape(i: Int, n: Int) = when {
  */
 @Composable
 fun GlassShell(
-    meowttyd: Meowttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onClassic: (String) -> Unit, onDesktop: () -> Unit,
+    meowttyd: Meowttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onTerminal: (String) -> Unit, onDesktop: () -> Unit,
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     storage: @Composable (active: Boolean, onBack: () -> Unit) -> Unit,
@@ -485,8 +473,8 @@ fun GlassShell(
     SessionGoneEffect(meowttyd, chat) { onChat(null) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
-    // A shell has no chat: it opens in the terminal (the Classic session screen). An agent opens its chat.
-    fun open(s: Session) { if (s.window == "shell") onClassic(s.name) else { meowttyd.attach(s.name); onChat(s.name) } }
+    // A shell has no chat: it opens in the terminal (the terminal screen). An agent opens its chat.
+    fun open(s: Session) { if (s.window == "shell") onTerminal(s.name) else { meowttyd.attach(s.name); onChat(s.name) } }
     LaunchedEffect(sessions, before) {
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
@@ -513,9 +501,9 @@ fun GlassShell(
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
                 if (name == NEW_CHAT) GlassNewChat(meowttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
-                else if (name != null) GlassChat(meowttyd, window.of(name), snackbar, onClassic = { onClassic(name) }, onSwitch = { other, _ ->
+                else if (name != null) GlassChat(meowttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
-                    if (sessions.firstOrNull { it.name == other }?.window == "shell") onClassic(other)
+                    if (sessions.firstOrNull { it.name == other }?.window == "shell") onTerminal(other)
                     else { Timing.start("switch:$other"); meowttyd.attach(other); onChat(other) }
                 })
                 else Box(Modifier.fillMaxSize()) {
@@ -617,7 +605,7 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
             }
             itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
-                // A swipe to the left closes the chat (Apple: a swipe action of a list row; Classic: the drawer). The row slides away
+                // A swipe to the left closes the chat (Apple: a swipe action of a list row). The row slides away
                 // over a red "Close". A chat that is still here after 2 s did not close: the row springs back.
                 val rowView = androidx.compose.ui.platform.LocalView.current
                 val swipe = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
@@ -683,7 +671,7 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
                 "Chats", Modifier.weight(1f).alpha(androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, GlassMotion.fade(), label = "title").value),
                 style = GlassTokens.headline, color = p.label, maxLines = 1,
             )
-            // A shell starts at once in the last folder, as the Shell button of Classic does. The + button opens the full choice.
+            // A shell starts at once in the last folder. The + button opens the full choice.
             GlassIconButton(Icons.Rounded.Terminal, "New shell", onShell)
             Spacer(Modifier.width(8.dp))
             GlassIconButton(Icons.Rounded.Add, "New chat", onNew)
@@ -749,14 +737,13 @@ fun GlassSegmented(options: List<String>, selected: String?, copy: Boolean = tru
 }
 
 /*
- * The shared controls of the Settings pages, Storage and the other shared screens. Classic: the Material control as it is.
- * Glass: the control of Apple's spec (a filled capsule, a filled field with no outline). The callers name these without an import.
+ * The shared controls of the Settings pages, Storage and the other shared screens: the control of Apple's spec (a filled capsule,
+ * a filled field with no outline). The callers name these without an import.
  */
 
-/** A secondary button. Glass: a grey filled capsule (Apple: bordered button). Classic: the Material outlined button. */
+/** A secondary button: a grey filled capsule (Apple: bordered button). */
 @Composable
 internal fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    if (!LocalGlassStyle.current) { androidx.compose.material3.OutlinedButton(onClick, modifier, enabled, content = content); return }
     val p = glassPaletteOf()
     androidx.compose.material3.Button(
         onClick, modifier, enabled,
@@ -767,7 +754,7 @@ internal fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, 
     )
 }
 
-/** A text field. Glass: a grey filled field with round corners and no outline (Apple). Classic: the Material outlined field. */
+/** A text field: a grey filled field with round corners and no outline (Apple). */
 @Composable
 internal fun OutlinedTextField(
     value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, readOnly: Boolean = false,
@@ -780,21 +767,19 @@ internal fun OutlinedTextField(
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
     keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
     singleLine: Boolean = false, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE, minLines: Int = 1,
-    shape: Shape = androidx.compose.material3.OutlinedTextFieldDefaults.shape,
-    colors: androidx.compose.material3.TextFieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
+    @Suppress("UNUSED_PARAMETER") shape: Shape? = null,
 ) {
-    val glass = LocalGlassStyle.current
     val p = glassPaletteOf()
     // Glass (Apple, Text fields): a placeholder says the purpose, not a floating label, and a Clear button sits at the trailing end.
-    val clear: (@Composable () -> Unit)? = if (glass && trailingIcon == null && value.isNotEmpty() && enabled && !readOnly) ({
+    val clear: (@Composable () -> Unit)? = if (trailingIcon == null && value.isNotEmpty() && enabled && !readOnly) ({
         GlassClear { onValueChange("") }
     }) else null
     androidx.compose.material3.OutlinedTextField(
-        value, onValueChange, modifier, enabled, readOnly, textStyle, if (glass) null else label, if (glass) (placeholder ?: label) else placeholder, leadingIcon, clear ?: trailingIcon,
+        value, onValueChange, modifier, enabled, readOnly, textStyle, null, placeholder ?: label, leadingIcon, clear ?: trailingIcon,
         prefix = prefix, suffix = suffix, supportingText = supportingText, isError = isError, visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions, singleLine = singleLine, maxLines = maxLines, minLines = minLines,
-        shape = if (glass) RoundedCornerShape(GlassTokens.fieldRadius) else shape,
-        colors = if (!glass) colors else androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        shape = RoundedCornerShape(GlassTokens.fieldRadius),
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
             focusedContainerColor = p.label.copy(alpha = 0.10f), unfocusedContainerColor = p.label.copy(alpha = 0.08f), disabledContainerColor = p.label.copy(alpha = 0.04f),
             focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, disabledBorderColor = Color.Transparent,
             errorBorderColor = MaterialTheme.colorScheme.error, cursorColor = p.accent, focusedLabelColor = p.secondary, unfocusedLabelColor = p.secondary,
@@ -824,13 +809,12 @@ internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: I
     }
 }
 
-/** An alert. Glass: the alert of Apple ([GlassAlert]). Classic: the Material alert. The callers name it without an import. */
+/** An alert: the alert of Apple ([GlassAlert]). The callers name it without an import. */
 @Composable
 internal fun AlertDialog(
     onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null, icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null,
 ) {
-    if (LocalGlassStyle.current) GlassAlert(onDismissRequest, title, text, confirmButton, dismissButton)
-    else androidx.compose.material3.AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, icon, title, text)
+    GlassAlert(onDismissRequest, title, text, confirmButton, dismissButton)
 }

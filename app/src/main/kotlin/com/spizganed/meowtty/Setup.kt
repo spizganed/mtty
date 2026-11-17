@@ -233,84 +233,24 @@ internal fun ColumnScope.KeepAliveItems() {
         }
     }
     val askLocal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { local = it }
-    if (LocalGlassStyle.current) {
-        val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
-        var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
-        fun state(on: Boolean, open: () -> Unit): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { if (on) Text("Allowed", style = GlassTokens.body, color = glassPaletteOf().secondary) else GlassButton("Allow", onClick = open) }
-        GlassGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off.") {
-            if (Build.VERSION.SDK_INT >= 33) row { GlassRow("Notifications", detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }) }
-            row { GlassToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
-            row {
-                GlassRow("No battery limit", detail = "Android does not stop MeowTTY.", trailing = state(battery) {
-                    context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
-                })
-            }
+    val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
+    var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
+    fun state(on: Boolean, open: () -> Unit): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { if (on) Text("Allowed", style = GlassTokens.body, color = glassPaletteOf().secondary) else GlassButton("Allow", onClick = open) }
+    GlassGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off.") {
+        if (Build.VERSION.SDK_INT >= 33) row { GlassRow("Notifications", detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }) }
+        row { GlassToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
+        row {
+            GlassRow("No battery limit", detail = "Android does not stop MeowTTY.", trailing = state(battery) {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+            })
         }
-        GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33 && !noLimit) "Android stops the processes of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else null) {
-            if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
-            row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
-            if (Build.VERSION.SDK_INT >= 34) row {
-                if (noLimit) GlassRow("No child process limit", detail = "Android stops no child process of MeowTTY.", trailing = state(true) {})
-                else GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-            }
-        }
-        return
     }
-
-    run {
-        Body("Allow these so an agent runs on with the screen off.")
-        Spacer(Modifier.height(Space.sm))
-        if (Build.VERSION.SDK_INT >= 33) {
-            Permission("Notifications", "Alerts when an agent ends or waits.", notify, "Allow") {
-                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-        // Optional: the answer is saved in the same place as the switch in Settings.
-        val prefs = remember { context.getSharedPreferences("meowtty", Context.MODE_PRIVATE) }
-        var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(bubbles, role = Role.Switch) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() }.padding(vertical = Space.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = Space.md)) {
-                Text("Chat bubbles (optional)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text("Answer an agent from any app.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-            }
-            androidx.compose.material3.Switch(bubbles, null)
-        }
-        Permission("No battery limit", "Android does not stop MeowTTY.", battery, "Allow") {
-            context.startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
-            )
-        }
-        Spacer(Modifier.height(Space.md))
-        Body("Access for the Linux system and the agents:")
-        if (Build.VERSION.SDK_INT >= 37) {
-            Permission("Local network", "Reach your router, PCs and NAS.", local, "Allow") {
-                askLocal.launch(LOCAL_NETWORK)
-            }
-        }
-        Permission("Install apps", "Agents install the apps they build.", installs, "Allow") {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
-        }
-        when {
-            Build.VERSION.SDK_INT >= 34 -> Permission(
-                "No child process limit",
-                "Developer options: switch on \"Disable child process restrictions\".",
-                noLimit, "Open",
-            ) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-            Build.VERSION.SDK_INT >= 31 -> {
-                Permission(
-                    "No child process limit",
-                    "Android stops the processes of an app above a limit. Run this from a PC with adb:",
-                    noLimit.takeIf { it }, null,
-                ) {}
-                Text(
-                    ChildLimit.commands.joinToString("\n"),
-                    Modifier.clip(Corners.medium).background(MaterialTheme.colorScheme.surface).padding(Space.md),
-                    color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption,
-                )
-            }
+    GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33 && !noLimit) "Android stops the processes of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else null) {
+        if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
+        row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
+        if (Build.VERSION.SDK_INT >= 34) row {
+            if (noLimit) GlassRow("No child process limit", detail = "Android stops no child process of MeowTTY.", trailing = state(true) {})
+            else GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
         }
     }
 }
@@ -350,19 +290,6 @@ private fun notifyAllowed(context: Context) =
  */
 internal fun childLimitOff(context: Context): Boolean =
     runCatching { Settings.Global.getString(context.contentResolver, "settings_enable_monitor_phantom_procs") }.getOrNull() == "false"
-
-/** One item: [done] true shows a checkmark, false the button, null (the app cannot read it) the button too. */
-@Composable
-private fun Permission(title: String, text: String, done: Boolean?, button: String?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = Space.md)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            if (done != true) Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
-        }
-        if (done == true) Icon(Icons.Rounded.Check, "Done", tint = MaterialTheme.colorScheme.primary)
-        else if (button != null) OutlinedButton(onClick) { Text(button) }
-    }
-}
 
 @Composable
 private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRetry: () -> Unit) {

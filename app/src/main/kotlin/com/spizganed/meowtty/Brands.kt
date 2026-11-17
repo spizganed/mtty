@@ -162,19 +162,6 @@ fun brandOfModel(text: String): String? {
     }
 }
 
-/** The brand of a pi provider. */
-fun brandOfProvider(id: String): String? = when (id) {
-    "opencode-go" -> "opencode"
-    "deepseek" -> "deepseek"
-    "openrouter" -> "openrouter"
-    "anthropic" -> "claude"
-    "google" -> "gemini"
-    "openai" -> "openai"
-    "xai" -> "xai"
-    "zai" -> "zhipu"
-    else -> null
-}
-
 /** The bubble icon of a harness: its mark in its own colour on a dark disc. */
 fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
     val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)

@@ -57,14 +57,14 @@ Planned: a diff viewer for `git diff`, share into MeowTTY from other apps, a Fil
 - Every project lives in `~/projects`. meowttyd watches the folder, so a new folder shows in the app at once, with the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones a repo with `gh repo clone`. Trash moves a folder to `~/.local/share/meowtty/trash`. Nothing is deleted.
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
-- The Classic drawer has a card for each session (name, harness, title, folder, busy dot, close), the New session card, and a Settings gear.
+- The Chats page of Glass has a row for each session (title, agent, folder, state; swipe or hold to close), the recent chats, and the New chat and New shell buttons.
 - Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `meowttyd`, same protocol). Claude Remote Control in the official app is a separate path; MeowTTY does not use its private protocol.
 - `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock and has the action "Stop MeowTTY".
 
 ## Subagents across harnesses (idea)
 
 Goal: an agent hands work to an agent of another harness, and the app shows every running subagent. Now: the environment note says an agent can start others from the shell (`claude -p`, `pi -p`, `opencode run`, `codex exec`) and must say what it started. The app does not see such a run.
-Plan: (1) a `meowtty` command: `spawn <harness> "<task>"`, `list`, `read <id>`, `send <id> "<text>"`, over the meowttyd socket; (2) meowttyd records the parent of each child, and the drawer shows children under it; (3) the agent note names `meowtty spawn`. Open: how a child returns its result, the child limit on a low-memory phone, cost warnings for paid models.
+Plan: (1) a `meowtty` command: `spawn <harness> "<task>"`, `list`, `read <id>`, `send <id> "<text>"`, over the meowttyd socket; (2) meowttyd records the parent of each child, and the Chats page shows children under it; (3) the agent note names `meowtty spawn`. Open: how a child returns its result, the child limit on a low-memory phone, cost warnings for paid models.
 
 ## Local models
 
@@ -72,7 +72,7 @@ A model on the phone reads slowly; the harness hints and the Local AI page say s
 
 ## Logo and icons
 
-- The black cat: `art/source` (drawings), `art/*.svg` (traced), `art/trace.py` (makes the SVGs, Android drawables and `colors.xml`). It shows in the launcher icon (adaptive, with a monochrome layer), the notification icon, top bar and drawer (head), empty screens and README (full cat).
+- The black cat: `art/source` (drawings), `art/*.svg` (traced), `art/trace.py` (makes the SVGs, Android drawables and `colors.xml`). It shows in the launcher icon (adaptive, with a monochrome layer), the notification icon, the bars (head), empty screens and README (full cat).
 - `Brands.kt` draws brand marks of harnesses, models and providers from Simple Icons (CC0) and Lobe Icons (MIT), each in its real brand colour, never the accent.
 
 ## Publish rules

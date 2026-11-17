@@ -47,50 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * The body of one session: the terminal or the chat, the login and question cards, the model pill and the message box.
- * The main screen and the bubble show the same body.
+ * The body of one session: the terminal with its slider, zoom lock, search and keys row. The main screen and the bubble show it
+ * for the terminal of a chat or a shell; the chat is [GlassChat]. Was: the Classic chat, its cards and message box here too. Is: the
+ * terminal only.
  */
 @Composable
-internal fun ColumnScope.SessionPane(
-    meowttyd: Meowttyd, term: Term, launch: LaunchPrefs, current: Session?, wanted: String?, connected: Boolean, terminal: Boolean,
-    usage: Usage?, chat: List<ChatItem>, snackbar: SnackbarHostState, state: SessionScreenState?, onModel: () -> Unit, empty: @Composable BoxScope.() -> Unit,
-    onAccounts: (() -> Unit)? = null,
-    onTerminal: (() -> Unit)? = null,
-    covered: Boolean = false,
-) {
-    val commands by meowttyd.commands.collectAsState()
-    // The slash hints come from SessionLinkEffects: the window asks for them on connect and for each session.
-    // The draft, the files and the scroll place live in the session state (SessionScreenState): one for each session, kept
-    // by the window, shared with the Glass chat. SessionInputEffects fills the draft from a take-back and the files from uploads.
-    // Was: rememberSaveable here and a stash map for a session switch.
-    val st = state ?: androidx.compose.runtime.remember { SessionScreenState("") }
-    var draft by st::draft
-    val attachments = st.attachments
-    // The shells that run in the background now. The footer of Claude Code gives the count, as the terminal shows it:
-    // the chat keeps every background call, also the ones that ended. The newest calls are the ones that still run.
-    val running = current?.shells ?: 0
-    // Chat only names the shells that still run (by tool call id): the chip lists those, never a finished one.
-    val shellIds = current?.shellTools.orEmpty()
-    val shells = if (running == 0) emptyList() else chat.filterIsInstance<ChatItem.Tool>().filter {
-        it.name == "Bash" && it.input["run_in_background"] == "true"
-    }.let { all -> if (shellIds.isNotEmpty()) all.filter { it.id in shellIds } else all.takeLast(running) }
-    var shellsOpen by remember { mutableStateOf(false) }
-    val voice by launch.voice.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // Dictation with no dialog: the words go into the message box while the user speaks, after the text already there.
-    val dictation = remember { Dictation(context) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { dictation.destroy() } }
-    val listening by dictation.listening.collectAsState()
-    val voiceLevel by dictation.level.collectAsState()
-    fun listen() {
-        val before = draft
-        dictation.start({ text, _ -> draft = if (before.isBlank()) text else "$before $text" }) {
-            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-    val askMic = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) listen() else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
-    }
+internal fun ColumnScope.SessionPane(meowttyd: Meowttyd, term: Term, launch: LaunchPrefs, wanted: String?, terminal: Boolean, snackbar: SnackbarHostState, covered: Boolean = false) {
     // The height of the shown terminal with the keyboard down. Under the chat the terminal keeps it: one size in both
     // views, so a switch does not resize tmux, and the input bar of Claude Code stays where it is.
     var termHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -99,9 +61,7 @@ internal fun ColumnScope.SessionPane(
         Modifier.weight(1f).fillMaxWidth().clipToBounds()
             .onSizeChanged { if (terminal && !imeShown && it.height > 0) termHeight = it.height },
     ) {
-        if (wanted == null) {
-            empty()
-        } else {
+        if (wanted != null) {
             // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
             // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
             val screenHeight = LocalConfiguration.current.screenHeightDp
@@ -146,116 +106,15 @@ internal fun ColumnScope.SessionPane(
                     drawRect(glow.copy(alpha = 1f - roll.value), androidx.compose.ui.geometry.Offset(0f, edge - line / 2), androidx.compose.ui.geometry.Size(size.width, line))
                 }
             }
-            // The chat leaves the screen while the terminal shows. Its scroll place stays in the session state.
-            // A covered screen (Glass, Settings) has no chat list: nobody sees it. A list that comes back shows at once, with
-            // no enter motion. Was: the hidden list stayed composed under Glass, and on each chat switch it measured the rows of
-            // the new chat to follow its end (about 40 % of the main thread, 600-900 ms in the Dev app after a long chat).
-            val scroll = st.classicScroll
-            if (!covered) androidx.compose.animation.AnimatedVisibility(
-                !terminal,
-                enter = fadeIn(tween(Motion.VIEW)) + androidx.compose.animation.scaleIn(tween(Motion.VIEW, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)), 0.92f),
-                exit = fadeOut(tween(Motion.VIEW / 2)) + androidx.compose.animation.scaleOut(tween(Motion.VIEW / 2), 0.92f),
-            ) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    // One list for each session: the rows of the session before do not stay on screen.
-                    androidx.compose.runtime.key(current?.name) {
-                        ChatView(
-                            meowttyd, chat, current?.busy == true, current?.path, meowttyd.localAi.stats.collectAsState().value,
-                            current?.ready == true, meowttyd.working.collectAsState().value, scroll,
-                        )
-                    }
-                }
-            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-    }
-    val login = current?.login
-    AnimatedVisibility(login != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-        login?.let { LoginCard(it, { meowttyd.send("back") }) { code -> meowttyd.send("send", "text" to code) } }
-    }
-    val prompt = current?.prompt
-    AnimatedVisibility(prompt != null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-        prompt?.let {
-            PromptCard(
-                it, { i -> meowttyd.send("answer", "index" to i) },
-                { answers -> meowttyd.send("answer", "index" to -1, "answers" to answers?.let { m -> org.json.JSONObject(m) }) },
-                { i, text -> meowttyd.send("answer", "index" to i, "text" to text) },
-                onTerminal,
-            )
-        }
-    }
-    val waiting = current?.waiting
-    AnimatedVisibility(waiting != null && prompt == null && login == null && !terminal, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-        waiting?.let { WaitingCard(it, onTerminal) { meowttyd.send("report", "session" to current?.name) } }
     }
     // The keys row belongs to a shown terminal: the empty screen has none (a window with no session counts as terminal).
     // Only a fade: a height animation would resize the terminal on each frame, and tmux would redraw each time.
     AnimatedVisibility(terminal && wanted != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
         KeysRow(term, launch.keys.keys.collectAsState().value)
     }
-    // OpenCode lists the models of the accounts that are connected: its sessions get a way to the accounts page.
-    if (!terminal && current?.window == "opencode" && onAccounts != null) {
-        androidx.compose.material3.TextButton(onAccounts, Modifier.padding(horizontal = Space.xs)) {
-            androidx.compose.material3.Text("Accounts and models", fontSize = TextSize.small)
-        }
-    }
-    AnimatedVisibility(!terminal && (usage?.model != null || current?.mode != null || shells.isNotEmpty()), enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            usage?.takeIf { it.model != null }?.let { ModelPill(it) { onModel() } }
-            current?.mode?.let { m -> ModeButton(m) { onModel() } }
-            if (shells.isNotEmpty()) ShellPill(shells, Modifier.weight(1f, fill = false)) { shellsOpen = true }
-        }
-    }
-    if (shellsOpen) ShellSheet(shells) { shellsOpen = false }
-    // The terminal tab has no chat box: keys and typing go straight to the terminal.
-    val busy = current?.busy == true || current?.ready != true
-    if (!terminal && wanted != null) Composer(
-        draft = draft,
-        onDraft = { draft = it },
-        commands = commands,
-        attachments = attachments,
-        meowttyd = meowttyd,
-        suggestion = current?.suggestion,
-        hint = if (current?.external == true) OUTSIDE_LABEL else "Message",
-        busy = busy,
-        enabled = connected && wanted != null && (current?.ready == true),
-        onUpload = { name, bytes ->
-            meowttyd.send("upload", "name" to name, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
-        },
-        onSend = {
-            val text = (attachments.map { "@$it" } + draft).filter { it.isNotBlank() }.joinToString(" ")
-            if (text.isNotBlank()) {
-                // A message for a working agent waits in the queue: it shows as a chip, not as a sent bubble.
-                // The early bubble shows no image: no tag, no picture. The picture shows in the transcript when it arrives.
-                // An image with no words gets no early bubble: it would be empty.
-                val shown = (attachments.filterNot { IMAGE_NAME.containsMatchIn(it) }.map { "@$it" } + draft)
-                    .filter { it.isNotBlank() }.joinToString(" ")
-                // The bubble shows at once, also while the agent works: the message waits in the queue chip, not in the chat.
-                if (cleanPaste(shown).isNotBlank()) meowttyd.echo(shown)
-                // meowttyd pastes each image alone first, so the agent attaches it as an image (as a dropped file).
-                meowttyd.send("send", "text" to draft, "files" to org.json.JSONArray(attachments.toList()))
-            }
-            draft = ""
-            attachments.clear()
-        },
-        onStop = { meowttyd.send("stop") },
-        onVoice = if (voice) {
-            {
-                when {
-                    listening -> dictation.stop()
-                    !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
-                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> listen()
-                    else -> askMic.launch(android.Manifest.permission.RECORD_AUDIO)
-                }
-            }
-        } else null,
-        listening = listening,
-        voiceLevel = voiceLevel,
-    )
 }
-
-/** The image files that meowttyd pastes as images (IMAGE_FILE in meowttyd/server.js). */
-private val IMAGE_NAME = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
 /** The zoom lock: a small chip that shows for 3 s after a pinch (also one that the lock ignored), and is gone the rest of the time. */
 @Composable

@@ -99,47 +99,23 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
 
     ScreenFrame("Servers and services", onBack, action = { TextButton({ adding = true }) { Text("Add") } }, icon = androidx.compose.material.icons.Icons.Rounded.Dns) {
         val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
-        if (LocalGlassStyle.current) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
-                if (list.isEmpty()) GlassButton("Add a server", Modifier.fillMaxWidth(), prominent = true) { adding = true }
-                else GlassGroup(header = "$running of ${list.size} running", footer = "Tap a server for its actions.") {
-                    list.forEach { sv ->
-                        row {
-                            GlassServiceRow(
-                                sv, states[sv.id] ?: SvcState.Stopped, reasons[sv.id],
-                                onToggle = { on -> if (on) services.start(sv.id) else services.stop(sv.id) },
-                                onAutostart = { services.save(sv.copy(autostart = it)) },
-                                onOpen = { sv.port?.let { p -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-                                onRename = { renaming = sv }, onEdit = { if (sv.feature) setupOf = sv.id else { editingNew = false; editing = sv } }, onLogs = { logOf = sv }, onRemove = { removing = sv },
-                            )
-                        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+            if (list.isEmpty()) GlassButton("Add a server", Modifier.fillMaxWidth(), prominent = true) { adding = true }
+            else GlassGroup(header = "$running of ${list.size} running", footer = "Tap a server for its actions.") {
+                list.forEach { sv ->
+                    row {
+                        GlassServiceRow(
+                            sv, states[sv.id] ?: SvcState.Stopped, reasons[sv.id],
+                            onToggle = { on -> if (on) services.start(sv.id) else services.stop(sv.id) },
+                            onAutostart = { services.save(sv.copy(autostart = it)) },
+                            onOpen = { sv.port?.let { p -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                            onRename = { renaming = sv }, onEdit = { if (sv.feature) setupOf = sv.id else { editingNew = false; editing = sv } }, onLogs = { logOf = sv }, onRemove = { removing = sv },
+                        )
                     }
                 }
             }
-        } else
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            item {
-                Text(
-                    if (list.isEmpty()) "No servers yet." else "$running of ${list.size} running",
-                    Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small,
-                )
-            }
-            if (list.isEmpty()) item {
-                Button({ adding = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Add a server") }
-            }
-            items(list, key = { it.id }) { s ->
-                ServiceRow(
-                    s, states[s.id] ?: SvcState.Stopped, reasons[s.id],
-                    onToggle = { on -> if (on) services.start(s.id) else services.stop(s.id) },
-                    onAutostart = { services.save(s.copy(autostart = it)) },
-                    onOpen = { s.port?.let { p ->
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } },
-                    onRename = { renaming = s }, onEdit = { if (s.feature) setupOf = s.id else { editingNew = false; editing = s } }, onLogs = { logOf = s }, onRemove = { removing = s },
-                )
-            }
-            item { Spacer(Modifier.height(Space.xxl)) }
         }
+    
     }
 
     if (adding) {
@@ -174,79 +150,6 @@ private fun stateText(s: SvcState) = when (s) {
     SvcState.Starting -> "Starting"
     SvcState.Failed -> "Failed"
     SvcState.Stopped -> "Stopped"
-}
-
-@Composable
-private fun stateColor(s: SvcState) = when (s) {
-    SvcState.Running -> StateColor.ok
-    SvcState.Starting -> StateColor.warn
-    SvcState.Failed -> MaterialTheme.colorScheme.error
-    SvcState.Stopped -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
-@Composable
-private fun ServiceRow(
-    s: SvcEntry,
-    state: SvcState,
-    reason: String?,
-    onToggle: (Boolean) -> Unit,
-    onAutostart: (Boolean) -> Unit,
-    onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onEdit: () -> Unit,
-    onLogs: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    var menu by remember { mutableStateOf(false) }
-    val on = state == SvcState.Running || state == SvcState.Starting
-    // One card for each server: the state dot, the name and the switch on top; the facts below; the actions at the foot.
-    Column(Modifier.fillMaxWidth().clip(Corners.large).background(MaterialTheme.colorScheme.surface).padding(start = Space.lg, end = Space.sm, top = Space.md, bottom = Space.sm)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(Space.sm + Space.xxs).clip(CircleShape).background(stateColor(state)).semantics { contentDescription = stateText(state) })
-            Spacer(Modifier.width(Space.md))
-            Column(Modifier.weight(1f)) {
-                Text(s.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    s.error ?: reason ?: buildString {
-                        append(stateText(state))
-                        s.port?.let { append(" · 127.0.0.1:$it") }
-                    },
-                    color = if (s.error != null) MaterialTheme.colorScheme.error else stateColor(state), fontSize = TextSize.caption,
-                )
-            }
-            Switch(on, onToggle, Modifier.semantics { contentDescription = "Run ${s.label}" }, enabled = s.error == null)
-        }
-        // With Tailscale on, the other devices of the tailnet reach the same port by the name of this phone.
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val tailnet = (context.applicationContext as App).services.states.collectAsState().value["tailscale"] == SvcState.Running
-        if (tailnet && s.port != null && s.error == null) {
-            val url = "http://${BuildConfig.TS_HOSTNAME}:${s.port}"
-            Text(
-                "Tailnet: $url", Modifier.padding(top = Space.xs, end = Space.md).clickable { (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("url", url)) },
-                color = MaterialTheme.colorScheme.primary, fontSize = TextSize.caption,
-            )
-        }
-        if (s.command.contains("0.0.0.0")) Text("This command listens on all addresses.", Modifier.padding(top = Space.xs), color = StateColor.warn, fontSize = TextSize.caption)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (s.autostart) Text("Starts with the app", Modifier.weight(1f), color = muted, fontSize = TextSize.caption) else Spacer(Modifier.weight(1f))
-            if (s.port != null) TextButton(onOpen) { Text("Open") }
-            TextButton(onLogs) { Text("Logs") }
-            Box {
-                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = muted) }
-                DropdownMenu(menu, { menu = false }) {
-                    if (s.feature) {
-                        DropdownMenuItem({ Text("Set up") }, { menu = false; onEdit() })
-                    } else {
-                        DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() })
-                        DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
-                    }
-                    DropdownMenuItem({ Text(if (s.autostart) "Start with the app: on" else "Start with the app: off") }, { onAutostart(!s.autostart) })
-                    if (!s.feature) DropdownMenuItem({ Text("Remove") }, { menu = false; onRemove() })
-                }
-            }
-        }
-    }
 }
 
 /** The presets. A preset fills the form; nothing starts until the user saves it. */

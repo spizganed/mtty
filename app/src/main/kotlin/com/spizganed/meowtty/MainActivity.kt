@@ -155,12 +155,6 @@ import kotlinx.coroutines.launch
 /** Access to the local network: Android 17 asks the user for it ("Nearby devices"). */
 internal const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
-/** Shared motion. Press 100 ms, small change 180 ms, screen change 250 ms. Settle: about 0.5 s with a small overshoot. */
-/** A pressed button shrinks to this size. */
-internal const val PRESS_SCALE = 0.88f
-/** A stop that gets no answer: the Stop button works again after this time. */
-private const val STOP_RETRY_MS = 5000L
-
 internal object Motion {
     const val PRESS = 100
     const val SMALL = 180
@@ -387,25 +381,19 @@ private fun Main(
     // The user asked for the terminal: one choice for the window (SessionWindow), so a tab switch keeps the terminal.
     var terminalWanted by window::terminalWanted
     val models by meowttyd.models.collectAsState()
-    /** The new session that waits for the OpenCode Go key: the Go plan models of OpenCode need it before the first window. */
-    var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
     // The accent and the font of the terminal: the same effect as in a bubble.
     TermLookEffects(term)
-    // After the first install: New chat, once. Claude is the default agent there.
-    val screenPrefs = remember { appContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }
-    // The style of the app (Settings, Appearance): Classic opens on the session screen; Glass opens on its own Chats screen.
-    var glassStyle by remember { mutableStateOf(screenPrefs.getString("app_style", APP_STYLE_DEFAULT) == "glass") }
-    val home = if (glassStyle) Screen.Glass else Screen.Main
+    // The home is the Glass shell (Chats, History, Storage, Tools, Settings). Was: two styles; Classic opened on the session screen.
+    // An old "app_style" pref ("classic") is not read.
+    val home = Screen.Glass
     // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
     // Saved state: a new activity (a font size or dark mode change) keeps the page and the open chat. Was: plain remember,
     // so the open chat closed (T-38).
     var glassTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     var glassChat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    // Glass has Settings as a tab: the screens under Settings go back to Glass.
-    val settingsHome = if (glassStyle) Screen.Glass else Screen.Settings
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     // Was: the first install opened New chat with Claude Code picked, before any agent was installed (T-02).
-    var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (glassStyle) Screen.Glass else Screen.Main) }
+    var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
     if (killedNotice) AlertDialog(
@@ -414,7 +402,6 @@ private fun Main(
         text = { Text("The phone ran low on memory and ended the app. Your chats are saved. Open a chat from History to go on. Close other apps to avoid this.") },
         confirmButton = { androidx.compose.material3.TextButton({ killedNotice = false }) { Text("OK") } },
     )
-    var desktopOpen by remember { mutableStateOf(false) }
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
@@ -432,15 +419,8 @@ private fun Main(
     LaunchedEffect(wanted) { term.hideKeyboard() }
     // The services notification opens this screen.
     LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
-    val hidden by hiddenModels.map.collectAsState()
     // The rule of the terminal is shared with the bubble (terminalShown).
     val terminal = terminalShown(terminalWanted, current, chatAvailable)
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    // The drawer covers the message field: the keyboard goes, so it does not hide the buttons at the foot of the drawer.
-    val focus = LocalFocusManager.current
-    // The terminal is an Android view: Compose focus does not reach it, so it gives up the keyboard itself.
-    LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == DrawerValue.Open) { focus.clearFocus(); term.hideKeyboard() } }
-    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var filesTab by remember { mutableStateOf(0) } // the Storage screen opens on Files, or on Overview from Settings
 
@@ -452,7 +432,7 @@ private fun Main(
             override val tabs = true
             override val onOpenApp: (() -> Unit)? = null
             // Glass returns to its screens; the chat stays in History.
-            override fun onClosed() { if (glassStyle) screen = Screen.Glass }
+            override fun onClosed() { screen = Screen.Glass }
             // The session in front ended (the X button, or the agent exited): show another one, or the empty screen.
             // attach() drops the chat and usage of the ended session, as on every other switch.
             override fun onGone() {
@@ -460,7 +440,7 @@ private fun Main(
                 if (next != null) meowttyd.attach(next) else meowttyd.wanted.value = null
             }
             override fun openPath(opened: Event.Opened) { filesTarget = opened; screen = Screen.Files }
-            override fun openSettings(page: String) { settingsStart = page; screen = Screen.Settings }
+            override fun openSettings(page: String) { settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
         }
     }
     SessionGoneEffect(meowttyd, wanted, host::onGone)
@@ -488,108 +468,53 @@ private fun Main(
         }
     }
 
-    traceBegin("Main:classic")
-    // The menu button opens the drawer. No edge drag: it fights the terminal swipe.
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        // Settings and New session cover this screen: TalkBack must not read the chat under them.
-        modifier = if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier,
-        gesturesEnabled = drawer.isOpen,
-        // A strong dim: on a black ground the default scrim does not part the menu from the terminal behind it.
-        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f),
-        // Glass has no drawer (its tabs and Chats page do this job): no drawer content to compose on each switch.
-        drawerContent = {
-            if (!glassStyle) SessionDrawer(sessions, wanted, recent = recentChats.take(6), onResume = { e ->
-                meowttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
-                scope.launch { drawer.close() }
-            }, onPick = {
-                meowttyd.attach(it)
-                scope.launch { drawer.close() }
-            }, onNew = {
-                // A screen slides in over the drawer: the drawer goes at once, so two animations do not run together.
-                screen = Screen.NewSession
-                scope.launch { drawer.snapTo(DrawerValue.Closed) }
-            }, onShell = {
-                // A shell is not an agent: one tap starts it in the home folder of the Linux system (no cwd). `cd` goes on from there.
-                meowttyd.send("new", "harness" to "shell", *launch.fields())
-                scope.launch { drawer.close() }
-            }, onKill = { meowttyd.kill(it) }, shortcuts = launch.shortcuts, onShortcut = { sc ->
-                // The drawer stays open under the screen: Back comes back to it.
-                if (sc == Shortcut.Desktop && (appContext as App).userland.desktopReady()) { desktopOpen = true; return@SessionDrawer }
-                if (sc.screen == Screen.Settings) {
-                    meowttyd.send("shells")
-                    meowttyd.harness.value.forEach { h -> meowttyd.send("models", "harness" to h) }
-                }
-                filesTarget = null
-                if (sc == Shortcut.Storage) filesTab = 1
-                settingsStart = sc.page
-                screen = sc.screen
-            }, onEditShortcuts = {
-                settingsStart = "Shortcuts"
-                screen = Screen.Settings
-                scope.launch { drawer.snapTo(DrawerValue.Closed) }
-            }, onSettings = {
-                // The drawer stays open under the screen: Back comes back to it.
-                meowttyd.send("shells")
-                meowttyd.harness.value.forEach { h -> meowttyd.send("models", "harness" to h) }
-                filesTarget = null
-                settingsStart = null
-                screen = Screen.Settings
-            })
-        },
-    ) {
-        val terminalOnScreen = terminal && wanted != null
-        // Glass opens this screen for the terminal of a chat or a shell: it gets the Glass colors, and Back returns to Glass.
-        GlassTheme(glassStyle, keepAccent = true) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
-            SessionColumnContent(
-                meowttyd, term, launch, window, wanted, terminal, snackbar, host,
-                onView = { if (glassStyle) screen = Screen.Glass else terminalWanted = !terminalWanted },
-                onMenu = if (glassStyle) null else ({ scope.launch { drawer.open() } }),
-                // Glass: a tab shows that session here. An agent tab also becomes the chat that Back and Show chat open.
-                // A chat-only session has no terminal: its tab goes to its Glass chat.
-                // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
-                onTab = { s ->
-                    if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
-                    if (s.window != "shell") glassChat = s.name; meowttyd.attach(s.name); if (s.headless) screen = Screen.Glass
-                },
-                covered = covered,
-                empty = {
-                    EmptyState(
-                        connected,
-                        showAgents = connected && agentList.isNotEmpty() && agentList.none { it.installed },
-                        onAgents = { settingsStart = "agents"; screen = Screen.Settings },
-                        recent = recentChats.take(3),
-                        onResume = { e -> meowttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray())) },
-                        onHistory = { screen = Screen.History },
-                        onShell = { meowttyd.send("new", "harness" to "shell", *launch.fields()) },
-                    ) { screen = Screen.NewSession }
-                },
-            )
-        }
-        }
+    traceBegin("Main:terminal")
+    val terminalOnScreen = terminal && wanted != null
+    // The terminal screen of a chat or a shell. Back returns to Glass. Settings, Files and Glass cover it: TalkBack must not read it then.
+    // The ground is the base theme ground, as the Glass shell over it.
+    GlassTheme(keepAccent = true) {
+    Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
+        SessionColumnContent(
+            meowttyd, term, launch, window, wanted, terminal, snackbar, host,
+            onView = { screen = Screen.Glass },
+            // A tab shows that session here. An agent tab also becomes the chat that Back and Show chat open.
+            // A chat-only session has no terminal: its tab goes to its Glass chat.
+            // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
+            onTab = { s ->
+                if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
+                if (s.window != "shell") glassChat = s.name; meowttyd.attach(s.name); if (s.headless) screen = Screen.Glass
+            },
+            covered = covered,
+        )
     }
-
+    }
     traceEnd()
-    SessionSheets(meowttyd, launch, hiddenModels, window, wanted)
-    goKeyFor?.let { fields ->
-        GoKeySheet(onSave = {
-            meowttyd.send("go-key", "key" to it)
-            meowttyd.send("new", *fields)
-            goKeyFor = null
-        }, onDismiss = { goKeyFor = null })
-    }
+    SessionSheets(meowttyd, window, wanted)
 
-    // After the drawer, so Back closes the screen first, not the drawer under it.
-    val screenBack = rememberBackPreview(screen != home, screen) { screen = if (screen == Screen.About || screen == Screen.Keys || screen == Screen.Guides || screen == Screen.Services) settingsHome else home }
-    // Glass: the Classic session screen (opened from a Glass chat) goes back to Glass.
-    androidx.activity.compose.BackHandler(enabled = glassStyle && screen == Screen.Main) { screen = Screen.Glass }
-    if (desktopOpen) DesktopLaunch { desktopOpen = false }
-    AccessReminder { settingsStart = "Guide"; screen = Screen.Settings }
-    // Settings and New session cover Main and slide in from the right, as screens.
+    val screenBack = rememberBackPreview(screen != home, screen) { screen = home }
+    // The terminal screen (opened from a Glass chat or a shell row) goes back to Glass.
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { screen = Screen.Glass }
+    // The terminal screen shows a terminal only. With no session, or when the user goes back to the chat (Continue in chat only,
+    // Show chat), Glass shows again. Was: the Classic chat of the session showed here.
+    // Both rules read the session list: "status" (current) comes in its own message, and a late one undid the switch.
+    val wantedHeadless = sessions.firstOrNull { it.name == wanted }?.headless == true
+    LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless) {
+        if (screen == Screen.Main && (wanted == null || !terminalWanted || wantedHeadless)) screen = Screen.Glass
+    }
+    // A chat-only chat asked for its terminal: meowttyd moves it to a terminal window first. The terminal screen opens when the
+    // session is a terminal window; until then the Glass chat stays.
+    var terminalFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(terminalFor, sessions) {
+        val n = terminalFor ?: return@LaunchedEffect
+        val s = sessions.firstOrNull { it.name == n }
+        if (s == null || !terminalWanted) terminalFor = null
+        else if (!s.headless) { terminalFor = null; screen = Screen.Main }
+    }
+    AccessReminder { host.openSettings("Guide") }
     val order = meowttyd.harness.collectAsState().value
+    val hidden by hiddenModels.map.collectAsState()
     val shells by meowttyd.shells.collectAsState()
-    // One Settings for both styles. Glass shows it as its Settings tab, Classic as a screen.
+    // Settings is the last tab of Glass.
     val settingsScreen: @Composable ((Boolean) -> Unit) -> Unit = { onDepth ->
         SettingsScreen(
             meowttyd = meowttyd,
@@ -610,28 +535,17 @@ private fun Main(
             onAbout = { screen = Screen.About },
             onServices = { screen = Screen.Services },
             onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
-            onStyle = { st ->
-                screenPrefs.edit().putString("app_style", st).apply()
-                // A new style opens on its own Settings, at Appearance, so the switch stays in view.
-                val toGlass = st == "glass"
-                if (toGlass != glassStyle) {
-                    glassStyle = toGlass
-                    settingsStart = "Appearance"
-                    if (toGlass) glassTab = GLASS_SETTINGS_TAB
-                    screen = if (toGlass) Screen.Glass else Screen.Settings
-                }
-            },
             onKeys = { screen = Screen.Keys },
             onGuides = { screen = Screen.Guides },
             onBack = { screen = home },
             listScroll = settingsScroll,
             onDepth = onDepth,
-            onStartUsed = { if (glassStyle) settingsStart = null },
+            onStartUsed = { settingsStart = null },
         )
     }
     val reducedMotion = Motion.reduced()
     // The tapped switch button, while the change between a Glass chat and its terminal runs. Reduce Motion keeps the fade.
-    val switchOrigin = window.switch.tapped.takeIf { glassStyle && !reducedMotion && setOf(screens.currentState, screens.targetState) == setOf(Screen.Glass, Screen.Main) }
+    val switchOrigin = window.switch.tapped.takeIf { !reducedMotion && setOf(screens.currentState, screens.targetState) == setOf(Screen.Glass, Screen.Main) }
     LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) window.switch.tapped = null }
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
@@ -641,10 +555,9 @@ private fun Main(
             // A chat to its terminal and back: the Glass screen opens a hole from the tapped button (switchReveal), no slide.
             if (switchOrigin != null) (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None)
                 .apply { targetContentZIndex = if (targetState == Screen.Glass) 1f else -1f }
-            else if (glassStyle) GlassMotion.push(fwd, reducedMotion) else Motion.page(fwd)
+            else GlassMotion.push(fwd, reducedMotion)
         },
     ) { s ->
-        GlassTheme(glassStyle && s != Screen.Main) {
         // The hole grows while the Glass screen leaves for the terminal, and shrinks while it comes back. It extends the
         // screen change: the leaving screen stays until the hole is full.
         val reveal = if (s == Screen.Glass && switchOrigin != null) {
@@ -657,24 +570,23 @@ private fun Main(
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> GlassShell(
                 meowttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it },
-                onClassic = { name ->
-                    // A chat-only window has no terminal: it switches to one, as the terminal button of Classic does.
-                    // During a turn meowttyd refuses the switch and says why: the Glass chat stays. Was: the app opened
-                    // the Classic chat of the chat-only window, and the two chat views jumped and showed a message twice.
-                    if (!openTerminal(meowttyd, name, sessions.firstOrNull { it.name == name })) return@GlassShell
-                    meowttyd.attach(name); terminalWanted = true; screen = Screen.Main
+                onTerminal = { name ->
+                    // A chat-only window has no terminal: it switches to one. During a turn meowttyd refuses the switch and says
+                    // why: the Glass chat stays. The terminal screen opens when the session is a terminal window (terminalFor).
+                    val s = sessions.firstOrNull { it.name == name }
+                    if (!openTerminal(meowttyd, name, s)) return@GlassShell
+                    meowttyd.attach(name); terminalWanted = true
+                    if (s?.headless == true) terminalFor = name else screen = Screen.Main
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar,
                 storage = { active, back -> FilesScreen(meowttyd, start = null, active = active, onBack = back) },
             ) { onDepth -> settingsScreen(onDepth) }
-            Screen.Settings -> settingsScreen {}
-            Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = settingsHome })
-            Screen.About -> AboutScreen(onBack = { screen = settingsHome })
-            Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = settingsHome })
-            Screen.Guides -> GuidesScreen(onBack = { screen = settingsHome })
-            Screen.History -> HistoryScreen(meowttyd, launch, onBack = { screen = home }, onResumed = { screen = home })
+            Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })
+            Screen.About -> AboutScreen(onBack = { screen = home })
+            Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })
+            Screen.Guides -> GuidesScreen(onBack = { screen = home })
             Screen.Files -> {
                 val t = filesTarget
                 // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
@@ -687,14 +599,6 @@ private fun Main(
                     onBack = { filesTarget = null; filesTab = 0; screen = home },
                 )
             }
-            Screen.NewSession -> NewSessionScreen(meowttyd, launch, hidden, sessions.map { it.path }.toSet(), onStart = { fields ->
-                // The Go plan models of opencode need the Go key before the first session.
-                val f = fields.toMap()
-                if (needsGoKey(f["harness"], f["model"], models)) goKeyFor = fields
-                else meowttyd.send("new", *fields)
-                screen = home
-            }, onBack = { screen = home })
-        }
         }
         }
     }
@@ -702,95 +606,6 @@ private fun Main(
 
 /** Takes every touch, so a screen over Main does not pass a tap through to the terminal under it. */
 internal fun Modifier.blockTouches() = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-
-/** The userland home folder. The top bar shows it as "~". */
-private val HOME = Regex("^/data/data/[^/]+/files/home")
-
-@Composable
-internal fun TopBar(
-    title: String,
-    path: String?,
-    harness: String?,
-    busy: Boolean,
-    connected: Boolean,
-    terminal: Boolean,
-    canChat: Boolean,
-    usage: Usage?,
-    headless: Boolean,
-    onMenu: (() -> Unit)?,
-    onView: () -> Unit,
-    onTerminal: () -> Unit,
-    onUsage: () -> Unit,
-    onClose: () -> Unit,
-    onSearch: (() -> Unit)? = null,
-    session: Session? = null,
-    sessions: List<Session> = emptyList(),
-    onTab: (Session) -> Unit = {},
-    onOpenApp: (() -> Unit)? = null,
-    onChatOnly: (() -> Unit)? = null,
-) {
-    if (LocalGlassStyle.current) { GlassTerminalBar(session, sessions, connected, canChat, usage, headless, onView, onTerminal, onUsage, onClose, onSearch, onTab, onOpenApp, onChatOnly); return }
-    val cs = MaterialTheme.colorScheme
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(56.dp).hairline().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        // Glass has no drawer: Back returns to the Glass screens.
-        if (onMenu != null) { IconButton(onMenu) { Icon(Icons.Rounded.Menu, "Sessions", tint = cs.onSurface) }; Spacer(Modifier.width(Space.xs)) }
-        else Spacer(Modifier.width(Space.md))
-        // No pill: with no session the bar is empty; with a session it names the agent, the folder and its path.
-        AnimatedContent(
-            harness?.let { title to it },
-            Modifier.weight(1f),
-            transitionSpec = { (fadeIn(tween(Motion.SCREEN)) + slideInVertically(tween(Motion.SCREEN)) { it / 3 }) togetherWith fadeOut(tween(Motion.SMALL)) },
-            label = "session-title",
-        ) { open ->
-            if (open == null) {
-                if (!connected) Text("Not connected", color = cs.error, maxLines = 1, fontSize = TextSize.small)
-                else Spacer(Modifier.fillMaxWidth())
-            } else Row(Modifier.sessionMenu("Session options") { menu = true }, verticalAlignment = Alignment.CenterVertically) {
-                SessionMenu(menu, { menu = false }, "Close session", onClose, onSearch, onChatOnly)
-                val brand = brandOfHarness(open.second)
-                // An agent with no brand mark gets the terminal symbol. The ring around it shows the state.
-                // No spinner on the mark: the working row below the chat shows that the agent works.
-                StateRing(false, waiting = false, connected = connected, size = 36.dp) {
-                    if (hasBrandIcon(brand)) BrandIcon(brand!!, cs.onSurface, 22.dp)
-                    else Icon(Icons.Rounded.Terminal, null, Modifier.size(22.dp), tint = cs.primary)
-                }
-                Spacer(Modifier.width(Space.sm))
-                Column(Modifier.weight(1f, fill = false)) {
-                    // The chevron shows that the title opens the session menu.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(open.first, Modifier.weight(1f, fill = false), color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.title)
-                        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
-                    }
-                    // As in Glass: the model, then the folder.
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            if (!connected) "Not connected" else listOfNotNull(usage?.model ?: agentLabel(open.second), shortPath(path)).joinToString(" · "),
-                            Modifier.weight(1f, fill = false),
-                            color = if (connected) cs.onSurfaceVariant else cs.error, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            fontSize = TextSize.caption, fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                }
-            }
-        }
-        // A bubble: the cat opens the app on this session.
-        if (onOpenApp != null) IconButton(onOpenApp, Modifier.semantics { contentDescription = "Open MeowTTY" }) { LogoHead(20, cs.onSurface) }
-        // A chat-only window has no terminal view of its own: this button starts the terminal in the same session.
-        if (headless && canOpenTerminal(session)) IconButton(onTerminal) { Icon(Icons.Rounded.Terminal, "Open in the terminal", tint = cs.primary) }
-        if (canChat) {
-            IconButton(onView) {
-                AnimatedContent(terminal, transitionSpec = { (fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f)) togetherWith (fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f)) }, label = "view") { t ->
-                    if (t) Icon(Icons.AutoMirrored.Rounded.Chat, "Show chat", tint = cs.primary)
-                    else Icon(Icons.Rounded.Terminal, "Show terminal", tint = cs.primary)
-                }
-            }
-        }
-        // The ring stays while a chat window is open: with no usage yet it shows 0, so it does not blink on a switch.
-        // A shell window has no chat and no usage: no ring. The ring comes last, after the terminal and chat buttons.
-        if (harness != null && (canChat || headless || usage != null)) UsageRing(usage ?: Usage.EMPTY, onUsage)
-    }
-}
 
 /** The title of an open session is its menu: a tap opens it. [label] is the action label for screen readers. */
 internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable(role = Role.Button, onClickLabel = label, onClick = onOpen)
@@ -818,63 +633,9 @@ internal fun shortPath(path: String?): String = when {
     else -> path
 }
 
-/**
- * The state of a session as a ring around its mark: no ring while it is idle, a turning arc in the accent while the agent
- * works, a full ring in the accent while it waits for you, and a full red ring when meowttyd is not connected. With reduced
- * motion the arc does not turn. The label says the same for screen readers.
- */
-@Composable
-private fun StateRing(busy: Boolean, waiting: Boolean, connected: Boolean, size: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val color = when { !connected -> cs.error; else -> cs.primary }
-    val shown by animateFloatAsState(if (!connected || busy || waiting) 1f else 0f, tween(Motion.SMALL), label = "ring")
-    val turning = busy && connected && !waiting && !Motion.reduced()
-    val angle = if (turning) {
-        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "ring-turn")
-        t.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(tween(Motion.PULSE, easing = androidx.compose.animation.core.LinearEasing)), label = "angle").value
-    } else 0f
-    val label = when { !connected -> "Not connected"; waiting -> "Waiting for you"; busy -> "Working"; else -> "Idle" }
-    Box(
-        Modifier.size(size).semantics { contentDescription = label }.drawBehind {
-            if (shown == 0f) return@drawBehind
-            val stroke = 2.dp.toPx()
-            val inset = stroke / 2
-            val arc = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke)
-            val sweep = if (turning) 100f else 360f
-            drawArc(
-                color.copy(alpha = shown), angle - 90f, sweep, false,
-                androidx.compose.ui.geometry.Offset(inset, inset), arc,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-            )
-        },
-        contentAlignment = Alignment.Center,
-    ) { content() }
-}
-
 @Composable
 internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
-    if (LocalGlassStyle.current) { GlassChip(label, selected, brand, icon, onClick = onClick); return }
-    // The picked chip keeps the ground of the others and gets an accent outline, so every brand colour stays visible on it.
-    // The outline is always there (clear when not picked): a pick moves no pixel.
-    val line by androidx.compose.animation.animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        tween(Motion.SMALL), label = "chip",
-    )
-    val ink = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-    Row(
-        Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant).border(Outline.picked, line, Corners.pill)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (hasBrandIcon(brand)) {
-            BrandIcon(brand!!, ink, 15.dp)
-            Spacer(Modifier.width(Space.sm))
-        } else if (icon != null) {
-            Icon(icon, null, Modifier.size(18.dp), tint = ink)
-            Spacer(Modifier.width(Space.sm))
-        }
-        Text(label, color = ink, fontSize = TextSize.small)
-    }
+    GlassChip(label, selected, brand, icon, onClick = onClick)
 }
 
 /**
@@ -899,10 +660,10 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
 /** The keys in a tray on the surface colour, rounded at the top: it reads as one panel under the terminal. */
 @Composable
 internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
-    // Glass: a glass panel with grey keys, as the other Glass controls. Classic: the surface colour.
+    // A glass panel with grey keys, as the other Glass controls.
     val top = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     Column(
-        Modifier.fillMaxWidth().then(if (LocalGlassStyle.current) Modifier.glass(top) else Modifier.clip(top).background(MaterialTheme.colorScheme.surface))
+        Modifier.fillMaxWidth().glass(top)
             .padding(horizontal = 6.dp, vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -933,12 +694,11 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, if (pressed) tween(Motion.PRESS) else Motion.pop(), label = "press")
-    val cap = capColor(cs.surfaceVariant)
+    val cap = capColor()
     // Glass: grey keys and icons; only a latched key (Ctrl, Alt, Shift on) takes the accent, and a press flashes grey.
-    val glass = LocalGlassStyle.current
     val neutral = glassPaletteOf().label
     val fill by androidx.compose.animation.animateColorAsState(
-        when { latched -> cs.primary; pressed -> if (glass) neutral.copy(alpha = 0.25f) else cs.primary.copy(alpha = 0.35f); else -> cap },
+        when { latched -> cs.primary; pressed -> neutral.copy(alpha = 0.25f); else -> cap },
         tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
     val ink = if (latched) cs.onPrimary else cs.onSurface
@@ -975,7 +735,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
         contentAlignment = Alignment.Center,
     ) {
         val icon = KEY_ICONS[label]
-        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = if (latched) ink else if (glass) neutral else cs.primary)
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = if (latched) ink else neutral)
         else Text(
             label,
             color = ink,
@@ -984,503 +744,6 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
             fontFamily = if (label.length > 2) FontFamily.Default else FontFamily.Monospace,
             maxLines = 1,
         )
-    }
-}
-
-@Composable
-internal fun Composer(
-    draft: String,
-    onDraft: (String) -> Unit,
-    commands: List<Command>,
-    attachments: MutableList<String>,
-    meowttyd: Meowttyd? = null,
-    busy: Boolean,
-    enabled: Boolean,
-    onUpload: (String, ByteArray) -> Unit,
-    onSend: () -> Unit,
-    onStop: () -> Unit,
-    onVoice: (() -> Unit)? = null,
-    listening: Boolean = false,
-    voiceLevel: Float = 0f,
-    suggestion: String? = null,
-    hint: String = "Message",
-) {
-    val context = LocalView.current.context
-    // The picker takes many files at once: each becomes its own attachment.
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        for (uri in uris) {
-            val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
-            onUpload(name, bytes)
-        }
-    }
-    // Little space on top: the model row sits right above the box.
-    Column(Modifier.fillMaxWidth().padding(start = Space.sm, end = Space.sm, bottom = Space.sm, top = Space.xxs).alpha(if (enabled) 1f else 0.4f)) {
-        AnimatedVisibility(draft.startsWith("/") && ' ' !in draft) {
-            SlashHints(draft, commands, onDraft)
-        }
-        // The suggestion of Claude Code: a tap puts it in the box, to edit or send. It shows only while the box is empty and the agent waits.
-        AnimatedVisibility(!suggestion.isNullOrBlank() && draft.isBlank() && attachments.isEmpty() && !busy, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
-            Row(
-                Modifier.padding(bottom = Space.sm).clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Use this suggestion") { suggestion?.let(onDraft) }
-                    .heightIn(min = 48.dp).padding(horizontal = Space.lg),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(suggestion.orEmpty(), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        var preview by remember { mutableStateOf<String?>(null) }
-        AnimatedVisibility(attachments.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                attachments.toList().forEach { path ->
-                    // meowttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
-                    val name = path.substringAfterLast('/').replace(Regex("^[0-9a-f]{6}-"), "")
-                    if (path.substringAfterLast('.', "").lowercase() in IMAGE_EXT) {
-                        ImageTile(path, meowttyd, enabled = meowttyd != null, onOpen = { preview = path }, onRemove = { attachments.remove(path) })
-                        return@forEach
-                    }
-                    Row(
-                        Modifier.clip(Corners.pill).background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable(enabled = meowttyd != null) { preview = path }.padding(start = Space.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AttachmentMark(path)
-                        Spacer(Modifier.width(Space.sm))
-                        Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, maxLines = 1)
-                        IconButton({ attachments.remove(path) }, Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Close, "Remove $name", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-        preview?.let { path -> meowttyd?.let { AttachmentPreview(it, path) { preview = null } } }
-        Row(
-            Modifier.fillMaxWidth().clip(Corners.extraLarge).background(MaterialTheme.colorScheme.surface),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            IconButton({ pick.launch(arrayOf("*/*")) }, enabled = enabled) {
-                Icon(Icons.Rounded.Add, "Attach a file", tint = MaterialTheme.colorScheme.onSurface)
-            }
-            // A text set from outside (a slash hint, a cleared box) puts the cursor at its end.
-            var field by remember { mutableStateOf(TextFieldValue(draft)) }
-            if (field.text != draft) field = TextFieldValue(draft, TextRange(draft.length))
-            BasicTextField(
-                field,
-                {
-                    field = it
-                    onDraft(it.text)
-                },
-                // The field stays enabled: a disabled field loses its focus and the keyboard closes, for example when
-                // the link to meowttyd drops for a moment. Only Send needs the link.
-                Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp).padding(vertical = 14.dp),
-                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.reading),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                decorationBox = { inner ->
-                    if (draft.isEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
-                    inner()
-                },
-            )
-            if (onVoice != null) IconButton(onVoice, enabled = enabled) {
-                // While it listens: an accent disc behind the mic that grows with the voice.
-                val pulse by animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, tween(Motion.PRESS), label = "voice")
-                if (pulse > 0f) Box(Modifier.size(40.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)))
-                Icon(
-                    Icons.Rounded.Mic, if (listening) "Stop listening" else "Speak a message",
-                    tint = if (listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            // A message sent while the agent works waits for the turn to end, as in Claude Code.
-            // The square sits next to Send and stops the turn.
-            // Feedback: both buttons shrink while pressed. Send goes grey when it cannot send; a sent message makes
-            // the arrow fly out and come back. A tap on Stop shows a ring until the turn ends.
-            val view = LocalView.current
-            val scope = rememberCoroutineScope()
-            val reduced = Motion.reduced()
-            val canSend = enabled && (draft.isNotBlank() || attachments.isNotEmpty())
-            val sendTint by androidx.compose.animation.animateColorAsState(
-                if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, tween(Motion.SMALL), label = "send",
-            )
-            val fly = remember { androidx.compose.animation.core.Animatable(0f) }
-            val sendPress = remember { MutableInteractionSource() }
-            val sendDown by sendPress.collectIsPressedAsState()
-            val sendScale by animateFloatAsState(if (sendDown) PRESS_SCALE else 1f, tween(Motion.PRESS), label = "sendPress")
-            IconButton(
-                {
-                    Haptic.confirm(view)
-                    onSend()
-                    if (!reduced) scope.launch {
-                        fly.snapTo(0f)
-                        fly.animateTo(1f, tween(Motion.SMALL))
-                        fly.snapTo(-1f)
-                        fly.animateTo(0f, Motion.settle())
-                    }
-                },
-                Modifier.graphicsLayer { scaleX = sendScale; scaleY = sendScale },
-                enabled = canSend,
-                interactionSource = sendPress,
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.Send, if (busy) "Queue the message" else "Send",
-                    Modifier.graphicsLayer {
-                        val f = fly.value
-                        translationX = f * size.width
-                        translationY = -f.coerceAtLeast(0f) * size.height / 2
-                        alpha = 1f - kotlin.math.abs(f)
-                    },
-                    tint = sendTint,
-                )
-            }
-            // The stop request stays until the turn ends. A turn that does not end lets the user tap again after a while.
-            var stopping by remember { mutableStateOf(false) }
-            LaunchedEffect(busy, stopping) {
-                if (!busy) stopping = false
-                else if (stopping) { delay(STOP_RETRY_MS); stopping = false }
-            }
-            AnimatedVisibility(
-                busy,
-                enter = fadeIn(tween(Motion.SMALL)) + scaleIn(tween(Motion.SMALL), 0.6f),
-                exit = fadeOut(tween(Motion.PRESS)) + scaleOut(tween(Motion.PRESS), 0.6f),
-            ) {
-                val stopPress = remember { MutableInteractionSource() }
-                val stopDown by stopPress.collectIsPressedAsState()
-                val stopScale by animateFloatAsState(if (stopDown) PRESS_SCALE else 1f, tween(Motion.PRESS), label = "stopPress")
-                IconButton(
-                    { Haptic.confirm(view); stopping = true; onStop() },
-                    Modifier.graphicsLayer { scaleX = stopScale; scaleY = stopScale },
-                    enabled = enabled && !stopping,
-                    interactionSource = stopPress,
-                ) {
-                    androidx.compose.animation.Crossfade(stopping, animationSpec = tween(Motion.SMALL), label = "stop") { s ->
-                        if (s) CircularProgressIndicator(
-                            Modifier.size(20.dp).semantics { contentDescription = "Stopping" },
-                            color = MaterialTheme.colorScheme.error, strokeWidth = 2.dp,
-                        )
-                        else Icon(Icons.Rounded.Stop, "Stop (Esc)", tint = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The extensions that meowttyd shows as an image. Every other file is text or a name only. */
-private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
-
-/** The icon of a file attachment: a sheet. Images get an [ImageTile] instead. */
-@Composable
-private fun AttachmentMark(path: String) {
-    Icon(
-        Icons.Rounded.Description,
-        null,
-        Modifier.size(16.dp),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-/**
- * A picture in the chat box: a small square thumbnail, next to the others. Tap opens it; the X removes it.
- * Shows a plain tile until meowttyd sends the picture.
- */
-@Composable
-private fun ImageTile(path: String, meowttyd: Meowttyd?, enabled: Boolean, onOpen: () -> Unit, onRemove: () -> Unit) {
-    if (meowttyd != null) LaunchedEffect(path) { meowttyd.image(path) }
-    val pic = meowttyd?.images?.get(path)
-    val name = path.substringAfterLast('/')
-    Box(Modifier.padding(top = Space.xs, end = Space.xs)) {
-        Box(
-            Modifier.size(56.dp).clip(Corners.small).background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(enabled = enabled, onClick = onOpen),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (pic is Pic.Ready) Image(pic.bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Icon(Icons.Rounded.Image, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        // The X sits on the top corner of the tile and stays inside the tile's row space.
-        IconButton(
-            onRemove,
-            Modifier.align(Alignment.TopEnd).offset(x = Space.xs, y = -Space.xs).size(20.dp)
-                .clip(CircleShape).background(MaterialTheme.colorScheme.surface),
-        ) {
-            Icon(Icons.Rounded.Close, "Remove $name", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-/**
- * An attachment of the chat box, full screen.
- * An image shows as a picture, a text file as its text, and any other file as its name and its size.
- */
-@Composable
-private fun AttachmentPreview(meowttyd: Meowttyd, path: String, onClose: () -> Unit) {
-    val name = path.substringAfterLast('/')
-    val ext = path.substringAfterLast('.', "").lowercase()
-    val image = ext in IMAGE_EXT
-    val file by meowttyd.files.file.collectAsState()
-    // The text of this file only. A file that the Files screen read before must not show here.
-    LaunchedEffect(path) {
-        if (!image) {
-            meowttyd.files.file.value = null
-            meowttyd.send("cat", "path" to path)
-        }
-    }
-    if (image) LaunchedEffect(path) { meowttyd.image(path) }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = Space.xs, top = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                IconButton(onClose) { Icon(Icons.Rounded.Close, "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            val text = file?.takeUnless { image }
-            when {
-                image -> Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
-                    when (val pic = meowttyd.images[path] ?: Pic.Loading) {
-                        Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                        is Pic.Failed -> PreviewNote("Cannot show this image: ${pic.error}")
-                        is Pic.Ready -> Image(pic.bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    }
-                }
-                text == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                }
-                text.binary -> PreviewNote("$name · ${sizeText(text.size)}. This file is not text, so the app shows its name only.")
-                else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg)) {
-                    item {
-                        Text(text.text, color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = Space.sm))
-                    }
-                    if (text.truncated) item {
-                        Text("The rest of the file is not shown.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption, modifier = Modifier.padding(bottom = Space.xl))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewNote(text: String) {
-    Text(
-        text,
-        Modifier.padding(Space.xl),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = TextSize.body,
-    )
-}
-
-@Composable
-private fun EmptyState(
-    connected: Boolean, showAgents: Boolean, onAgents: () -> Unit,
-    recent: List<HistoryEntry>, onResume: (HistoryEntry) -> Unit, onHistory: () -> Unit, onShell: () -> Unit, onNew: () -> Unit,
-) {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(vertical = Space.lg),
-            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-        // The top bar has no mark when no session is open: the empty screen carries it.
-        LogoHead(56, MaterialTheme.colorScheme.onSurface)
-        Text("MeowTTY", Modifier.padding(top = Space.md, bottom = Space.xl), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
-        if (!connected) Text("Waiting for meowttyd…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            // A new app has no agent: one button opens the list, and a chat needs one.
-            if (!showAgents) OutlinedButton(onHistory) { Text("History") }
-            OutlinedButton(onShell) { Text("Shell") }
-            if (showAgents) Button(onAgents) { Text("Add an agent") } else Button(onNew) { Text("New chat") }
-        }
-        // Earlier chats: one tap continues one.
-        AnimatedVisibility(connected && recent.isNotEmpty(), enter = fadeIn(tween(Motion.SCREEN)), exit = fadeOut(tween(Motion.SMALL))) {
-            Column(Modifier.padding(top = 28.dp, start = Space.xl, end = Space.xl).fillMaxWidth()) {
-                Text("Continue where you left off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, modifier = Modifier.padding(bottom = 6.dp, start = Space.xs))
-                recent.forEach { e -> HistoryRow(e) { onResume(e) } }
-            }
-        }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SessionDrawer(
-    sessions: List<Session>,
-    selected: String?,
-    recent: List<HistoryEntry>,
-    onResume: (HistoryEntry) -> Unit,
-    onPick: (String) -> Unit,
-    onNew: () -> Unit,
-    onShell: () -> Unit,
-    onKill: (String) -> Unit,
-    shortcuts: ShortcutPrefs,
-    onShortcut: (Shortcut) -> Unit,
-    onEditShortcuts: () -> Unit,
-    onSettings: () -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    // One group for each brand: Pi and Pi on this phone are one group. A waiting session comes first in its group.
-    val order = listOf("claude", "codex", "opencode", "omp", "pimono", "hermes", "antigravity", "cursor", "deepseek", "shell")
-    // A search box shows from 5 sessions on. It matches the name and the project folder.
-    var query by remember { mutableStateOf("") }
-    val folded = remember { mutableStateMapOf<String, Boolean>() }
-    val shown = remember(sessions, query) {
-        if (query.isBlank()) sessions else sessions.filter { it.name.contains(query, true) || it.path.substringAfterLast('/').contains(query, true) }
-    }
-    val groups = remember(shown) {
-        // One group for each workspace, the one with a waiting chat first. A shell has no workspace of its own: its folder names the group.
-        shown.groupBy { it.path.substringAfterLast('/').ifEmpty { "Linux system" } }
-            .toSortedMap(compareBy<String> { k -> if (shown.any { it.prompt != null && (it.path.substringAfterLast('/').ifEmpty { "Linux system" }) == k }) 0 else 1 }.thenBy { it.lowercase() })
-            .mapValues { (_, l) -> l.sortedBy { it.prompt == null } }
-    }
-    ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background) {
-        Column(Modifier.padding(start = Space.lg, end = Space.lg, top = 20.dp, bottom = Space.md)) {
-            // The same filled pill as the top bar, a little bigger: the sessions screen carries the mark. Settings is the gear at the right.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.clip(Corners.pill).background(cs.primary).padding(start = 14.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(painterResource(R.drawable.logo_head_cut), null, Modifier.height(32.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimary))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = TextSize.brand)
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = cs.onSurfaceVariant) }
-            }
-        }
-        // The main action, right under the mark: the grid of shortcuts has the foot of the drawer.
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.lg).padding(bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Button(
-                onNew, Modifier.weight(1f).heightIn(min = 52.dp),
-                shape = Corners.large, colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-            ) {
-                Icon(Icons.Rounded.Add, null)
-                Spacer(Modifier.width(Space.sm))
-                Text("New chat", fontWeight = FontWeight.Bold)
-            }
-            androidx.compose.material3.FilledTonalButton(onShell, Modifier.heightIn(min = 52.dp), shape = Corners.large) {
-                Icon(Icons.Rounded.Terminal, null)
-                Spacer(Modifier.width(Space.sm))
-                Text("Shell", fontWeight = FontWeight.Bold)
-            }
-        }
-        if (sessions.isEmpty() && recent.isEmpty()) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Nothing running", color = cs.onSurface, fontWeight = FontWeight.SemiBold, fontSize = TextSize.title)
-                Text("Start a chat with Claude Code, Codex, OpenCode, Oh My Pi or pi, or open a terminal.", color = cs.onSurfaceVariant, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
-            }
-        } else Column(Modifier.weight(1f)) {
-        if (sessions.size >= 5) OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = Space.md), singleLine = true, placeholder = { Text("Search sessions") },
-            shape = Corners.large,
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear the search") } },
-            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = cs.surface, unfocusedContainerColor = cs.surface, unfocusedBorderColor = Color.Transparent,
-            ),
-        )
-        if (shown.isEmpty() && sessions.isNotEmpty()) Text("No session matches.", Modifier.padding(Space.xl), color = cs.onSurfaceVariant)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Space.sm)) {
-            groups.forEach { (brand, list) ->
-                val label = brand
-                // A tap on the group name folds the group. A search shows every match.
-                val open = query.isNotBlank() || folded[brand] != true
-                item(key = "h-$brand") {
-                    Row(
-                        Modifier.fillMaxWidth().clickable { folded[brand] = open }.padding(start = 20.dp, end = 20.dp, top = Space.md, bottom = Space.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Folder, null, Modifier.size(14.dp), tint = cs.onSurfaceVariant); Spacer(Modifier.width(Space.sm))
-                        Text(label.uppercase(), color = cs.onSurfaceVariant, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-                        // A folded group still shows that a session in it waits for you.
-                        if (!open && list.any { it.prompt != null }) {
-                            Text("Waiting", color = cs.primary, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.width(Space.sm))
-                        }
-                        Text("${list.size}", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
-                        val turn by animateFloatAsState(if (open) 0f else -90f, tween(Motion.SMALL), label = "fold")
-                        Icon(Icons.Rounded.ExpandMore, if (open) "Fold $label" else "Unfold $label", Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
-                    }
-                }
-                if (open) items(list, key = { it.name }) { s ->
-                  val rowView = LocalView.current
-                  // A swipe to the left closes the session. The row slides away and a red "Close" shows under it.
-                  val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
-                      if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); onKill(s.name); true } else false
-                  })
-                  // The row leaves when meowttyd removes the session. A session that is still here after 2 s did not close:
-                  // the row springs back, so no red block stays in the list.
-                  LaunchedEffect(dismiss.currentValue) {
-                      if (dismiss.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
-                          kotlinx.coroutines.delay(2000)
-                          dismiss.reset()
-                      }
-                  }
-                  androidx.compose.material3.SwipeToDismissBox(
-                    state = dismiss, modifier = Modifier.animateItem(), enableDismissFromStartToEnd = false,
-                    backgroundContent = {
-                        // Only while the row moves: a red block behind a row at rest shows as red pixels at its rounded corners.
-                        if (dismiss.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
-                            Box(Modifier.fillMaxSize().padding(horizontal = Space.md, vertical = 3.dp).clip(Corners.large).background(cs.error.copy(alpha = 0.85f)), contentAlignment = Alignment.CenterEnd) {
-                                Text("Close", Modifier.padding(end = 20.dp), color = cs.onError, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    },
-                  ) {
-                    val on = s.name == selected
-                    val shape = Corners.large
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = 3.dp).clip(shape)
-                            .background(if (on) cs.surfaceVariant else cs.surface)
-                            .border(1.dp, if (on) cs.primary else if (s.prompt != null) cs.primary.copy(alpha = 0.5f) else Color.Transparent, shape)
-                            .clickable { onPick(s.name) }.padding(start = Space.md, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // No disc of its own: the mark sits on the surface of the row, picked or not.
-                        StateRing(s.busy, waiting = s.prompt != null, connected = true, size = 44.dp) {
-                            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                                brandOfHarness(s.window)?.let { BrandIcon(it, cs.onSurface, 18.dp) }
-                            }
-                        }
-                        Spacer(Modifier.width(Space.md))
-                        Column(Modifier.weight(1f)) {
-                            Text(s.name, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            val folder = s.path.substringAfterLast('/')
-                            Text(
-                                (if (s.external) OUTSIDE_LABEL else if (s.prompt != null) "Waiting for you" else if (s.busy) "Working" else "Idle") +
-                                    (if (s.window == "local") " · on this phone" else "") + " · $folder",
-                                color = if (s.prompt != null || s.busy) cs.primary else cs.onSurfaceVariant, fontSize = TextSize.caption,
-                                fontWeight = if (s.prompt != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
-                            )
-                        }
-                    }
-                  }
-                }
-            }
-            // Earlier chats, newest first, with the workspace. A tap resumes one in a new window.
-            if (recent.isNotEmpty() && query.isBlank()) {
-                item(key = "recent-header") {
-                    Text("RECENT", Modifier.padding(start = 20.dp, end = 20.dp, top = Space.lg, bottom = Space.xs), color = cs.onSurfaceVariant,
-                        fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-                }
-                items(recent, key = { "r-${it.harness}-${it.id}" }) { e ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onResume(e) }.padding(horizontal = 20.dp, vertical = Space.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        brandOfHarness(e.harness)?.let { BrandIcon(it, cs.onSurfaceVariant, 16.dp); Spacer(Modifier.width(Space.md)) }
-                        Column(Modifier.weight(1f)) {
-                            Text(e.title.ifBlank { "Chat" }, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(e.cwd.substringAfterLast('/').ifEmpty { "Linux system" } + (if (e.external) " · $OUTSIDE_LABEL" else ""), color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-        }
-        // The shortcuts: a grid of up to 4 x 3 at the foot. A long press opens their page in Settings.
-        Box(Modifier.padding(horizontal = Space.md).padding(top = Space.sm, bottom = Space.md)) {
-            ShortcutGrid(shortcuts, editing = false, onOpen = onShortcut, onEdit = onEditShortcuts)
-        }
     }
 }
 

@@ -34,54 +34,22 @@ fun ClaudeAccountsPanel(meowttyd: Meowttyd, accounts: List<ClaudeAccount>) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var name by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
-    if (LocalGlassStyle.current) {
-        GlassGroup(footer = "More Claude subscriptions. Pick one in New chat. An account signs in at its first chat.") {
-            accounts.forEach { a ->
-                row {
-                    GlassRow(
-                        a.name, copy = false, detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
-                        trailing = if (a.id != "main") ({ androidx.compose.material3.TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) } }) else null,
-                    )
-                }
-            }
+    GlassGroup(footer = "More Claude subscriptions. Pick one in New chat. An account signs in at its first chat.") {
+        accounts.forEach { a ->
             row {
-                Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
-                    Spacer(Modifier.width(8.dp))
-                    GlassButton("Add", enabled = name.isNotBlank()) { meowttyd.accountSetup.addClaude(name.trim()); name = "" }
-                }
-            }
-        }
-    } else {
-    Spacer(Modifier.height(Space.sm))
-    Text(
-        "More Claude subscriptions. Pick one in New chat.",
-        color = muted, fontSize = TextSize.small,
-    )
-    accounts.forEach { a ->
-        Row(
-            Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 64.dp).clip(Corners.large)
-                .background(MaterialTheme.colorScheme.surface).padding(start = Space.lg, end = Space.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(vertical = Space.sm)) {
-                Text(a.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (a.signedIn) "Signed in" else "Not signed in. Start a session on it to sign in.",
-                    color = if (a.signedIn) MaterialTheme.colorScheme.primary else muted, fontSize = TextSize.caption,
+                GlassRow(
+                    a.name, copy = false, detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
+                    trailing = if (a.id != "main") ({ androidx.compose.material3.TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) } }) else null,
                 )
             }
-            if (a.id != "main") TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
         }
-    }
-    OutlinedTextField(
-        name, { name = it }, Modifier.fillMaxWidth().padding(top = Space.lg), label = { Text("Name of a new account") }, singleLine = true,
-        shape = Corners.large,
-    )
-    Button(
-        { meowttyd.accountSetup.addClaude(name.trim()); name = "" },
-        Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 52.dp), enabled = name.isNotBlank(),
-    ) { Text("Add account") }
+        row {
+            Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
+                Spacer(Modifier.width(8.dp))
+                GlassButton("Add", enabled = name.isNotBlank()) { meowttyd.accountSetup.addClaude(name.trim()); name = "" }
+            }
+        }
     }
 
     removing?.let { a ->

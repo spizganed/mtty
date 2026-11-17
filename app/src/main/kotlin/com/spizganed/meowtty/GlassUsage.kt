@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 private const val GLASS_USAGE_HIGH = 90f
 
 /**
- * The usage button of the Glass chat: a glass circle with a dot for the first limit (the order of the Classic rings).
+ * The usage button of the Glass chat: a glass circle with a dot for the first limit.
  * The circle fills like a clock: a slice from 12 o'clock, clockwise, inside a thin edge ring. 50 % fills half the circle.
  * Was: an arc with the number in it. Is: a filled slice with no number; the Usage screen has the numbers.
  */
@@ -50,7 +50,7 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     // The clock runs while a cache bar counts down. Was: a clock fixed at the first draw, so the cache bar grew past 100 % (T-17).
     val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
-    // RAM is a bar too (as in Classic): read it only when it is the first bar.
+    // RAM is a bar too: read it only when it is the first bar.
     val memory by rememberMemory(order.firstOrNull() == "memory")
     val first = usage?.let { UsageOrder.sort(usageBars(it, now, memory), order).firstOrNull() }
     val percent = first?.percent ?: 0f
@@ -96,13 +96,13 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
     }
     val waiting = expected.filter { (k, _) -> reported.none { it.key == k } }.map { (k, label) -> UsageBar(k, label, 0f, "Waiting for the agent", "–") }
     val bars = UsageOrder.sort(reported + waiting, rememberUsageOrder())
-    // [onClose]: Classic shows this screen in its own window, so it has a close button. Glass closes it with the system Back.
+    // [onClose]: the terminal screen shows this screen in its own window, so it has a close button. The Glass chat closes it with Back.
     GlassPage(
         "Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · "),
         actions = onClose?.let { close -> { GlassIconButton(Icons.Rounded.Close, "Close", close) } },
     ) {
         if (bars.none { it.key != "memory" }) GlassNote("This agent reports no usage.")
-        // Hold a limit and drag it: the first one shows on the usage button (the same order as the Classic rings).
+        // Hold a limit and drag it: the first one shows on the usage button.
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
         var drag by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }

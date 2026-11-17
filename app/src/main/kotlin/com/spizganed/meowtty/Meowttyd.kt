@@ -807,7 +807,7 @@ class Meowttyd(private val url: String) {
 
     private var pendingSeq = 0
 
-    /** The text of a queued message that the user took back: the chat box of the open chat (Glass or Classic) adds it. */
+    /** The text of a queued message that the user took back: the chat box of the open chat adds it. */
     val backToBox = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     /**

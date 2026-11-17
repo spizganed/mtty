@@ -41,7 +41,7 @@ Liquid Glass is a material: it blurs the content behind it, reflects color and l
 **Android mapping**
 - Blur (`RenderEffect`, `Modifier.blur`) needs Android 12 (API 31). Real refraction has no standard API: we draw an approximation (blur, light edge, soft highlight, thin border).
 - A flat fallback (solid surface, same shape) for older Android and for reduced transparency. Android has no system switch for it, so the app has its own setting ("Glass blur" in Settings, Appearance). Android Remove animations maps to Reduce Motion.
-- Only the functional layer gets glass: top bar, drawer, key row, chat input, pills and sheets. Chat bubbles, content cards and the terminal stay in the content layer.
+- Only the functional layer gets glass: top bar, tab bar, key row, chat input, pills and sheets. Chat bubbles, content cards and the terminal stay in the content layer.
 
 **Rules we take from Part A**: rules 1, 2, 4 and 5. Concentric corners (one radius token: container radius minus padding). Scroll edge effect under the top bar and the chat input. A half sheet that gets opaque at full height. Title-style section headers. An icon plus an accessibility label for every toolbar action.
 
@@ -49,4 +49,3 @@ Liquid Glass is a material: it blurs the content behind it, reflects color and l
 
 **Speed** (Dev app, `dumpsys gfxinfo`, hidden display, a chat of 70 items): blur costs about 3 ms of GPU per frame when scrolling (median frame 16 ms on, 12 ms off). Streaming a long reply costs the same either way, so Markdown and layout cost more than blur. Both fit the 16.6 ms of 60 Hz. Not measured: 120 Hz (8.3 ms) and heat.
 
-**Ideas for the Classic style too**: scroll edge effect under the bars, concentric corners, title-style headers, accent only on the one primary action, a half sheet that gets opaque at full height.

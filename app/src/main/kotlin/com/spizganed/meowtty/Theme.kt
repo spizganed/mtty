@@ -61,11 +61,6 @@ object Space {
     val xxl = 32.dp
 }
 
-/** The width of the outline that marks the picked choice (chips, option rows). A choice never changes its fill: the outline is the mark. */
-object Outline {
-    val picked = 2.dp
-}
-
 /**
  * The corner shapes of the app. small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
  * chat bubbles. extraLarge: big panels. pill: fully round ends (buttons, the top pill, the message field).
@@ -90,8 +85,11 @@ object Sizes {
     val tableColumnMin = 96.dp
 }
 
-/** The look of the chat: rounded bubbles, or a terminal (monospace, square corners, "›" and "●" marks). */
-enum class ChatStyle(val label: String) { Bubbles("Bubbles"), Terminal("Terminal") }
+/**
+ * The font of the chat text: the normal font or monospace. The pref keeps the old names. Was: the Classic chat style (bubbles or a
+ * terminal look). Is: the font only.
+ */
+enum class ChatStyle(val label: String) { Bubbles("Normal"), Terminal("Monospace") }
 
 /** How the chat shows the tool steps of a turn: a run as one card that unfolds, or every step as its own card. */
 enum class ToolSteps(val label: String) { Compact("Compact"), Full("Full") }
@@ -115,14 +113,12 @@ object Defaults {
 /** The label of a choice in a list: the default gets "(default)". */
 fun choiceLabel(label: String, isDefault: Boolean) = if (isDefault) "$label (default)" else label
 
-/** The cat orange (art/trace.py PALETTE): the default accent. */
+/** The cat orange (art/trace.py PALETTE): the accent of the Material scheme under the Glass palette. */
 const val DEFAULT_ACCENT = 0xFFC88814.toInt()
 
 /** The theme choice of the user, kept in the app preferences. Both activities read the same state. */
 object AppTheme {
     var mode by mutableStateOf(Defaults.theme)
-        private set
-    var accent by mutableStateOf(DEFAULT_ACCENT)
         private set
     var chatText by mutableStateOf(Defaults.chatText)
         private set
@@ -137,14 +133,12 @@ object AppTheme {
         val p = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
         prefs = p
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: Defaults.theme
-        accent = p.getInt(ACCENT, DEFAULT_ACCENT)
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
         chatStyle = ChatStyle.entries.firstOrNull { it.name == p.getString(CHAT_STYLE, null) } ?: ChatStyle.Bubbles
         toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
-    fun pickAccent(argb: Int) { accent = argb or 0xFF000000.toInt(); prefs?.edit()?.putInt(ACCENT, accent)?.apply() }
 
     fun pickChatText(t: ChatText) { chatText = t; prefs?.edit()?.putString(CHAT_TEXT, t.name)?.apply() }
 
@@ -154,7 +148,6 @@ object AppTheme {
     private const val TOOL_STEPS = "chat.toolSteps"
     fun pickToolSteps(t: ToolSteps) { toolSteps = t; prefs?.edit()?.putString(TOOL_STEPS, t.name)?.apply() }
     fun pickChatStyle(s: ChatStyle) { chatStyle = s; prefs?.edit()?.putString(CHAT_STYLE, s.name)?.apply() }
-    private const val ACCENT = "theme.accent"
 }
 
 /** The colours that the Material scheme has no name for. */
@@ -264,7 +257,7 @@ fun MeowTheme(content: @Composable () -> Unit) {
         ThemeMode.Dark -> Style.Dark
         ThemeMode.Light -> Style.Light
     }
-    val scheme = remember(style, AppTheme.accent) { schemeFor(style, AppTheme.accent) }
+    val scheme = remember(style) { schemeFor(style, DEFAULT_ACCENT) }
     val activity = context as? ComponentActivity
     LaunchedEffect(style, activity) {
         activity ?: return@LaunchedEffect
@@ -288,7 +281,7 @@ fun MeowTheme(content: @Composable () -> Unit) {
         // A selection is a neutral wash: it must not take the accent colour, which the user bubble, links and paths also use.
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(scheme.primary, scheme.onSurface.copy(alpha = 0.28f)),
-        ) { MaterialTheme(colorScheme = scheme, content = content) }
+        ) { MaterialTheme(colorScheme = scheme) { GlassTheme(content = content) } }
     }
 }
 

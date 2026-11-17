@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /**
- * New chat in the Glass style, a full screen (a push over the pages, like a chat). It has the same choices as the Classic screen:
+ * New chat in the Glass style, a full screen (a push over the pages, like a chat). It has these choices:
  * the agent, the Claude Code account, the folder with its branch, the model, the effort and the permission mode. The screen opens
  * with the choices of the last chat. [onStart] runs after the message is sent. The Folder group also clones a repo, finds repos, and
  * (hold a folder) moves it to the trash or takes a saved folder off the list. A Go plan model of OpenCode asks for the Go key first.
@@ -116,6 +117,9 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
 
     var held by remember { mutableStateOf<Project?>(null) }
     var cloning by remember { mutableStateOf(false) }
+    // A new empty project in ~/projects (meowttyd project-new). Was: only in the Classic New session screen.
+    var creating by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
     var finding by remember { mutableStateOf(false) }
     val foundRepos by meowttyd.foundRepos.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
@@ -182,8 +186,15 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
                 }
                 row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
                 row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
+                row { GlassActionRow("New Project") { creating = !creating } }
                 row { GlassActionRow("Clone from GitHub") { cloning = true } }
                 row { GlassActionRow("Find Repos") { finding = true; meowttyd.foundRepos.value = null; meowttyd.send("workspace-find") } }
+            }
+            AnimatedVisibility(creating, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
+                Row(Modifier.padding(bottom = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(newName, { newName = it.trim() }, Modifier.weight(1f), placeholder = { Text("New project name") }, singleLine = true)
+                    GlassButton("Create", prominent = true, enabled = newName.isNotEmpty()) { meowttyd.send("project-new", "name" to newName); newName = ""; creating = false }
+                }
             }
             AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
                 Column(Modifier.padding(bottom = GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -314,7 +325,7 @@ private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?,
     )
 }
 
-/** The model row (a tap opens the list), the effort and the default of the agent. Same rules as the Classic [AgentSection]. */
+/** The model row (a tap opens the list), the effort and the default of the agent. */
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
     val p = glassPaletteOf()
@@ -377,5 +388,31 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
                 }
             }
         }
+    }
+}
+
+/**
+ * What the user picked for the new chat: the agent, the Claude Code account, the model with its source, and the effort.
+ * One holder, so the screen and its model row read and change the same choice. Each field is Compose state.
+ */
+internal class AgentChoice(harness: String, account: String, model: String?, modelSource: String?, effort: String?) {
+    var harness by androidx.compose.runtime.mutableStateOf(harness)
+    var account by androidx.compose.runtime.mutableStateOf(account)
+    var model by androidx.compose.runtime.mutableStateOf(model)
+    /** The source of the picked model: the same id can belong to two harnesses, and the tap says which one. */
+    var modelSource by androidx.compose.runtime.mutableStateOf(modelSource)
+    var effort by androidx.compose.runtime.mutableStateOf(effort)
+
+    /** A tap on an agent chip: the model and the effort of the agent before do not carry over. */
+    fun pickAgent(h: String) {
+        harness = h
+        model = null
+        modelSource = null
+        effort = null
+    }
+
+    fun pickModel(id: String?, source: String?) {
+        model = id
+        modelSource = source
     }
 }
