@@ -4188,11 +4188,12 @@ function adapterOf(harness) {
 const COMMANDS_FILE = join(CONF, 'claude-commands.json');
 const claudeCommandCache = new Map(Object.entries(readJson(COMMANDS_FILE)));
 const probing = new Set();
+// The probes save no session (--no-session-persistence). Was: each probe left an "x" chat in History (T-12).
 function probeClaudeCommands(key, configDir, cwd) {
   const hit = claudeCommandCache.get(key);
   if (probing.size || (hit && Date.now() - hit.at < 12 * 3600_000)) return;
   probing.add(key);
-  const child = spawn('claude', ['-p', 'x', '--output-format', 'stream-json', '--verbose'], {
+  const child = spawn('claude', ['-p', 'x', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], {
     cwd: cwd && existsSync(cwd) ? cwd : HOME, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, IS_SANDBOX: '1' }, stdio: ['ignore', 'pipe', 'ignore'],
   });
   let buf = '', done = false;
@@ -4224,7 +4225,7 @@ function probeClaudeUsage(configDir) {
   const hit = scopedLimits.get(configDir);
   if (hit && (hit.busy || Date.now() - hit.at < 5 * 60_000)) return;
   scopedLimits.set(configDir, { ...hit, at: hit?.at || 0, windows: hit?.windows || [], busy: true });
-  const child = spawn('claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], {
+  const child = spawn('claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], {
     cwd: HOME, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, IS_SANDBOX: '1' }, stdio: ['pipe', 'pipe', 'ignore'],
   });
   let buf = '', done = false;
