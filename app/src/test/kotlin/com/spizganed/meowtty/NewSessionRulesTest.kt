@@ -60,4 +60,10 @@ class NewSessionRulesTest {
         assertEquals(emptyList<String>(), sessionEfforts("hermes", null, "x", all))
         assertEquals(emptyList<String>(), sessionEfforts(null, on, null, all))
     }
+
+    @Test fun newChatListsNoSecondDefault() {
+        val m = mapOf("opencode" to models("a", efforts = listOf("default", "none", "low")))
+        org.junit.Assert.assertEquals(listOf("none", "low"), newChatEfforts("opencode", "a", m))
+        org.junit.Assert.assertEquals(listOf("default", "none", "low"), effortsFor("opencode", "a", m))
+    }
 }

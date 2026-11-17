@@ -36,6 +36,12 @@ internal fun effortsFor(harness: String, model: String?, models: Map<String, Mod
 }
 
 /**
+ * The levels that New chat lists after its own "Default" choice. OpenCode names its own default level "default" (the
+ * session sheet uses it to go back to no variant): New chat leaves it out. Was: "Default" and "default" both showed (T-14).
+ */
+internal fun newChatEfforts(harness: String, model: String?, models: Map<String, Models>) = effortsFor(harness, model, models).filter { it != "default" }
+
+/**
  * The effort levels of a running session. None when its [caps] say no effort; else the rule of [effortsFor] for the model in use
  * ([modelId] from the status line, a Claude Code alias too). Without caps (an old meowttyd) only the rule of [effortsFor].
  */

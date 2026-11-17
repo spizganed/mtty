@@ -355,7 +355,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
     // Each harness has its own levels: Claude effort, pi thinking, OpenCode variants, Codex reasoning.
     // The source of the tap decides when two sources list the same model.
     val owner = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first ?: sources.first()
-    val levels = effortsFor(owner, model, models)
+    val levels = newChatEfforts(owner, model, models)
     if (levels.isNotEmpty()) {
         Text(
             glassTitle(if (isPiHarness(owner)) "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort"),
