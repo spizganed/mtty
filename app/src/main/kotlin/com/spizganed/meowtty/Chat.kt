@@ -1162,39 +1162,42 @@ private const val FILE_SCHEME = "meowtty-file:"
 @Composable
 private fun inline(text: String): AnnotatedString {
     val code = MaterialTheme.colorScheme.primary
-    return remember(text, code) {
-        val link = TextLinkStyles(SpanStyle(color = code))
-        buildAnnotatedString {
-            var at = 0
-            // Plain text: a path in it is a link to the file.
-            fun plain(from: Int, to: Int) {
-                var p = from
-                for (pm in PATH.findAll(text.substring(from, to))) {
-                    if (!looksLikePath(pm.value)) continue
-                    append(text, p, from + pm.range.first)
-                    withLink(LinkAnnotation.Url(FILE_SCHEME + pm.value, link)) { append(pm.value) }
-                    p = from + pm.range.last + 1
-                }
-                append(text, p, to)
-            }
-            for (m in INLINE.findAll(text)) {
-                plain(at, m.range.first)
-                val g = m.groupValues
-                when {
-                    g[1].isNotEmpty() && looksLikePath(g[1]) -> withLink(LinkAnnotation.Url(FILE_SCHEME + g[1], link)) {
-                        withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(g[1]) }
-                    }
-                    g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(g[1]) }
-                    g[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(g[2]) }
-                    g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[4], link)) { append(g[3]) }
-                    g[7].isNotEmpty() -> withLink(LinkAnnotation.Url(g[7], link)) { append(g[7]) }
-                    else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[5].ifEmpty { g[6] }) }
-                }
-                at = m.range.last + 1
-            }
-            plain(at, text.length)
+    return remember(text, code) { buildAnnotatedString { appendInline(text, code, TextLinkStyles(SpanStyle(color = code))) } }
+}
+
+/**
+ * Appends [text] with its inline Markdown. Bold and italic text holds inline code, links and paths too: their content goes
+ * through the same rules. Was: "**Files in `/usr/bin`**" showed the backticks (T-16).
+ */
+internal fun AnnotatedString.Builder.appendInline(text: String, code: Color, link: TextLinkStyles) {
+    var at = 0
+    // Plain text: a path in it is a link to the file.
+    fun plain(from: Int, to: Int) {
+        var p = from
+        for (pm in PATH.findAll(text.substring(from, to))) {
+            if (!looksLikePath(pm.value)) continue
+            append(text, p, from + pm.range.first)
+            withLink(LinkAnnotation.Url(FILE_SCHEME + pm.value, link)) { append(pm.value) }
+            p = from + pm.range.last + 1
         }
+        append(text, p, to)
     }
+    for (m in INLINE.findAll(text)) {
+        plain(at, m.range.first)
+        val g = m.groupValues
+        when {
+            g[1].isNotEmpty() && looksLikePath(g[1]) -> withLink(LinkAnnotation.Url(FILE_SCHEME + g[1], link)) {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(g[1]) }
+            }
+            g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(g[1]) }
+            g[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { appendInline(g[2], code, link) }
+            g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[4], link)) { append(g[3]) }
+            g[7].isNotEmpty() -> withLink(LinkAnnotation.Url(g[7], link)) { append(g[7]) }
+            else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendInline(g[5].ifEmpty { g[6] }, code, link) }
+        }
+        at = m.range.last + 1
+    }
+    plain(at, text.length)
 }
 
 /** The images of one user message: one image at [Sizes.image], two or more as square thumbnails in a row at the right. */
