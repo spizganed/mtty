@@ -79,6 +79,9 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     // Syncthing and Tailscale have a setup page of their own: install, sign in, device ID. It opens from the row.
     var setupOf by remember { mutableStateOf<String?>(null) }
     BackHandler(setupOf != null) { setupOf = null; services.refreshFeatures() }
+    // The system Back closes the inner page first. Was: Back from a log or an edit left the whole screen (T-33).
+    BackHandler(editing != null) { editing = null }
+    BackHandler(logOf != null) { logOf = null }
     setupOf?.let { id ->
         ScreenFrame(if (id == "syncthing") "Syncthing" else "Tailscale", { setupOf = null; services.refreshFeatures() }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg)) {

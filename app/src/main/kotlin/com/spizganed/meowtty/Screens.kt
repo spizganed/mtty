@@ -371,17 +371,19 @@ fun SettingsScreen(
     )
     fun pageOf(start: String?) = when (start) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == start } }
     var page by rememberSaveable { mutableStateOf(pageOf(startPage)) }
-    // Glass keeps Settings open as a tab: a later start page (Desktop from Tools) opens over it.
-    LaunchedEffect(startPage) { if (startPage != null) { pageOf(startPage)?.let { page = it }; onStartUsed() } }
     // A page opened from another page (an agent's accounts from Agents) goes back to that page.
-    var from by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    // A stack: Agents, an agent, its accounts goes back one page at a time. Was: one page, so Back from the third page
+    // skipped the second (T-33).
+    var from by rememberSaveable { mutableStateOf(emptyList<SettingsPage>()) }
+    // Glass keeps Settings open as a tab: a later start page (Desktop from Tools) opens over it.
+    LaunchedEffect(startPage) { if (startPage != null) { pageOf(startPage)?.let { page = it; from = emptyList() }; onStartUsed() } }
     var forward by remember { mutableStateOf(true) }
     // The agent whose page shows (SettingsPage.Agent).
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
     // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
     var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
-    fun back() { forward = false; page = from; from = null }
-    fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = parent; page = p }
+    fun back() { forward = false; page = from.lastOrNull(); from = from.dropLast(1) }
+    fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = from + parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
     LaunchedEffect(page) { onDepth(page != null) } // Glass hides its tab bar while a page shows
     val glass = LocalGlassStyle.current
