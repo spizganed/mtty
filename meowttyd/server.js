@@ -1022,7 +1022,9 @@ async function sessionsNow() {
     const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
     // Claude Code puts a spinner glyph (✳, ✶, ◑, *) before its title; other agents use a braille spinner. The app shows the plain title.
     // \p{So} holds all these symbols (stars, circles, braille); a path title ("~/p/x") keeps its "~".
-    const plain = (title || '').replace(/^[\p{So}·*\s]+/u, '');
+    // pi and Oh My Pi put their state in the title ("π ⠦ PONG", "π > PONG"): it changes each tick. They get no title, so the
+    // app shows the stable session name. Was: the tab text moved all the time (T-22).
+    const plain = isPi(window) ? '' : (title || '').replace(/^[\p{So}·*\s]+/u, '');
     // The conversation id: a resume of a chat that is open already opens this session (see chatOpenIn). Two processes on one
     // conversation break it. Was: Claude Code only.
     const chat = (hl ? hl.parser.state.sessionId || readJson(`${sf}.headless`).sessionId : isClaude(window) ? readJson(sf).session_id : chatIds.get(name)) || null;
