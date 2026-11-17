@@ -71,7 +71,12 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
     val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
     val harness = choice.harness
     val isShell = harness == SHELL
-    LaunchedEffect(chips) { if (chips.isNotEmpty() && harness != SHELL && harness !in chips) choice.pickAgent(chips.first()) }
+    // No agent installed (meowttyd has answered): the shell is the only choice. Was: Claude Code stayed picked (T-02).
+    val noAgent = agents.isNotEmpty() && chips.isEmpty()
+    LaunchedEffect(chips, noAgent) {
+        if (chips.isNotEmpty() && harness != SHELL && harness !in chips) choice.pickAgent(chips.first())
+        if (noAgent && harness != SHELL) choice.pickAgent(SHELL)
+    }
     LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == choice.account }) choice.account = "claude" }
     // A tap on an agent loads its default model. The first pass keeps the choices of the last chat.
     var firstPass by remember { mutableStateOf(true) }
@@ -156,7 +161,7 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
     ) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
             // Apple: one pick from a list is a grouped list with a checkmark. The accent stays for the Start button.
-            GlassGroup(header = "Agent", footer = if (isShell) "A terminal, no agent." else harnessHint(harness)) {
+            GlassGroup(header = "Agent", footer = if (noAgent) "No agent is installed yet. Install one in Settings, Agents. A shell needs no agent." else if (isShell) "A terminal, no agent." else harnessHint(harness)) {
                 chips.forEach { c -> row { PickRow(harnessLabel(c), null, c == harness, c) { choice.pickAgent(c) } } }
                 row { PickRow("Shell", "A terminal, no agent", isShell, SHELL) { choice.pickAgent(SHELL) } }
             }

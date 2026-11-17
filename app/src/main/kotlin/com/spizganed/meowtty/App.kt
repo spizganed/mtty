@@ -80,8 +80,6 @@ class App : Application() {
     fun install(d: Distro, modules: Set<String> = emptySet()) {
         if (userland.running.value || installing) return
         installing = true
-        // The first install ends in New chat with Claude picked (see Main).
-        getSharedPreferences("meowtty", MODE_PRIVATE).edit().putBoolean("openNewChat", true).apply()
         if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
         scope.launch { try { userland.install(d, modules) } finally { installing = false } }
     }

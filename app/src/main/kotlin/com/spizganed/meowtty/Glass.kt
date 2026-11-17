@@ -453,6 +453,7 @@ internal fun groupShape(i: Int, n: Int) = when {
 @Composable
 fun GlassShell(
     meowttyd: Meowttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onClassic: (String) -> Unit, onDesktop: () -> Unit,
+    onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     storage: @Composable (active: Boolean, onBack: () -> Unit) -> Unit,
     settings: @Composable (onDepth: (Boolean) -> Unit) -> Unit,
@@ -530,7 +531,7 @@ fun GlassShell(
                         pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep && !rowSwipe, key = { GLASS_TABS[it].id },
                     ) { i ->
                         when (GLASS_TABS[i].id) {
-                            "chats" -> GlassChatList(meowttyd, searching, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); meowttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onSwipe = { rowSwipe = it })
+                            "chats" -> GlassChatList(meowttyd, searching, onSettings = onSettings, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); meowttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onSwipe = { rowSwipe = it })
                             "history" -> GlassHistory(meowttyd, onResume = resume)
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
                             "tools" -> GlassTools(meowttyd, onDesktop = onDesktop)
@@ -561,10 +562,11 @@ private const val NEW_CHAT = "\u0000new"
 
 /** The Chats page: a large title, the open chats, then the recent ones from History. */
 @Composable
-fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onSwipe: (Boolean) -> Unit) {
+fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -> Unit, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onSwipe: (Boolean) -> Unit) {
     val p = glassPaletteOf()
     val sessions by meowttyd.sessions.collectAsState()
     val history by meowttyd.history.collectAsState()
+    val agents by meowttyd.agentSetup.agents.collectAsState()
     LaunchedEffect(Unit) { if (meowttyd.history.value == null) meowttyd.send("history") }
     val list = rememberLazyListState()
     val hazeState = LocalGlassHaze.current ?: remember { HazeState() }
@@ -607,7 +609,16 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onNew: () -> Unit, onS
                     if (query.isNotEmpty()) GlassClear { query = "" }
                 }
             }
-            if (shown.isEmpty()) item {
+            // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
+            // Was: the first install opened New chat at once, with Claude Code picked and not installed (T-02).
+            val noAgent = agents.isNotEmpty() && agents.none { it.installed }
+            if (sessions.isEmpty() && noAgent && query.isBlank()) item(key = "first-start") {
+                GlassGroup(header = "Get started", footer = "Install an agent first. Then tap + to start a chat.") {
+                    row { GlassRow("Choose Your Agents", detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
+                    row { GlassRow("Connect GitHub and GitLab", detail = "For git push and pull requests", chevron = true) { onSettings("accounts") } }
+                }
+            }
+            else if (shown.isEmpty()) item {
                 Text(if (sessions.isEmpty()) "No chat is open. Tap + to start one." else "No open chat matches.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(vertical = GlassTokens.margin))
             }
             itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->

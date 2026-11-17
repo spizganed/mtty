@@ -399,11 +399,9 @@ private fun Main(
     var glassChat by remember { mutableStateOf<String?>(null) }
     // Glass has Settings as a tab: the screens under Settings go back to Glass.
     val settingsHome = if (glassStyle) Screen.Glass else Screen.Settings
-    var screen by remember {
-        val first = screenPrefs.getBoolean("openNewChat", false)
-        if (first) screenPrefs.edit().putBoolean("openNewChat", false).apply()
-        mutableStateOf(if (first) Screen.NewSession else if (glassStyle) Screen.Glass else Screen.Main)
-    }
+    // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
+    // Was: the first install opened New chat with Claude Code picked, before any agent was installed (T-02).
+    var screen by remember { mutableStateOf(if (glassStyle) Screen.Glass else Screen.Main) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
     if (killedNotice) AlertDialog(
@@ -660,6 +658,7 @@ private fun Main(
                     meowttyd.attach(name); terminalWanted = true; screen = Screen.Main
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
+                onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar,
                 storage = { active, back -> FilesScreen(meowttyd, start = null, active = active, onBack = back) },
             ) { onDepth -> settingsScreen(onDepth) }
