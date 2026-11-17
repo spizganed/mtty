@@ -667,7 +667,7 @@ private fun LimitCard(limit: UsageLimit, session: Session, meowttyd: Meowttyd, o
             Column(
                 Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(GlassTokens.groupRadius))
                     .background(if (blocked) p.label.copy(alpha = 0.08f) else p.accent.copy(alpha = 0.9f))
-                    .then(if (blocked) Modifier else Modifier.clickable(role = Role.Button) { meowttyd.send("account", "session" to session.name, "to" to a.harness) })
+                    .then(if (blocked) Modifier else Modifier.clickable(role = Role.Button) { meowttyd.send("account", "session" to session.name, "to" to a.harness, "retry" to true) })
                     .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {

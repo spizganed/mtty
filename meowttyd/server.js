@@ -4752,7 +4752,14 @@ function serve(key) {
       window: m => selectWindow(m.session || session, m.harness, m),
       answer: m => answer(m.session || session, m.index, m.answers, m.text),
       interface: async m => { await switchInterface(m.session || session, m.to); reply({ t: 'interface', session: m.session || session, to: m.to }); },
-      account: async m => { await switchAccount(m.session || session, String(m.to || '')); reply({ t: 'interface', session: m.session || session, to: m.to }); },
+      // [retry] (the limit card): the message that hit the limit goes again on the new account. Was: it stayed unanswered (T-08).
+      account: async m => {
+        const s = m.session || session;
+        const last = m.retry ? lastSent.get(s) : null;
+        await switchAccount(s, String(m.to || ''));
+        reply({ t: 'interface', session: s, to: m.to });
+        if (last?.trim()) await send(s, last);
+      },
       report: async m => reply({ t: 'reported', path: await glitchReport(m.session || session) }),
       back: m => tmux('send-keys', '-t', m.session || session, 'Escape'), // a screen that has a Back: the Codex sign-in
       mode: m => setMode(m.session || session, m.mode),
