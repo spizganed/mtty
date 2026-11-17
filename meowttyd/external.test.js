@@ -77,3 +77,18 @@ test('externalChats: a wrapper script between the window root and the agent is s
   assert.equal(externalChats({ roots: new Set(), proc: f.proc }).size, 1);
   f.done();
 });
+
+test('externalChats: a claude -p in a shell window runs outside MeowTTY, also with meowttyd above the pty host (T-27)', () => {
+  const f = fakeProc();
+  f.add(100, 1, ['node', 'server.js']); // meowttyd: a root for its own probes
+  f.add(110, 100, ['meowtty-ptyhost']); // the pty host, a child of meowttyd
+  f.add(120, 110, ['fish']); // the shell of a shell window
+  f.add(130, 120, ['claude', '-p', 'hi']);
+  f.registry(130, 'job-1', 1130);
+  f.add(140, 110, ['/bin/sh', '-c', 'claude']); // the root of an agent window
+  f.add(150, 140, ['claude']);
+  f.registry(150, 'win-1', 1150);
+  const map = externalChats({ configDirs: [f.config], roots: new Set([100, 140]), shells: new Set([120]), proc: f.proc });
+  assert.deepEqual([...map.keys()], ['job-1']);
+  f.done();
+});

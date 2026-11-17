@@ -38,11 +38,14 @@ export function isAgent(args) {
 
 /**
  * True when [pid] belongs to a MeowTTY window: a root in [roots] is its ancestor, and no agent is between them.
- * [argsOf]: pid -> argv or null.
+ * [argsOf]: pid -> argv or null. [shells]: the shells of the shell windows. What the user starts in one runs outside
+ * MeowTTY, also when meowttyd (a root for its own probes) is an ancestor of that shell through the pty host.
+ * Was: the walk went on past the shell to meowttyd, so a `claude -p` in a shell window counted as MeowTTY's own (T-27).
  */
-export function ownedBy(pid, roots, argsOf, proc = '/proc') {
+export function ownedBy(pid, roots, argsOf, proc = '/proc', shells = new Set()) {
   let p = pid;
   for (let depth = 0; p && depth < 12; depth++) {
+    if (shells.has(p)) return false;
     if (roots.has(p)) return true;
     const up = parentOf(p, proc);
     if (!up || up === 1) return false;
@@ -107,11 +110,12 @@ export function processes(proc = '/proc') {
 /**
  * The chats that run outside MeowTTY: a Map of conversation id -> { pid, since } (since: epoch ms).
  * [configDirs]: the Claude Code config folders. [roots]: the pids of the root processes of the MeowTTY windows.
+ * [shells]: the pids of the shells of the shell windows (see ownedBy).
  */
-export function externalChats({ configDirs = [], roots = new Set(), proc = '/proc' } = {}) {
+export function externalChats({ configDirs = [], roots = new Set(), shells = new Set(), proc = '/proc' } = {}) {
   const list = processes(proc);
   const byPid = new Map(list.map(p => [p.pid, p.args]));
-  const own = pid => ownedBy(pid, roots, x => byPid.get(x), proc);
+  const own = pid => ownedBy(pid, roots, x => byPid.get(x), proc, shells);
   const found = new Map();
   const add = (id, pid, since) => { const old = found.get(id); if (!old || (since || 0) > (old.since || 0)) found.set(id, { pid, since }); };
   for (const dir of configDirs) {

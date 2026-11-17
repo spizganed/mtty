@@ -1451,13 +1451,16 @@ let externalCache = null;
 async function externalNow() {
   if (externalCache && Date.now() - externalCache.at < 2000) return externalCache.map;
   // meowttyd itself is a root too: its probes (`claude -p` for the usage and the commands) are not outside chats.
-  const roots = new Set([process.pid, ...(await hostSessions()).filter(x => x.name !== 'shell').map(x => x.pid).filter(Boolean)]);
+  // The shells of the shell windows end the walk: a job that the user starts there runs outside MeowTTY.
+  const hosted = await hostSessions();
+  const roots = new Set([process.pid, ...hosted.filter(x => x.name !== 'shell').map(x => x.pid).filter(Boolean)]);
+  const shells = new Set(hosted.filter(x => x.name === 'shell').map(x => x.pid).filter(Boolean));
   const panes = await tmux('list-panes', '-a', '-F', '#{pane_pid} #{window_name}').catch(() => '');
   for (const line of String(panes).split('\n')) {
     const [pid, win] = line.split(' ');
-    if (Number(pid) && win !== 'shell') roots.add(Number(pid));
+    if (Number(pid)) (win === 'shell' ? shells : roots).add(Number(pid));
   }
-  const map = externalChats({ configDirs: [...claudeConfigs().keys()], roots });
+  const map = externalChats({ configDirs: [...claudeConfigs().keys()], roots, shells });
   externalCache = { at: Date.now(), map };
   return map;
 }
