@@ -776,7 +776,12 @@ class Userland(private val context: Context) {
             grep -q '^install_weak_deps' /etc/dnf/dnf.conf || echo 'install_weak_deps=False' >> /etc/dnf/dnf.conf
             dnf -y makecache
         """.trimIndent()
-        Distro.Ubuntu, Distro.Debian -> "apt-get update"
+        // apt: no download sandbox, as for pacman above. Its user _apt cannot read the lists folder in the Linux system of the
+        // app, and every update warned "Download is performed unsandboxed as root" (T-04).
+        Distro.Ubuntu, Distro.Debian -> """
+            echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/90meowtty-sandbox
+            apt-get update
+        """.trimIndent()
     }
 
     /**
