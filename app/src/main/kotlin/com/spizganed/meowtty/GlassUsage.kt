@@ -47,7 +47,8 @@ private const val GLASS_USAGE_HIGH = 90f
 @Composable
 fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     val p = glassPaletteOf()
-    val now by rememberNow(false)
+    // The clock runs while a cache bar counts down. Was: a clock fixed at the first draw, so the cache bar grew past 100 % (T-17).
+    val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
     // RAM is a bar too (as in Classic): read it only when it is the first bar.
     val memory by rememberMemory(order.firstOrNull() == "memory")
@@ -57,7 +58,7 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), GlassMotion.settle(), label = "usageFill")
     Box(
         Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Usage: ${first?.label ?: "none"} ${percent.toInt()} %" },
+            .semantics { contentDescription = first?.let { "Usage: ${it.label} ${percent.toInt()} %" } ?: "Usage" },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(28.dp)) {

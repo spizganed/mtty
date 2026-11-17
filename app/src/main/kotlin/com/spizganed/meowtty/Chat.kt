@@ -1358,7 +1358,7 @@ internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): L
             warm -> "cheap rate until it ends"
             else -> c.coldTokens?.let { "next message caches ${tokens(it)} again" } ?: "next message caches again"
         }
-        add(UsageBar("cache", if (warm) "Cache warm" else "Cache cold", 100f * remaining / (if (c.ttl == "1h") 3600f else 300f), detail, "%d:%02d".format(remaining / 60, remaining % 60), warm))
+        add(UsageBar("cache", if (warm) "Cache warm" else "Cache cold", (100f * remaining / (if (c.ttl == "1h") 3600f else 300f)).coerceAtMost(100f), detail, "%d:%02d".format(remaining / 60, remaining % 60), warm))
     }
     memory?.let { (used, total) ->
         val gb = { bytes: Long -> String.format(Locale.US, "%.1f GB", bytes / 1073741824.0) }
