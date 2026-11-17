@@ -213,10 +213,13 @@ private fun Chat(items: List<ChatItem>, busy: Boolean, cwd: String?, localStats:
 @Composable
 internal fun rememberFileLinks(meowttyd: Meowttyd?, cwd: String?): androidx.compose.ui.platform.UriHandler {
     val system = androidx.compose.ui.platform.LocalUriHandler.current
-    return remember(meowttyd, cwd, system) {
+    // The handler stays one object: LocalUriHandler is a static local, so a new handler composes the whole chat again. The
+    // folder is read at the tap. Was: a new handler for each folder, so each chat switch composed every row of both lists (T-10).
+    val folder = androidx.compose.runtime.rememberUpdatedState(cwd)
+    return remember(meowttyd, system) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
-                if (uri.startsWith(FILE_SCHEME)) meowttyd?.send("open", "path" to uri.removePrefix(FILE_SCHEME), "cwd" to cwd)
+                if (uri.startsWith(FILE_SCHEME)) meowttyd?.send("open", "path" to uri.removePrefix(FILE_SCHEME), "cwd" to folder.value)
                 else system.openUri(uri)
             }
         }

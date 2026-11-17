@@ -488,6 +488,7 @@ private fun Main(
         }
     }
 
+    traceBegin("Main:classic")
     // The menu button opens the drawer. No edge drag: it fights the terminal swipe.
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -496,8 +497,9 @@ private fun Main(
         gesturesEnabled = drawer.isOpen,
         // A strong dim: on a black ground the default scrim does not part the menu from the terminal behind it.
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f),
+        // Glass has no drawer (its tabs and Chats page do this job): no drawer content to compose on each switch.
         drawerContent = {
-            SessionDrawer(sessions, wanted, recent = recentChats.take(6), onResume = { e ->
+            if (!glassStyle) SessionDrawer(sessions, wanted, recent = recentChats.take(6), onResume = { e ->
                 meowttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
                 scope.launch { drawer.close() }
             }, onPick = {
@@ -568,6 +570,7 @@ private fun Main(
         }
     }
 
+    traceEnd()
     SessionSheets(meowttyd, launch, hiddenModels, window, wanted)
     goKeyFor?.let { fields ->
         GoKeySheet(onSave = {

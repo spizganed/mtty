@@ -112,9 +112,10 @@ import dev.chrisbanes.haze.hazeSource
 fun GlassChat(
     meowttyd: Meowttyd, state: SessionScreenState, snackbar: androidx.compose.material3.SnackbarHostState? = null,
     onClassic: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
-    onSwitch: ((String, Boolean) -> Unit)? = null, barMotion: Modifier = Modifier,
+    onSwitch: ((String, Boolean) -> Unit)? = null,
 ) {
     val name = state.name
+    traceBegin("GlassChat:head")
     val p = glassPalette()
     // meowttyd has one chat list: that of the attached session. A switch to another chat changes it while this screen
     // still slides out, so this screen keeps its last list when it is not the attached session.
@@ -127,7 +128,6 @@ fun GlassChat(
     val items = steadyItems(if (attached == name) live else kept)
     val sessions by meowttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
-    MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
     // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of meowttyd.
     val chats = sessions.filter { it.window != "shell" }
@@ -157,89 +157,14 @@ fun GlassChat(
             meowttyd.send("upload", "name" to file, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
         }
     }
-    // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule. Same rule as Classic.
-    val compact = AppTheme.toolSteps == ToolSteps.Compact
-    val runs = remember(items, compact) {
-        val out = mutableMapOf<String, List<ChatItem.Tool>>()
-        if (compact) {
-            var run = mutableListOf<ChatItem.Tool>()
-            fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
-            for (item in items) if (item is ChatItem.Tool) run += item else close()
-            close()
-        }
-        out
-    }
-    // Images sent one after another show in one row (as in Classic). The first image of a run holds the whole run.
-    val imageRuns = remember(items) {
-        val out = mutableMapOf<String, List<String>>()
-        var first: String? = null
-        for (item in items) {
-            if (item is ChatItem.Image) { val f = first ?: item.key.also { first = it }; out[f] = out[f].orEmpty() + item.src } else first = null
-        }
-        out
-    }
-    // A quick reaction of the agent ("[react: 👍]") sits on the bubble of the message it answers, as in a messenger: the key of
-    // that message to the emoji. The reaction gets no row of its own. Only a thinking step may sit between the message and the reaction.
-    val reactions = remember(items) {
-        val out = mutableMapOf<String, String>()
-        var last: ChatItem.User? = null
-        for (item in items) when {
-            item is ChatItem.User -> last = item
-            item is ChatItem.Reply && item.id != "live" -> {
-                val r = REACTION.matchEntire(item.text.trim())
-                if (r != null && last != null) out[last.key] = r.groupValues[1].trim()
-                last = null
-            }
-            item is ChatItem.Thinking -> {}
-            else -> last = null
-        }
-        out
-    }
-    val rows = remember(items, runs, imageRuns, reactions) {
-        val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
-        var after: String? = null // the user message that the next reaction belongs to
-        items.filter { item ->
-            val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && REACTION.matches(item.text.trim())
-            if (item is ChatItem.User) after = item.key else if (item !is ChatItem.Thinking) after = null
-            !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
-        }
-    }
     // A tap on an image opens the viewer on every image of the chat (as in Classic).
     var viewing by remember { mutableStateOf<String?>(null) }
-    // The chat follows the end while it is pinned (as in Classic). A drag unpins it at once. A scroll of the user that rests at the
-    // end pins it again. A send pins it. A scroll of the app does not change the flag.
+    // A send pins the chat: it follows the end again (GlassChatRows).
     var pinned by state.glassScroll::pinned
-    LaunchedEffect(list) {
-        var dragged = false
-        launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
-        snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward } }
-    }
-    // Follow only when the list can scroll forward. A scroll of the user that rests at the end does not jump again (as in Classic).
-    // Was: an effect keyed on `pinned` jumped to the end on each release at the end, and the chat blinked.
-    LaunchedEffect(list) {
-        // Scroll by the gap, not to an item: a jump to an item lays out every row again, and the rows fade in (a flash).
-        // Was: scrollToItem(Int.MAX_VALUE), and the chat flashed when the message box grew or a tool call opened.
-        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollBy(1_000_000f) }
-    }
-    // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps (as in Classic).
-    // Was: every new row jumped to the end with no motion, and the chat seemed to reload.
-    var count by remember { mutableStateOf(rows.size) }
-    LaunchedEffect(rows.size) {
-        val added = rows.size - count
-        count = rows.size
-        if (pinned && added in 1..3) list.animateScrollToItem(rows.size)
-    }
     // The bars float over the list. Their measured heights pad the list, so the first and last rows are not under them.
     val density = androidx.compose.ui.platform.LocalDensity.current
     var topBar by remember { mutableStateOf(104.dp) }
     var bottomBar by remember { mutableStateOf(168.dp) }
-    // The keyboard opens: the composer rises, and the list rises with it, so the message you answer stays in view.
-    var lastBottom by remember { mutableStateOf(bottomBar) }
-    LaunchedEffect(bottomBar) {
-        val grow = bottomBar - lastBottom
-        lastBottom = bottomBar
-        if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
-    }
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var usageOpen by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
@@ -248,51 +173,24 @@ fun GlassChat(
 
     // Usage is a screen of its own: a push over the chat, with the same motion as every Glass push.
     val reducedMotion = Motion.reduced()
+    // LocalOpenImage and LocalUriHandler are static locals: a new value composes all of the content again. Both stay one object.
+    val openImage = remember { { src: String -> viewing = src } }
+    traceEnd()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
     if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, meowttyd.localAi.stats.collectAsState().value, window = session?.window) else
     // A path in a reply opens Files, as in Classic (rememberFileLinks). Was: no handler, so the tap did nothing.
-    CompositionLocalProvider(LocalMeowttyd provides meowttyd, LocalOpenImage provides { viewing = it }, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(meowttyd, session?.path)) {
+    CompositionLocalProvider(LocalMeowttyd provides meowttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(meowttyd, session?.path)) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     // Was: the bottom bar grew with the keyboard, the list padding changed on each frame and the chat flashed.
     Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
-        LazyColumn(
-            Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }, list,
-            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),
-            verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
-        ) {
-            items(rows, key = { it.key }) { item ->
-                // A tool call and a run of calls share this slot: the size glides and the content cross-fades, so a pill never jumps.
-                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade()).animateContentSize(GlassMotion.settle())) {
-                    // The Chat text setting (Appearance) scales the rows, as in Classic.
-                    ChatTextScale {
-                    val run = runs[item.key]
-                    val popped = item.id == items.lastOrNull()?.id
-                    if (item is ChatItem.Image) GlassImageRow(imageRuns[item.key].orEmpty(), meowttyd)
-                    else if (item is ChatItem.Tool) {
-                        // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:
-                        // Was: the key was the run, so each tool call faded the whole pill out and in (a flash). Is: the pill updates in place.
-                        val lastRun = remember { arrayOfNulls<List<ChatItem.Tool>>(1) }
-                        if (run != null) lastRun[0] = run
-                        androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
-                            if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, meowttyd, popped = popped)
-                        }
-                    } else GlassChatItem(item, p, meowttyd, popped = popped, reaction = reactions[item.key])
-                    }
-                }
-            }
-            // The agent works: a spinner and its word and time, below the last row. Without it only the tool calls show life.
-            item(key = "working") {
-                androidx.compose.animation.AnimatedVisibility(
-                    working != null || session?.busy == true,
-                    enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
-                    exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
-                ) {
-                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WorkingSpinner(18)
-                        Text(workingLabel(working) ?: "Working…", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+        // One bar and one composer for every chat: a switch slides only the list. The order of the tabs gives the side.
+        val order = sessions.map { it.name }
+        androidx.compose.animation.AnimatedContent(
+            state, Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
+            transitionSpec = { GlassMotion.switch(order.indexOf(targetState.name) >= order.indexOf(initialState.name), reducedMotion) },
+            contentKey = { it.name }, label = "chatSwitch",
+        ) { shown ->
+            GlassChatRows(meowttyd, shown, attached, live, working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true, topBar, bottomBar)
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         androidx.compose.animation.AnimatedVisibility(
@@ -312,13 +210,14 @@ fun GlassChat(
                 ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default effort" else null
             // The agent mark and the model. The working row at the end of the chat shows that the agent works. Only a question for you adds words.
             val waiting = session?.prompt != null
+            traceBegin("GlassChat:top")
             GlassSessionTop(
                 title = session?.title?.ifBlank { null } ?: name,
                 sub = listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), effortLabel).joinToString(" · "),
                 subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
                 titleLabel = "Chat options", onTitle = { modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
-                modifier = barMotion.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
+                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
             ) {
                 // A bubble: the cat opens the app on this chat (as the Classic bubble does).
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
@@ -328,8 +227,10 @@ fun GlassChat(
                 // The usage ring comes last, after the terminal button.
                 GlassUsageButton(usage, onClick = { usageOpen = true })
             }
+            traceEnd()
         }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
+        traceBegin("GlassChat:bottom")
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
                 .navigationBarsPadding()
@@ -490,6 +391,7 @@ fun GlassChat(
                 onClose = { modelOpen = false; meowttyd.kill(name); onClosed() },
             ) { modelOpen = false }
         }
+        traceEnd()
     }
     viewing?.let { src ->
         // A queued picture is in neither list: the viewer adds it.
@@ -498,6 +400,147 @@ fun GlassChat(
     }
     }
     }
+}
+
+/**
+ * The rows of one chat in [GlassChat]. GlassChat keeps one bar and one composer for every chat, and a switch slides only this
+ * list. Was: a new GlassChat for each switch, so the first frame built the bar, the composer and their blur again (T-10).
+ * meowttyd sends only the chat of the attached session: the list that slides out keeps its last rows.
+ */
+@Composable
+private fun GlassChatRows(
+    meowttyd: Meowttyd, state: SessionScreenState, attached: String?, live: List<ChatItem>, working: Working?, busy: Boolean,
+    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp,
+) {
+    val name = state.name
+    val p = glassPalette()
+    var kept by remember { mutableStateOf(live) }
+    if (attached == name) SideEffect { kept = live }
+    // A short reset with no rows (a new link, a status write) keeps the old rows, as in Classic (steadyItems).
+    val items = steadyItems(if (attached == name) live else kept)
+    MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
+    val list = state.glassScroll.list
+    // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule. Same rule as Classic.
+    val compact = AppTheme.toolSteps == ToolSteps.Compact
+    val runs = remember(items, compact) {
+        val out = mutableMapOf<String, List<ChatItem.Tool>>()
+        if (compact) {
+            var run = mutableListOf<ChatItem.Tool>()
+            fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
+            for (item in items) if (item is ChatItem.Tool) run += item else close()
+            close()
+        }
+        out
+    }
+    // Images sent one after another show in one row (as in Classic). The first image of a run holds the whole run.
+    val imageRuns = remember(items) {
+        val out = mutableMapOf<String, List<String>>()
+        var first: String? = null
+        for (item in items) {
+            if (item is ChatItem.Image) { val f = first ?: item.key.also { first = it }; out[f] = out[f].orEmpty() + item.src } else first = null
+        }
+        out
+    }
+    // A quick reaction of the agent ("[react: 👍]") sits on the bubble of the message it answers, as in a messenger: the key of
+    // that message to the emoji. The reaction gets no row of its own. Only a thinking step may sit between the message and the reaction.
+    val reactions = remember(items) {
+        val out = mutableMapOf<String, String>()
+        var last: ChatItem.User? = null
+        for (item in items) when {
+            item is ChatItem.User -> last = item
+            item is ChatItem.Reply && item.id != "live" -> {
+                val r = REACTION.matchEntire(item.text.trim())
+                if (r != null && last != null) out[last.key] = r.groupValues[1].trim()
+                last = null
+            }
+            item is ChatItem.Thinking -> {}
+            else -> last = null
+        }
+        out
+    }
+    val rows = remember(items, runs, imageRuns, reactions) {
+        val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
+        var after: String? = null // the user message that the next reaction belongs to
+        items.filter { item ->
+            val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && REACTION.matches(item.text.trim())
+            if (item is ChatItem.User) after = item.key else if (item !is ChatItem.Thinking) after = null
+            !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
+        }
+    }
+    // The chat follows the end while it is pinned (as in Classic). A drag unpins it at once. A scroll of the user that rests at the
+    // end pins it again. A send pins it. A scroll of the app does not change the flag.
+    var pinned by state.glassScroll::pinned
+    LaunchedEffect(list) {
+        var dragged = false
+        launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
+        snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward } }
+    }
+    // Follow only when the list can scroll forward. A scroll of the user that rests at the end does not jump again (as in Classic).
+    // Was: an effect keyed on `pinned` jumped to the end on each release at the end, and the chat blinked.
+    LaunchedEffect(list) {
+        // Scroll by the gap, not to an item: a jump to an item lays out every row again, and the rows fade in (a flash).
+        // Was: scrollToItem(Int.MAX_VALUE), and the chat flashed when the message box grew or a tool call opened.
+        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollBy(1_000_000f) }
+    }
+    // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps (as in Classic).
+    // Was: every new row jumped to the end with no motion, and the chat seemed to reload.
+    var count by remember { mutableStateOf(rows.size) }
+    LaunchedEffect(rows.size) {
+        val added = rows.size - count
+        count = rows.size
+        if (pinned && added in 1..3) list.animateScrollToItem(rows.size)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // The keyboard opens: the composer rises, and the list rises with it, so the message you answer stays in view.
+    var lastBottom by remember { mutableStateOf(bottomBar) }
+    LaunchedEffect(bottomBar) {
+        val grow = bottomBar - lastBottom
+        lastBottom = bottomBar
+        if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
+    }
+    traceBegin("GlassChat:list")
+    LazyColumn(
+        Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
+        contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),
+        verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+    ) {
+        items(rows, key = { it.key }) { item ->
+            // A tool call and a run of calls share this slot: the size glides and the content cross-fades, so a pill never jumps.
+            Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade()).animateContentSize(GlassMotion.settle())) {
+                // The Chat text setting (Appearance) scales the rows, as in Classic.
+                traceBegin("GlassChat:row")
+                ChatTextScale {
+                val run = runs[item.key]
+                val popped = item.id == items.lastOrNull()?.id
+                if (item is ChatItem.Image) GlassImageRow(imageRuns[item.key].orEmpty(), meowttyd)
+                else if (item is ChatItem.Tool) {
+                    // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:
+                    // Was: the key was the run, so each tool call faded the whole pill out and in (a flash). Is: the pill updates in place.
+                    val lastRun = remember { arrayOfNulls<List<ChatItem.Tool>>(1) }
+                    if (run != null) lastRun[0] = run
+                    androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
+                        if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, meowttyd, popped = popped)
+                    }
+                } else GlassChatItem(item, p, meowttyd, popped = popped, reaction = reactions[item.key])
+                }
+                traceEnd()
+            }
+        }
+        // The agent works: a spinner and its word and time, below the last row. Without it only the tool calls show life.
+        item(key = "working") {
+            androidx.compose.animation.AnimatedVisibility(
+                working != null || busy,
+                enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+                exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
+            ) {
+                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WorkingSpinner(18)
+                    Text(workingLabel(working) ?: "Working…", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    traceEnd()
 }
 
 /** The cat button of a bubble: it opens the app on this session. The Glass chat and the Glass terminal bar show it. */

@@ -2,6 +2,8 @@ package com.spizganed.meowtty
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -59,3 +61,24 @@ internal fun MarkDrawn(key: String, what: String, shown: Boolean) {
         Timing.mark(key, what)
     }
 }
+
+/**
+ * Debug build only: logs [what] for the action [key] in the draw phase of the first frame that has [shown] true: the moment the
+ * UI thread puts the rows into a frame. [MarkDrawn] logs at the start of a later frame (its effect starts one frame late).
+ */
+@Composable
+internal fun Modifier.markInFrame(key: String, what: String, shown: Boolean): Modifier {
+    if (!BuildConfig.DEBUG) return this
+    val done = androidx.compose.runtime.remember(key) { booleanArrayOf(false) }
+    return drawWithContent {
+        drawContent()
+        if (shown && !done[0]) { done[0] = true; Timing.mark(key, what) }
+    }
+}
+
+/**
+ * Debug build only: atrace sections around parts of a composition, so a trace shows what the first frame of a screen costs
+ * (`atrace -a com.spizganed.meowtty.dev view`). Call [traceBegin] and [traceEnd] in the same composable body.
+ */
+internal fun traceBegin(name: String) { if (BuildConfig.DEBUG) android.os.Trace.beginSection(name) }
+internal fun traceEnd() { if (BuildConfig.DEBUG) android.os.Trace.endSection() }

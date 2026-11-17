@@ -93,6 +93,10 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // No content capture: Compose then sends no screen text (chats, the terminal) to the system capture service, and a
+        // screen change does not walk the semantics tree on the main thread (about 18 ms for each chat switch, Dev build).
+        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+        androidx.compose.ui.contentcapture.ContentCaptureManager.isEnabled = false
         com.spizganed.meowtty.term.TermPerf.enabled = BuildConfig.DEBUG
         Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.

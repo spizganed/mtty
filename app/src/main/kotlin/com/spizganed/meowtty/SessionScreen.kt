@@ -300,7 +300,9 @@ internal fun ColumnScope.SessionColumnContent(
 ) {
     val connected by link.connected.collectAsState()
     val current by link.current.collectAsState()
-    val chat by link.chat.collectAsState()
+    // A covered screen shows no chat (SessionPane): it does not read the chat, so a switch or a streamed reply in the Glass chat
+    // over it does not compose this screen again. Was: each chat message composed the hidden Classic screen (T-10).
+    val chat = if (covered) emptyList() else link.chat.collectAsState().value
     val chatAvailable by link.chatAvailable.collectAsState()
     val sessions by link.sessions.collectAsState()
     // The usage of a closed session stays in meowttyd's last message: show it only while a session is open.

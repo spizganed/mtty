@@ -60,7 +60,7 @@ The app sends `send`. If the window is idle, meowttyd pastes the text (bracketed
 ### The chat
 
 `reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`.
-- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database (an older OpenCode: `opencode session export`). pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes: `~/.hermes/state.db`. Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
+- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes: `~/.hermes/state.db`. Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
 - A transcript holds a text block only when it ends, so meowttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
 - Busy comes from the OSC 7501 state of a host session. Without it, a spinner in the last 2.5 s counts (`steadyBusy`).
@@ -123,7 +123,7 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 - `headlessFor()` keeps the state of each run for all clients (`headless.js`): busy, the model and the `can_use_tool` requests.
 - meowttyd writes the pipe (`headlessWrite`): user messages (images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`. `pendingPermission()` gives the same card as the hook path.
 - The chat is the transcript file, which meowttyd follows. The stream adds the text that grows now: live text grows one item, and the assistant line replaces it.
-- Live plan limits: `planusage.js` and `planPoll` in `server.js`. While a client is connected, meowttyd reads the OAuth token of each signed-in account (user allowed it, 2026-11-17) and calls `/api/oauth/usage` every 30 s (60 s after a 401; a 429 waits 60 s, doubling to 5 min, and then the interval stays 60 s) and on `usage-refresh`. The answer goes to `limits.json` and bumps `planVersion`; each reader sends its usage again, the newest of poll and status line winning. The token is never logged, stored or sent, and the login is never written. A 401 marks the data stale.
+- Live plan limits: `planusage.js` and `planPoll` in `server.js`. While a client is connected, meowttyd reads the OAuth token of each signed-in account (user allowed it, 2026-11-17) and calls `/api/oauth/usage` every 30 s (slower after a 401 or a 429: `planPoll`) and on `usage-refresh`. The answer goes to `limits.json` and bumps `planVersion`; each reader sends its usage again, the newest of poll and status line winning. The token is never logged, stored or sent. A 401 marks the data stale.
 - The usage pill shows the model, the context of the last request and the plan limits (`rate_limit_event`). The last limits of each account stay in `limits.json`, the context window of each model in `context-windows.json`. Model windows (Fable) come from a `claude -p` `get_usage` (`probeClaudeUsage`, 5 min).
 - `local-commands.js` answers the slash commands that `claude -p` refuses.
 
@@ -146,16 +146,17 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 ## Instances and outside chats
 
 Each agent window is its own instance. Nothing of one window reaches another.
-- **State.** Per-session state lives in `sessionStores` maps. `forgetSession` clears them at a kill and at a new session of that name; `freshStatus` clears the status files and the pi maps of the window. The reader state (`tail`, `hmId`, `statusMtime`, `sentUsage`) belongs to one link. Usage and limits are keyed by the account (`seenLimits`, `limits.json`; the poll writes there too).
-- **Env.** meowttyd drops the per-window variables (`STRIP_ENV`) from its own env. The Bash tool of Claude Code loses `MEOWTTY_STATUS`, `MEOWTTY_PI_SOCK` and `CLAUDE_CODE_ENTRYPOINT` (a SessionStart hook writes `unset` to `$CLAUDE_ENV_FILE`). `pi-bridge.ts` removes them from pi's env. `MEOWTTY_SESSION` stays: agents give it to scripts that reach their own session.
+- **State.** Per-session state lives in `sessionStores` maps. `forgetSession` clears them at a kill and at a new session of that name; `freshStatus` clears the status files and the pi maps of the window. The reader state (`tail`, `hmId`, `statusMtime`, `sentUsage`) belongs to one link. Usage and limits are keyed by the account (`seenLimits`, `limits.json`).
+- **Env.** meowttyd drops the per-window variables (`STRIP_ENV`) from its own env. The Bash tool of Claude Code loses `MEOWTTY_STATUS`, `MEOWTTY_PI_SOCK` and `CLAUDE_CODE_ENTRYPOINT` (a SessionStart hook writes `unset` to `$CLAUDE_ENV_FILE`). `pi-bridge.ts` removes them from pi's env. `MEOWTTY_SESSION` stays (scripts reach their own session).
   No full allow-list: fastroot needs `FR_*`, `PROOT_*` and the Android variables from the app.
-- **Outside chats.** `external.js` finds a chat that another process runs: the Claude Code process files (`<config>/sessions/<pid>.json`, alive when `/proc/<pid>/stat` has the same start time) and ids on command lines. A process under a window root with no agent between is MeowTTY's own. Such a chat is "active"; its window follows the store read only and refuses a second writer until the process ends (`docs/PROTOCOL.md`, `external`).
+- **Outside chats.** `external.js` finds a chat that another process runs: the Claude Code process files (`<config>/sessions/<pid>.json`, checked against `/proc/<pid>/stat`) and ids on command lines. A process under a window root with no agent between is MeowTTY's own. Such a chat is "active"; its window follows the store read only and refuses a second writer until the process ends (`docs/PROTOCOL.md`, `external`).
 - **Resume.** A resume with no model and effort gets them from the agent's own store (`stores.js`).
 
 ## The app UI
 
 **Glass** is the default look (Settings, Appearance, Style), from `docs/APPLE-HIG.md`. The other style is Material (`classic` in the code).
 - `GlassShell` is the home: five pages in a pager (Chats, History, Storage, Tools, Settings) under a floating tab bar. A chat opens as a push (`GlassMotion.push`).
+- All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Was: one for each chat. A covered Classic screen reads no chat. Compose content capture is off (`App`).
 - The open tab and chat live in `MainActivity`, so they stay while a shared screen covers Glass.
 - Storage and Settings are shared screens. `GlassTheme` gives them the Glass palette. `LocalGlassStyle` makes `ScreenFrame` a large-title frame with no back arrow. Each shared page branches to a Glass layout from `GlassKit.kt`; the logic stays shared.
 - A shell and the terminal of a chat open the Classic session screen in `GlassTheme`, with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.

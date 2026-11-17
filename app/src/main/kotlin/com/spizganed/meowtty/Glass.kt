@@ -486,9 +486,7 @@ fun GlassShell(
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
     // A shell has no chat: it opens in the terminal (the Classic session screen). An agent opens its chat.
-    // [switchBack]: a switch from one chat to the chat before it in the order slides back, not forward.
-    var switchBack by remember { mutableStateOf(false) }
-    fun open(s: Session) { switchBack = false; if (s.window == "shell") onClassic(s.name) else { meowttyd.attach(s.name); onChat(s.name) } }
+    fun open(s: Session) { if (s.window == "shell") onClassic(s.name) else { meowttyd.attach(s.name); onChat(s.name) } }
     LaunchedEffect(sessions, before) {
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
@@ -504,27 +502,21 @@ fun GlassShell(
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
         Box(Modifier.fillMaxSize().background(p.content)) {
-            // A switch between two open chats slides only the content: the bar stays, its labels fade and its tab pill slides.
+            // A switch between two open chats keeps the same GlassChat (one content key for every chat): only its list slides,
+            // the bar stays, its labels fade and its tab pill slides. Was: a new GlassChat slid in, and its bar moved against
+            // the slide; the first frame then built a whole chat screen (T-10).
             fun isChat(n: String?) = n != null && n != NEW_CHAT
             val shown = if (newChat && chat == null) NEW_CHAT else chat
-            // True from a change between two chats until the next change: the bar of both screens then cancels the slide.
-            var lastShown by remember { mutableStateOf(shown) }
-            var switching by remember { mutableStateOf(false) }
-            if (shown != lastShown) { switching = isChat(lastShown) && isChat(shown); lastShown = shown }
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
-                transitionSpec = { if (isChat(initialState) && isChat(targetState)) GlassMotion.switch(!switchBack, reduced) else GlassMotion.push(forward = targetState != null && !switchBack, reduced) }, label = "glassPush",
+                transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "glassPush",
+                contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
-                // The bar moves against the slide, so it stays in place. The bar that leaves hides at once: the new bar covers it.
-                val bar = if (!switching || reduced) Modifier else Modifier.animateEnterExit(
-                    enter = androidx.compose.animation.slideInHorizontally(GlassMotion.switchSlide) { w -> if (!switchBack) -w else w },
-                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.snap()),
-                )
                 if (name == NEW_CHAT) GlassNewChat(meowttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
-                else if (name != null) GlassChat(meowttyd, window.of(name), snackbar, onClassic = { onClassic(name) }, barMotion = bar, onSwitch = { other, back ->
+                else if (name != null) GlassChat(meowttyd, window.of(name), snackbar, onClassic = { onClassic(name) }, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (sessions.firstOrNull { it.name == other }?.window == "shell") onClassic(other)
-                    else { Timing.start("switch:$other"); switchBack = back; meowttyd.attach(other); onChat(other) }
+                    else { Timing.start("switch:$other"); meowttyd.attach(other); onChat(other) }
                 })
                 else Box(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.pager.HorizontalPager(
@@ -559,6 +551,8 @@ fun GlassShell(
 
 /** The key of the New chat screen in the push of [GlassShell]. No session has this name. */
 private const val NEW_CHAT = "\u0000new"
+/** The content key of every chat in the Glass shell: a switch between chats keeps one GlassChat. */
+private const val CHAT_PAGE = "\u0000chat"
 
 /** The Chats page: a large title, the open chats, then the recent ones from History. */
 @Composable
