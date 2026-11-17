@@ -1339,8 +1339,11 @@ class Userland(private val context: Context) {
                 "for a; do shift; case \$a in \"-R\$R\"*) a=\"-R\${a#-R\$R}\" ;; \"\$R\"*) a=\"\${a#\$R}\" ;; esac; set -- \"\$@\" \"\$a\"; done\n" +
                 "exec ${proot(d, "/usr/bin/xkbcomp").joinToString(" ") { sh(it) }} \"\$@\"\n",
         )
+        // -noreset: without it, the server resets when its last client closes and sets up the screen again. The
+        // setup asks for the buffer again, but the app sends it once. At a cold start a short client (dbus-launch)
+        // can close before fb.py connects: the reset found no buffer and the server stopped after 5 s (Task V).
         val pb = prootEnv(ProcessBuilder(
-            bin.path, ":$DESKTOP_DISPLAY", "-nolock", "-screen", "0", "${w}x${h}x24", *(if (buffer != null) emptyArray() else arrayOf("-fbdir", fb.path)),
+            bin.path, ":$DESKTOP_DISPLAY", "-nolock", "-noreset", "-screen", "0", "${w}x${h}x24", *(if (buffer != null) emptyArray() else arrayOf("-fbdir", fb.path)),
             "-dpi", "144", "-nolisten", "tcp",
             "+extension", "DAMAGE", "+extension", "XFIXES", "+extension", "XTEST",
             "-xkbdir", "${root.path}/usr/share/X11/xkb", "-fp", "${root.path}/usr/share/fonts/X11/misc,built-ins",
