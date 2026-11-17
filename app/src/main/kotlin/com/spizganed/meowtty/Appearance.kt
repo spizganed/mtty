@@ -153,7 +153,7 @@ private fun AccentPicker() {
         }
         // The custom swatch: a ring of all hues, filled with the colour once it is the custom one.
         Box(
-            Modifier.size(48.dp).clip(CircleShape).clickable { custom = true }.semantics { contentDescription = "Custom accent colour" },
+            Modifier.size(48.dp).clip(CircleShape).clickable { custom = true }.semantics { contentDescription = "Custom accent color" },
             contentAlignment = Alignment.Center,
         ) {
             val hues = (0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 0.8f, 1f))) }
@@ -197,7 +197,7 @@ private fun CustomAccent(accent: Int) {
                     parseHex(clean)?.let { AppTheme.pickAccent(it) }
                 },
                 Modifier.weight(1f),
-                label = { Text("Hex colour") }, prefix = { Text("#") }, singleLine = true,
+                label = { Text("Hex color") }, prefix = { Text("#") }, singleLine = true,
                 isError = text.length == 6 && parseHex(text) == null,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii),
                 shape = Corners.large,
