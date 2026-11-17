@@ -3831,15 +3831,16 @@ function reader(out, images) {
   const aliases = new Map(); // the text that the agent got for a skill -> the "/name args" that the user typed
   const shownText = i => (i.kind === 'user' && aliases.has(i.text?.trim()) ? { ...i, text: aliases.get(i.text.trim()) } : i);
   // The usage message carries the newest plan limits: the poll (planPoll) or the numbers of the agent, by time. [usageBase]
-  // is the last message of the agent; a new poll answer sends it again with the new limits. Only Claude Code accounts have a poll.
-  let usageBase = null, usageBaseAt = 0, usageOut, usageHarness = null, planSeen = 0;
+  // is the last message of the agent and [usageSrcAt] the time of its numbers (the status file time; a change seen live; 0 when
+  // unknown, so the poll wins); a new poll answer sends it again with the new limits. Only Claude Code accounts have a poll.
+  let usageBase = null, usageBaseAt = 0, usageSrcAt = 0, hlLimitsSig, usageOut, usageHarness = null, planSeen = 0;
   const sendPlanUsage = () => {
     const usage = usageHarness && isClaude(usageHarness) ? overlayUsage(usageBase, usageBaseAt, planPoll.get(usageHarness)) : usageBase;
     const sig = JSON.stringify(usage);
     if (sig !== usageOut) { usageOut = sig; out({ t: 'usage', usage }); }
   };
   const send = msg => {
-    if (msg.t === 'usage') { usageBase = msg.usage; usageBaseAt = Date.now(); return sendPlanUsage(); }
+    if (msg.t === 'usage') { usageBase = msg.usage; usageBaseAt = usageSrcAt; return sendPlanUsage(); }
     if (msg.t !== 'chat' || !msg.items) return out(msg);
     if (msg.reset) sentSt = { used: new Set(), prevImage: false };
     const items = (msg.reset ? mergeByTime(msg.items, turnError ? [...notes, turnError] : notes) : msg.items).map(shownText);
@@ -3904,6 +3905,8 @@ function reader(out, images) {
   function headlessState(harness, st, hasChat, storeErrors) {
     const hu = headlessUsage({ ...st, modelUsage: modelWindows(st.modelUsage) });
     if (isClaude(harness) && hu) rememberLimits(harness, hu.fiveHour, hu.sevenDay);
+    const lsig = JSON.stringify([hu?.fiveHour, hu?.sevenDay]);
+    if (lsig !== hlLimitsSig) { usageSrcAt = hlLimitsSig === undefined ? 0 : Date.now(); hlLimitsSig = lsig; }
     // Claude Code names its model only at the first message, and the plan limits after the first request: the default
     // model and the limits of an earlier chat show until then.
     const now = Date.now() / 1000;
@@ -3964,6 +3967,7 @@ function reader(out, images) {
     else if (hasStatus && statusTranscript === undefined) statusTranscript = null;
     // Before its first request a window reports no plan limits (its first status line has the model only, or is empty):
     // the limits of an earlier chat of the account show, and the default model.
+    usageSrcAt = statusMtime;
     if (status?.model) {
       const u = claudeStatusUsage(status);
       rememberLimits(harness, status.rate_limits?.five_hour, status.rate_limits?.seven_day);
@@ -4027,7 +4031,7 @@ function reader(out, images) {
     // reader goes on in the same store, so the chat stays and nothing comes twice.
     const k = windowKey(session, harness);
     if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined; turnError = null; hmId = undefined;
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlLimitsSig = undefined; usageSrcAt = 0; hlStartError = undefined; turnError = null; hmId = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
       for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
