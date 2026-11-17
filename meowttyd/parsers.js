@@ -493,3 +493,14 @@ export function acpModelLabel(name, agent) {
   const pretty = !claude ? id : id.replace(/^claude-/, '').replace(/-(\d+)[-.](\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1').replace(/^./, c => c.toUpperCase());
   return { name: pretty, group, note: wide ? '1M context' : '' };
 }
+
+/**
+ * The Hermes gateway writes the results of background subagents into the chat as a user message, marked as an internal
+ * notification. It is not the user's words: a muted notice with its first line. Null for a message of the user.
+ * Was: an orange bubble of the user with the raw task output (T-18).
+ */
+export function hermesGatewayNote(text) {
+  if (!/\[INTERNAL NOTIFICATION\b/.test(text)) return null;
+  const first = text.split('\n').map(l => l.replace(/^[-\s]+|[-\s]+$/g, '')).find(l => l && !l.startsWith('[INTERNAL NOTIFICATION')) || 'A background task ended';
+  return first.length > 160 ? `${first.slice(0, 157)}...` : first;
+}

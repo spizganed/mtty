@@ -19,7 +19,7 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { agyQuotaState, ART, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { agyQuotaState, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime } from './transcript.js';
@@ -2167,7 +2167,7 @@ function hermesItems(db, sessionId, after = 0) {
   for (const m of db.prepare('SELECT id, role, content, tool_call_id, tool_calls, reasoning, timestamp FROM messages WHERE session_id = ? AND active = 1 AND id > ? ORDER BY id').all(sessionId, after)) {
     last = m.id;
     const ts = Math.round(m.timestamp * 1000), id = `h${m.id}`;
-    if (m.role === 'user' && m.content) items.push({ id, kind: 'user', text: m.content, ts });
+    if (m.role === 'user' && m.content) items.push(hermesGatewayNote(m.content) ? { id, kind: 'notice', text: hermesGatewayNote(m.content), ts } : { id, kind: 'user', text: m.content, ts });
     if (m.role === 'assistant') {
       if (m.reasoning) items.push({ id: `${id}.r`, kind: 'thinking', text: m.reasoning, ts });
       if (m.content) items.push({ id, kind: 'text', text: m.content, ts });
