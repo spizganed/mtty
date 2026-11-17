@@ -20,4 +20,10 @@ class SmallBackupSecretsTest {
             ".config/meowtty/pi-agent/settings.json", ".cache/meowtty-small/git/app.bundle", ".gitconfig",
         ).forEach { assertFalse(it, SmallBackup.isSecret(it)) }
     }
+
+    @Test fun smallBackupIsFoundByItsGzipHead() {
+        assertTrue(SmallBackup.isSmall(byteArrayOf(0x1f, 0x8b.toByte(), 8)))
+        assertFalse(SmallBackup.isSmall("MEOWBAK2".toByteArray()))
+        assertFalse(SmallBackup.isSmall(byteArrayOf(0x1f)))
+    }
 }

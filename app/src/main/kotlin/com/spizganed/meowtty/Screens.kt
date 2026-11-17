@@ -1365,6 +1365,8 @@ private fun BackupSettings() {
     var restored by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<android.net.Uri?>(null) }
     var importPass by remember { mutableStateOf("") }
+    var confirmSmall by remember { mutableStateOf(false) }
+    var backUpAfterPick by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf(prefs.getString("backupDir", null)?.let(android.net.Uri::parse)) }
 
     fun run(label: String, work: suspend () -> Unit) {
@@ -1389,8 +1391,13 @@ private fun BackupSettings() {
         val name = "meowtty-${java.time.LocalDateTime.now().toString().take(16).replace(':', '-')}.meowbak"
         val file = android.provider.DocumentsContract.createDocument(r, parent, "application/octet-stream", name)
             ?: error("The folder does not take a new file. Pick another folder.")
-        val warn = r.openOutputStream(file)!!.use { out ->
-            Backup.export(context, out, pass.toCharArray(), withModels) { status = "Writing the backup… ${mb(it)}" }
+        val warn = try {
+            r.openOutputStream(file)!!.use { out ->
+                Backup.export(context, out, pass.toCharArray(), withModels) { status = "Writing the backup… ${mb(it)}" }
+            }
+        } catch (e: Exception) {
+            runCatching { android.provider.DocumentsContract.deleteDocument(r, file) } // no half file stays in the folder
+            throw e
         }
         status = "Saved $name." + (warn?.let { " $it" } ?: "")
     }
@@ -1400,9 +1407,14 @@ private fun BackupSettings() {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, rw) }
         prefs.edit().putString("backupDir", uri.toString()).apply()
         folder = uri
-        backUp(uri)
+        // Only the "Pick a folder and back up" button backs up after the pick. Was: each folder pick started a backup.
+        if (backUpAfterPick) backUp(uri)
+        backUpAfterPick = false
     }
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> confirm = uri }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        confirmSmall = uri != null && runCatching { context.contentResolver.openInputStream(uri)!!.use { SmallBackup.isSmall(ByteArray(2).also { b -> it.read(b) }) } }.getOrDefault(false)
+        confirm = uri
+    }
     /** The folder name for the screen: the last part of the tree id ("primary:Download/Backups" gives "Download/Backups"). */
     val folderName = folder?.let { runCatching { android.provider.DocumentsContract.getTreeDocumentId(it).substringAfter(':').ifEmpty { "Phone storage" } }.getOrNull() }
     val canWrite = folder?.let { f -> context.contentResolver.persistedUriPermissions.any { it.uri == f && it.isWritePermission } } == true
@@ -1436,8 +1448,8 @@ private fun BackupSettings() {
         }
         GlassButton(
             if (canWrite) "Back up everything" else "Pick a folder and back up", Modifier.fillMaxWidth(), prominent = true,
-            enabled = !busy && distro != null && pass.length >= 8 && pass == again,
-        ) { val f = folder; if (canWrite && f != null) backUp(f) else pickFolder.launch(null) }
+            enabled = !busy && distro != null && pass.length >= Backup.MIN_PASS && pass == again,
+        ) { val f = folder; if (canWrite && f != null) backUp(f) else { backUpAfterPick = true; pickFolder.launch(null) } }
         Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
         GlassGroup(
             header = "Small backup",
@@ -1487,9 +1499,9 @@ private fun BackupSettings() {
             if (canWrite) TextButton({ pickFolder.launch(null) }, enabled = !busy) { Text("Change") }
         }
         Button(
-            { val f = folder; if (canWrite && f != null) backUp(f) else pickFolder.launch(null) },
+            { val f = folder; if (canWrite && f != null) backUp(f) else { backUpAfterPick = true; pickFolder.launch(null) } },
             Modifier.fillMaxWidth().padding(top = Space.sm).heightIn(min = 48.dp),
-            enabled = !busy && distro != null && pass.length >= 8 && pass == again,
+            enabled = !busy && distro != null && pass.length >= Backup.MIN_PASS && pass == again,
         ) { Text(if (canWrite) "Back up everything" else "Pick a folder and back up") }
     }
 
@@ -1545,20 +1557,30 @@ private fun BackupSettings() {
     confirm?.let { uri ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Restore this backup?") },
+            title = { Text(if (confirmSmall) "Restore this small backup?" else "Restore this backup?") },
             text = {
                 Column {
                     Text("All sessions stop. Files with the same name are replaced.")
-                    OutlinedTextField(
+                    if (confirmSmall) Text(
+                        "Settings, agent files and chats go back into the Linux system. The file has no logins and no keys: sign in to the agents again.",
+                        Modifier.padding(top = Space.sm),
+                    )
+                    else OutlinedTextField(
                         importPass, { importPass = it }, Modifier.fillMaxWidth().padding(top = Space.lg),
                         label = { Text("Passphrase of the backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     )
                 }
             },
             confirmButton = {
-                TextButton(enabled = importPass.isNotEmpty(), onClick = {
+                TextButton(enabled = confirmSmall || importPass.isNotEmpty(), onClick = {
                     confirm = null
-                    run("Checking the passphrase…") {
+                    if (confirmSmall) run("Restoring the small backup…") {
+                        val d = distro ?: error("Install a Linux system first, then restore the small backup.")
+                        val warn = context.contentResolver.openInputStream(uri)!!.use { SmallBackup.restore(context, d, it) { userland.stopAll() } }
+                        restored = true
+                        status = "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
+                    }
+                    else run("Checking the passphrase…") {
                         val warn = context.contentResolver.openInputStream(uri)!!.use { input ->
                             Backup.import(context, distro, input, importPass.toCharArray(), beforeWrite = { userland.stopAll() }) { status = "Restoring… ${mb(it)}" }
                         }

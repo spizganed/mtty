@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.BatteryManager
 import android.provider.DocumentsContract
 import java.io.File
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
 import java.time.LocalDateTime
 
 /**
@@ -119,6 +121,20 @@ object SmallBackup {
             File(home, ".cache/meowtty-small").deleteRecursively()
             null
         }.getOrElse { it.message ?: it.toString() }
+    }
+
+    /** True when [head] (the first bytes of a file) starts a gzip file: a small backup. The encrypted backup starts with MEOWBAK. */
+    fun isSmall(head: ByteArray) = head.size >= 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte()
+
+    /**
+     * Restores a small backup from [input] into the home folder of [distro]. [beforeWrite] stops the Linux system first.
+     * Files with the same name are replaced. Returns null, or a warning that names the entries that could not be written.
+     */
+    fun restore(c: Context, distro: Distro, input: InputStream, beforeWrite: () -> Unit): String? {
+        val home = File((c.applicationContext as App).userland.root(distro), "root")
+        beforeWrite()
+        val failed = GZIPInputStream(input, 1 shl 16).use { TarExtract.extract(it, home, emptyList(), lenient = true) }
+        return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
     }
 
     /** Deletes the oldest small backups: the newest [KEEP] stay. The file name holds the time, so a name sort is a time sort. */

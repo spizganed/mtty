@@ -33,6 +33,7 @@ object Backup {
     /** The app settings, in the data folder while a backup or a restore runs. */
     private const val ALL_PREFS = "app-prefs.json"
     private const val ITERATIONS = 200_000
+    const val MIN_PASS = 8
     private const val CHUNK = 1 shl 20
     private const val LAST = 1 shl 31
     /** Where a home backup (MEOWBAK1) keeps the app settings. */
@@ -47,6 +48,7 @@ object Backup {
      * Returns null, or a warning when tar could not read some files (the backup holds all the others).
      */
     fun export(context: Context, out: OutputStream, passphrase: CharArray, withModels: Boolean, progress: (Long) -> Unit): String? {
+        if (passphrase.size < MIN_PASS) throw IOException("Type a passphrase of $MIN_PASS characters or more first.")
         val dir = context.filesDir
         val prefsFile = File(dir, ALL_PREFS)
         prefsFile.writeText(prefsToJson(context.getSharedPreferences("meowtty", Context.MODE_PRIVATE), all = true).toString())
@@ -66,11 +68,15 @@ object Backup {
             skip += listOf("*.db-wal", "*.db-shm")
             if (!withModels) skip += "*.gguf"
             val err = File(context.cacheDir, "backup-tar.err")
+            // The key comes first: tar starts only when the encryption can take its output. Was: tar ran on after a key error.
+            val enc = Encrypt(Counting(out, progress), passphrase)
             val tar = ProcessBuilder(listOf("/system/bin/tar", "-c", "-C", dir.path) + skip.map { "--exclude=$it" } + ".")
                 .redirectError(err).start()
-            val sink = Counting(out, progress)
-            Encrypt(sink, passphrase).use { enc ->
-                GZIPOutputStream(enc, 1 shl 16).use { gz -> tar.inputStream.use { it.copyTo(gz, 1 shl 16) } }
+            try {
+                enc.use { GZIPOutputStream(it, 1 shl 16).use { gz -> tar.inputStream.use { it.copyTo(gz, 1 shl 16) } } }
+            } catch (e: Exception) {
+                tar.destroy()
+                throw e
             }
             // tar goes on after a file it cannot read and exits with 1 at the end.
             return if (tar.waitFor() != 0) "Some files could not be read: " + err.readLines().firstOrNull().orEmpty().take(160) else null
