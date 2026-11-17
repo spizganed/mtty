@@ -347,6 +347,7 @@ internal fun SessionSheets(link: Meowttyd, launch: LaunchPrefs, hiddenModels: Hi
     val hidden by hiddenModels.map.collectAsState()
     val bypassAllowed by launch.bypass.collectAsState()
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
+    LaunchedEffect(window.usageOpen) { if (window.usageOpen) link.send("usage-refresh") }
     if (window.usageOpen && name != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: name, link.localAi.stats.collectAsState().value) { window.usageOpen = false }
     // The list can be old: a harness that was installed or signed in since the start adds its models now.
     LaunchedEffect(window.modelOpen, current?.window) {

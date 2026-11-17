@@ -243,6 +243,8 @@ fun GlassChat(
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var usageOpen by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
+    // The plan usage comes from meowttyd's poll: ask for a fresh answer when the screen opens.
+    LaunchedEffect(usageOpen) { if (usageOpen) meowttyd.send("usage-refresh") }
 
     // Usage is a screen of its own: a push over the chat, with the same motion as every Glass push.
     val reducedMotion = Motion.reduced()
