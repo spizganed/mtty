@@ -130,3 +130,11 @@ test('headless: each failed result counts, so the same error twice is two errors
   assert.equal(p.state.errors, 2);
   assert.ok(p.state.errorAt > 0);
 });
+
+test('headless: a result ends the questions of its turn, also on a read from the start (T-39)', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'control_request', request_id: '7', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'date' } } }));
+  assert.equal(p.state.pending.size, 1);
+  p.feed(line({ type: 'result', subtype: 'success', is_error: false, result: '' }));
+  assert.equal(p.state.pending.size, 0);
+});

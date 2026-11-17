@@ -95,6 +95,9 @@ export function streamParser(chatItems) {
         return { items: chatItems(line) };
       case 'result':
         state.busy = false; state.since = 0; state.tokens = 0; state.live = ''; state.think = '';
+        // A turn that ended asks nothing more. The answers go to the input pipe, not to the stream: a meowttyd restart reads the
+        // stream from the start and must not show the answered questions again. Was: old permission cards came back (T-39).
+        state.pending.clear();
         state.cost = e.total_cost_usd ?? state.cost;
         state.usage = e.usage || state.usage;
         state.modelUsage = e.modelUsage || state.modelUsage;
