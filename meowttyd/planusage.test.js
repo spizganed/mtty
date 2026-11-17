@@ -31,6 +31,7 @@ test('pollStep: 200, 429, 401', () => {
   let x = b; for (let i = 0; i < 6; i++) x = pollStep(x, 429, null, 0);
   assert.equal(x.next, MAX_MS);
   assert.equal(pollStep(b, 0, null, 9000).fails, 0);
+  assert.equal(pollStep(b, 200, d, 9000).next, 9000 + SLOW_MS); // after a 429 the interval stays 60 s
   assert.equal(pollStep(c, 0, null, 9000).stale, true); // no network does not clear a stale mark
   assert.equal(pollStep(c, 200, d, 9000).stale, false);
 });

@@ -23,15 +23,16 @@ export function parsePlanUsage(json) {
 
 /**
  * The next state of one account's poll after an answer. [status]: the HTTP status, 0 for no answer or no token. [now] is in ms.
- * A 429 or a 401 waits 60 s; each 429 in a row doubles the wait, up to 5 min (the endpoint limits its callers hard).
+ * A 429 or a 401 waits 60 s; each 429 in a row doubles the wait, up to 5 min. After a 429 the account polls every 60 s, not 30 s:
+ * the endpoint limits its callers (measured 2026-11-17: 30 s polls plus extra calls got 429, 75 s apart got 200).
  */
 export function pollStep(state, status, data, now) {
-  if (status === 200 && data) return { data, at: now, stale: false, fails: 0, next: now + POLL_MS };
+  if (status === 200 && data) return { data, at: now, stale: false, fails: 0, slow: !!state?.slow, next: now + (state?.slow ? SLOW_MS : POLL_MS) };
   const fails = status === 429 ? (state?.fails || 0) + 1 : 0;
   // 401: the token is old; Claude Code refreshes it on its next run. The old data stays but is stale.
   return {
-    data: state?.data || null, at: state?.at || 0, stale: status === 401 || state?.stale || false, fails,
-    next: now + (status === 429 ? Math.min(SLOW_MS * 2 ** (fails - 1), MAX_MS) : status === 401 ? SLOW_MS : POLL_MS),
+    data: state?.data || null, at: state?.at || 0, stale: status === 401 || state?.stale || false, fails, slow: status === 429 || !!state?.slow,
+    next: now + (status === 429 ? Math.min(SLOW_MS * 2 ** (fails - 1), MAX_MS) : status === 401 || state?.slow ? SLOW_MS : POLL_MS),
   };
 }
 
