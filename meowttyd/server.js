@@ -3183,11 +3183,13 @@ exec "$HOME/.local/bin/pi" "$@"
 `;
 // The keys of auth.json as the environment variables that omp reads.
 const OMP_KEY_ENV = { deepseek: 'DEEPSEEK_API_KEY', openrouter: 'OPENROUTER_API_KEY', anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' };
+const modelMemo = new Map(); // name -> { at, list } or { run: Promise }: see memoModels
 function writeOmpEnv() {
   const keys = readJson(join(PI_DIR, 'auth.json'));
   const lines = Object.entries(OMP_KEY_ENV).filter(([id]) => keys[id]?.key).map(([id, v]) => `${v}='${String(keys[id].key).replace(/'/g, "'\\''")}'`);
   mkdirSync(CONF, { recursive: true });
   writeFileSync(OMP_ENV, lines.join('\n') + (lines.length ? '\n' : ''), { mode: 0o600 });
+  modelMemo.clear(); // a new key can add models
 }
 
 // The window command of the local harness for one model.
@@ -3503,7 +3505,20 @@ function installPi() {
 }
 
 // The models of the providers that have a key, from `omp models --json`. A model id is "provider/model".
-function piModels() {
+// The model lists of pi and Oh My Pi take some seconds (a process each). One run serves all the requests that come while it
+// runs, and a full list stays for 10 min. Was: each New chat ran both again, the runs timed out side by side, and the
+// list showed only "Default" (T-23). An empty list is not kept: the next request tries again.
+function memoModels(name, load) {
+  const m = modelMemo.get(name);
+  if (m?.run) return m.run;
+  if (m && Date.now() - m.at < 10 * 60_000) return Promise.resolve(m.list);
+  const run = load().then(list => { if (list.length) modelMemo.set(name, { at: Date.now(), list }); else modelMemo.delete(name); return list; });
+  modelMemo.set(name, { run });
+  return run;
+}
+const piModels = () => memoModels('pi', piModelsNow);
+const pimonoModels = () => memoModels('pimono', pimonoModelsNow);
+function piModelsNow() {
   return new Promise(resolve => {
     execFile('sh', [OMP_SH, 'models', '--json'], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
       let models = [];
@@ -3517,7 +3532,7 @@ function piModels() {
 }
 
 // The models of pi: `pi --list-models` prints a table (provider, model, context, ...). Local models belong to the local harness.
-function pimonoModels() {
+function pimonoModelsNow() {
   return new Promise(resolve => {
     execFile('sh', [PIMONO_SH, '--offline', '--list-models'], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
       resolve(parsePiModelTable(String(out || '')).filter(m => !m.provider.startsWith('local-')).map(m => ({
@@ -3552,6 +3567,7 @@ function saveGoKey(key) {
   if (!/^\S{10,300}$/.test(key || '')) throw new Error('The key has no spaces and 10 to 300 characters');
   mkdirSync(CONF, { recursive: true });
   writeFileSync(OPENCODE_ENV, `OPENCODE_API_KEY=${key}\n`, { mode: 0o600 });
+  modelMemo.clear(); // a new key can add models
 }
 
 // OpenRouter: Claude Code talks to its Anthropic-compatible API. One key serves this and the pi provider `openrouter`.

@@ -326,6 +326,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
     }
     val model = choice.model
     var open by remember { mutableStateOf(false) }
+    // Back closes the open list first. Was: Back closed New chat and dropped the picks (T-23).
+    androidx.activity.compose.BackHandler(open) { open = false }
     var query by remember { mutableStateOf("") }
     if (picks.isNotEmpty()) {
         val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
