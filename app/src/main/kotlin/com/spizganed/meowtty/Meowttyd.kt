@@ -186,14 +186,17 @@ data class Model(val id: String, val name: String, val group: String = "", val n
 /** The scroll state of a tmux pane. [pos] counts lines up from the bottom; [hist] is the lines above the screen. */
 data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int = 0, val rows: Int = 0)
 
-/** One earlier chat that can be resumed. [modified] is epoch milliseconds. [external]: it runs in a process outside MeowTTY now. */
-data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false)
+/**
+ * One earlier chat that can be resumed. [modified] is epoch milliseconds. [external]: it runs in a process outside MeowTTY now.
+ * [failed]: the error of a run that never ran a turn (a `claude -p` that failed to sign in). It opens read only, not as a resume.
+ */
+data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false, val failed: String? = null)
 
 /** The label of a chat that another process runs (a `claude -p` job, an agent in another terminal). */
 const val OUTSIDE_LABEL = "Running outside MeowTTY"
 
-/** When a chat of History ran: its age, or [OUTSIDE_LABEL] while it runs outside MeowTTY. */
-internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else ago(modified)
+/** When a chat of History ran: its age, [OUTSIDE_LABEL] while it runs outside MeowTTY, or "Failed" for a run that never ran a turn. */
+internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (failed != null) "Failed" else ago(modified)
 
 /**
  * What a working Claude Code window says about itself: its spinner word ("Cascading"), the time of the turn at the
@@ -569,7 +572,8 @@ class Meowttyd(private val url: String) {
                 val list = m.getJSONArray("list")
                 history.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
-                    HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null)
+                    HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
+                        o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() })
                 }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
             }
             "repos" -> {

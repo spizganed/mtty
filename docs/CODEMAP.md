@@ -28,7 +28,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - `SessionScreen.kt`: parts of a session screen that the app and the bubble share. `Session.kt`, `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core. `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons.
 - `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `meowtty-api`, `meowtty-run`, widget, voice input.
 - `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance, fonts, brand marks, code colors.
-- Glass, the only style (`MeowTheme` wraps every screen in `GlassTheme`): `Glass.kt` (tokens, `glass()`, `GlassTabBar`, `GlassShell`), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassNewChat.kt`, `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit), `GlassStorage.kt`.
+- Glass, the only style (`MeowTheme` wraps every screen in `GlassTheme`): `Glass.kt` (tokens, `glass()`, `GlassTabBar`, `GlassShell`, `GlassFailedRun`), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassNewChat.kt`, `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit), `GlassStorage.kt`.
 
 ## meowttyd (`meowttyd/`)
 

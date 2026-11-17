@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,8 +59,10 @@ fun GlassHistory(meowttyd: Meowttyd, onResume: (HistoryEntry) -> Unit) {
                     Column(Modifier.fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
                         GlassRow(
                             e.title.ifBlank { "Chat" }, copy = false,
-                            detail = "${agentLabel(e.harness)} · ${e.whenText()}",
+                            detail = "${agentLabel(e.harness)} · ${if (e.failed != null) ago(e.modified) else e.whenText()}",
                             leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
+                            // A run that never ran a turn says so in red; a tap opens it read only (T-29).
+                            trailing = if (e.failed != null) ({ Text("Failed", style = GlassTokens.body, color = MaterialTheme.colorScheme.error) }) else null,
                         ) { onResume(e) }
                         if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
                     }

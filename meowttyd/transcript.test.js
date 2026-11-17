@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createTail, mergeByTime } from './transcript.js';
+import { createTail, mergeByTime, runFailure } from './transcript.js';
 
 const parse = line => (line.trim() ? [line] : []);
 const setup = () => {
@@ -73,4 +73,14 @@ test('mergeByTime: notes go between the items by their time', () => {
   assert.deepEqual(mergeByTime(items, notes).map(i => i.id), ['a', 'n1', 'n2', 'b', 'c', 'd', 'n3']);
   assert.equal(mergeByTime(items, []), items);
   assert.deepEqual(mergeByTime([], notes).map(i => i.id), ['n1', 'n2', 'n3']);
+});
+
+test('runFailure: a run with only a synthetic error failed; a real reply means it ran', () => {
+  const user = JSON.stringify({ type: 'user', message: { role: 'user', content: 'Say hi' } });
+  const err = JSON.stringify({ type: 'assistant', error: 'authentication_failed', isApiErrorMessage: true, message: { model: '<synthetic>', content: [{ type: 'text', text: 'Invalid API key · Fix external API key' }] } });
+  const real = JSON.stringify({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Hi' }] } });
+  assert.equal(runFailure([user, err, ''].join('\n')), 'Invalid API key · Fix external API key');
+  assert.equal(runFailure([user, err, user, real].join('\n')), null);
+  assert.equal(runFailure([user, real].join('\n')), null);
+  assert.equal(runFailure(user), null);
 });

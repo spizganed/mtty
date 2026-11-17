@@ -22,7 +22,7 @@ import { controlRequest, permissionAnswer, streamParser, userMessage } from './h
 import { agyQuotaState, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
-import { createTail, mergeByTime } from './transcript.js';
+import { createTail, mergeByTime, runFailure } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
 import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
@@ -1322,6 +1322,17 @@ function chatHead(file, firstText) {
   return title && cwd && !local ? { cwd, title } : null;
 }
 const CHUNK = 256 * 1024, HEAD_MAX = 4 * 1024 * 1024; // the head of a chat file: read up to 4 MB to find the folder and the first message
+// A run that failed before its first turn (T-29) has a small file; a chat that ran has a real reply near its start.
+const FAIL_HEAD = 1024 * 1024;
+function readHead(file, max) {
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const buf = Buffer.alloc(Math.min(max, fstatSync(fd).size));
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    return buf.toString('utf8', 0, n);
+  } catch { return ''; } finally { try { if (fd !== undefined) closeSync(fd); } catch {} }
+}
 
 // The title of a Claude Code chat, as its own /resume list shows it: the last agent name, else /rename title, else the AI title in the file.
 function claudeTitle(file) {
@@ -1422,10 +1433,12 @@ function chatHistory(limit = 60) {
   for (const h of unique) {
     if (list.length >= limit) break;
     const key = `${h.harness}:${h.file}`;
-    let entry = h.entry ? { m: h.modified, e: h.entry } : old[key]?.m === h.modified ? old[key] : null;
+    const claude = h.text === claudeText;
+    // An entry of the index from before the `failed` field is read again (Claude Code chats only).
+    let entry = h.entry ? { m: h.modified, e: h.entry } : old[key]?.m === h.modified && (!claude || !old[key].e || 'failed' in old[key].e) ? old[key] : null;
     if (!entry) {
       const head = chatHead(h.file, h.text);
-      entry = { m: h.modified, e: head && { ...head, title: (h.text === claudeText && claudeTitle(h.file)) || head.title } };
+      entry = { m: h.modified, e: head && { ...head, title: (claude && claudeTitle(h.file)) || head.title, ...(claude && { failed: runFailure(readHead(h.file, FAIL_HEAD)) }) } };
     }
     if (!h.entry) index[key] = entry;
     if (entry.e) list.push({ id: h.id, harness: (h.text === claudeText && owners.get(h.id)) || h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });

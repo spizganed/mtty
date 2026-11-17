@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -479,7 +480,10 @@ fun GlassShell(
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
     }
+    // A run that never ran a turn opens read only with its error (T-29). Was: a resume, a new chat with a bare model pill.
+    var failedRun by remember { mutableStateOf<HistoryEntry?>(null) }
     val resume: (HistoryEntry) -> Unit = resume@{ e ->
+        if (e.failed != null) { failedRun = e; return@resume }
         // A chat that runs already opens its session. Was: a second copy, on the first account of a shared folder.
         sessions.firstOrNull { it.chat == e.id }?.let { open(it); return@resume }
         before = sessions.map { it.name }.toSet()
@@ -533,6 +537,20 @@ fun GlassShell(
                     }
                 }
             }
+            GlassSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { GlassFailedRun(it) } }
+        }
+    }
+}
+
+/** A run that never ran a turn, read only: its first message, its folder and the error of the agent. */
+@Composable
+private fun GlassFailedRun(e: HistoryEntry) {
+    val p = glassPaletteOf()
+    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+        Text("Failed", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = MaterialTheme.colorScheme.error)
+        GlassGroup(footer = "The agent stopped before its first turn. Fix the cause, then start a new chat.") {
+            row { GlassRow(e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd} · ${ago(e.modified)}", copy = false) }
+            row { GlassRow(e.failed.orEmpty(), destructive = true, copy = false) }
         }
     }
 }
@@ -654,7 +672,7 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
                     GlassGroupRow(
                         groupShape(i, recent.size), last = i == recent.lastIndex, brand = e.harness,
                         title = e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd.substringAfterLast('/').ifEmpty { "root" }}",
-                        trailing = e.whenText(), trailingColor = if (e.external) p.accent else p.secondary, onClick = { onResume(e) },
+                        trailing = e.whenText(), trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else if (e.external) p.accent else p.secondary, onClick = { onResume(e) },
                     )
                 }
             }

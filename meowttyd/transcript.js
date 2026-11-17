@@ -51,3 +51,24 @@ export function mergeByTime(items, notes) {
   }
   return out.concat(notes.slice(n));
 }
+
+/**
+ * The error of a Claude Code run that never ran a turn (a `claude -p` that failed to sign in), from the text of its chat file.
+ * Claude Code writes such an error as an assistant line of the model "<synthetic>" with `isApiErrorMessage`. A real reply
+ * (any other model) means the chat ran: null. Null too for a file with no error.
+ */
+export function runFailure(text) {
+  let error = null;
+  for (const line of text.split('\n')) {
+    if (!line.includes('"assistant"')) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (e.type !== 'assistant') continue;
+    if (e.message?.model !== '<synthetic>') return null;
+    if (e.isApiErrorMessage && error === null) {
+      const c = e.message?.content;
+      error = (Array.isArray(c) ? c.filter(x => x.type === 'text').map(x => x.text).join('\n') : String(c || '')).trim() || String(e.error || 'Failed');
+    }
+  }
+  return error;
+}
