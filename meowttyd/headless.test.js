@@ -120,3 +120,13 @@ test('headless: Stop with no reply started clears busy; Stop during a reply wait
   p.feed(line({ type: 'result', subtype: 'error_during_execution', is_error: false }));
   assert.equal(p.state.busy, false);
 });
+
+test('headless: each failed result counts, so the same error twice is two errors (T-24)', () => {
+  const p = streamParser(items);
+  const fail = line({ type: 'result', subtype: 'error', is_error: true, result: 'Internal error: turn failed: 429' });
+  p.feed(fail);
+  assert.equal(p.state.errors, 1);
+  p.feed(fail);
+  assert.equal(p.state.errors, 2);
+  assert.ok(p.state.errorAt > 0);
+});

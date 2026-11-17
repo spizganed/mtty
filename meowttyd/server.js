@@ -3775,12 +3775,13 @@ function reader(out, images) {
   const send = msg => {
     if (msg.t !== 'chat' || !msg.items) return out(msg);
     if (msg.reset) sentSt = { used: new Set(), prevImage: false };
-    const items = (msg.reset ? mergeByTime(msg.items, notes) : msg.items).map(shownText);
+    const items = (msg.reset ? mergeByTime(msg.items, turnError ? [...notes, turnError] : notes) : msg.items).map(shownText);
     return out({ ...msg, items: withSubagentMarks(withSentImages(items, SENT.records(), shownCwd, sentSt)) });
   };
   const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
-  let hlStartError; // the start error sent for a headless window that has no chat file (an agent that is not signed in)
+  let hlStartError; // the last turn error sent for a headless window (count and text)
+  let turnError = null; // its chat item: a reset sends it again
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, sig }: the spinner last sent from the screen
   let hmId, hmLast = 0, hmStamp = 0; // Hermes terminal: the session id on screen (undefined: none sent), its last row, the database time
@@ -3832,8 +3833,8 @@ function reader(out, images) {
     return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
   }
   // Chat only: the state comes from the stream of the process, with no screen and no status line: the usage, the working
-  // line, the start error and the live text. [hasChat]: the chat has begun in its store.
-  function headlessState(harness, st, hasChat) {
+  // line, the turn error and the live text. [hasChat]: the chat has begun in its store.
+  function headlessState(harness, st, hasChat, storeErrors) {
     const hu = headlessUsage({ ...st, modelUsage: modelWindows(st.modelUsage) });
     if (isClaude(harness) && hu) rememberLimits(harness, hu.fiveHour, hu.sevenDay);
     // Claude Code names its model only at the first message, and the plan limits after the first request: the default
@@ -3843,8 +3844,16 @@ function reader(out, images) {
       : hu ? seedLimits(hu, accountLimits(harness), now) : claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness), now)));
     const { working: w, sig: wsig } = headlessWorking(st, Date.now());
     if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
-    // The agent failed before its chat began: the error of the stream is the only answer the user gets.
-    if (!hasChat && st.error && st.error !== hlStartError) { hlStartError = st.error; send({ t: 'chat', items: [{ id: 'start-error', kind: 'error', text: st.error }] }); }
+    // A failed turn. Claude Code and Codex write their errors into their store ([storeErrors]), so the chat has them once it
+    // has begun. The other agents keep no record of a failed turn: the error of the stream is the only answer the user gets.
+    // Was: only before the chat began, so a 429 of DeepSeek or Codex after the first message showed nothing (T-24).
+    // A reset of the chat (a switch, a new file) sends it again after the items of the store (`send`).
+    const errSig = st.error && `${st.errors}|${st.error}`;
+    if (errSig && errSig !== hlStartError && (!hasChat || !storeErrors)) {
+      hlStartError = errSig;
+      turnError = { id: `turn-error-${st.errors}`, kind: 'error', text: st.error, ts: st.errorAt };
+      send({ t: 'chat', items: [turnError] });
+    }
     const liveSig = `${st.live.length}|${st.think.length}`;
     if (liveSig !== hlLive) {
       hlLive = liveSig;
@@ -3949,7 +3958,7 @@ function reader(out, images) {
     // reader goes on in the same store, so the chat stays and nothing comes twice.
     const k = windowKey(session, harness);
     if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined; hmId = undefined;
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; hlStartError = undefined; turnError = null; hmId = undefined;
       live.clear(); // the new session sends its own spinner, even when the word is the same
       for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
@@ -3958,7 +3967,7 @@ function reader(out, images) {
     const st = hl && headlessSync(hl).parser.state;
     const id = hl ? st.sessionId || readJson(`${sf}.headless`).sessionId || null : null;
     const native = ['codex', 'opencode', 'hermes'].includes(src);
-    if (hl) headlessState(harness, st, native ? !!st.sessionId : !!(id && existsSync(bridgeTranscript(harness, cwd, id))));
+    if (hl) headlessState(harness, st, native ? !!st.sessionId : !!(id && existsSync(bridgeTranscript(harness, cwd, id))), src === 'claude' || src === 'codex');
     readNotes(hl && native && id ? bridgeTranscript(harness, cwd, id) : null);
     if (src === 'opencode') return opencodeRead(send, session, cwd, () => key === k, id);
     if (src === 'codex') return readCodex(session, cwd, id);

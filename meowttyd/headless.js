@@ -99,6 +99,7 @@ export function streamParser(chatItems) {
         state.usage = e.usage || state.usage;
         state.modelUsage = e.modelUsage || state.modelUsage;
         state.error = e.is_error ? String(e.result || 'The turn failed') : null;
+        if (state.error) { state.errors = (state.errors || 0) + 1; state.errorAt = Date.now(); } // a count: the same error twice shows twice
         return { items: state.error ? [{ id: `err-${e.uuid || Date.now()}`, kind: 'error', text: state.error }] : [], done: true };
       case 'rate_limit_event': {
         // The plan limits, as the status line gives them: used_percentage (0 to 100) and resets_at (s since 1970).
