@@ -225,9 +225,10 @@ internal fun ColumnScope.KeepAliveItems() {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notify = it }
     var local by remember { mutableStateOf(localNetworkAllowed(context)) }
     var installs by remember { mutableStateOf(context.packageManager.canRequestPackageInstalls()) }
+    var noLimit by remember { mutableStateOf(childLimitOff(context)) }
     LaunchedEffect(Unit) {
         while (true) {
-            local = localNetworkAllowed(context); installs = context.packageManager.canRequestPackageInstalls()
+            local = localNetworkAllowed(context); installs = context.packageManager.canRequestPackageInstalls(); noLimit = childLimitOff(context)
             delay(1000)
         }
     }
@@ -249,7 +250,8 @@ internal fun ColumnScope.KeepAliveItems() {
             if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
             row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
             if (Build.VERSION.SDK_INT >= 34) row {
-                GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+                if (noLimit) GlassRow("No child process limit", detail = "Android stops no child process of MeowTTY.", trailing = state(true) {})
+                else GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
             }
         }
         return
@@ -295,7 +297,7 @@ internal fun ColumnScope.KeepAliveItems() {
             Build.VERSION.SDK_INT >= 34 -> Permission(
                 "No child process limit",
                 "Developer options: switch on \"Disable child process restrictions\".",
-                null, "Open",
+                noLimit, "Open",
             ) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
             Build.VERSION.SDK_INT >= 31 -> {
                 Permission(
@@ -341,6 +343,18 @@ private fun notifyAllowed(context: Context) =
     Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 /** One item: [done] true shows a checkmark, false the button, null (the app cannot read it) the button too. */
+/**
+ * True when Android stops no child process of the app: the developer option "Disable child process restrictions" (Android 14
+ * and later) or an adb raise of max_phantom_processes. Both are global settings that any app can read.
+ * Was: the row always showed "Open", also with the option on (T-01).
+ */
+internal fun childLimitOff(context: Context): Boolean {
+    val cr = context.contentResolver
+    val monitor = runCatching { Settings.Global.getString(cr, "settings_enable_monitor_phantom_procs") }.getOrNull()
+    val max = runCatching { Settings.Global.getString(cr, "max_phantom_processes")?.toLongOrNull() }.getOrNull()
+    return monitor == "false" || (max != null && max >= Int.MAX_VALUE)
+}
+
 @Composable
 private fun Permission(title: String, text: String, done: Boolean?, button: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
