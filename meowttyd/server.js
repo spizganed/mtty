@@ -32,7 +32,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
-import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats } from './stores.js';
+import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -4387,7 +4387,10 @@ function watchSessions() {
       // Codex has no Stop hook: its screen going from busy to idle is the end of a turn.
       const codexDone = s.window === 'codex' && was.busy && !s.busy && !s.prompt;
       if ((was.events >= 0 && events > was.events && !s.prompt) || codexDone) {
-        alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}` });
+        // The reply goes with the alert: the shade shows it, not only "Done". Was: no reply text (T-30).
+        const transcript = isClaude(s.window) ? readJson(statusFile(s.name, s.window)).transcript_path || (s.chat && bridgeTranscript(s.window, s.path, s.chat)) : null;
+        const reply = transcript ? claudeLastReply(transcript) : null;
+        alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}`, ...(reply ? { reply } : {}) });
       }
       if (prompt && prompt !== was.prompt) {
         alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'Needs your answer', text: `${s.window} waits in ${basename(s.path)}` });

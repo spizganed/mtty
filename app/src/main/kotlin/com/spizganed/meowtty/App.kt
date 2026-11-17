@@ -328,7 +328,8 @@ object Notify {
         }
         // The window title of a done alert is the task: "Fix the login bug". With no title, the state words of the background bubbles.
         // Was: "Tap to read the reply." Is: no tap hint; the user found it noisy in the bubbles.
-        val body = a.title.ifBlank { if (waiting) "Waiting for you" else "Done" }
+        // A done alert shows the reply when meowttyd sends it (Claude Code): the user reads and answers it from the shade (T-30).
+        val body = (if (waiting) null else a.reply) ?: a.title.ifBlank { if (waiting) "Waiting for you" else "Done" }
         val b = Notification.Builder(context, ALERTS)
             .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
             .setContentTitle(heading)
@@ -377,7 +378,8 @@ object Notify {
             context, session.hashCode(), Intent(context, BubbleActivity::class.java).putExtra(EXTRA_SESSION, session),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        b.setStyle(Notification.MessagingStyle(person).setConversationTitle(name).addMessage(text, System.currentTimeMillis(), person))
+        // A conversation with one person has no title of its own: the person names it. Was: "Claude · alpha: Claude · alpha".
+        b.setStyle(Notification.MessagingStyle(person).addMessage(text, System.currentTimeMillis(), person))
         b.setLargeIcon(icon).setShortcutId(session).setLocusId(android.content.LocusId(session))
         // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.
         b.setBubbleMetadata(

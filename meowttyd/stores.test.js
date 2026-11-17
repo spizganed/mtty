@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast, uniqueChats } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast, uniqueChats, claudeLastReply } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -155,4 +155,17 @@ test('uniqueChats keeps the newest copy of a chat that two Claude Code accounts 
   ];
   const family = h => (h.harness.startsWith('claude') ? 'claude' : h.harness);
   assert.deepEqual(uniqueChats(list, family).map(h => `${h.harness}:${h.id}`), ['claude:a', 'codex:b', 'codex:a']);
+});
+
+test('claudeLastReply reads the last main reply, not a subagent (T-30)', () => {
+  const { dir, done } = setup();
+  const f = join(dir, 'c.jsonl');
+  writeFileSync(f, jsonl([
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'first' }] } },
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'BACKGROUND' }, { type: 'tool_use', name: 'x' }] } },
+    { type: 'assistant', isSidechain: true, message: { content: [{ type: 'text', text: 'sub' }] } },
+    { type: 'user', message: { content: 'ok' } },
+  ]));
+  assert.equal(claudeLastReply(f), 'BACKGROUND');
+  done();
 });

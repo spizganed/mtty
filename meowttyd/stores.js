@@ -178,3 +178,21 @@ export function uniqueChats(list, family) {
     return true;
   });
 }
+
+/**
+ * The text of the last reply in a Claude Code transcript (the main chat, not a subagent), cut to [max] characters, or null.
+ * The done alert shows it, so the user can answer from the shade.
+ */
+export function claudeLastReply(file, max = 300) {
+  let text = null;
+  eachLineBack(file, line => {
+    if (!line.includes('"assistant"')) return false;
+    const e = parse(line);
+    if (e?.type !== 'assistant' || e.isSidechain) return false;
+    const c = e.message?.content;
+    const t = (typeof c === 'string' ? c : (c || []).filter(b => b.type === 'text').map(b => b.text).join('\n')).trim();
+    if (t) text = t.length > max ? `${t.slice(0, max - 3)}...` : t;
+    return !!t;
+  });
+  return text;
+}

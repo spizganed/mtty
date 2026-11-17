@@ -95,7 +95,7 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `image` | `src`; `mime` and `data` (base64), or `error` |
 | `local` | `model`, `name`, `size`, `gpu`; `state`: `none`, `installing`, `ready` or `failed`; `line`: the last output line of the install |
 | `models` | `harness`; `list`: `{ id, name, group, note, usable, efforts }` (`efforts` only for Codex, from `~/.codex/models_cache.json`); `efforts`; `ready`: false while the harness has no login; `info`: text for the Settings list |
-| `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`: to every app |
+| `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`, `reply` (a done alert of Claude Code: the last reply, at most 300 characters): to every app |
 | `error` | `error`, `id` |
 
 A session is `{ name, path, window, chat, limit, title, busy, mode, prompt, waiting, headless, attached }`. `chat` is the Claude Code chat id: a `new` with `resume` of a running chat replies with its session. `limit` is `{ resetsAt, accounts: [{ harness, name, signedIn, used, resetsAt }] }` while a plan limit stops the window. `headless` is true for a chat-only window (Claude Code, Codex or OpenCode). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal). `external` is `{ pid, since }` while the window follows a chat that another process runs (a `claude -p` job, a `claude` in another terminal), else null. meowttyd refuses `send`, `interface` and `account` on it while that process lives. After the process ends, the first `send` takes the chat over: meowttyd starts the agent on it with the options of the `new`, then sends the text.

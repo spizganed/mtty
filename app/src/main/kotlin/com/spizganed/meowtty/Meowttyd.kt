@@ -291,7 +291,7 @@ sealed interface Event {
     data class Opened(val path: String, val dir: Boolean) : Event
 
     /** [kind] is "done" or "waiting". */
-    data class Alert(val session: String, val kind: String, val title: String, val text: String) : Event
+    data class Alert(val session: String, val kind: String, val title: String, val text: String, val reply: String? = null) : Event
 }
 
 /**
@@ -649,7 +649,7 @@ class Meowttyd(private val url: String) {
             "branch-ready" -> branchReady.tryEmit(m.getString("path"))
             "workspace-found" -> foundRepos.value = m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
-            "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text")))
+            "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text"), m.optString("reply").ifBlank { null }))
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
