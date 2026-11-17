@@ -8,7 +8,9 @@ import java.time.LocalDateTime
 
 /**
  * The small backup: settings, agent files, chat transcripts and unpushed work of the repos. It is a plain `.tar.gz`
- * with a restore note. Logins and keys are not in it: the encrypted backup ([Backup]) holds those.
+ * with a restore note. Logins, keys and tokens are not in it: the encrypted backup ([Backup]) holds those.
+ * [SECRETS] leaves them out by class (file name), and [run] lists the archive and refuses it when a secret got in.
+ * Was: a list of the Claude Code and Codex login files only, so the keys of pi, Oh My Pi and OpenCode went into the file.
  * It goes to the folder of the encrypted backup (`backupDir`). The newest [KEEP] files stay.
  * Unpushed work of each repo in `~/projects`: a git bundle of the commits and a patch of the open changes.
  */
@@ -20,6 +22,24 @@ object SmallBackup {
     private const val EVERY_MS = 22L * 60 * 60 * 1000
     private const val MODE = "smallBackup.mode"
     private const val LAST = "smallBackup.last"
+
+    /**
+     * File names (tar globs, any folder) that hold a login, a key or a token: the auth files of the agents, the `.env`
+     * key files of MeowTTY, token and credential files, private keys, the key store of Oh My Pi (`agent.db`) and the
+     * provider files of pi and Oh My Pi (`models.json`, `models.yml`), which hold a key for each custom provider, and
+     * `.claude.json`, which holds the API key of Claude Code when it signs in with a key (`primaryApiKey`).
+     */
+    val SECRETS = listOf(
+        "auth.json", "auth.json.lock", "*.env", ".env", "*token*", "*credential*", "*secret*", ".netrc", ".git-credentials",
+        "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", "agent.db", "models.json", "models.yml", ".claude.json",
+    )
+    private val SECRET_RES = SECRETS.map { g -> Regex(g.split('*').joinToString("[^/]*") { Regex.escape(it) }) }
+
+    /** True when the last part of [path] (a name in the archive) is a secret by [SECRETS]. */
+    fun isSecret(path: String): Boolean {
+        val name = path.trimEnd('/').substringAfterLast('/')
+        return SECRET_RES.any { it.matches(name) }
+    }
 
     private fun prefs(c: Context) = c.getSharedPreferences("meowtty", Context.MODE_PRIVATE)
     fun mode(c: Context) = Mode.entries.firstOrNull { it.name == prefs(c).getString(MODE, null) } ?: Mode.Off
@@ -50,17 +70,19 @@ object SmallBackup {
         MeowTTY small backup. Restore: tar -xzf <this file> -C /root
         The folder .cache/meowtty-small/git holds, for each repo, a .bundle (unpushed commits) and a .patch (open changes).
         In the repo: git pull <name>.bundle HEAD, then git apply <name>.patch.
-        This backup has no logins and no keys. Sign in again, or restore the encrypted backup.
+        This backup has no logins, no keys and no tokens (auth files, .env files, provider model files of pi and Oh My Pi).
+        Sign in again, or restore the encrypted backup.
         NOTE
         present=()
-        for p in .config/meowtty .local/share/meowtty .claude .claude.json .codex .opencode .omp .pi .gitconfig .config/opencode .cache/meowtty-small; do
+        for p in .config/meowtty .local/share/meowtty .claude .codex .opencode .omp .pi .gitconfig .config/opencode .cache/meowtty-small; do
           [ -e "${'$'}p" ] && present+=("${'$'}p")
         done
         tar -czf "${'$'}out/backup.tar.gz" \
           --exclude='.claude*/cache' --exclude='.claude*/downloads' --exclude='.claude*/telemetry' --exclude='.claude*/shell-snapshots' \
-          --exclude='.claude*/paste-cache' --exclude='.claude*/session-env' --exclude='.claude*/.credentials.json' \
-          --exclude='.codex/auth.json' --exclude='.opencode/bin' --exclude='.opencode/node_modules' --exclude='.omp/natives' \
-          --exclude='.local/share/meowtty/cache' --exclude='.config/meowtty/token' --exclude='.cache/meowtty-small/backup.tar.gz' \
+          --exclude='.claude*/paste-cache' --exclude='.claude*/session-env' \
+          --exclude='.opencode/bin' --exclude='.opencode/node_modules' --exclude='.omp/natives' --exclude='.omp/logs' \
+          --exclude='.local/share/meowtty/cache' --exclude='.local/share/meowtty/lfm3/node' --exclude='.cache/meowtty-small/backup.tar.gz' \
+          ${SECRETS.joinToString(" ") { "--exclude='$it'" }} \
           "${'$'}{present[@]}"
         st=${'$'}?
         [ "${'$'}st" -le 1 ]
@@ -79,6 +101,13 @@ object SmallBackup {
         val code = userland.runIn(distro, "bash ~/.cache/meowtty-small/run.sh") { tail = it }
         val archive = File(home, ".cache/meowtty-small/backup.tar.gz")
         if (code != 0 || !archive.isFile) return "The pack failed" + if (tail.isNotBlank()) ": $tail" else "."
+        // The last check: no secret leaves the phone, also when a new agent puts a key in a new place.
+        val leaked = mutableListOf<String>()
+        userland.runIn(distro, "tar -tzf ~/.cache/meowtty-small/backup.tar.gz") { if (isSecret(it)) leaked += it }
+        if (leaked.isNotEmpty()) {
+            File(home, ".cache/meowtty-small").deleteRecursively()
+            return "Stopped: the backup held a key file (${leaked.first()}). Nothing was saved."
+        }
         return runCatching {
             val r = c.contentResolver
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))

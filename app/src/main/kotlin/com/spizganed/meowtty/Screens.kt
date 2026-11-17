@@ -1441,7 +1441,7 @@ private fun BackupSettings() {
         Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
         GlassGroup(
             header = "Small backup",
-            footer = "A plain file with settings, agent files, chats and unpushed work. No logins and no keys. Automatic runs every night while the phone charges and keeps the newest ${SmallBackup.KEEP}.",
+            footer = "A plain file with settings, agent files, chats and unpushed work. It leaves out logins, keys and tokens: auth files, .env files and the provider files of pi and Oh My Pi. Automatic runs every night while the phone charges and keeps the newest ${SmallBackup.KEEP}.",
         ) {
             row {
                 Box(Modifier.padding(GlassTokens.gap)) {
@@ -1497,7 +1497,7 @@ private fun BackupSettings() {
     SettingsCard(Modifier.padding(top = Space.lg)) {
         Text("Small backup", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            "A plain file with settings, agent files, chats and unpushed work of your repos. No logins and no keys: the encrypted backup holds those. " +
+            "A plain file with settings, agent files, chats and unpushed work of your repos. It leaves out logins, keys and tokens: auth files, .env files and the provider files of pi and Oh My Pi. The encrypted backup holds those. " +
                 "Automatic backs up every night while the phone charges and keeps the newest ${SmallBackup.KEEP}.",
             color = muted, fontSize = TextSize.small, modifier = Modifier.padding(top = Space.xs),
         )
