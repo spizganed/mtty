@@ -516,6 +516,9 @@ class Userland(private val context: Context) {
         override fun close() { file?.close() }
     }
 
+    /** The tarball has no entry for "/" itself, so it keeps the 0700 of the host folder. A fake user needs x on "/": set 0755. */
+    private fun fixRootMode(root: File) { android.system.Os.chmod(root.path, 493) }
+
     /** Unpacks the tarball with [TarExtract], not with proot: that is about 10 times faster (PLAN "Proot test"). */
     private fun unpack(d: Distro, i: Int) {
         val root = root(d)
@@ -537,6 +540,7 @@ class Userland(private val context: Context) {
             }
         }
         if (!File(root, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
+        fixRootMode(root)
         // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
         File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
         File(files, "shm").apply { mkdirs(); setWritable(true, false) }
@@ -682,6 +686,7 @@ class Userland(private val context: Context) {
             } catch (e: Exception) { update(1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }; return@withContext null }
             tarball(d).delete()
             n += guessModes(File(root(d), "usr"))
+            fixRootMode(root(d))
             for (f in listOf("etc/hosts", "etc/resolv.conf")) File(root(d), f).takeIf { it.isFile }?.let { android.system.Os.chmod(it.path, 420) }
             // A tarball much newer than the install: the modes by path are a poor guess. The rights checks stay off then.
             // Ubuntu has a pinned release, so a mismatch is rare. The Debian tarball is a moving branch: a point release
