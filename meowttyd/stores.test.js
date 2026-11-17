@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast, uniqueChats } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -144,4 +144,15 @@ test('firstOpencodeChat: no chat before the window start, none while the start i
   assert.equal(firstOpencodeChat(db, '/p', 900, new Set(['mine']))?.id, 'other');
   assert.equal(firstOpencodeChat(db, '/p', Infinity), undefined);
   assert.equal(firstOpencodeChat(db, '/q', 0), undefined);
+});
+
+test('uniqueChats keeps the newest copy of a chat that two Claude Code accounts hold', () => {
+  const list = [
+    { id: 'a', harness: 'claude', modified: 3 },
+    { id: 'b', harness: 'codex', modified: 2 },
+    { id: 'a', harness: 'claude-second', modified: 1 },
+    { id: 'a', harness: 'codex', modified: 0 },
+  ];
+  const family = h => (h.harness.startsWith('claude') ? 'claude' : h.harness);
+  assert.deepEqual(uniqueChats(list, family).map(h => `${h.harness}:${h.id}`), ['claude:a', 'codex:b', 'codex:a']);
 });

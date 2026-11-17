@@ -32,7 +32,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
-import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast } from './stores.js';
+import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -1408,11 +1408,12 @@ function chatHistory(limit = 60) {
   }
   found.push(...hermesChats());
   found.sort((a, b) => b.modified - a.modified);
+  const unique = uniqueChats(found, h => (h.text === claudeText && isClaude(h.harness) ? 'claude' : h.harness));
   // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
   const old = historyIndex(), index = {};
   const owners = claudeOwners();
   const list = [];
-  for (const h of found) {
+  for (const h of unique) {
     if (list.length >= limit) break;
     const key = `${h.harness}:${h.file}`;
     let entry = h.entry ? { m: h.modified, e: h.entry } : old[key]?.m === h.modified ? old[key] : null;

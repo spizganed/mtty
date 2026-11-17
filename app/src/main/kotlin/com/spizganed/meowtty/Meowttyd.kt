@@ -570,7 +570,7 @@ class Meowttyd(private val url: String) {
                 history.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
                     HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null)
-                }
+                }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
             }
             "repos" -> {
                 val list = m.getJSONArray("list")

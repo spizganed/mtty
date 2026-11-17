@@ -163,3 +163,18 @@ export function firstCodexRollout(root, cwd, since, taken = new Set()) {
   walk(root, 0);
   return best?.path || null;
 }
+
+/**
+ * One row for each chat, the newest copy first. [list] is sorted newest first; [family] names the store of a row, so
+ * that two copies of one chat get one key. An account switch copies a Claude Code transcript to the other config folder:
+ * both copies have the same chat id. Was: History listed both, and the app list crashed on the double key.
+ */
+export function uniqueChats(list, family) {
+  const seen = new Set();
+  return list.filter(h => {
+    const key = `${family(h)}:${h.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
