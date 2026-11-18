@@ -10,6 +10,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -118,7 +124,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         }
                     }
                     if ((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-                        Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it) }; if (log.isNotEmpty()) LogBox(log) }
+                        Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it, detail = log.isEmpty()) }; if (log.isNotEmpty()) LogBox(log) }
                     }
                     fixDone?.takeIf { it.first == d }?.let { (_, msg) -> GlassNote(msg) }
                 }
@@ -243,9 +249,26 @@ internal fun PermissionsPanel() {
     val app = context.applicationContext as App
     val userland = app.userland
     val scope = rememberCoroutineScope()
-    var storage by remember { mutableStateOf(userland.phoneStorage) }
-    GlassGroup(footer = "Shared Android storage at /sdcard: photos, downloads. The app restarts.") { row { PhoneStorageSwitch(storage) { storage = it; scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.meowttyd.close(); userland.stopAll(); userland.phoneStorage = it }; restartApp(context) } } } }
+    // On means the file flag and the Android "All files access" grant: without the grant every folder in /sdcard reads as empty.
+    var storage by remember { mutableStateOf(userland.phoneStorage && hasAllFilesAccess()) }
+    fun apply(on: Boolean) {
+        storage = on
+        scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.meowttyd.close(); userland.stopAll(); userland.phoneStorage = on }; restartApp(context) }
+    }
+    val askAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (hasAllFilesAccess()) apply(true) }
+    GlassGroup(footer = "Shared Android storage at /sdcard: photos, downloads. Android asks for All files access. The app restarts.") {
+        row {
+            PhoneStorageSwitch(storage) { on ->
+                if (on && !hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30)
+                    askAccess.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
+                else apply(on)
+            }
+        }
+    }
 }
+
+/** Android 11 and later check "All files access" at each read of /sdcard. Older Android has no such grant. */
+private fun hasAllFilesAccess() = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
 
 @Composable
 private fun PhoneStorageSwitch(on: Boolean, onChange: (Boolean) -> Unit) = GlassToggleRow("Agents can use phone storage", checked = on, onChange = onChange)

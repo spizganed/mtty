@@ -138,7 +138,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
     val context = LocalContext.current
     val free = remember { freeMb(context) }
     SetupFrame("Continue", enabled = free >= needMb(distro, modules), onAction = onNext) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoHead(100, MaterialTheme.colorScheme.onSurface) }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LogoHead(100, MaterialTheme.colorScheme.primary) }
         Spacer(Modifier.height(Space.lg))
         Title("Welcome to MeowTTY")
         Body("MeowTTY runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")
@@ -170,7 +170,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
             Text("Optional tools", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Body("Install them now, or later in Settings, Developer tools.")
             Spacer(Modifier.height(Space.sm))
-            offered.forEach { m ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { offered.forEach { m ->
                 val on = m.id in modules
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
@@ -183,7 +183,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
                     }
                     androidx.compose.material3.Checkbox(on, null)
                 }
-            }
+            } }
         } else if (MODULES.isNotEmpty()) {
             Spacer(Modifier.height(Space.md))
             Body("Optional developer tools need Debian or Ubuntu.")
@@ -299,7 +299,8 @@ private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRe
         Body("This takes 5 to 20 minutes. You can leave the app: the install goes on.")
         Spacer(Modifier.height(Space.lg))
         Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-            steps.forEach { StepRow(it) }
+            // Was: the running step showed the last log line, its height changed and moved the log box. Is: the log box alone shows it.
+            steps.forEach { StepRow(it, detail = log.isEmpty()) }
         }
         // The output of the steps, live: a slow or failed step shows what it does.
         androidx.compose.animation.AnimatedVisibility(log.isNotEmpty()) { LogBox(log, Modifier.padding(top = Space.lg)) }
@@ -307,7 +308,7 @@ private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRe
 }
 
 @Composable
-internal fun StepRow(s: Step) {
+internal fun StepRow(s: Step, detail: Boolean = true) {
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             when (s.state) {
@@ -328,7 +329,7 @@ internal fun StepRow(s: Step) {
                 if (s.progress != null) LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth())
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            if (s.detail.isNotEmpty() && s.state != Step.State.Done) {
+            if (s.detail.isNotEmpty() && (s.state == Step.State.Failed || detail && s.state != Step.State.Done)) {
                 Text(
                     s.detail, Modifier.padding(top = Space.xs), maxLines = 3,
                     color = if (s.state == Step.State.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
