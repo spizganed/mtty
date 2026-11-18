@@ -93,6 +93,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First: a crash from here on leaves a report (Crashes).
+        Crashes.install(this)
         // No content capture: Compose then sends no screen text (chats, the terminal) to the system capture service, and a
         // screen change does not walk the semantics tree on the main thread (about 18 ms for each chat switch, Dev build).
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)

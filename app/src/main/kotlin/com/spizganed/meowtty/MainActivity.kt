@@ -254,6 +254,7 @@ class MainActivity : ComponentActivity() {
             MeowTheme { NoTestKeyboard { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides app.mainWindow.switch) {
                 val installed by app.userland.installed.collectAsState()
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    CrashDialog()
                     when {
                         installed != null -> {
                             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
