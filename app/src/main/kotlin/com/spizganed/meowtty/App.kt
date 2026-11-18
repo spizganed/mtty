@@ -95,6 +95,10 @@ class App : Application() {
         super.onCreate()
         // First: a crash from here on leaves a report (Crashes).
         Crashes.install(this)
+        // The Linux system follows the zone of this phone, also when the user changes it or travels.
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { val id = i.getStringExtra("time-zone"); scope.launch(kotlinx.coroutines.Dispatchers.IO) { userland.syncTimeZoneNow(id) } }
+        }, android.content.IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
         // No content capture: Compose then sends no screen text (chats, the terminal) to the system capture service, and a
         // screen change does not walk the semantics tree on the main thread (about 18 ms for each chat switch, Dev build).
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)

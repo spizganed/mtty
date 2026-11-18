@@ -893,11 +893,10 @@ class Userland(private val context: Context) {
 
     /**
      * The Linux system uses the time zone of the phone: /etc/localtime points to its zone file, /etc/timezone names it.
-     * meowttyd starts with each app start, so a zone change of the phone reaches programs started after it.
-     * The base install has tzdata, so a new system has the zone files from the first start.
+     * It runs at each meowttyd start and when the phone changes its zone (App). glibc reads /etc/localtime again, so running
+     * programs follow too. The base install has tzdata, so a new system has the zone files from the first start.
      */
-    private fun syncTimeZone(root: File) = runCatching {
-        val id = java.util.TimeZone.getDefault().id
+    private fun syncTimeZone(root: File, id: String = java.util.TimeZone.getDefault().id) = runCatching {
         if (!File(root, "usr/share/zoneinfo/$id").isFile) return@runCatching
         val link = File(root, "etc/localtime")
         val target = "/usr/share/zoneinfo/$id"
@@ -907,6 +906,9 @@ class Userland(private val context: Context) {
         }
         File(root, "etc/timezone").takeIf { !it.isFile || it.readText().trim() != id }?.writeText("$id\n")
     }
+
+    /** Copies the zone [id] of the phone (default: the zone of the app now) into the system in use. App calls it on a zone change. */
+    fun syncTimeZoneNow(id: String? = null) { installed.value?.let { syncTimeZone(root(it), id ?: java.util.TimeZone.getDefault().id) } }
 
     private suspend fun startMeowttydOnce(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
