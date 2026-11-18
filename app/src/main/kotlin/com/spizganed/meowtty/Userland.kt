@@ -907,6 +907,8 @@ class Userland(private val context: Context) {
     private suspend fun startMeowttydOnce(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
+        // A system from an older install or a restore can still have "/" at 0700. Set it again at each start.
+        runCatching { fixRootMode(root(d)) }
         syncTimeZone(root(d))
         val tokenFile = File(root(d), "root/.config/meowtty/token")
         val versionFile = File(files, "meowttyd.version")

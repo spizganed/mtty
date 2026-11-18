@@ -109,6 +109,8 @@ object Backup {
             // The backup leaves /tmp out. It must exist with the sticky bit (see Userland.unpack).
             val root = File(dir, d.name.lowercase())
             if (root.isDirectory) File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
+            // The backup has no entry for "/": the folder keeps 0700, and a fake user such as nobody cannot enter it.
+            if (root.isDirectory) android.system.Os.chmod(root.path, 493)
             if (root.isDirectory) Owners.restore(root)
         }
         return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
