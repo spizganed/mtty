@@ -108,7 +108,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                             sv, states[sv.id] ?: SvcState.Stopped, reasons[sv.id],
                             onToggle = { on -> if (on) services.start(sv.id) else services.stop(sv.id) },
                             onAutostart = { services.save(sv.copy(autostart = it)) },
-                            onOpen = { sv.port?.let { p -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$p/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                            onOpen = { sv.port?.let { p -> openLink(context, "http://127.0.0.1:$p/") } },
                             onRename = { renaming = sv }, onEdit = { if (sv.feature) setupOf = sv.id else { editingNew = false; editing = sv } }, onLogs = { logOf = sv }, onRemove = { removing = sv },
                         )
                     }

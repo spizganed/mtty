@@ -459,7 +459,9 @@ private fun Main(
     LaunchedEffect(Unit) {
         meowttyd.events.collect { e ->
             when (e) {
-                is Event.Failed, is Event.Opened -> {} // SessionEvents shows them
+                // An open chat shows its errors over its chat box (SessionEvents). With no chat open they show here.
+                is Event.Failed -> if (meowttyd.errorScreens.get() == 0) snackbar.showSnackbar(e.error)
+                is Event.Opened -> {} // SessionEvents opens it
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
                 is Event.Reported -> snackbar.showSnackbar("Report saved: ${e.path}")

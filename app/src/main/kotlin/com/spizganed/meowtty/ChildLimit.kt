@@ -87,7 +87,7 @@ internal fun ChildLimitPanel() {
         header = "On the phone",
         footer = "No Developer options? Open Settings, About phone, and tap Build number 7 times.",
     ) {
-        row { GlassRow("Disable child process restrictions", detail = "Switch it on in Developer options.", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } }
+        row { GlassRow("Disable child process restrictions", detail = "Switch it on in Developer options.", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } }
     }
     GlassGroup(header = if (sdk >= 34) "Or from a PC with adb" else "From a PC with adb", footer = "The change stays after a restart of the phone.") {
         ChildLimit.commands.forEach { cmd -> row { CommandRow(cmd) } }

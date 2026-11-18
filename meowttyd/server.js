@@ -1794,7 +1794,7 @@ async function sendMessage(s, m, cid, reply) {
   const done = queued => { rememberCid(cid, queued); if (cid) reply({ t: 'sent', session: s, cid, queued }); };
   if (!text.trim() && !files.length) return done(false);
   // Claude Code has a queue of its own: a message during a turn goes in at once. Claude Code shows it and reads it at its
-  // next step; the transcript then has a "queued_command" (see chatItems). Was: meowttyd held it until the turn ended.
+  // next step; the transcript then has a "queued_command" (see chatItems).
   const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
   if (!win) throw new Error('The chat is closed.');
   // A followed outside chat: read only while the other process runs, then the first message takes it over.
@@ -1823,7 +1823,7 @@ async function drainQueue(session) {
   const next = q.splice(i, 1)[0];
   if (!q.length) queues.delete(session);
   tellQueue(session);
-  // A queued message that cannot go in is not lost in silence: its bubble turns red. Was: `.catch(() => {})`.
+  // A queued message that cannot go in is not lost in silence: its bubble turns red.
   await sendQueued(session, next).catch(e => {
     logError('queued send failed', e);
     if (next.cid) toSession(session, { t: 'send-failed', session, cid: next.cid, error: e.message || String(e) });
@@ -4900,7 +4900,6 @@ function serve(key) {
       // A message for a working window of another harness waits in the meowttyd queue until the turn ends.
       // [cid]: the id that the app gives a message. The answer "sent" or "send-failed" names it, so the app marks the bubble.
       // A retry sends the same cid: a cid seen before is not typed again (the first try may have reached the agent).
-      // Was: no answer, so a lost message showed "Sending" for ever, and the app matched bubbles to the queue by their text.
       send: async m => {
         const s = m.session || session;
         const cid = m.cid ? String(m.cid) : undefined;

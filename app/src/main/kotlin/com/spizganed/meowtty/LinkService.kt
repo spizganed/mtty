@@ -64,7 +64,9 @@ class LinkService : Service() {
         // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup).
         if (nightly == null) nightly = Thread {
             while (alive) {
-                runCatching { if (SmallBackup.due(this)) SmallBackup.run(this) }
+                // A failed backup says why in a notification, and the next check tries again.
+                runCatching { if (SmallBackup.due(this)) SmallBackup.run(this) else null }
+                    .getOrElse { it.message ?: it.toString() }?.let { Notify.backupFailed(this, it) }
                 runCatching { Thread.sleep(30 * 60 * 1000L) }
             }
         }.apply { isDaemon = true; start() }

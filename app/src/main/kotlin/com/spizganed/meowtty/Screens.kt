@@ -373,7 +373,7 @@ fun SettingsScreen(
                 SettingsPage.Chat -> GlassGroup { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
-                    // The same items as the setup guide. Was: this page had only the storage switch and the guide had no storage row.
+                    // The same items as the setup guide.
                     KeepAliveItems(childRow = false)
                     val off = childLimitOff(androidx.compose.ui.platform.LocalContext.current)
                     if (Build.VERSION.SDK_INT >= 31) {
@@ -920,7 +920,7 @@ internal fun SyncSettings() {
             val api = remember(distro) { SyncApi(java.io.File(userland.root(distro), "root/.config/syncthing/config.xml")) }
             SyncPanel(api)
             TextButton({
-                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://127.0.0.1:$SYNC_PORT")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                openLink(context, "http://127.0.0.1:$SYNC_PORT")
             }, Modifier.padding(top = Space.lg)) { Text("Open the Syncthing web page (advanced)") }
         }
     }
@@ -1032,7 +1032,7 @@ internal fun TailscaleSettings() {
             loginUrl?.let { url ->
                 Text("Open the link, sign in, and approve the device.", color = muted, fontSize = TextSize.small)
                 Spacer(Modifier.height(Space.sm))
-                Button({ context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open the sign-in page") }
+                Button({ openLink(context, url) }) { Text("Open the sign-in page") }
                 CopyText("Copy link", url)
             }
         }

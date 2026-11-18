@@ -54,7 +54,7 @@ private val SERVICES = listOf(
 )
 
 private fun open(view: android.view.View, url: String) {
-    view.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    openLink(view.context, url)
 }
 
 private fun copy(view: android.view.View, label: String, text: String) {

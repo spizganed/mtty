@@ -180,6 +180,20 @@ object Notify {
      * meowttyd ended by SIGKILL while the app ran on: Android's child process limit is the likely cause (low memory ends the
      * whole app). One notice a day; a tap opens Developer options ("Disable child process restrictions", Android 14 and up).
      */
+    private const val BACKUP_FAILED_ID = 4
+
+    /** The nightly small backup failed: say why. A tap opens the app. The next failure replaces this alert. */
+    fun backupFailed(context: Context, error: String) {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val target = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val tap = PendingIntent.getActivity(context, BACKUP_FAILED_ID, target, PendingIntent.FLAG_IMMUTABLE)
+        context.getSystemService(NotificationManager::class.java).notify(
+            BACKUP_FAILED_ID,
+            Notification.Builder(context, ALERTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("The small backup failed")
+                .setContentText(error).setStyle(Notification.BigTextStyle().bigText(error)).setContentIntent(tap).setAutoCancel(true).build(),
+        )
+    }
+
     fun stopped(context: Context) {
         if (Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val prefs = context.getSharedPreferences("meowtty", Context.MODE_PRIVATE)

@@ -253,6 +253,8 @@ internal fun SessionLinkEffects(link: Meowttyd, term: Term, name: String?, follo
 internal fun SessionEvents(link: Meowttyd, window: SessionWindow, snackbar: SnackbarHostState, host: SessionHost) {
     SessionInputEffects(link, window)
     val h by rememberUpdatedState(host)
+    // While a chat shows its errors here, the main screen does not show them a second time.
+    androidx.compose.runtime.DisposableEffect(link) { link.errorScreens.incrementAndGet(); onDispose { link.errorScreens.decrementAndGet() } }
     LaunchedEffect(link) {
         link.events.collect { e ->
             when (e) {

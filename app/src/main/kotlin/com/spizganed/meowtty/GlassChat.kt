@@ -642,7 +642,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meo
                 }
             }
             // A clock while the message is on its way, a check when the window or its queue has it, then the time.
-            // A failed message is red and a tap sends it again. Was: "Sending" for ever when the send was lost.
+            // A failed message is red and a tap sends it again.
             val sending = item.send == Send.Sending || (item.send == null && item.id.startsWith(PENDING))
             val error = MaterialTheme.colorScheme.error
             Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

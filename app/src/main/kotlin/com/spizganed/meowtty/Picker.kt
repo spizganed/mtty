@@ -288,7 +288,7 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
         }
         login.url?.let { url ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }, contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) { Text("Open page", fontSize = TextSize.small) }
+                Button({ openLink(ctx, url) }, contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) { Text("Open page", fontSize = TextSize.small) }
                 TextButton({
                     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", url))
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)

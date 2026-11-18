@@ -110,12 +110,16 @@ class Userland(private val context: Context) {
     }
 
     /** Deletes [d], which must not be in use. proot keeps folders without write access: rm of Android removes them. */
-    suspend fun remove(d: Distro) = withContext(Dispatchers.IO) {
-        if (d == installed.value) return@withContext
+    /** Returns null when [d] is gone, or the error: a folder that rm could not delete keeps the system installed. */
+    suspend fun remove(d: Distro): String? = withContext(Dispatchers.IO) {
+        if (d == installed.value) return@withContext "${d.label} is in use. Use another system first."
         runCatching { ProcessBuilder("/system/bin/chmod", "-R", "u+rwX", root(d).path).start().waitFor() }
-        runCatching { ProcessBuilder("/system/bin/rm", "-rf", root(d).path).start().waitFor() }
+        val rm = runCatching { ProcessBuilder("/system/bin/rm", "-rf", root(d).path).redirectErrorStream(true).start() }.getOrElse { return@withContext "rm did not start: ${it.message}" }
+        val out = rm.inputStream.bufferedReader().readText().trim()
+        if (rm.waitFor() != 0 || root(d).exists()) return@withContext "Some files of ${d.label} could not be deleted" + (out.lineSequence().firstOrNull()?.let { ": $it" } ?: ".")
         for (i in 0..3 + MODULES.size) mark(d, i).delete() // steps 0..3, then one step for each module
         tarball(d).delete(); File(tarball(d).path + ".part").delete()
+        null
     }
 
     /**

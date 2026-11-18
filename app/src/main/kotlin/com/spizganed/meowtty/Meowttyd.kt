@@ -339,6 +339,8 @@ class Meowttyd(private val url: String) {
     /** The attached session as meowttyd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 64) // Room for many uploads of one pick at once.
+    /** The chat screens that show [Event.Failed] now. With none, the main screen shows it. */
+    val errorScreens = java.util.concurrent.atomic.AtomicInteger()
 
     /** The OpenCode sign-in and the accounts OpenCode lists. */
     val ocAuth = OpenCodeAuthClient(this)
@@ -690,7 +692,7 @@ class Meowttyd(private val url: String) {
                 // A line that is already in the chat (meowttyd sent it again) replaces itself: no second bubble.
                 val same = items.indexOfFirst { it is ChatItem.User && it.id == user.id }
                 // Else it replaces the bubble shown at send time: the one with the same text, else the oldest. A failed bubble
-                // stays: the agent did not get it. Was: any pending bubble, and a line sent again added a copy.
+                // stays: the agent did not get it.
                 val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) && it.send != Send.Failed }
                 val sent = pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) } ?: pending.firstOrNull()
                 when {
@@ -816,7 +818,6 @@ class Meowttyd(private val url: String) {
     /**
      * Sends a message of the user to the open chat. Its bubble ([shown]) shows at once and says Sending; the answer of meowttyd
      * makes it Sent, or a red Failed that a tap sends again ([retry]). The transcript line replaces the bubble later.
-     * Was: the bubble came first, the send could be lost with no word (no link), and the bubble said "Sending" for ever.
      */
     fun sendMessage(text: String, files: List<String>, shown: String) {
         takenBackText = null
@@ -887,9 +888,7 @@ class Meowttyd(private val url: String) {
     /**
      * The bubble is the only mark of a queued message. A queued message of this app has the cid of its bubble. A queued message
      * with no bubble (sent from another window, or the chat loaded again) gets one at the end of the chat, with the id [QUEUED]
-     * and the queue id; it goes when its message leaves the queue.
-     * Was: the bubbles and the queue were matched by their text, and a text that differed (a file name, a picture) made a
-     * second bubble that flashed.
+     * and the queue id; it goes when its message leaves the queue. The match is by id, never by text.
      */
     private fun showQueued() {
         val q = queue.value
@@ -943,12 +942,28 @@ class Meowttyd(private val url: String) {
      * in [pending], and the open of the link sends it. Any other message goes to the socket as before.
      * Was: a message sent while the link was down was lost, so each screen had to key its first request on `connected`.
      */
-    fun send(type: String, vararg fields: Pair<String, Any?>) {
+    /**
+     * Sends one message to meowttyd. With no link, a request for state waits for the link ([PendingRequests]), a view signal
+     * ([QUIET]) goes, and any other action fails with an error that the user sees: it is not done. False: it did not go.
+     */
+    fun send(type: String, vararg fields: Pair<String, Any?>): Boolean {
         val o = JSONObject().put("t", type)
         for ((k, v) in fields) o.put(k, v)
         val text = o.toString()
-        if (!connected.value && pending.keep(type, o.optString("harness").ifEmpty { null }, text)) return
-        ws?.send(text)
+        if (!connected.value && pending.keep(type, o.optString("harness").ifEmpty { null }, text)) return true
+        if (connected.value && ws?.send(text) == true) return true
+        if (type !in QUIET) noLink()
+        return false
+    }
+
+    private var noLinkShown = 0L
+
+    /** One error for a burst of actions with no link. */
+    private fun noLink() {
+        val now = System.currentTimeMillis()
+        if (now - noLinkShown < 3_000) return
+        noLinkShown = now
+        events.tryEmit(Event.Failed("No link to the Linux system. It starts again: try once more in a moment."))
     }
 
     /** Asks meowttyd for an image once. The result lands in [images]. */
@@ -973,6 +988,9 @@ class Meowttyd(private val url: String) {
         ws?.send(data.toByteString())
     }
 }
+
+/** The messages that only follow the view (size, scroll, a picture to show). With no link they go with no error. */
+private val QUIET = setOf("resize", "scrollbar", "scroll-end", "scroll-to", "image", "keys")
 
 /** A string field, or null when it is missing, JSON null or blank. */
 internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }

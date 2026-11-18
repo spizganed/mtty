@@ -25,7 +25,6 @@ import kotlin.system.exitProcess
 /**
  * The crashes of the app. An uncaught exception on any thread writes a report to `files/crashes/`, then the app stops as
  * before. At the next start [CrashDialog] shows the newest report that was not shown yet: copy it or share it.
- * Was: the app closed with no word, and nothing kept the cause.
  */
 internal object Crashes {
     /** The reports kept on the phone. An older one goes when a new one comes. */

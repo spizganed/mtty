@@ -122,8 +122,7 @@ object ApiCommand {
                 "open" -> {
                     val uri = Uri.parse(text.trim())
                     if (uri.scheme != "http" && uri.scheme != "https") return JSONObject().put("ok", false).put("error", "Only http and https links open.")
-                    context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    ok()
+                    if (openLink(context, uri.toString())) ok() else JSONObject().put("ok", false).put("error", "No app on the phone opens the link.")
                 }
                 "notify" -> {
                     val title = text.substringBefore('\n').ifBlank { "MeowTTY" }

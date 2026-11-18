@@ -191,7 +191,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                             }
                             restartApp(context)
                         }
-                        is DistroAsk.Remove -> scope.launch { userland.remove(a.d); changes++ }
+                        is DistroAsk.Remove -> scope.launch { userland.remove(a.d)?.let { fixDone = a.d to it }; changes++ }
                         is DistroAsk.Copy -> {
                             val to = inUse ?: return@TextButton
                             copyBusy = true
@@ -245,8 +245,8 @@ internal fun ColumnScope.SetupGuidePanel(onLinux: () -> Unit) {
 /**
  * The "Agents can use phone storage" row: the file flag and the Android "All files access" grant. It shows on only when both
  * are there: without the grant every folder in /sdcard reads as empty. With a Linux system in use the app restarts, so every
- * part reads the new binds; before the first install nothing runs, so the flag alone changes.
- * Was: only in Settings, Permissions, and the setup guide had no storage row. Is: one row on both pages.
+ * part reads the new binds; before the first install nothing runs, so the flag alone changes. The setup guide and
+ * Settings, Permissions both show this row.
  */
 @Composable
 internal fun PhoneStorageToggle() {
@@ -263,7 +263,8 @@ internal fun PhoneStorageToggle() {
     val askAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (hasAllFilesAccess()) apply(true) }
     GlassToggleRow("Agents can use phone storage", detail = "Files in /sdcard: photos, downloads. Android asks for All files access.", checked = storage) { on ->
         if (on && !hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30)
-            askAccess.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
+            try { askAccess.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))) }
+            catch (_: android.content.ActivityNotFoundException) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
         else apply(on)
     }
 }

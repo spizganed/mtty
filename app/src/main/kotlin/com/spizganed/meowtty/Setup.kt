@@ -241,18 +241,18 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
         row { GlassToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
         row {
             GlassRow("No battery limit", detail = "Android does not stop MeowTTY.", trailing = state(battery) {
-                context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+                openSystemPage(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             })
         }
     }
     GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33 && !noLimit) "Android stops the processes of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else null) {
         if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
         row { PhoneStorageToggle() }
-        row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
+        row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
         // Settings, Permissions links to its own child limit page instead.
         if (childRow && Build.VERSION.SDK_INT >= 34) row {
             if (noLimit) GlassRow("No child process limit", detail = "Android stops no child process of MeowTTY.", trailing = state(true) {})
-            else GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+            else GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
         }
     }
 }

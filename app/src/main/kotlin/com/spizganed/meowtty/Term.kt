@@ -196,7 +196,7 @@ class Term(private val context: Context, private val meowttyd: Meowttyd) : TermV
     override fun onTap(column: Int, row: Int) {
         // A tap on a link opens it in the browser. Any other tap brings up the keyboard.
         linkAt(column, row)?.let {
-            runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            openLink(view.context, it)
             return
         }
         // A tap leaves the scroll-back (tmux copy mode): in it, the keys would go to tmux, not to the program.

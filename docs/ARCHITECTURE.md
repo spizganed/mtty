@@ -154,7 +154,7 @@ Each agent window is its own instance. Nothing of one window reaches another.
 
 ## The app UI
 
-**Glass** is the only look (`docs/APPLE-HIG.md`). Was: Glass and Classic. The old `app_style` pref is not read.
+**Glass** is the only look (`docs/APPLE-HIG.md`). The old `app_style` pref is not read.
 - `GlassShell` is the home: five pages in a pager (Chats, History, Storage, Tools, Settings) under a floating tab bar. A chat opens as a push (`GlassMotion.push`).
 - All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Compose content capture is off (`App`).
 - The open tab and chat live in `MainActivity`: they stay under a shared screen.
