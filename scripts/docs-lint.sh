@@ -19,7 +19,7 @@ limit_of() { # path -> bytes
   esac
 }
 
-files=$(git ls-files '*.md' | grep -v -E '(^|/)(node_modules|vendor|build)/|^tools/.*/(bench|data)/')
+files=$(git ls-files '*.md' | grep -v -E '(^|/)(node_modules|vendor|build)/|^tools/.*/(bench|data)/|^backup/')
 tracked=$(git ls-files)
 
 for f in $files; do
