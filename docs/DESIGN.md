@@ -1,6 +1,6 @@
 # MeowTTY design
 
-Theme tokens and rules for UI code. Read the `ui-ux` skill too. Was: two styles, Glass and Classic. Is: Glass only (2026-11-17). The Glass values are at the end.
+Theme tokens and rules for UI code. Read the `ui-ux` skill too. Glass is the only style. The Glass values are at the end.
 
 ## Base tokens
 

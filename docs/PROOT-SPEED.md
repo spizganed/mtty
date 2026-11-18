@@ -58,4 +58,4 @@ npm install and a Gradle build: the Dev Ubuntu has no npm. Bench scripts: `pbenc
 | QEMU in the app | No KVM for an app. Much slower than proot. Not tested. |
 | proroot v1.2.8 (`coderredlab/proroot`) | Fast. Fails on Ubuntu 26.04 and on static Go programs. See below. |
 
-Was: proroot (closed source, a patch table per glibc). It was 10 times faster than proot on `du`, but it fails on Ubuntu 26.04 and on static Go programs. Is: fastroot, our own (`tools/fastroot`), the default engine.
+fastroot (`tools/fastroot`), our own, is the default engine. proroot (closed source, a patch table per glibc) is 10 times faster than proot on `du`, but it fails on Ubuntu 26.04 and on static Go programs.

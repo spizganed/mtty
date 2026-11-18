@@ -12,11 +12,11 @@ One tap in Settings, System, Desktop installs and starts a desktop. It shows ful
 `screen.sh` and the app choose by what the guest has:
 
 1. **Native X server (default).** `spizganed/meowtty-xvfb` (MIT) is X.Org Xvfb plus our DRI3, GLX and Android patches, built for Android (bionic, API 28) as one static 2 MB file. Termux:X11 has the same idea, but its code is GPL-3 and the app takes no outside code.
-   - The APK carries it as `libmeowtty-xvfb.so` (run `tools/fetch-xvfb.sh` before a debug build). Android lets an app start a program only from its native library folder. `Userland.startNativeX` starts it in the root folder of the Linux system before `start.sh`; `screen.sh` then starts no Xvfb (`MEOWTTY_NATIVE_X=1`). The server runs with `-noreset`: a reset sets up the screen again and asks for the buffer again, but the app sends it once. Was: a cold start reset the server and the desktop failed. Is: `-noreset`. Log: `/tmp/meowtty-xserver.log`. The file `/etc/meowtty-proot-x` gives the old Xvfb under proot.
+   - The APK carries it as `libmeowtty-xvfb.so` (run `tools/fetch-xvfb.sh` before a debug build). Android lets an app start a program only from its native library folder. `Userland.startNativeX` starts it in the root folder of the Linux system before `start.sh`; `screen.sh` then starts no Xvfb (`MEOWTTY_NATIVE_X=1`). The server runs with `-noreset`: a reset sets up the screen again and asks for the buffer again, but the app sends it once, so without `-noreset` the desktop fails after a cold start. Log: `/tmp/meowtty-xserver.log`. The file `/etc/meowtty-proot-x` gives the old Xvfb under proot.
    - The screen is a `HardwareBuffer` (RGBX) that the app makes and sends over the abstract socket `meowtty-xbuf-<package>` (`XBuffer.kt`). The server draws into it and the app shows it with no copy. After a change report the app redraws at each display frame for 0.5 s (60 per second at most). After a restart of the app process the app has no handle, so a start of the desktop starts the server again.
    - Source patches (`patch-android.py`): lock file and socket in the guest `/tmp`, no hard links, an absolute `xkbcomp` output path (`MEOWTTY_XKBCOMP`), no `setuid` or `setgid` (Android kills an app for them).
    - GPU: clients render with their own Mesa through DRI3 (Freedreno on the Adreno). GLX is a provider with no GL (`vfb-glx.c`): direct rendering works, indirect contexts fail. MIT-SHM works with fds only (`memfd_create`): Android kills a SysV attach.
-2. **Mapped file.** The distro Xvfb keeps the screen in a file (`-fbdir /tmp/meowtty-fb`, an XWD image) and the app maps it (`FbClient` in `DesktopFb.kt`). The helper `meowttyd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1. `FbRenderer` (`DesktopGl.kt`) uploads only the changed area into an RGBA texture; the shader swaps blue and red. Was: each change copied the whole screen into a Bitmap. Is: the area upload.
+2. **Mapped file.** The distro Xvfb keeps the screen in a file (`-fbdir /tmp/meowtty-fb`, an XWD image) and the app maps it (`FbClient` in `DesktopFb.kt`). The helper `meowttyd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1. `FbRenderer` (`DesktopGl.kt`) uploads only the changed area into an RGBA texture; the shader swaps blue and red. No change copies the whole screen.
 3. **VNC (old fallback).** Xvnc and the own `RfbClient`, raw pixels. `screen.sh` uses it when Xvfb or python3-xlib is missing, or with `MEOWTTY_VNC=1`.
 
 The screen size is the phone screen in landscape (`MEOWTTY_W`, `MEOWTTY_H`). `/root/.config/meowtty/desktop-width` (at least 640) caps the width; the app scales the picture up.
@@ -52,7 +52,7 @@ Open: WebGL in Firefox ESR; Plasma with a GL compositor.
 ## Sound
 
 `screen.sh` starts PulseAudio with a TCP module on 127.0.0.1 and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/meowtty-audio`. Programs use `PULSE_SERVER=tcp:127.0.0.1:<port>` (a free port, written to `/tmp/meowtty-pulse-port`). The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`).
-Was: a Unix socket. Under fastroot a client dies right after login (the socket credentials fail). Is: TCP.
+It is TCP, not a Unix socket: under fastroot a Unix socket client dies right after login (the socket credentials fail).
 
 ## Scale and clipboard
 
@@ -83,7 +83,7 @@ Each desktop is a folder of plain files in `~/.config/meowtty/desktops/<id>/` in
 | `start.sh` | Sources `../screen.sh` (X screen, helper, environment), then starts the desktop |
 
 - A built-in folder holds a file `.default`: the app replaces the folder at each start. Delete `.default` to keep your changes.
-- Settings, System, Desktop has "Reload the list" and "Show the log" (`/tmp/meowtty-desktop-install.log`, `/tmp/meowtty-desktop.log`).
+- A failed start shows "The desktop did not start. The log is below." with the end of `/tmp/meowtty-desktop-install.log` and `/tmp/meowtty-desktop.log` (`Userland.desktopLog`).
 - Before a start, the app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/meowtty/wallpaper.png`. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04), and bwrap does not run under proot.
 - Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after about 10 s under proot.
 - The client does not depend on the distro. The guest needs a desktop, an X server (native, Xvfb with python3-xlib, or Xvnc) and the bwrap stand-in where GTK needs it.

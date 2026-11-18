@@ -13,7 +13,7 @@ Ubuntu is the one default. Settings, Linux systems and the setup screen show it 
 | Fedora 45 | The official Docker image `library/fedora` (made by the Fedora project) | sha256 of the layer, from the registry manifest | 68 MB | dnf |
 | Arch Linux | `images.linuxcontainers.org` (archlinux current arm64, `rootfs.tar.xz`, built each day from the Arch Linux ARM packages) | signature of `SHA256SUMS` (key "LXC pre-built images", `assets/lxc-images.gpg`), then the sum of the file | 171 MB | pacman |
 
-The app unpacks the Arch xz with `org.tukaani:xz`. gpg needs `lock-never`: Android allows no hard links in app storage. Was: a Docker image of a third person (`menci/archlinuxarm`). Is: the LXC image.
+The app unpacks the Arch xz with `org.tukaani:xz`. gpg needs `lock-never`: Android allows no hard links in app storage. Arch comes from the LXC image server: it is signed (SHA256SUMS), not a third person's Docker image.
 Alpine is not offered (musl, too many gaps).
 
 ## Why these

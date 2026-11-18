@@ -36,7 +36,7 @@ The app starts entries with `autostart = true` when it opens. With `restart = tr
 
 How a service starts and stops:
 - Start, stop and restart of one service run one after the other (one queue for each), so a quick off and on cannot start a second copy.
-- The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGKILL to all and waits up to 5 s. Start first ends any copy that still runs, also one of an earlier app process. Was: stop killed only proot, and each restart added an orphan copy.
+- The app finds every process of a service by `MEOWTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGKILL to all and waits up to 5 s. Start first ends any copy that still runs, also one of an earlier app process, so a restart never leaves an orphan copy.
 - Syncthing and Tailscale are app features, not entries of `services.toml`. They use the same start and stop (ids `syncthing`, `tailscale`, `features()` in `Services.kt`), and the Servers screen lists them. "Start with the app" is an app choice (`sync`, `ts`). An entry in `services.toml` that runs one of them leaves the file at the next start; its autostart carries over.
 - Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct. tailscaled runs with `--no-logs-no-support`. A watchdog in its command restarts it when `tailscale status` gives no answer (`docs/PROOT-NETLINK.md`).
 
@@ -57,4 +57,4 @@ Each service writes to `~/.config/meowtty/logs/<id>.log`. The app cuts it to the
 ## Scripts widget
 
 "Scripts" in the widget list of the home screen (Android 12 or later): one row for each plain file in `~/.shortcuts` of the Linux system in use. A tap runs `bash ~/.shortcuts/<name>` in the background; a notification says "NAME finished" or "NAME failed (exit N)" with the last output line. Hidden files and names with a quote or a slash do not run.
-Was: a "Start at phone boot" switch. Is: removed (a suspect for the Play Protect warning).
+There is no "Start at phone boot" switch: a boot receiver is a suspect for the Play Protect warning.

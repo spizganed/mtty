@@ -12,7 +12,7 @@ With tmux, the app attached through `node-pty` running `tmux attach`, and meowtt
 A new session runs in the host. The file `~/.config/meowtty/ptyhost-off` keeps new sessions in tmux (`hostNew()` in `server.js`).
 The sign-in helpers (OpenCode auth, Antigravity usage) always stay in tmux.
 
-Was: a Node host with `@xterm/headless` (63 MB at start, 144 MB for 5 full sessions). Is: C with libghostty-vt, with one parser for the app and the host and much less memory (the binary is about 2 MB).
+The host is C with libghostty-vt: the app and the host use one parser, and it needs little memory (the binary is about 2 MB; a Node host with `@xterm/headless` took 63 MB at start).
 
 ## Parts
 

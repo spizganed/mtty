@@ -5,7 +5,7 @@ The product decisions of MeowTTY: shape, first start, network, screens, plans. C
 ## Shape
 
 - One app. It needs no other app. The terminal is our own (`com.spizganed.meowtty.term`), written from public specs, with no Termux code.
-- The userland is a normal Linux distro run by fastroot (proot is the fallback). The user picks it at first start: Ubuntu (default), Debian, Fedora or Arch (`docs/DISTROS.md`). Was: our own Termux build. Is: a normal distro under fastroot.
+- The userland is a normal Linux distro run by fastroot (proot is the fallback). The user picks it at first start: Ubuntu (default), Debian, Fedora or Arch (`docs/DISTROS.md`).
   - The APK ships `fastroot-launch`, `libfastroot.so`, `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
   - The engine starts the glibc loader of the distro, so glibc programs run with no glibc-runner.
   - Packages come from the official repositories. Agents install with their official install scripts.
@@ -22,7 +22,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - A download goes to `name.part`. A restart sends `Range: bytes=N-` and appends on a 206 answer.
 - `Pgp.kt` checks a detached OpenPGP v4 RSA signature with `java.security` (no gpg). The signing keys are in assets.
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
-- `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it. Was: toybox `tar` under proot (about 10 times slower).
+- `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: about 10 times faster than toybox `tar` under proot.
 
 Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of meowttyd, and opens Settings, Permissions, Child process limit with the fix. Planned: ask for the battery exemption with one button; optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
 

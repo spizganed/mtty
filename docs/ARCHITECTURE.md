@@ -33,7 +33,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 - **Harnesses**: Claude Code, Codex, OpenCode, pi, Oh My Pi, the ACP agents (Antigravity, Hermes, Cursor, DeepSeek Harness) and a shell. Each runs in a PTY host session. meowttyd types into it and reads its transcript and screen.
 - **Terminal core** (`term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the meowttyd link.
 - **CLI tools** for agents: `meowtty-svc`, `meowtty-run`, `meowtty-api`, `meowtty-screen` (`meowttyd/*.mjs`). Each opens a WebSocket to meowttyd. meowttyd passes the first three to the app (`ApiCommand.kt`), because the app runs the services and the other Linux systems.
-- **Home screen**: `ServicesWidget.kt` and `ScriptsWidget.kt` (the files of `~/.shortcuts`). Was: a boot switch. Is: removed (Play Protect).
+- **Home screen**: `ServicesWidget.kt` and `ScriptsWidget.kt` (the files of `~/.shortcuts`). There is no start at boot (Play Protect).
 
 ## Main flows
 
@@ -53,8 +53,9 @@ For Claude Code it writes a settings file with a `statusLine` command that write
 
 ### A message
 
-The app shows the bubble, then sends `send` with a `cid`. An idle window gets a bracketed paste and Enter.
-- **Answer:** `sent` or `send-failed` (also: no link, 20 s silence): a red bubble; a tap resends it, typed once.
+The app shows the bubble at once and sends `send` with a `cid` (`Meowttyd.sendMessage`). If the window is idle, meowttyd pastes the text (bracketed paste), then sends Enter.
+- **The answer:** meowttyd answers `sent` (the message is in the window or a queue) or `send-failed` with the cause. The app also fails a message when the link is down or no answer comes in 20 s. A failed bubble is red with the cause, and a tap sends the same `cid` again: meowttyd types a `cid` only once. The transcript line replaces the bubble.
+- **The queue and the bubbles:** a queue item keeps the `cid` of its message, so the app ties a bubble to its queue item by id, never by text. A queued message of another window (no bubble here) gets its own bubble until it leaves the queue.
 - **Claude Code, busy:** the text goes in at once and Claude Code queues it. meowttyd lists it in `queue` (`claude: true`) until the screen shows no queued message. A tap takes it back (`claudeUnqueue`): Up moves the queued messages into the input box, Ctrl+U clears it, and the others go in again.
 - **Other harnesses:** the meowttyd queue (`drainQueue`) holds the text and sends it when the turn ends.
 
@@ -104,7 +105,7 @@ toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each sy
 - The status line JSON gives the prompt cache time (`prompt_cache.expires_at`) to the Usage screen.
 
 **A dialog with no card.** `sessions()` adds `waiting` for a Claude Code window that has no prompt card and no sign-in. The `Notification` hook (`<status file>.notify`) or a dialog footer in the last 3 screen lines (`WAIT_FOOT` in `livestate.js`) sets it.
-The app shows `WaitingCard` with "Open terminal" and "Save report". `report` writes screen, hook log and version to `~/.local/share/meowtty/reports`.
+The Glass chat shows "This Needs the Terminal" over the chat box (`GlassChat`), with "Open the Terminal" and "Save Report". `report` writes screen, hook log and version to `~/.local/share/meowtty/reports`.
 `docs/CLAUDE-FEATURES.md` lists what is native. The tests use `meowttyd/fixtures/claude` (recorded screens and hook payloads).
 
 ## Chat only (headless)
@@ -171,7 +172,7 @@ Each agent window is its own instance. Nothing of one window reaches another.
 - **fastroot is the engine, proot the fallback.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites instead (15 to 90 times faster on file work).
   Settings, Linux systems, "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If meowttyd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts. No feature needs proot.
 - **meowttyd inside the Linux system.** The agents and their files are there, so one small server reads them in place and the app only draws. A second client (`pt`) uses the same protocol.
-- **A PTY host for every session.** It lives on when the app closes or meowttyd restarts. Was: tmux. Is: the host (`docs/PTYHOST.md`).
+- **A PTY host for every session.** It lives on when the app closes or meowttyd restarts (`docs/PTYHOST.md`).
 - **Transcript plus screen.** The transcript gives the chat items; the screen gives the spinner, prompts and login cards.
 - **The harness is not changed.** meowttyd types into the real CLI. A new Claude Code or Codex needs only a parser fix (`docs/HARNESSES.md`).
 - **The meowttyd overlay.** To test a change with no APK build, edit `~/.config/meowtty/meowttyd`, then stop node. The app restarts it within 10 s.
