@@ -373,7 +373,8 @@ fun SettingsScreen(
                 SettingsPage.Chat -> GlassGroup { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
-                    PermissionsPanel()
+                    // The same items as the setup guide. Was: this page had only the storage switch and the guide had no storage row.
+                    KeepAliveItems(childRow = false)
                     val off = childLimitOff(androidx.compose.ui.platform.LocalContext.current)
                     if (Build.VERSION.SDK_INT >= 31) {
                         GlassGroup { row { GlassRow("Child process limit", value = if (off) "Off" else "On", chevron = true) { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) } } }

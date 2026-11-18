@@ -242,33 +242,31 @@ internal fun ColumnScope.SetupGuidePanel(onLinux: () -> Unit) {
     KeepAliveItems()
 }
 
-/** Settings, Permissions. */
+/**
+ * The "Agents can use phone storage" row: the file flag and the Android "All files access" grant. It shows on only when both
+ * are there: without the grant every folder in /sdcard reads as empty. With a Linux system in use the app restarts, so every
+ * part reads the new binds; before the first install nothing runs, so the flag alone changes.
+ * Was: only in Settings, Permissions, and the setup guide had no storage row. Is: one row on both pages.
+ */
 @Composable
-internal fun PermissionsPanel() {
+internal fun PhoneStorageToggle() {
     val context = LocalContext.current
     val app = context.applicationContext as App
     val userland = app.userland
     val scope = rememberCoroutineScope()
-    // On means the file flag and the Android "All files access" grant: without the grant every folder in /sdcard reads as empty.
     var storage by remember { mutableStateOf(userland.phoneStorage && hasAllFilesAccess()) }
     fun apply(on: Boolean) {
         storage = on
+        if (userland.installed.value == null) { userland.phoneStorage = on; return }
         scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.meowttyd.close(); userland.stopAll(); userland.phoneStorage = on }; restartApp(context) }
     }
     val askAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (hasAllFilesAccess()) apply(true) }
-    GlassGroup(footer = "Shared Android storage at /sdcard: photos, downloads. Android asks for All files access. The app restarts.") {
-        row {
-            PhoneStorageSwitch(storage) { on ->
-                if (on && !hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30)
-                    askAccess.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
-                else apply(on)
-            }
-        }
+    GlassToggleRow("Agents can use phone storage", detail = "Files in /sdcard: photos, downloads. Android asks for All files access.", checked = storage) { on ->
+        if (on && !hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30)
+            askAccess.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
+        else apply(on)
     }
 }
 
 /** Android 11 and later check "All files access" at each read of /sdcard. Older Android has no such grant. */
 private fun hasAllFilesAccess() = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
-
-@Composable
-private fun PhoneStorageSwitch(on: Boolean, onChange: (Boolean) -> Unit) = GlassToggleRow("Agents can use phone storage", checked = on, onChange = onChange)

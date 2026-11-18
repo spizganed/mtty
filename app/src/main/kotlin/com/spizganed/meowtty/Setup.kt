@@ -207,9 +207,9 @@ private fun KeepAlive(onNext: () -> Unit) {
     }
 }
 
-/** The items of the keep-alive page. Settings, Help, Setup guide shows them again. */
+/** All the access items: the keep-alive page of the first start, Settings, Help, Setup guide and Settings, Permissions show them. */
 @Composable
-internal fun ColumnScope.KeepAliveItems() {
+internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
     val context = LocalContext.current
     val power = context.getSystemService(PowerManager::class.java)
     var notify by remember { mutableStateOf(notifyAllowed(context)) }
@@ -247,8 +247,10 @@ internal fun ColumnScope.KeepAliveItems() {
     }
     GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33 && !noLimit) "Android stops the processes of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else null) {
         if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
+        row { PhoneStorageToggle() }
         row { GlassRow("Install apps", detail = "Agents install the apps they build.", trailing = state(installs) { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
-        if (Build.VERSION.SDK_INT >= 34) row {
+        // Settings, Permissions links to its own child limit page instead.
+        if (childRow && Build.VERSION.SDK_INT >= 34) row {
             if (noLimit) GlassRow("No child process limit", detail = "Android stops no child process of MeowTTY.", trailing = state(true) {})
             else GlassRow("No child process limit", detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
         }
