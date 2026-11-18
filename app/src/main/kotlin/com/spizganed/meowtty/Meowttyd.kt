@@ -98,7 +98,14 @@ sealed interface ChatItem {
     /** The key of the list row. It stays the same when a bubble gets its final id, so the row does not flash. */
     val key: String get() = id
 
-    data class User(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
+    /**
+     * A message of the user. [cid] and [send] are set on a bubble that this app sent and the transcript has not shown yet:
+     * [error] says why it failed. A transcript line has none of them.
+     */
+    data class User(
+        override val id: String, val text: String, val ts: Long? = null, override val key: String = id,
+        val cid: String? = null, val send: Send? = null, val error: String? = null,
+    ) : ChatItem
     data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null, override val key: String = id) : ChatItem
 
     /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it. */
@@ -205,13 +212,21 @@ internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (fail
 data class Working(val verb: String, val elapsedMs: Long?, val tokens: Long?, val at: Long = System.currentTimeMillis())
 
 /** A message that waits for the running turn to end. meowttyd sends it when the agent stops. */
-data class Queued(val id: String, val text: String) {
+data class Queued(val id: String, val text: String, val cid: String? = null) {
     /** The pictures that the message attaches: the bubble shows them while it waits. */
     val images: List<String> get() = IMAGE_TAG.findAll(text).map { it.value.trim().removePrefix("@") }.toList()
 }
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
 internal const val PENDING = "pending-"
+/** The id prefix of a bubble that shows a queued message of another window (no bubble of this app has its cid). */
+internal const val QUEUED = "${PENDING}q-"
+
+/** The way of a message that this app sent: on its way, in the window or a queue, or failed. */
+enum class Send { Sending, Sent, Failed }
+
+/** How long a sent message waits for the answer "sent" of meowttyd. Then its bubble turns red and a tap sends it again. */
+internal const val SEND_ACK_MS = 20_000L
 
 /** An attached file in a sent text: "@/tmp/meowtty-attach/NAME" (meowttyd upload). */
 private val ATTACH_TAG = Regex("""@\S*/meowtty-attach/\S+\s*""")
@@ -220,8 +235,6 @@ private val IMAGE_TAG = Regex("""@\S*/meowtty-attach/\S+\.(png|jpe?g|gif|webp)\s
 internal fun words(text: String) = text.replace(ATTACH_TAG, "").trim()
 /** A queued message as its bubble shows it: no image tags, as the early bubble (the picture shows when the transcript has it). */
 private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim().ifBlank { "Picture" }
-/** A queued message and its bubble as one key: the words that the bubble shows. */
-private fun queueWords(text: String) = words(shownText(text))
 
 /** The time that a chat, usage or working message of a session switch waits for the answer of meowttyd to the attach. */
 private const val SETTLE_MS = 1500L
@@ -598,7 +611,7 @@ class Meowttyd(private val url: String) {
             "queue" -> {
                 if (m.optString("session") == settling) settling = null
                 val list = m.getJSONArray("list")
-                queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text")) } }
+                queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text"), o.text("cid")) } }
                 showQueued()
             }
             "working" -> working.value = m.optJSONObject("working")?.let { s ->
@@ -657,6 +670,8 @@ class Meowttyd(private val url: String) {
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
+            "sent" -> sendState(m.getString("cid"), Send.Sent, null)
+            "send-failed" -> { outbox[m.getString("cid")]?.attempt = -1; sendState(m.getString("cid"), Send.Failed, m.text("error")) }
         }
     }
 
@@ -672,10 +687,17 @@ class Meowttyd(private val url: String) {
                 takenBackText = null
                 items
             } else {
-                // The transcript line replaces the bubble shown at send time: the one with the same text, else the oldest.
-                val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) }
+                // A line that is already in the chat (meowttyd sent it again) replaces itself: no second bubble.
+                val same = items.indexOfFirst { it is ChatItem.User && it.id == user.id }
+                // Else it replaces the bubble shown at send time: the one with the same text, else the oldest. A failed bubble
+                // stays: the agent did not get it. Was: any pending bubble, and a line sent again added a copy.
+                val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) && it.send != Send.Failed }
                 val sent = pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) } ?: pending.firstOrNull()
-                if (sent != null) items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key) else it } else items + user
+                when {
+                    same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }
+                    sent != null -> items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key) else it }
+                    else -> items + user
+                }
             }
         }
         "text" -> {
@@ -785,10 +807,48 @@ class Meowttyd(private val url: String) {
         wanted.value = name
     }
 
-    /** Shows a message you sent at once. The transcript line replaces it when the agent writes it. */
-    fun echo(text: String) {
+    /** A message on its way: kept until meowttyd answers "sent", so a retry sends the same text and files with the same id. */
+    private data class Outgoing(val text: String, val files: List<String>, var attempt: Int = 0)
+
+    /** The messages of this app that meowttyd has not answered yet, by their id (cid). The main thread only. */
+    private val outbox = LinkedHashMap<String, Outgoing>()
+
+    /**
+     * Sends a message of the user to the open chat. Its bubble ([shown]) shows at once and says Sending; the answer of meowttyd
+     * makes it Sent, or a red Failed that a tap sends again ([retry]). The transcript line replaces the bubble later.
+     * Was: the bubble came first, the send could be lost with no word (no link), and the bubble said "Sending" for ever.
+     */
+    fun sendMessage(text: String, files: List<String>, shown: String) {
         takenBackText = null
-        chat.value = chat.value + ChatItem.User("$PENDING${pendingSeq++}", text, System.currentTimeMillis())
+        val cid = java.util.UUID.randomUUID().toString()
+        if (shown.isNotBlank()) chat.value = chat.value + ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending)
+        outbox[cid] = Outgoing(text, files)
+        deliver(cid)
+    }
+
+    /** Sends a failed message again, with its id: meowttyd types it only once. */
+    fun retry(item: ChatItem.User) {
+        val cid = item.cid ?: return
+        if (cid !in outbox) return
+        sendState(cid, Send.Sending, null)
+        deliver(cid)
+    }
+
+    private fun deliver(cid: String) {
+        val out = outbox[cid] ?: return
+        val attempt = ++out.attempt
+        val json = JSONObject().put("t", "send").put("text", out.text).put("files", org.json.JSONArray(out.files)).put("cid", cid)
+        // No link: say so now. Requests for state wait for the link (PendingRequests); a message must not go in late unseen.
+        if (!connected.value || ws?.send(json.toString()) != true) return sendState(cid, Send.Failed, "No link to the Linux system")
+        main.postDelayed({ if (outbox[cid]?.attempt == attempt) sendState(cid, Send.Failed, "No answer from the Linux system") }, SEND_ACK_MS)
+    }
+
+    /** Sets the way of the bubble of [cid]. A message with no bubble (files only) that fails shows its error as an event. */
+    private fun sendState(cid: String, send: Send, error: String?) {
+        if (send == Send.Sent) outbox.remove(cid)
+        var found = false
+        val items = chat.value.map { if (it is ChatItem.User && it.cid == cid) { found = true; it.copy(send = send, error = error) } else it }
+        if (found) chat.value = items else if (send == Send.Failed) events.tryEmit(Event.Failed("Not sent: ${error ?: "unknown error"}"))
     }
 
     /** Moves a cancelled prompt out of the chat and back to the chat box: its bubble goes, a late line stays out. */
@@ -809,8 +869,6 @@ class Meowttyd(private val url: String) {
         return if (name == u.model) u else u.copy(model = name)
     }
 
-    private var pendingSeq = 0
-
     /** The text of a queued message that the user took back: the chat box of the open chat adds it. */
     val backToBox = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
 
@@ -820,30 +878,36 @@ class Meowttyd(private val url: String) {
      */
     fun takeBack(q: Queued) {
         send("unqueue", "id" to q.id)
-        restore(q.text)
+        takenBackText = q.text
+        q.cid?.let { outbox.remove(it) }
+        chat.value = chat.value.filterNot { it is ChatItem.User && ((q.cid != null && it.cid == q.cid) || it.id == "$QUEUED${q.id}") }
         backToBox.tryEmit(q.text)
     }
 
     /**
-     * The bubble is the only mark of a queued message: a queued message with no pending bubble (sent from another window, or the
-     * chat loaded again) gets one at the end of the chat.
+     * The bubble is the only mark of a queued message. A queued message of this app has the cid of its bubble. A queued message
+     * with no bubble (sent from another window, or the chat loaded again) gets one at the end of the chat, with the id [QUEUED]
+     * and the queue id; it goes when its message leaves the queue.
+     * Was: the bubbles and the queue were matched by their text, and a text that differed (a file name, a picture) made a
+     * second bubble that flashed.
      */
     private fun showQueued() {
-        // A bubble that this function made (no time) goes when its message leaves the queue. Was: the transcript line replaced
-        // the bubble, then a late queue update that still held the message added a new one, and it said "Sending" for ever.
-        // Both sides compare as the bubble shows them: an image-only message is "Picture" in its bubble and empty in the queue.
-        // Was: the two never matched, so each queue update removed the bubble and added a new one (it flashed).
-        val queued = queue.value.map { queueWords(it.text) }
-        if (chat.value.any { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && queueWords(it.text) !in queued })
-            chat.value = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) && it.ts == null && queueWords(it.text) !in queued }
-        val pending = chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) }.map { queueWords((it as ChatItem.User).text) }.toMutableList()
-        val missing = queue.value.filter { q -> !pending.remove(queueWords(q.text)) }
-        if (missing.isNotEmpty()) chat.value = chat.value + missing.map { ChatItem.User("$PENDING${pendingSeq++}", shownText(it.text), null) }
+        val q = queue.value
+        val qids = q.map { it.id }.toSet()
+        var items = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(QUEUED) && it.id.removePrefix(QUEUED) !in qids }
+        val users = items.filterIsInstance<ChatItem.User>()
+        val cids = users.mapNotNull { it.cid }.toSet()
+        val shownQids = users.filter { it.id.startsWith(QUEUED) }.map { it.id.removePrefix(QUEUED) }.toSet()
+        val missing = q.filter { (it.cid == null || it.cid !in cids) && it.id !in shownQids }
+        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.text), null) }
+        if (items != chat.value) chat.value = items
     }
 
-    /** The queued message that a pending bubble of [item] shows, or null. A bubble is the only mark of a queued message. */
-    fun queuedOf(item: ChatItem): Queued? =
-        if (item is ChatItem.User && item.id.startsWith(PENDING)) queue.value.firstOrNull { queueWords(it.text) == queueWords(item.text) } else null
+    /** The queued message that the bubble [item] shows, or null. A bubble is the only mark of a queued message. */
+    fun queuedOf(item: ChatItem): Queued? {
+        if (item !is ChatItem.User || !item.id.startsWith(PENDING)) return null
+        return queue.value.firstOrNull { (item.cid != null && it.cid == item.cid) || item.id == "$QUEUED${it.id}" }
+    }
 
     private val closing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 

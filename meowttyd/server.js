@@ -1777,6 +1777,44 @@ function tellQueue(session) {
 // Was: the queue kept the text only, so a picture sent to a busy window reached the agent as a word.
 const sendQueued = (session, x) => (x.files?.length ? sendWithFiles(session, x.text, x.files) : send(session, x.text));
 
+// The message ids (cid) that went to an agent, and whether each went to a queue. A retry of one is answered, not typed again.
+const sentCids = new Map();
+const SENT_CIDS_MAX = 500;
+function rememberCid(cid, queued) {
+  if (!cid) return;
+  sentCids.set(cid, queued);
+  if (sentCids.size > SENT_CIDS_MAX) sentCids.delete(sentCids.keys().next().value);
+}
+
+// A message of the app for session [s]: typed into the window, or kept in the queue while the agent works.
+// The answer "sent" goes to the app after the message is in the window or in a queue. An error goes up to the caller.
+async function sendMessage(s, m, cid, reply) {
+  const text = String(m.text ?? '');
+  const files = Array.isArray(m.files) ? m.files.map(String) : [];
+  const done = queued => { rememberCid(cid, queued); if (cid) reply({ t: 'sent', session: s, cid, queued }); };
+  if (!text.trim() && !files.length) return done(false);
+  // Claude Code has a queue of its own: a message during a turn goes in at once. Claude Code shows it and reads it at its
+  // next step; the transcript then has a "queued_command" (see chatItems). Was: meowttyd held it until the turn ended.
+  const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
+  if (!win) throw new Error('The chat is closed.');
+  // A followed outside chat: read only while the other process runs, then the first message takes it over.
+  const outside = refuseOutside(s, win);
+  if (outside) await takeOver(s, win, outside);
+  const busy = await busyNow(s);
+  const queued = { id: `q${++queueSeq}`, text, files, ...(cid ? { cid } : {}) };
+  if (!isClaude(win) && busy) {
+    queues.set(s, [...queueOf(s), queued]);
+    tellQueue(s);
+    return done(true);
+  }
+  // Chat only: the message has a uuid, so the chip can withdraw it with cancel_async_message and the stream says when it starts.
+  const uuid = isClaude(win) && (await headlessOf(s)) ? randomUUID() : undefined;
+  if (files.length) await sendWithFiles(s, text, files, uuid); else await send(s, text, uuid);
+  // Claude Code queues it: a chip shows it until Claude Code takes it, and the chip can take it back.
+  if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true, ...(uuid ? { uuid } : {}) }]); tellQueue(s); }
+  done(isClaude(win) && busy);
+}
+
 // Sends the next queued message of a session that stopped working.
 async function drainQueue(session) {
   const q = queues.get(session);
@@ -1785,7 +1823,11 @@ async function drainQueue(session) {
   const next = q.splice(i, 1)[0];
   if (!q.length) queues.delete(session);
   tellQueue(session);
-  await sendQueued(session, next).catch(() => {});
+  // A queued message that cannot go in is not lost in silence: its bubble turns red. Was: `.catch(() => {})`.
+  await sendQueued(session, next).catch(e => {
+    logError('queued send failed', e);
+    if (next.cid) toSession(session, { t: 'send-failed', session, cid: next.cid, error: e.message || String(e) });
+  });
 }
 
 // Claude Code shows a queued message under the prompt and "Press up to edit queued messages" in its input box.
@@ -4856,29 +4898,19 @@ function serve(key) {
       back: m => tmux('send-keys', '-t', m.session || session, 'Escape'), // a screen that has a Back: the Codex sign-in
       mode: m => setMode(m.session || session, m.mode),
       // A message for a working window of another harness waits in the meowttyd queue until the turn ends.
+      // [cid]: the id that the app gives a message. The answer "sent" or "send-failed" names it, so the app marks the bubble.
+      // A retry sends the same cid: a cid seen before is not typed again (the first try may have reached the agent).
+      // Was: no answer, so a lost message showed "Sending" for ever, and the app matched bubbles to the queue by their text.
       send: async m => {
         const s = m.session || session;
-        const text = String(m.text ?? '');
-        const files = Array.isArray(m.files) ? m.files.map(String) : [];
-        if (!text.trim() && !files.length) return;
-        // Claude Code has a queue of its own: a message during a turn goes in at once. Claude Code shows it and reads it at its
-        // next step; the transcript then has a "queued_command" (see chatItems). Was: meowttyd held it until the turn ended.
-        const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
-        // A followed outside chat: read only while the other process runs, then the first message takes it over.
-        const outside = win && refuseOutside(s, win);
-        if (outside) await takeOver(s, win, outside);
-        const busy = await busyNow(s);
-        const queued = { id: `q${++queueSeq}`, text, files };
-        if (!isClaude(win) && busy) {
-          queues.set(s, [...queueOf(s), queued]);
-          tellQueue(s);
-          return;
+        const cid = m.cid ? String(m.cid) : undefined;
+        if (cid && sentCids.has(cid)) return reply({ t: 'sent', session: s, cid, queued: sentCids.get(cid) });
+        try { await sendMessage(s, m, cid, reply); }
+        catch (e) {
+          if (!cid) throw e;
+          logError('send failed', e);
+          reply({ t: 'send-failed', session: s, cid, error: e.message || String(e) });
         }
-        // Chat only: the message has a uuid, so the chip can withdraw it with cancel_async_message and the stream says when it starts.
-        const uuid = isClaude(win) && (await headlessOf(s)) ? randomUUID() : undefined;
-        if (files.length) await sendWithFiles(s, text, files, uuid); else await send(s, text, uuid);
-        // Claude Code queues it: a chip shows it until Claude Code takes it, and the chip can take it back.
-        if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true, ...(uuid ? { uuid } : {}) }]); tellQueue(s); }
       },
       unqueue: async m => {
         const s = m.session || session;

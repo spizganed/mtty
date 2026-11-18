@@ -31,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.AccountTree
@@ -412,8 +413,7 @@ fun GlassChat(
                                     // The early bubble shows no image: no tag. The picture shows in the transcript when it arrives.
                                     val shown = (attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
                                     pinned = true
-                                    if (shown.isNotBlank()) meowttyd.echo(shown)
-                                    meowttyd.send("send", "text" to draft.trim(), "files" to org.json.JSONArray(attachments.toList()))
+                                    meowttyd.sendMessage(draft.trim(), attachments.toList(), shown)
                                     draft = ""; attachments.clear()
                                 }
                             }.semantics { contentDescription = if (stop) "Stop" else "Send" },
@@ -608,8 +608,15 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meo
         is ChatItem.User -> {
             // A message that waits for the running turn: its bubble says "Queued", and a tap takes it back to the box.
             val queuedNow = meowttyd.queue.collectAsState().value.let { meowttyd.queuedOf(item) }
+            val failed = item.send == Send.Failed
             Column(
-                Modifier.fillMaxWidth().let { m -> queuedNow?.let { q -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { meowttyd.takeBack(q) } } ?: m },
+                Modifier.fillMaxWidth().let { m ->
+                    when {
+                        failed -> m.clickable(role = Role.Button, onClickLabel = "Send again") { meowttyd.retry(item) }
+                        queuedNow != null -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { meowttyd.takeBack(queuedNow) }
+                        else -> m
+                    }
+                },
                 horizontalAlignment = Alignment.End,
             ) {
             // A queued message has no transcript line yet: its pictures show with it.
@@ -634,13 +641,24 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, meowttyd: Meo
                     )
                 }
             }
-            // A clock while the message is on its way, a check after the agent has it, then the time.
-            val pending = item.id.startsWith(PENDING)
+            // A clock while the message is on its way, a check when the window or its queue has it, then the time.
+            // A failed message is red and a tap sends it again. Was: "Sending" for ever when the send was lost.
+            val sending = item.send == Send.Sending || (item.send == null && item.id.startsWith(PENDING))
+            val error = MaterialTheme.colorScheme.error
             Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(if (pending) Icons.Rounded.Schedule else Icons.Rounded.Done, null, Modifier.size(12.dp), tint = p.secondary)
+                Icon(
+                    when { failed -> Icons.Rounded.ErrorOutline; sending -> Icons.Rounded.Schedule; else -> Icons.Rounded.Done },
+                    null, Modifier.size(12.dp), tint = if (failed) error else p.secondary,
+                )
                 Text(
-                    when { queuedNow != null -> "Queued · tap to edit"; pending -> "Sending"; else -> item.ts?.let { formatTime(it) } ?: "Delivered" },
-                    style = GlassTokens.caption1, color = if (queuedNow != null) p.accentText else p.secondary,
+                    when {
+                        failed -> "Not sent · tap to send again" + (item.error?.let { " · $it" } ?: "")
+                        queuedNow != null -> "Queued · tap to edit"
+                        sending -> "Sending"
+                        item.send == Send.Sent -> "Sent"
+                        else -> item.ts?.let { formatTime(it) } ?: "Delivered"
+                    },
+                    style = GlassTokens.caption1, color = when { failed -> error; queuedNow != null -> p.accentText; else -> p.secondary },
                 )
             }
             }

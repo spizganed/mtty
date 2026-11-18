@@ -53,7 +53,8 @@ For Claude Code it writes a settings file with a `statusLine` command that write
 
 ### A message
 
-The app sends `send`. If the window is idle, meowttyd pastes the text (bracketed paste), then sends Enter.
+The app shows the bubble, then sends `send` with a `cid`. An idle window gets a bracketed paste and Enter.
+- **Answer:** `sent` or `send-failed` (also: no link, 20 s silence): a red bubble; a tap resends it, typed once.
 - **Claude Code, busy:** the text goes in at once and Claude Code queues it. meowttyd lists it in `queue` (`claude: true`) until the screen shows no queued message. A tap takes it back (`claudeUnqueue`): Up moves the queued messages into the input box, Ctrl+U clears it, and the others go in again.
 - **Other harnesses:** the meowttyd queue (`drainQueue`) holds the text and sends it when the turn ends.
 
@@ -114,7 +115,7 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 - A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Codex, OpenCode and Hermes switch both ways.
 - The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, usage.
-- The ACP agents with no store that meowttyd reads (Antigravity, Cursor, DeepSeek) keep the bridge transcript. Was: one transcript for each bridge. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
+- The ACP agents with no store that meowttyd reads (Antigravity, Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
 - A terminal claims the first chat of its folder that began after the window (`startOf`) and no other window follows; an unknown start claims none. Hermes follows `/new` (`hermesFollow`).
 
 **Claude Code.** `new` with `headless: true` starts `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` in a window with no screen.
@@ -153,9 +154,9 @@ Each agent window is its own instance. Nothing of one window reaches another.
 
 ## The app UI
 
-**Glass** is the only look (`docs/APPLE-HIG.md`). Was: two styles, Glass and Classic. Is: Glass only. The old `app_style` pref is not read.
+**Glass** is the only look (`docs/APPLE-HIG.md`). Was: Glass and Classic. The old `app_style` pref is not read.
 - `GlassShell` is the home: five pages in a pager (Chats, History, Storage, Tools, Settings) under a floating tab bar. A chat opens as a push (`GlassMotion.push`).
-- All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Was: one for each chat. Compose content capture is off (`App`).
+- All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Compose content capture is off (`App`).
 - The open tab and chat live in `MainActivity`: they stay under a shared screen.
 - `MeowTheme` wraps every screen in `GlassTheme` (Glass palette, type, shapes). `ScreenFrame`: a large title, no back arrow. Pages use `GlassKit.kt`.
 - A shell and the terminal of a chat open the terminal screen (`Screen.Main`: `SessionColumnContent`, `SessionPane`), with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.
