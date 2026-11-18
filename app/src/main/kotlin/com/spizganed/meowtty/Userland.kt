@@ -811,12 +811,12 @@ class Userland(private val context: Context) {
         // Man pages stay: man is a basic tool (the user, 2026-11-01). A container image can skip them with NoExtract.
         Distro.Arch -> """
             sed -i '/^NoExtract.*usr\/share\/man/d' /etc/pacman.conf
-            pacman -Syu --noconfirm --needed bash fish tmux nodejs git curl ca-certificates github-cli glab man-db man-pages less tree sl fastfetch
+            pacman -Syu --noconfirm --needed bash fish tmux nodejs git curl ca-certificates tzdata github-cli glab man-db man-pages less tree sl fastfetch
             ${agentTools(d, "pacman -S --noconfirm --needed")}
         """.trimIndent()
         Distro.Fedora -> """
             dnf -y upgrade
-            dnf -y install bash fish tmux nodejs npm git curl ca-certificates procps-ng gh glab man-db man-pages less tree sl fastfetch
+            dnf -y install bash fish tmux nodejs npm git curl ca-certificates tzdata procps-ng gh glab man-db man-pages less tree sl fastfetch
             ${agentTools(d, "dnf -y install")}
             dnf clean all
         """.trimIndent()
@@ -831,7 +831,7 @@ class Userland(private val context: Context) {
             if [ -f /usr/bin/man.REAL ] || dpkg-divert --list /usr/bin/man | grep -q .; then rm -f /usr/bin/man; dpkg-divert --quiet --remove --rename /usr/bin/man; fi
             export DEBIAN_FRONTEND=noninteractive
             apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
-            apt-get -y install --no-install-recommends bash fish tmux nodejs git curl ca-certificates procps gh glab man-db less tree sl
+            apt-get -y install --no-install-recommends bash fish tmux nodejs git curl ca-certificates tzdata procps gh glab man-db less tree sl
             # fastfetch is in universe on Ubuntu: a failure here must not stop the install.
             apt-get -y install --no-install-recommends fastfetch || true
             ${agentTools(d, "apt-get -y install --no-install-recommends")}
@@ -894,7 +894,7 @@ class Userland(private val context: Context) {
     /**
      * The Linux system uses the time zone of the phone: /etc/localtime points to its zone file, /etc/timezone names it.
      * meowttyd starts with each app start, so a zone change of the phone reaches programs started after it.
-     * Was: the image's UTC. A system with no tzdata keeps its own file.
+     * The base install has tzdata, so a new system has the zone files from the first start.
      */
     private fun syncTimeZone(root: File) = runCatching {
         val id = java.util.TimeZone.getDefault().id
