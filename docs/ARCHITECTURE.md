@@ -42,7 +42,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 1. `App.kt` starts `LinkService`. With no distro installed, `Setup.kt` shows the install screen.
 2. `Userland.startMeowttyd()` hashes `assets/meowttyd.tar` with the files of the overlay `~/.config/meowtty/meowttyd`. When the hash changed, it stops the old meowttyd and waits until the port is free.
 3. It unpacks the tar to `/opt/meowtty/meowttyd`, copies the overlay on top and runs `node server.js` under fastroot. The log goes to `files/meowttyd.log`.
-4. It waits up to 15 s for the port and the token file. Then `Meowttyd.kt` connects. A dropped link connects again after 2 s.
+4. It waits up to 15 s for the port and the token file. Then `Meowttyd.kt` connects. A dropped link connects again after 2 s. Before meowttyd starts, the app sets `/` to 0755 and `/etc/localtime` to the zone of the phone; a `TIMEZONE_CHANGED` broadcast sets the zone again (`App`).
 5. meowttyd installs `meowtty-svc` and `meowtty-module`, sets the tmux options, opens the port, sets the npm prefix and git defaults, and installs missing agent tools (`ensureTools`).
 6. When meowttyd ends by a SIGKILL that the app did not send, and the child process limit of Android 12 or later is on, `Userland.phantomKill` records it and posts a notice. `onResume` then opens Settings, Permissions, Child process limit (`ChildLimit.kt`).
 
@@ -160,6 +160,7 @@ Each agent window is its own instance. Nothing of one window reaches another.
 - All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Compose content capture is off (`App`).
 - The open tab and chat live in `MainActivity`: they stay under a shared screen.
 - `MeowTheme` wraps every screen in `GlassTheme` (Glass palette, type, shapes). `ScreenFrame`: a large title, no back arrow. Pages use `GlassKit.kt`.
+- Errors: `Crashes.kt` writes a report for each uncaught exception to `files/crashes/`; `CrashDialog` shows the newest one once at the next start. `Event.Failed` shows over the chat box of an open chat (`SessionEvents`), else on the main screen (`errorScreens` counts the open chats). `Meowttyd.send` fails an action with no link, except state requests (kept for the link) and view signals (`QUIET`). Links and Android Settings pages open through `Links.kt` (`openLink`, `openSystemPage`); `MeowTheme` provides it as `LocalUriHandler`, so a missing app gives a message, not a crash.
 - A shell and the terminal of a chat open the terminal screen (`Screen.Main`: `SessionColumnContent`, `SessionPane`), with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.
   It shows a terminal only; with no session, Show chat or chat only, Glass shows. A chat-only chat opens it after meowttyd moves it (`terminalFor`).
 - A bubble shows `GlassChat`; its terminal button shows the terminal screen. Bubble and app share `SessionScreen.kt`.
