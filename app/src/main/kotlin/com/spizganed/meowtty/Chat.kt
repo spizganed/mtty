@@ -21,6 +21,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.runtime.mutableStateMapOf
@@ -654,16 +662,18 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
     val context = LocalView.current.context
     val pager = rememberPagerState(start) { sources.size }
     val scope = rememberCoroutineScope()
+    // A zoomed image takes the drag for its pan, so the pager does not swipe.
+    var zoomed by remember { mutableStateOf(false) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
                 val src = sources[page]
                 LaunchedEffect(src) { meowttyd.image(src) }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when (val pic = meowttyd.images[src] ?: Pic.Loading) {
                         Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                         is Pic.Failed -> Text("Cannot show $src: ${pic.error}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        is Pic.Ready -> Image(pic.bitmap, src.substringAfterLast('/'), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        is Pic.Ready -> ZoomableImage(pic.bitmap, src.substringAfterLast('/'), active = page == pager.currentPage) { zoomed = it }
                     }
                 }
             }
@@ -695,6 +705,71 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
             }
         }
     }
+}
+
+private const val ZOOM_MAX = 5f
+private const val ZOOM_DOUBLE_TAP = 2.5f
+
+/**
+ * An image of the viewer. Pinch zooms from 1x to [ZOOM_MAX] around the fingers. A drag pans a zoomed image.
+ * A double tap zooms to [ZOOM_DOUBLE_TAP] at the tap, or back to 1x. [onZoom] tells the pager if the image is zoomed.
+ * The image goes back to 1x when its page is no longer the [active] page.
+ */
+@Composable
+private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, onZoom: (Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val settle = remember { Motion.settle<Float>() }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    // The pan limit: the image edge stops at the screen edge. The fitted image can be smaller than the box.
+    fun clamp(o: Offset, s: Float): Offset {
+        if (box.width == 0 || bitmap.width == 0) return Offset.Zero
+        val fit = minOf(box.width.toFloat() / bitmap.width, box.height.toFloat() / bitmap.height)
+        val mx = ((bitmap.width * fit * s - box.width) / 2).coerceAtLeast(0f)
+        val my = ((bitmap.height * fit * s - box.height) / 2).coerceAtLeast(0f)
+        return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    // Animates to a scale; [at] (from the box center) stays under the finger.
+    fun zoomTo(target: Float, at: Offset) {
+        val s0 = scale; val o0 = offset
+        scope.launch {
+            androidx.compose.animation.core.animate(s0, target, animationSpec = settle) { s, _ ->
+                scale = s; offset = clamp(at - (at - o0) * (s / s0), s)
+            }
+        }
+    }
+    LaunchedEffect(active) { if (!active) { scale = 1f; offset = Offset.Zero } }
+    LaunchedEffect(active, scale > 1f) { if (active) onZoom(scale > 1f) }
+    Image(
+        bitmap, label,
+        Modifier.fillMaxSize().onSizeChanged { box = it }
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { p ->
+                    val at = p - Offset(box.width / 2f, box.height / 2f)
+                    if (scale > 1f) zoomTo(1f, Offset.Zero) else zoomTo(ZOOM_DOUBLE_TAP, at)
+                })
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val fingers = event.changes.count { it.pressed }
+                        // One finger on a 1x image: leave the drag to the pager.
+                        if (fingers > 1 || scale > 1f) {
+                            val s = (scale * event.calculateZoom()).coerceIn(1f, ZOOM_MAX)
+                            val at = event.calculateCentroid() - Offset(box.width / 2f, box.height / 2f)
+                            offset = clamp(at - (at - offset) * (s / scale) + event.calculatePan(), s)
+                            scale = s
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+        contentScale = ContentScale.Fit,
+    )
 }
 
 /** A round 48 dp button on a dark disc, so it shows on light and dark images. */
