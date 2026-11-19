@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -835,7 +833,7 @@ fun ToolsSettings() {
         AlertDialog(
             onDismissRequest = { log = null },
             title = { Text("Install log") },
-            text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Start) },
             confirmButton = { TextButton({ log = null }) { Text("Close") } },
         )
     }

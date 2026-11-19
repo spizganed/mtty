@@ -12,6 +12,7 @@ command -v apt-get >/dev/null || { echo "This module needs apt (Debian or Ubuntu
 export DEBIAN_FRONTEND=noninteractive
 
 step "1/5 JDK 21, unzip, qemu for x86 programs"
+dpkg --configure -a
 apt-get update >/dev/null 2>&1 || true
 apt-get -y install --no-install-recommends openjdk-21-jdk-headless unzip curl ca-certificates qemu-user libc6-amd64-cross libgcc-s1-amd64-cross
 

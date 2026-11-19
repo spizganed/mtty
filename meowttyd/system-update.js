@@ -15,7 +15,7 @@ export function updateScript(have, { opencodeInstall, ompInstall, npm, piPkg }) 
     'elif command -v dnf >/dev/null; then',
     step('Updating the packages', 'dnf -y upgrade && dnf clean all'),
     'else',
-    step('Updating the package list', 'apt-get update'),
+    step('Updating the package list', 'dpkg --configure -a && apt-get update'),
     step('Upgrading the packages', 'apt-get -y -o Dpkg::Options::=--force-confold full-upgrade'),
     'apt-get clean',
     'fi',

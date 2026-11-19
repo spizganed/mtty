@@ -7,6 +7,8 @@ set -e
 case "$ID" in
   debian|ubuntu)
     export DEBIAN_FRONTEND=noninteractive
+    # Finish an install that stopped halfway (the app closed); apt refuses to work until then.
+    dpkg --configure -a
     apt-get update
     apt-get -y install --no-install-recommends xvfb python3-xlib pulseaudio pulseaudio-utils dbus-x11 xfonts-base adwaita-icon-theme gnome-themes-extra xfce4 xfce4-terminal thunar mousepad ristretto atril xfce4-taskmanager ;;
   arch)
