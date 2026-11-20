@@ -27,7 +27,7 @@ The same cards, with no terminal screen (`claude -p`, stream-json; flow in `docs
 Open the terminal for these. The app does not copy them.
 
 - `/config`, `/agents`, `/permissions`, `/hooks`, `/memory`, `/doctor`, `/context`, `/export`, `/rewind`, `/status` (chat only answers some locally)
-- The plan card (`ExitPlanMode`): a generic card from the screen shows its options, the plan text is in the terminal
+- The plan card (`ExitPlanMode`) in the terminal mode: a generic card from the screen shows its options, the plan text is in the terminal. Chat only shows "Start with this plan?" with the start of the plan (`permissionCard`)
 - MCP dialogs and the `/mcp` list (a generic card shows the list)
 - Vim mode, `Ctrl+R` history search, voice input, the background task panel, the subagent view
 - `@` file mentions and `!` shell mode: the text goes in as typed, there is no picker

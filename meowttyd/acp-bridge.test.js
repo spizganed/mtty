@@ -243,3 +243,33 @@ for (const how of ['form', 'typed']) {
     assert.equal(res.message.content[0].content, how === 'form' ? 'Which color? Green' : 'Answered in the chat');
   });
 }
+
+test('an Antigravity plan in plan mode opens the plan card; Yes leaves plan mode and goes on', async () => {
+  const { agyPlan } = await import('./acp-bridge.mjs');
+  assert.equal(agyPlan({ rawInput: { ArtifactMetadata: { RequestFeedback: true }, Content: '# P' } }), '# P');
+  assert.equal(agyPlan({ rawInput: { ArtifactMetadata: { RequestFeedback: false }, Content: '# P' } }), null);
+  assert.equal(agyPlan({ rawInput: { Content: '# P' } }), null);
+  for (const mode of ['plan', 'manual']) {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+    const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, FAKE_ACP_MODES: '1', MEOWTTY_AGY_MODE: mode, MEOWTTY_TRANSCRIPT_DIR: dir, MEOWTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+    let err = '';
+    p.stderr.on('data', d => { err += d; });
+    const seen = [];
+    createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+    const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+    await waitFor(m => m.subtype === 'init');
+    p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'make a plan' }] } }) + '\n');
+    await waitFor(m => m.type === 'result');
+    await new Promise(r => setTimeout(r, 150));
+    const req = seen.find(m => m.type === 'control_request');
+    if (mode !== 'plan') { p.kill(); assert.equal(req, undefined, 'no plan card outside plan mode'); continue; }
+    assert.equal(req.request.tool_name, 'ExitPlanMode');
+    assert.equal(req.request.input.plan, '# Plan\n\nCreate hello.txt.');
+    p.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, response: { behavior: 'allow', updatedInput: req.request.input } } }) + '\n');
+    await waitFor(m => m.type === 'result' && seen.indexOf(m) > seen.indexOf(req));
+    p.kill();
+    assert.match(err, /SET .*"modeId":"default"/);
+    assert.match(err, /APPROVED .*I approve the plan/);
+    assert.equal(seen.filter(m => m.subtype === 'status').at(-1).permissionMode, 'default');
+  }
+});

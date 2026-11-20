@@ -30,6 +30,17 @@ createInterface({ input: process.stdin }).on('line', l => {
     upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Nice.' } });
     w({ id: m.id, result: { stopReason: 'end_turn' } });
   }
+  // Plan mode of agy 1.5.13: plan.md with RequestFeedback, then a request in text. The approval goes on as a message.
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('make a plan')) {
+    const raw = { ArtifactMetadata: { RequestFeedback: true, Summary: 'Plan' }, Content: '# Plan\n\nCreate hello.txt.', Path: '/brain/plan.md' };
+    upd({ sessionUpdate: 'tool_call', toolCallId: 'call_p', name: 'write_file', args: raw, rawInput: raw, kind: 'edit', title: 'File plan.md', status: 'in_progress' });
+    upd({ sessionUpdate: 'tool_call_update', toolCallId: 'call_p', name: 'write_file', args: raw, rawInput: raw, kind: 'edit', title: 'File plan.md', status: 'completed' });
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Please approve the plan.' } });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  } else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('approve the plan')) {
+    process.stderr.write(`APPROVED ${JSON.stringify(m.params.prompt)}\n`);
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  }
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('leave plan')) {
     upd({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
     w({ id: m.id, result: { stopReason: 'end_turn' } });

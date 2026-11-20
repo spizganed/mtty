@@ -57,6 +57,15 @@ export function agyQuestions(call) {
   return qs.length ? qs : null;
 }
 
+/**
+ * Pure: the plan text of an Antigravity plan artifact, or null. In plan mode agy 1.5.13 writes plan.md with write_file and
+ * ArtifactMetadata.RequestFeedback true, then asks in text for an approval.
+ */
+export function agyPlan(call) {
+  const raw = call.rawInput || call.args || {};
+  return raw.ArtifactMetadata?.RequestFeedback === true && typeof raw.Content === 'string' && raw.Content.trim() ? raw.Content : null;
+}
+
 /** Pure: the text of the answers of the question form (AskUserQuestion updatedInput.answers: question -> label or labels). */
 export function answerText(questions, answers) {
   return questions.map(q => {
@@ -416,6 +425,9 @@ function main() {
         const questions = agyQuestions(step.call);
         if (questions && !step.done) state.asks.set(u.toolCallId, { questions, shown: false });
         if (step.done) state.asks.delete(u.toolCallId);
+        // A plan to approve: the approval card of the app opens when the turn ends, as ExitPlanMode of Claude Code.
+        const plan = step.done && step.call.status === 'completed' && state.modes?.current === 'plan' ? agyPlan(step.call) : null;
+        if (plan) state.asks.set(u.toolCallId, { plan, shown: false });
         if (step.use) assistant([{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }]);
         if (step.done) {
           state.tools.delete(u.toolCallId);
@@ -489,14 +501,17 @@ function main() {
     for (const [id, a] of state.asks) {
       if (a.shown) continue;
       a.shown = true;
-      out({ type: 'control_request', request_id: `ask-${id}`, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: a.questions }, permission_suggestions: [] } });
+      out({ type: 'control_request', request_id: `ask-${id}`, request: a.plan
+        ? { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: a.plan }, permission_suggestions: [] }
+        : { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: a.questions }, permission_suggestions: [] } });
     }
   };
   // The card of a closed question ends too: a tool_use with no result spins for ever.
   const askClose = () => {
     if (!state.asks.size) return;
-    for (const id of state.asks.keys()) {
+    for (const [id, a] of state.asks) {
       out({ type: 'control_cancel_request', request_id: `ask-${id}` });
+      if (a.plan) continue; // the card of the plan file ended already
       state.tools.delete(id);
       state.answered.add(id);
       log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Answered in the chat' }] });
@@ -508,6 +523,13 @@ function main() {
     const a = state.asks.get(id);
     if (!a) return;
     state.asks.delete(id);
+    // An approved plan: agy leaves plan mode (to default: it asks before edits and commands) and goes on. No: it keeps planning,
+    // and the user says what to change in a message.
+    if (a.plan) {
+      if (response?.behavior !== 'allow') return;
+      setMode('manual').catch(() => {}).then(() => { status(); send({ role: 'user', content: [{ type: 'text', text: 'I approve the plan. Go ahead.' }] }); });
+      return;
+    }
     state.tools.delete(id);
     state.answered.add(id);
     const given = response?.behavior === 'allow' ? response.updatedInput?.answers : null;

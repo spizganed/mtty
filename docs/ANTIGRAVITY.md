@@ -33,6 +33,8 @@ meowttyd writes `agy.sh` (`meowttyd/server.js`, `antigravity` in the harness lis
 - Questions: agy 1.5.13 sends `ask_question` as a tool call that stays pending, writes the question as text and ends the turn.
   The bridge makes it an `AskUserQuestion` card and, after the result, opens the question form of the app (`ask-<call id>`).
   An answer in the form ends the card and goes to agy as the next message. A typed message closes the open forms. agy marks the call done later; the bridge drops that update.
+- Plans: in plan mode agy writes the file plan.md (`write_file` with `ArtifactMetadata.RequestFeedback`) and asks in text for an approval.
+  After the result the bridge opens the plan card of the app (`ExitPlanMode`, as Claude Code). Yes sets the mode to default and sends "I approve the plan. Go ahead.". No sends nothing: the user writes the changes.
 - Effort: the effort pill sets `thought_level` (low, medium, high; xhigh and max take high). The bridge writes the levels with the model list.
 - After each change the bridge sends `{ type: 'system', subtype: 'status', permissionMode, effort }` with the values that hold. The same code serves Hermes, Cursor and DeepSeek if they name modes or a `thought_level`; only Antigravity is checked live, so only it has the effort cap.
 - Resume: History lists `agy-chat` transcripts (harness `antigravity`). A resume starts the bridge with `MEOWTTY_AGY_RESUME`: `session/load`. A transcript that has the chat skips the replay of old messages; a missing or empty one gets it (`replayLines`). Chat only; the terminal mode refuses a resume.

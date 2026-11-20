@@ -16,6 +16,14 @@ export function permissionCard(req) {
       options: (q.options || []).map(o => ({ label: String(o.label || ''), description: String(o.description || '') })) }));
     return { prompt: { kind: 'form', question: '', detail: '', options: [], selected: 0, form }, choices: [] };
   }
+  // A plan to approve (ExitPlanMode of Claude Code, the plan of Antigravity): the card shows the start of the plan, not its JSON.
+  if (req.tool === 'ExitPlanMode' && typeof i.plan === 'string') {
+    const choices = [{ label: 'Yes', answer: { behavior: 'allow' } },
+      ...(req.suggestions || []).map(u => ({ label: `Yes, ${suggestionLabel(u)}`, answer: { behavior: 'allow', updatedPermissions: [u] } })),
+      { label: 'No, keep planning', answer: { behavior: 'deny' } }];
+    const detail = i.plan.split('\n').map(l => l.replace(/^#+\s*/, '').trim()).filter(Boolean).join('\n').slice(0, 800);
+    return { prompt: { kind: 'permission', question: 'Start with this plan?', detail, options: choices.map(c => c.label), selected: 0 }, choices };
+  }
   const detail = (i.command ?? i.file_path ?? i.url ?? i.pattern ?? JSON.stringify(i)).toString().slice(0, 800);
   const choices = [{ label: 'Yes', answer: { behavior: 'allow' } },
     ...req.suggestions.map(u => ({ label: `Yes, ${suggestionLabel(u)}`, answer: { behavior: 'allow', updatedPermissions: [u] } })),
