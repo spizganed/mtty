@@ -1,6 +1,6 @@
 # Antigravity CLI (agy): notes for the chat view
 
-How MeowTTY drives `agy`: the two ways to talk to it, sign-in, terms and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.3 runs on fastroot (`tools/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
+How MeowTTY drives `agy`: the two ways to talk to it, sign-in, terms and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.13 runs on fastroot (`tools/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
 
 ## Two ways to drive it
 
@@ -24,7 +24,14 @@ meowttyd writes `agy.sh` (`meowttyd/server.js`, `antigravity` in the harness lis
 ## Chat only
 
 `meowttyd/acp-bridge.mjs` runs `agy acp` and speaks the Claude stream to meowttyd, as `codex-bridge.mjs` does for Codex (`acpHeadlessCommand` in `server.js`, transcript in `~/.local/share/meowtty/agy-chat`).
-- On `agy` 1.5.3 `session/new` returns `models.availableModels`; the model id carries the thinking level (`gemini-3.8-flash-low`). `session/request_permission` becomes a `can_use_tool` card; bypass mode allows all. Tests: `meowttyd/acp-bridge.test.js` with `fixtures/fake-acp.mjs`.
+- On `agy` 1.5.13 `session/new` returns `models.availableModels`, `modes` and `configOptions` (model, `thought_level`, mode).
+  A model id of the list carries the thinking level (`gemini-3.8-flash-low`) and takes `session/set_model`; `session/set_config_option` ignores such an id.
+  A `set_model` also changes `thought_level`: agy says so in `config_option_update`, and the bridge passes it on.
+- `session/request_permission` becomes a `can_use_tool` card. Tests: `meowttyd/acp-bridge.test.js` with `fixtures/fake-acp.mjs`.
+- Modes: default, accept-edits, auto, plan. The mode pill of the app maps to them (`acpMode`, `session/set_mode`); `current_mode_update` moves the pill back.
+  Bypass is the bridge's own: it allows every request, and the agent mode stays. A mode that the agent has not changes nothing.
+- Effort: the effort pill sets `thought_level` (low, medium, high; xhigh and max take high). The bridge writes the levels with the model list.
+- After each change the bridge sends `{ type: 'system', subtype: 'status', permissionMode, effort }` with the values that hold. The same code serves Hermes, Cursor and DeepSeek if they name modes or a `thought_level`; only Antigravity is checked live, so only it has the effort cap.
 - Resume: History lists `agy-chat` transcripts (harness `antigravity`). A resume starts the bridge with `MEOWTTY_AGY_RESUME`: `session/load`. A transcript that has the chat skips the replay of old messages; a missing or empty one gets it (`replayLines`). Chat only; the terminal mode refuses a resume.
 - Model list: at each start the bridge writes `availableModels` to `~/.cache/meowtty/agy-models.json`; the `models` adapter reads it (empty until the first chat-only start).
 - The bridge writes your messages and the folder (`cwd`) into the transcript: the chat keeps them after a reload, and History takes the title from them.

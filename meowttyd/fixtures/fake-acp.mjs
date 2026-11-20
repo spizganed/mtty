@@ -4,6 +4,10 @@ import { createInterface } from 'node:readline';
 const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
 const upd = (u) => w({ method: 'session/update', params: { sessionId: 's1', update: u } });
 let promptId = null;
+const MODES = {
+  modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }] },
+  configOptions: [{ id: 'thought_level', name: 'Thinking Level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] }],
+};
 createInterface({ input: process.stdin }).on('line', l => {
   const m = JSON.parse(l);
   if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake' } } });
@@ -11,7 +15,13 @@ createInterface({ input: process.stdin }).on('line', l => {
   else if (m.method === 'session/load') {
     upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old reply' } });
     w({ id: m.id, result: { models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }, { modelId: 'm-high', name: 'M High' }] } } });
-  } else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }] } } });
+  } else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }] }, ...(process.env.FAKE_ACP_MODES && MODES) } });
+  // The modes and the thinking level of agy 1.5.13 (FAKE_ACP_MODES=1). Each change is answered and written to stderr for the test.
+  else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') { process.stderr.write(`SET ${JSON.stringify(m.params)}\n`); w({ id: m.id, result: {} }); }
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('leave plan')) {
+    upd({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  }
   // A prompt about subagents starts one in the background (invoke_subagent) and ends the turn at once, as agy does.
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('subagent')) {
     const call = { toolCallId: 'call_9', name: 'invoke_subagent', kind: 'other', title: 'Run invoke_subagent', rawInput: { Role: 'Counter', Prompt: 'count', TypeName: 'self' } };

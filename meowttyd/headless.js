@@ -63,6 +63,11 @@ export function streamParser(chatItems) {
           state.sessionId = e.session_id; state.model = e.model; state.permissionMode = e.permissionMode; if (e.effort) state.effort = e.effort;
           state.commands = e.slash_commands || [];
         }
+        // A change of the mode or the effort (a bridge says which one holds after a request).
+        if (e.subtype === 'status') {
+          if (typeof e.permissionMode === 'string') state.permissionMode = e.permissionMode;
+          if (typeof e.effort === 'string') state.effort = e.effort;
+        }
         // A bridge names the slash commands of its agent later (ACP available_commands_update): they join the hints.
         if (e.subtype === 'commands') {
           const named = new Set((e.slash_commands || []).map(c => c.name));

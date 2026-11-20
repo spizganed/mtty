@@ -19,7 +19,8 @@ const ACP_STOP = both('Escape', 'interrupt');
 
 // An ACP agent in chat only: acp-bridge.mjs. Its terminal (if it has one) is a plain TUI. [store]: the store of the chat in chat
 // only: 'bridge' is the transcript that the bridge writes (the agent has no store that meowttyd can read).
-const acp = (name, { tui = true, store = 'bridge', subagents, tuiStore = ACP_TUI_STORE, switchTo, tuiResume } = {}) => ({
+// [effort]: the agent has an ACP thinking level (configOptions category thought_level) in chat only. Checked live for Antigravity only.
+const acp = (name, { tui = true, store = 'bridge', subagents, tuiStore = ACP_TUI_STORE, switchTo, tuiResume, effort = false } = {}) => ({
   terminal: tui ? true : NO_TUI,
   chat: true,
   conversation: both(tui ? tuiStore : NO_TUI, store),
@@ -29,7 +30,7 @@ const acp = (name, { tui = true, store = 'bridge', subagents, tuiStore = ACP_TUI
   attach: { terminal: tui ? 'mention' : NO_TUI, chat: 'path' },
   stop: tui ? ACP_STOP : both(NO_TUI, 'interrupt'),
   setModel: both(tui ? 'slash' : NO_TUI, 'control'),
-  setEffort: unsupported(`${name} has no effort level`),
+  setEffort: effort ? both(unsupported(`Set the thinking level of ${name} in its terminal`), 'control') : unsupported(`${name} has no effort level`),
   slash: true,
   history: true,
   resume: both(tuiResume || (tui ? unsupported(`${name} resumes a chat only in chat only mode`) : NO_TUI), 'acp'),
@@ -117,7 +118,7 @@ export const AGENT_PARTS = {
   },
   pi: PI,
   hermes: acp('Hermes', { tuiStore: 'hermes', store: 'hermes', subagents: 'hermes', switchTo: both('resume', 'resume'), tuiResume: 'hermes' }),
-  antigravity: acp('Antigravity', { subagents: 'agy' }),
+  antigravity: acp('Antigravity', { subagents: 'agy', effort: true }),
   cursor: acp('Cursor'),
   deepseek: acp('DeepSeek', { tui: false }),
   shell: PLAIN('A shell is not an agent'),

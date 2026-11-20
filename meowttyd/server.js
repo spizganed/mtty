@@ -2928,12 +2928,14 @@ const ACP_CHAT = {
   // dsh then asks no permission (no session/request_permission).
   deepseek: { dir: DSH_CHAT, models: DSH_MODELS, program: 'dsh', args: '--profile acp', env: 'DSH_PERMISSION_MODE=danger-full-access' },
 };
-function acpHeadlessCommand(harness, model, mode, resume) {
+function acpHeadlessCommand(harness, model, mode, resume, effort) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,80}(\[1m\])?$/.test(model)) throw new Error('bad model name');
   if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
+  if (effort && !/^[a-z]{1,12}$/.test(effort)) throw new Error(`unknown effort: ${effort}`);
   const a = ACP_CHAT[harness];
-  const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, a.args && `MEOWTTY_AGY_ARGS='${a.args}'`, a.env, model && `MEOWTTY_AGY_MODEL='${model}'`, mode === 'bypassPermissions' && 'MEOWTTY_AGY_MODE=bypass',
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, a.args && `MEOWTTY_AGY_ARGS='${a.args}'`, a.env, model && `MEOWTTY_AGY_MODEL='${model}'`, mode === 'bypassPermissions' ? 'MEOWTTY_AGY_MODE=bypass' : mode && mode !== 'manual' && `MEOWTTY_AGY_MODE=${mode}`,
+    effort && effort !== 'default' && `MEOWTTY_AGY_EFFORT=${effort}`,
     resume && `MEOWTTY_AGY_RESUME=${resume}`,
     // An agent with its own store (agents.js, conversation): the bridge writes only its notes. meowttyd reads the store.
     partOf(harness, 'conversation', 'chat') !== 'bridge' && 'MEOWTTY_AGY_NOTES_ONLY=1'].filter(Boolean).join(' ');
@@ -4257,15 +4259,16 @@ const claudeAdapter = {
 };
 function acpAdapter(harness, name, info) {
   return {
-    command: (h, { resume, headless, model, mode }) => {
-      if (headless) return acpHeadlessCommand(harness, model, mode, resume);
+    command: (h, { resume, headless, model, mode, effort }) => {
+      if (headless) return acpHeadlessCommand(harness, model, mode, resume, effort);
       if (harness === 'hermes') return hermesTerminalCommand(model, resume);
       if (resume) throw new Error(`${name} resumes a chat only in chat only mode`);
       return HARNESS[h];
     },
     models: async () => {
       const list = (() => { try { return JSON.parse(readFileSync(ACP_CHAT[harness].models, 'utf8')); } catch { return []; } })();
-      return list.length ? { list: list.map(m => ({ id: m.id, ...acpModelLabel(m.name || m.id, name), usable: true })), efforts: [], ready: true, info } : NO_MODELS;
+      // The bridge writes the thinking levels of the agent (ACP thought_level) with each model; none: the agent has no effort.
+      return list.length ? { list: list.map(m => ({ id: m.id, ...acpModelLabel(m.name || m.id, name), usable: true })), efforts: list.find(m => Array.isArray(m.efforts))?.efforts || [], ready: true, info } : NO_MODELS;
     },
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
   };

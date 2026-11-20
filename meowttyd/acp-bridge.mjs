@@ -4,7 +4,8 @@
 // (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that meowttyd follows. Facts: docs/ANTIGRAVITY.md.
 // An agent with its own store that meowttyd reads (Hermes: ~/.hermes/state.db) gets MEOWTTY_AGY_NOTES_ONLY=1: the transcript
 // then has only the replies to the slash commands of the bridge.
-// Env: MEOWTTY_AGY_MODEL (a model id such as gemini-3.8-flash-low), MEOWTTY_AGY_MODE (bypass: allow every action, else the app asks),
+// Env: MEOWTTY_AGY_MODEL (a model id such as gemini-3.8-flash), MEOWTTY_AGY_MODE (bypass: allow every action; acceptEdits, plan, auto: that
+// mode of the agent, if it has it; else the app asks), MEOWTTY_AGY_EFFORT (a thinking level: low, medium, high),
 // MEOWTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MEOWTTY_AGY_ARGS (its arguments, default acp), MEOWTTY_AGY_RESUME (a session id: session/load continues it),
 // MEOWTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app).
 import { spawn } from 'node:child_process';
@@ -93,6 +94,54 @@ export function modelOption(options) {
   };
 }
 
+const norm = v => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Pure: the modes of an ACP session (session/new or session/load result), or null. The agent names them in `modes`
+ * (session/set_mode) or as a configOptions select of the category 'mode' (session/set_config_option).
+ * Antigravity 1.5.13: default, accept-edits, auto, plan.
+ */
+export function modesOf(r) {
+  const m = r?.modes;
+  if (Array.isArray(m?.availableModes) && m.availableModes.length) return { config: null, current: m.currentModeId ?? null, ids: m.availableModes.map(x => String(x.id)) };
+  const o = (r?.configOptions || []).find(x => x.category === 'mode' && x.type === 'select');
+  if (o && Array.isArray(o.options) && o.options.length) return { config: o.id, current: o.currentValue ?? null, ids: o.options.map(x => String(x.value)) };
+  return null;
+}
+
+/** Pure: the ACP mode id for a permission mode of the app (default, acceptEdits, plan, auto), or null when the agent has no such mode. */
+export function acpMode(mode, modes) {
+  if (!modes) return null;
+  const want = norm(mode === 'manual' ? 'default' : mode);
+  return modes.ids.find(id => norm(id) === want) ?? null;
+}
+
+/** Pure: the permission mode of the app for an ACP mode id (the reverse of acpMode). An unknown id is 'default'. */
+export function appMode(id) {
+  const n = norm(id);
+  return { acceptedits: 'acceptEdits', plan: 'plan', auto: 'auto' }[n] || 'default';
+}
+
+/** Pure: the thinking level choice of an ACP configOptions list (the category 'thought_level'), or null. */
+export function effortOption(options) {
+  const o = (options || []).find(x => x.category === 'thought_level' && x.type === 'select');
+  if (!o || !Array.isArray(o.options) || !o.options.length) return null;
+  return { id: o.id, current: o.currentValue ?? null, values: o.options.map(x => String(x.value)) };
+}
+
+/**
+ * Pure: the value of [opt] for an effort level of the app, or null. A level above the top value (xhigh, max) takes the top value,
+ * a level below the lowest (minimal) takes the lowest. The values are in order, low to high.
+ */
+export function effortValue(level, opt) {
+  if (!opt) return null;
+  const exact = opt.values.find(v => norm(v) === norm(level));
+  if (exact) return exact;
+  if (['xhigh', 'max', 'ultra'].includes(level)) return opt.values[opt.values.length - 1];
+  if (['minimal', 'off'].includes(level)) return opt.values[0];
+  return null;
+}
+
 /**
  * Pure: the ACP prompt of a message. An image goes as an image block only when the agent says it takes images
  * (promptCapabilities.image); else as a resource_link to the file, which every ACP agent takes. meowttyd sends the path of its kept copy.
@@ -153,7 +202,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null };
+  const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', wantMode: process.env.MEOWTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MEOWTTY_AGY_MODE || null, wantEffort: process.env.MEOWTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null };
   // Each line carries the folder: the History list of meowttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -183,7 +232,7 @@ function main() {
   const saveModels = () => {
     const file = process.env.MEOWTTY_AGY_MODELS;
     if (!file || !state.models.length) return;
-    try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(state.models.map(m => ({ id: m.modelId, name: m.name || m.modelId })))); } catch {}
+    try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(state.models.map(m => ({ id: m.modelId, name: m.name || m.modelId, ...(state.effortOpt && { efforts: state.effortOpt.values }) })))); } catch {}
   };
   // [resume]: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
   // has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
@@ -192,6 +241,26 @@ function main() {
   const setModel = id => state.modelConfig
     ? call('session/set_config_option', { sessionId: state.session, configId: state.modelConfig, value: state.models.find(m => m.modelId === id)?.value ?? id })
     : call('session/set_model', { sessionId: state.session, modelId: id });
+  // The permission mode that the app shows: bypass is the bridge's own (it allows every request), the others are modes of the agent.
+  const shownMode = () => (state.bypass ? 'bypassPermissions' : state.modes ? appMode(state.modes.current) : 'default');
+  const status = () => out({ type: 'system', subtype: 'status', permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }) });
+  // A mode the agent does not have changes nothing: the status line tells the app the mode that holds.
+  const setMode = async mode => {
+    state.wantMode = mode;
+    state.bypass = mode === 'bypassPermissions';
+    const id = state.bypass ? null : acpMode(mode, state.modes);
+    if (id == null || id === state.modes.current) return;
+    if (state.modes.config) await call('session/set_config_option', { sessionId: state.session, configId: state.modes.config, value: id });
+    else await call('session/set_mode', { sessionId: state.session, modeId: id });
+    state.modes.current = id;
+  };
+  const setEffort = async level => {
+    state.wantEffort = level;
+    const v = effortValue(level, state.effortOpt);
+    if (v == null || v === state.effortOpt.current) return;
+    await call('session/set_config_option', { sessionId: state.session, configId: state.effortOpt.id, value: v });
+    state.effortOpt.current = v;
+  };
   const startSession = async resume => {
     let r;
     if (resume) {
@@ -210,8 +279,12 @@ function main() {
       r = await call('session/new', { cwd, mcpServers: [] });
       state.session = r.sessionId;
     }
+    state.modes = modesOf(r);
+    state.effortOpt = effortOption(r?.configOptions);
     const opt = modelOption(r?.configOptions);
-    state.modelConfig = opt?.id || null;
+    // agy 1.5.13 has both: the ids of models.availableModels carry the thinking level (gemini-3.8-flash-low) and take
+    // session/set_model; session/set_config_option ignores them. The config choice serves only an agent with no model list.
+    state.modelConfig = r?.models?.availableModels ? null : opt?.id || null;
     state.models = r?.models?.availableModels || opt?.models || state.models;
     saveModels();
     const current = r?.models?.currentModelId || opt?.current;
@@ -220,7 +293,10 @@ function main() {
     state.transcript = join(dir, `${state.session}.jsonl`);
     if (!notesOnly && (!resume || !existsSync(state.transcript))) writeFileSync(state.transcript, '');
     if (resume && !notesOnly) reopenSubagents();
-    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: state.bypass ? 'bypassPermissions' : 'default', slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
+    // The mode and the thinking level that the window was started with go to the new session too (a /new keeps them).
+    if (state.wantMode) await setMode(state.wantMode).catch(() => {});
+    if (state.wantEffort) await setEffort(state.wantEffort).catch(() => {});
+    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }), slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
   };
 
   const send = async message => {
@@ -278,7 +354,8 @@ function main() {
       }
     }
     if (r.subtype === 'set_model' && r.model) setModel(r.model).then(() => { state.model = r.model; }).catch(() => {});
-    if (r.subtype === 'set_permission_mode') state.bypass = r.mode === 'bypassPermissions';
+    if (r.subtype === 'set_permission_mode') setMode(r.mode).catch(() => {}).then(status);
+    if (r.subtype === 'set_effort' && r.effort) setEffort(r.effort).catch(() => {}).then(status);
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   };
 
@@ -322,6 +399,19 @@ function main() {
       case 'available_commands_update':
         // The slash commands of the agent: the hints of the app (the parser of meowttyd keeps them). Was: dropped.
         out({ type: 'system', subtype: 'commands', slash_commands: commandHints(u.availableCommands) });
+        break;
+      case 'config_option_update': {
+        // A model with its own thinking level (agy: set_model of gemini-3.8-flash-low) changes the level: the pill follows.
+        const e = effortOption(u.configOptions);
+        const md = modesOf({ configOptions: u.configOptions });
+        if (e && state.effortOpt) state.effortOpt.current = e.current;
+        if (md && state.modes?.config) state.modes.current = md.current;
+        if (e || md) status();
+        break;
+      }
+      case 'current_mode_update':
+        // The agent changed its mode itself (plan mode ends): the pill of the app follows.
+        if (state.modes && u.currentModeId) { state.modes.current = u.currentModeId; status(); }
         break;
       case 'usage_update':
         if (u.used >= 0 && u.size > 0) state.ctx = { used: u.used, size: u.size };

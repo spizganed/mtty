@@ -135,3 +135,63 @@ test('an Antigravity subagent: a running Task tab until agy writes the idle mess
   assert.ok(lines().some(l => l.message.content?.[0]?.text === 'Sub done.'), 'the text between turns is in the transcript');
   assert.equal(notice?.message.content, '<task-notification><tool-use-id>call_9</tool-use-id><summary>Counter ended: 42 files</summary></task-notification>');
 });
+
+test('modes and thinking levels: pure maps', async () => {
+  const { modesOf, acpMode, appMode, effortOption, effortValue } = await import('./acp-bridge.mjs');
+  const m = modesOf({ modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'accept-edits' }, { id: 'plan' }] } });
+  assert.deepEqual(m, { config: null, current: 'default', ids: ['default', 'accept-edits', 'plan'] });
+  assert.equal(acpMode('acceptEdits', m), 'accept-edits');
+  assert.equal(acpMode('manual', m), 'default');
+  assert.equal(acpMode('auto', m), null, 'a mode the agent has not');
+  assert.equal(acpMode('plan', null), null);
+  assert.equal(appMode('accept-edits'), 'acceptEdits');
+  assert.equal(appMode('something'), 'default');
+  const c = modesOf({ configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'ask', options: [{ value: 'ask' }, { value: 'plan' }] }] });
+  assert.deepEqual(c, { config: 'mode', current: 'ask', ids: ['ask', 'plan'] });
+  assert.equal(modesOf({}), null);
+  const e = effortOption([{ id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] }]);
+  assert.deepEqual(e, { id: 'thought_level', current: 'high', values: ['low', 'medium', 'high'] });
+  assert.equal(effortValue('medium', e), 'medium');
+  assert.equal(effortValue('max', e), 'high');
+  assert.equal(effortValue('minimal', e), 'low');
+  assert.equal(effortValue('weird', e), null);
+  assert.equal(effortValue('low', null), null);
+  assert.equal(effortOption([]), null);
+});
+
+test('the bridge sets the mode and the thinking level of the agent, and follows a mode change of the agent', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const models = join(dir, 'models.json');
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, FAKE_ACP_MODES: '1', MEOWTTY_TRANSCRIPT_DIR: dir, MEOWTTY_AGY_MODELS: models, MEOWTTY_AGY_MODE: 'plan', MEOWTTY_AGY_EFFORT: 'low', MEOWTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  let err = '';
+  p.stderr.on('data', d => { err += d; });
+  const seen = [];
+  const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+  createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+  const init = await waitFor(m => m.subtype === 'init');
+  // The start mode and level are set before the init: the init says them.
+  assert.equal(init.permissionMode, 'plan');
+  assert.equal(init.effort, 'low');
+  assert.deepEqual(JSON.parse(readFileSync(models, 'utf8'))[0].efforts, ['low', 'medium', 'high']);
+  const ctl = (subtype, extra) => p.stdin.write(JSON.stringify({ type: 'control_request', request_id: subtype, request: { subtype, ...extra } }) + '\n');
+  ctl('set_permission_mode', { mode: 'acceptEdits' });
+  const s1 = await waitFor(m => m.subtype === 'status' && m.permissionMode === 'acceptEdits');
+  assert.equal(s1.effort, 'low');
+  ctl('set_effort', { effort: 'max' });
+  await waitFor(m => m.subtype === 'status' && m.effort === 'high');
+  // Bypass is the bridge's own: the agent mode stays.
+  ctl('set_permission_mode', { mode: 'bypassPermissions' });
+  await waitFor(m => m.subtype === 'status' && m.permissionMode === 'bypassPermissions');
+  ctl('set_permission_mode', { mode: 'manual' });
+  await waitFor(m => m.subtype === 'status' && m.permissionMode === 'default' && seen.indexOf(m) > seen.findIndex(x => x.permissionMode === 'bypassPermissions'));
+  // The agent leaves plan mode itself.
+  ctl('set_permission_mode', { mode: 'plan' });
+  await waitFor(m => m.subtype === 'status' && m.permissionMode === 'plan' && seen.indexOf(m) > 2);
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'leave plan' }] } }) + '\n');
+  await waitFor(m => m.type === 'result');
+  const last = seen.filter(m => m.subtype === 'status').at(-1);
+  p.kill();
+  assert.equal(last.permissionMode, 'default');
+  const sets = err.split('\n').filter(l => l.startsWith('SET ')).map(l => JSON.parse(l.slice(4)));
+  assert.deepEqual(sets.map(s => s.modeId ?? s.value), ['plan', 'low', 'accept-edits', 'high', 'default', 'plan']);
+});

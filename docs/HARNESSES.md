@@ -21,12 +21,14 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Switch terminal and chat only | both ways | both ways | both ways | no | both ways | no | no |
 | Image attach | yes | yes | yes | yes (terminal, an `@path` mention) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes (terminal) | yes | yes | yes (chat) |
-| Model and effort | yes | yes | yes | yes | model only | model only | model only |
+| Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
+| Permission modes (plan, accept edits, auto) | yes | yes | no | no | if the agent names them | yes (Antigravity, chat only) | no |
+| Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | no reply | chat only | chat only | yes |
 | Show Steps (subagents) | yes | no | yes | yes | yes | no | no |
 | Resume from History | yes | yes | yes | yes (terminal) | yes | chat only | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 
-Images: see Attachments in `PROTOCOL-CHAT.md`.
+Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook gets a done alert only when it sends a desktop notification (OSC 9, 99 or 777; `hostEvent` in `server.js`).
 
 ## Notes per agent
 

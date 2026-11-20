@@ -96,7 +96,7 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `image` | `src`; `mime` and `data` (base64), or `error` |
 | `local` | `model`, `name`, `size`, `gpu`; `state`: `none`, `installing`, `ready` or `failed`; `line`: the last output line of the install |
 | `models` | `harness`; `list`: `{ id, name, group, note, usable, efforts }` (`efforts` only for Codex, from `~/.codex/models_cache.json`); `efforts`; `ready`: false while the harness has no login; `info`: text for the Settings list |
-| `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`, `reply` (a done alert of Claude Code: the last reply, at most 300 characters): to every app |
+| `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`, `reply` (a done alert: the last reply, at most 300 characters; for Claude Code, and for chat only of every agent): to every app |
 | `error` | `error`, `id` |
 | `sent` | `session`, `cid`, `queued`: the message with that `cid` is in the window (`queued` false) or in a queue (`queued` true). The app shows "Sent" until the transcript line replaces the bubble |
 | `send-failed` | `session`, `cid`, `error`: the message did not reach the agent (the chat is closed, the paste failed, or a queued message could not go in when the turn ended). The app marks the bubble red; a tap sends the same `cid` again |
