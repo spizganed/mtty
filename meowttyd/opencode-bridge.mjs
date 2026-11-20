@@ -2,7 +2,7 @@
 // meowttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
 // requests in on stdin, stream events out on stdout. The chat is in the database of OpenCode (the same as the terminal): meowttyd
 // reads it in both modes. The bridge writes only its notes to MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl, as codex-bridge.mjs does.
-// Env: MEOWTTY_OPENCODE_MODEL (provider/model), MEOWTTY_OPENCODE_EFFORT (a variant), MEOWTTY_OPENCODE_RESUME (session id).
+// Env: MEOWTTY_OPENCODE_MODEL (provider/model), MEOWTTY_OPENCODE_EFFORT (a variant), MEOWTTY_OPENCODE_RESUME (session id), MEOWTTY_OPENCODE_MODE (a permission mode: plan is the plan agent, the others build).
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -68,6 +68,14 @@ export function agentCall(text, known) {
   return entry ? { kind: entry.kind, name: m[1], id: entry.id, args: (m[2] || '').trim() } : null;
 }
 
+/**
+ * Pure: the primary agent of OpenCode for a permission mode of the app. OpenCode 2.3.2 has two: build (the default; its rules
+ * allow nearly all) and plan (no edits but its plan files). Plan mode is plan; the other modes are build.
+ */
+export const agentOfMode = mode => (mode === 'plan' ? 'plan' : 'build');
+/** Pure: the permission mode of the app for an OpenCode agent. */
+export const modeOfAgent = agent => (agent === 'plan' ? 'plan' : 'default');
+
 /** The slash commands of a chat-only OpenCode window: the bridge answers them. */
 export const SLASH = [
   ['model', 'Show or change the model'], ['compact', 'Summarise the conversation to free context'], ['new', 'Start a new conversation'],
@@ -81,7 +89,7 @@ async function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'opencode-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { personal: new Map(), known: new Map(), session: null, model: process.env.MEOWTTY_OPENCODE_MODEL || null, effort: process.env.MEOWTTY_OPENCODE_EFFORT || null, shown: null, transcript: null, liveBlock: false, busy: false, waiting: new Map(), contextWindow: null, lastTokens: null };
+  const state = { personal: new Map(), known: new Map(), session: null, model: process.env.MEOWTTY_OPENCODE_MODEL || null, effort: process.env.MEOWTTY_OPENCODE_EFFORT || null, wantMode: process.env.MEOWTTY_OPENCODE_MODE || null, agent: 'build', shown: null, transcript: null, liveBlock: false, busy: false, waiting: new Map(), contextWindow: null, lastTokens: null };
   const note = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
   const say = (user, text) => { const t = new Date().toISOString(); note([{ timestamp: t, isSidechain: false, type: 'user', uuid: randomUUID(), message: { role: 'user', content: user } }, { timestamp: t, isSidechain: false, type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'text', text }] } }]); };
 
@@ -114,7 +122,10 @@ async function main() {
     const resume = fresh ? null : process.env.MEOWTTY_OPENCODE_RESUME;
     const s = resume ? await api('GET', `/api/session/${resume}`) : await api('POST', '/api/session', {});
     state.session = s.id;
+    state.agent = s.agent || 'build';
     state.transcript = join(dir, `${state.session}.jsonl`);
+    // The mode that the window was started with (MEOWTTY_OPENCODE_MODE), or the one of the last request: also for /new.
+    if (state.wantMode) await setAgent(agentOfMode(state.wantMode)).catch(() => {});
     await learnModel();
     // The commands and skills that OpenCode lists are the hints of the app. The bridge answers its own commands (SLASH) first.
     state.known.clear();
@@ -123,10 +134,24 @@ async function main() {
     for (const [kind, path] of [['command', '/api/command'], ['skill', '/api/skill']]) {
       try { for (const x of (await api('GET', path)) || []) { const name = x.name || x.id; if (name && !own.has(name) && !state.known.has(name)) state.known.set(name, { kind, id: x.id || name, description: x.description || '' }); } } catch { /* this OpenCode has no such list */ }
     }
-    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.shown, effort: state.effort, permissionMode: 'default', slash_commands: [...state.known].map(([name, x]) => ({ name, description: x.description })).concat(personalHints(state.personal, new Set([...state.known.keys(), ...own]))) });
+    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.shown, effort: state.effort, permissionMode: modeOfAgent(state.agent), slash_commands: [...state.known].map(([name, x]) => ({ name, description: x.description })).concat(personalHints(state.personal, new Set([...state.known.keys(), ...own]))) });
   };
 
-  const result = (error, text = '') => out({ type: 'result', subtype: error ? 'error' : 'success', is_error: !!error, result: text, total_cost_usd: 0, usage: {}, modelUsage: state.contextWindow ? { [state.shown]: { contextWindow: state.contextWindow } } : undefined, session_id: state.session });
+  // The agent of the session (build or plan). OpenCode can change it itself (the plan agent hands over): the bridge reads it again at
+  // each turn end and tells the app the mode that holds.
+  const status = () => out({ type: 'system', subtype: 'status', permissionMode: modeOfAgent(state.agent) });
+  const setAgent = async agent => {
+    if (!state.session || agent === state.agent) return;
+    await api('POST', `/api/session/${state.session}/agent`, { agent });
+    state.agent = agent;
+  };
+  const checkAgent = async () => {
+    try {
+      const s = await api('GET', `/api/session/${state.session}`);
+      if (s?.agent && s.agent !== state.agent) { state.agent = s.agent; status(); }
+    } catch { /* the next turn end tries again */ }
+  };
+  const result = (error, text = '', stop) => out({ type: 'result', subtype: error ? 'error' : 'success', is_error: !!error, result: text, ...(stop && { stop_reason: stop }), total_cost_usd: 0, usage: {}, modelUsage: state.contextWindow ? { [state.shown]: { contextWindow: state.contextWindow } } : undefined, session_id: state.session });
 
   const send = async message => {
     const text = (message.content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n');
@@ -168,6 +193,7 @@ async function main() {
     if (r.subtype === 'interrupt') api('POST', `/api/session/${state.session}/interrupt`, {}).catch(() => {});
     if (r.subtype === 'set_model' && r.model) state.model = r.model;
     if (r.subtype === 'set_effort' && r.effort) state.effort = r.effort;
+    if (r.subtype === 'set_permission_mode' && r.mode) { state.wantMode = r.mode; setAgent(agentOfMode(r.mode)).catch(e => process.stderr.write(`agent: ${e.message}\n`)).then(status); }
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   };
 
@@ -187,7 +213,8 @@ async function main() {
         out({ type: 'assistant', message: { role: 'assistant', content: [] } });
         break;
       case 'session.step.ended': if (d.tokens) out(usageMessage(d.tokens)); break;
-      case 'session.execution.succeeded': case 'session.execution.interrupted': state.busy = false; state.liveBlock = false; result(false); break;
+      case 'session.execution.succeeded': case 'session.execution.interrupted':
+        state.busy = false; state.liveBlock = false; result(false, '', e.type === 'session.execution.interrupted' ? 'cancelled' : undefined); checkAgent(); break;
       case 'session.execution.failed': state.busy = false; state.liveBlock = false; result(true, String(d.error?.message || d.message || 'The turn failed')); break;
       case 'permission.asked': {
         const req = d.request || d;

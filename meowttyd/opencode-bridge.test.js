@@ -36,3 +36,12 @@ test('opencode bridge: a slash name of a command or a skill of OpenCode is found
   assert.equal(agentCall('/unknown x', known), null);
   assert.equal(agentCall('review', known), null);
 });
+
+test('agentOfMode and modeOfAgent: plan mode is the plan agent of OpenCode', async () => {
+  const { agentOfMode, modeOfAgent } = await import('./opencode-bridge.mjs');
+  assert.equal(agentOfMode('plan'), 'plan');
+  for (const m of ['manual', 'acceptEdits', 'auto', 'bypassPermissions', undefined]) assert.equal(agentOfMode(m), 'build');
+  assert.equal(modeOfAgent('plan'), 'plan');
+  assert.equal(modeOfAgent('build'), 'default');
+  assert.equal(modeOfAgent('my-agent'), 'default');
+});

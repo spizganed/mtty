@@ -23,7 +23,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Image attach | yes | yes | yes | yes (terminal, an `@path` mention) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes (terminal) | yes | yes | yes (chat) |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
-| Permission modes (plan, accept edits, auto) | yes | yes | no | no | if the agent names them | yes (Antigravity, chat only) | no |
+| Permission modes (plan, accept edits, auto) | yes | yes | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
 | Plan approval card | yes | no | no | no | no | yes (Antigravity, chat only) | no |
 | Question form | yes | yes (chat only) | yes (chat only) | no | no | yes (Antigravity, chat only) | no |
 | Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | no reply | chat only | chat only | yes |

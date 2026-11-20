@@ -3009,12 +3009,12 @@ function bridgeTranscript(harness, cwd, id) {
 // Chat only for OpenCode: opencode-bridge.mjs runs `opencode serve` and talks to meowttyd like `claude -p` does (pipe in, file out).
 // The chat is in the database of OpenCode, as in the terminal. The bridge writes its notes to OPENCODE_CHAT/<session id>.jsonl (readNotes).
 const OPENCODE_CHAT = join(HOME, '.local', 'share', 'meowtty', 'opencode-chat');
-function opencodeHeadlessCommand(model, effort, resume) {
+function opencodeHeadlessCommand(model, effort, resume, mode) {
   if (model && !/^[\w./-]{1,80}$/.test(model)) throw new Error('bad model name');
   if (effort && effort !== 'default' && !OC_VARIANTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
   if (resume && !/^ses_[A-Za-z0-9]+$/.test(resume)) throw new Error('bad session id');
   const env = [`MEOWTTY_TRANSCRIPT_DIR=${OPENCODE_CHAT}`, model && `MEOWTTY_OPENCODE_MODEL=${model}`, effort && effort !== 'default' && `MEOWTTY_OPENCODE_EFFORT=${effort}`,
-    resume && `MEOWTTY_OPENCODE_RESUME=${resume}`].filter(Boolean).join(' ');
+    resume && `MEOWTTY_OPENCODE_RESUME=${resume}`, PERMISSION_MODES.includes(mode) && `MEOWTTY_OPENCODE_MODE=${mode}`].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   // The keys of the OpenCode accounts (opencode.env) are the same as in the terminal window.
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/meowtty/opencode.env" ] && . "$HOME/.config/meowtty/opencode.env"; set +a; } && PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'opencode-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
@@ -4325,7 +4325,7 @@ const ADAPTERS = {
     slash: () => [],
     },
   opencode: {
-    command: (h, { model, effort, resume, headless }) => (headless ? opencodeHeadlessCommand(model, effort, resume) : opencodeCommand(model, effort, resume)),
+    command: (h, { model, effort, resume, headless, mode }) => (headless ? opencodeHeadlessCommand(model, effort, resume, mode) : opencodeCommand(model, effort, resume)),
     models: opencodeModelList,
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(OPENCODE_SLASH, fromAgent) : OPENCODE_COMMANDS),
   },
