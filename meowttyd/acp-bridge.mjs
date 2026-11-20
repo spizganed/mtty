@@ -302,7 +302,8 @@ function main() {
       const file = join(dir, `${resume}.jsonl`);
       let had = false;
       try { had = readFileSync(file, 'utf8').trim().length > 0; } catch {}
-      state.replay = notesOnly || had ? null : [];
+      // MEOWTTY_AGY_REPLAY=1 (a switch from the terminal): the transcript misses the turns of the terminal, so the replay replaces it.
+      state.replay = notesOnly || (had && process.env.MEOWTTY_AGY_REPLAY !== '1') ? null : [];
       // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
       try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers: [] }); } finally { state.loading = false; }
       state.session = resume;

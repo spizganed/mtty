@@ -18,7 +18,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Terminal | yes | yes | yes | yes | yes | yes | no |
 | Chat only | yes | yes | yes | no | yes | yes | yes |
-| Switch terminal and chat only | both ways | both ways | both ways | no | both ways | no | no |
+| Switch terminal and chat only | both ways | both ways | both ways | no | both ways | both ways (Antigravity), no (Cursor) | no |
 | Image attach | yes | yes | yes | yes (terminal, an `@path` mention) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes (terminal) | yes | yes | yes (chat) |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
@@ -27,7 +27,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Question form | yes | yes (chat only) | yes (chat only) | no | no | yes (Antigravity, chat only) | no |
 | Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | no reply | chat only | chat only | yes |
 | Show Steps (subagents) | yes | no | yes | yes | yes | no | no |
-| Resume from History | yes | yes | yes | yes (terminal) | yes | chat only | chat only |
+| Resume from History | yes | yes | yes | yes (terminal) | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 
 Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook gets a done alert only when it sends a desktop notification (OSC 9, 99 or 777; `hostEvent` in `server.js`).
@@ -39,7 +39,7 @@ Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook get
 - Hermes keeps its own provider (`hermes model`). The Dev app uses the plugin `claude-subscription-directsdk-experimental` with Haiku (it runs the real `claude`).
 - The terminal and the chat keep one conversation (`hermes chat -r`). Both modes read the chat from `~/.hermes/state.db`, and History lists its chats.
 
-**Antigravity** (`agy`, Google): a chat view through `acp-bridge.mjs`. In chat only it resumes from History and has a model list.
+**Antigravity** (`agy`, Google): a chat view through `acp-bridge.mjs`, with modes, effort, the question form and the plan card. The terminal and chat only share one conversation store. Details: `docs/ANTIGRAVITY.md`.
 
 **DeepSeek Harness** (`deepseek`, `dsh`, npm `@deepseek-ai/dsh`, MIT, preview) runs only in chat only, so a new session is always chat only.
 - Models are ACP `configOptions` (`modelOption` in `acp-bridge.mjs`). `session/resume` does not replay the chat.

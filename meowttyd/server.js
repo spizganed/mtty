@@ -21,7 +21,7 @@ import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
 import { agyQuotaState, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
-import { HEADLESS_NOTE, createHarnesses } from './harness.js';
+import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
@@ -34,7 +34,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
-import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply } from './stores.js';
+import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -1424,7 +1424,7 @@ function chatHistory(limit = 60) {
     const file = join(dir, f);
     try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
   }
-  found.push(...hermesChats());
+  found.push(...hermesChats(), ...agyChats());
   found.sort((a, b) => b.modified - a.modified);
   const unique = uniqueChats(found, h => (h.text === claudeText && isClaude(h.harness) ? 'claude' : h.harness));
   // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
@@ -1605,7 +1605,8 @@ async function switchInterface(session, to) {
   const model = c.model && /^[\w./:-]{1,100}(\[1m\])?$/.test(c.model) && !(kind === 'hermes' && id) ? c.model : undefined;
   const effort = c.effort && /^[\w-]{1,20}$/.test(c.effort) ? c.effort : undefined;
   const sessionId = to === 'chat' ? id || randomUUID() : undefined;
-  const opts = { mode: c.mode, bypass: c.mode === 'bypassPermissions', resume: id, cwd, headless: to === 'chat', sessionId };
+  // replay: the turns of the terminal are not in the transcript of a bridge: the bridge writes the chat again from the agent.
+  const opts = { mode: c.mode, bypass: c.mode === 'bypassPermissions', resume: id, cwd, headless: to === 'chat', sessionId, replay: to === 'chat' };
   // The model and the effort of one mode can be unknown to the other (a variant of OpenCode chat only): then its default.
   let command, used = { model, effort };
   try { command = harnessCommand(win, { ...opts, model, effort }); } catch { command = harnessCommand(win, opts); used = {}; }
@@ -1622,6 +1623,7 @@ async function terminalConversation(session, win, kind, cwd, sf) {
   }
   if (kind === 'opencode') return { id: chatIds.get(session) || ocDbChat(null, cwd, since, otherChats(session))?.id };
   if (kind === 'hermes') return { id: chatIds.get(session) || hermesTerminalSession(since / 1000, cwd, null, otherChats(session)) };
+  if (kind === 'antigravity') return { id: chatIds.get(session) || agyTerminalConversation(since, cwd, otherChats(session)) };
   return {};
 }
 // True when [id] is a conversation with at least one message in the store of the agent.
@@ -1634,6 +1636,7 @@ function conversationExists(kind, win, cwd, id) {
     try { db = new DatabaseSync(HERMES_DB, { readOnly: true }); return !!db.prepare('SELECT 1 FROM messages WHERE session_id = ? LIMIT 1').get(id); }
     catch { return false; } finally { try { db?.close(); } catch {} }
   }
+  if (kind === 'antigravity') return agyRows('conversation_id = ? AND step_count > 0', id).length > 0;
   return false;
 }
 const codexIdOf = path => path?.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1];
@@ -2928,7 +2931,7 @@ const ACP_CHAT = {
   // dsh then asks no permission (no session/request_permission).
   deepseek: { dir: DSH_CHAT, models: DSH_MODELS, program: 'dsh', args: '--profile acp', env: 'DSH_PERMISSION_MODE=danger-full-access' },
 };
-function acpHeadlessCommand(harness, model, mode, resume, effort) {
+function acpHeadlessCommand(harness, model, mode, resume, effort, replay) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (model && !/^[\w./:-]{1,80}(\[1m\])?$/.test(model)) throw new Error('bad model name');
   if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
@@ -2936,7 +2939,7 @@ function acpHeadlessCommand(harness, model, mode, resume, effort) {
   const a = ACP_CHAT[harness];
   const env = [`MEOWTTY_TRANSCRIPT_DIR=${a.dir}`, `MEOWTTY_AGY_MODELS=${a.models}`, `MEOWTTY_AGY_COMMAND=${a.program}`, a.args && `MEOWTTY_AGY_ARGS='${a.args}'`, a.env, model && `MEOWTTY_AGY_MODEL='${model}'`, mode === 'bypassPermissions' ? 'MEOWTTY_AGY_MODE=bypass' : mode && mode !== 'manual' && `MEOWTTY_AGY_MODE=${mode}`,
     effort && effort !== 'default' && `MEOWTTY_AGY_EFFORT=${effort}`,
-    resume && `MEOWTTY_AGY_RESUME=${resume}`,
+    resume && `MEOWTTY_AGY_RESUME=${resume}`, resume && replay && 'MEOWTTY_AGY_REPLAY=1',
     // An agent with its own store (agents.js, conversation): the bridge writes only its notes. meowttyd reads the store.
     partOf(harness, 'conversation', 'chat') !== 'bridge' && 'MEOWTTY_AGY_NOTES_ONLY=1'].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
@@ -2966,6 +2969,32 @@ function hermesTerminalSession(createdSec, cwd, db, taken = new Set()) {
     return db.prepare("SELECT id FROM sessions WHERE created_source = 'cli' AND cwd = ? AND started_at >= ? ORDER BY started_at").all(cwd, createdSec - 5)
       .find(r => !taken.has(r.id))?.id || null;
   } catch { return null; } finally { if (own) { try { db?.close(); } catch {} } }
+}
+// Antigravity keeps an index of its conversations (id, folders as file URIs, times), for the terminal and ACP alike: an ACP session
+// id is a conversation id of `agy --conversation`.
+const AGY_INDEX = join(HOME, '.gemini', 'antigravity-cli', 'conversation_summaries.db');
+function agyRows(where, ...args) {
+  let db;
+  try {
+    db = new DatabaseSync(AGY_INDEX, { readOnly: true });
+    return db.prepare(`SELECT conversation_id AS id, workspace_uris AS uris, last_user_input_time AS input, step_count AS steps FROM conversation_summaries WHERE nesting_depth = 0 AND ${where} ORDER BY last_modified_time DESC LIMIT 50`).all(...args);
+  } catch { return []; } finally { try { db?.close(); } catch {} }
+}
+// The Antigravity chats of the terminal (and the ACP chats whose bridge transcript is gone) for History, from the index of agy.
+// A chat with a bridge transcript is listed from that file.
+function agyChats() {
+  let db;
+  try {
+    db = new DatabaseSync(AGY_INDEX, { readOnly: true });
+    return db.prepare("SELECT conversation_id AS id, title, preview, workspace_uris AS uris, last_modified_time AS at FROM conversation_summaries WHERE nesting_depth = 0 AND step_count > 0 ORDER BY last_modified_time DESC LIMIT 200").all()
+      .filter(r => /^[\w-]{1,80}$/.test(r.id) && !existsSync(join(AGY_CHAT, `${r.id}.jsonl`)) && (r.title || r.preview) && agyFolders(r.uris).length)
+      .map(r => ({ file: AGY_INDEX, harness: 'antigravity', id: r.id, modified: agyTime(r.at), entry: { cwd: agyFolders(r.uris)[0], title: String(r.title || r.preview).trim().replace(/\s+/g, ' ').slice(0, 120) } }));
+  } catch { return []; } finally { try { db?.close(); } catch {} }
+}
+// The conversation of an Antigravity terminal window: the newest one of its folder with a message of the user after the window
+// started, that no other window follows.
+function agyTerminalConversation(sinceMs, cwd, taken = new Set()) {
+  return agyRows('step_count > 0').find(r => !taken.has(r.id) && agyFolders(r.uris).includes(cwd) && agyTime(r.input) >= sinceMs - 5000)?.id || null;
 }
 // The conversation ids that the windows other than [session] follow.
 const otherChats = session => new Set([...chatIds].filter(([name]) => name !== session).map(([, id]) => id));
@@ -4259,9 +4288,10 @@ const claudeAdapter = {
 };
 function acpAdapter(harness, name, info) {
   return {
-    command: (h, { resume, headless, model, mode, effort }) => {
-      if (headless) return acpHeadlessCommand(harness, model, mode, resume, effort);
+    command: (h, { resume, headless, model, mode, effort, replay }) => {
+      if (headless) return acpHeadlessCommand(harness, model, mode, resume, effort, replay);
       if (harness === 'hermes') return hermesTerminalCommand(model, resume);
+      if (harness === 'antigravity') return agyTerminalCommand(HARNESS[h], { resume, mode, effort });
       if (resume) throw new Error(`${name} resumes a chat only in chat only mode`);
       return HARNESS[h];
     },

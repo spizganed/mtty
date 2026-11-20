@@ -196,3 +196,19 @@ export function claudeLastReply(file, max = 300) {
   });
   return text;
 }
+
+/** Pure: the folders of the workspace_uris of an Antigravity conversation (a JSON list of file URIs). Bad input: none. */
+export function agyFolders(uris) {
+  let list;
+  try { list = JSON.parse(uris); } catch { return []; }
+  if (!Array.isArray(list)) return [];
+  return list.filter(u => typeof u === 'string' && u.startsWith('file://')).map(u => { try { return decodeURIComponent(u.slice(7)).replace(/(.)\/+$/, '$1'); } catch { return null; } }).filter(Boolean);
+}
+
+/** Pure: epoch ms of an Antigravity time ("2026-11-20 03:51:01.227928738+00:00": nanoseconds), or 0. */
+export function agyTime(t) {
+  const m = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)?$/.exec(String(t || '').trim());
+  if (!m) return 0;
+  const ms = Date.parse(`${m[1]}T${m[2]}${m[3] ? m[3].slice(0, 4) : ''}${m[4] || 'Z'}`);
+  return Number.isNaN(ms) ? 0 : ms;
+}

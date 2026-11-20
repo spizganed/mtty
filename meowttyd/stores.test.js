@@ -169,3 +169,15 @@ test('claudeLastReply reads the last main reply, not a subagent (T-30)', () => {
   assert.equal(claudeLastReply(f), 'BACKGROUND');
   done();
 });
+
+test('agyFolders and agyTime read the conversation index of Antigravity', async () => {
+  const { agyFolders, agyTime } = await import('./stores.js');
+  assert.deepEqual(agyFolders('["file:///tmp/a%20b/","file:///root","http://x"]'), ['/tmp/a b', '/root']);
+  assert.deepEqual(agyFolders('nope'), []);
+  assert.deepEqual(agyFolders('{"a":1}'), []);
+  assert.equal(agyTime('2026-11-20 03:51:01.227928738+00:00'), Date.parse('2026-11-20T03:51:01.227Z'));
+  assert.equal(agyTime('2026-11-20T20:50:34Z'), Date.parse('2026-11-20T20:50:34Z'));
+  assert.equal(agyTime('2026-11-20 21:50:34+01:00'), Date.parse('2026-11-20T20:50:34Z'));
+  assert.equal(agyTime(''), 0);
+  assert.equal(agyTime(null), 0);
+});

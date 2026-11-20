@@ -46,3 +46,13 @@ test('the table is read at each call: a harness added later counts', () => {
   t.late = 'claude';
   assert.equal(g.isClaude('late'), true);
 });
+
+test('agyTerminalCommand: the conversation, the mode and the thinking level', async () => {
+  const { agyTerminalCommand } = await import('./harness.js');
+  const base = 'sh "$HOME/.config/meowtty/agy.sh"';
+  assert.equal(agyTerminalCommand(base), base);
+  assert.equal(agyTerminalCommand(base, { mode: 'manual', effort: 'default' }), base);
+  assert.equal(agyTerminalCommand(base, { resume: 'c6ef753a-d824', mode: 'acceptEdits', effort: 'low' }), `${base} --conversation c6ef753a-d824 --mode accept-edits --effort low`);
+  assert.equal(agyTerminalCommand(base, { mode: 'bypassPermissions' }), `${base} --dangerously-skip-permissions`);
+  assert.throws(() => agyTerminalCommand(base, { resume: 'x; rm -rf /' }), /bad session id/);
+});

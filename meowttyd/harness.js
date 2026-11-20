@@ -26,3 +26,17 @@ export function createHarnesses(commands) {
     hasChat: name => !!name && can(name, 'conversation'),
   };
 }
+
+/**
+ * The command of a terminal Antigravity window: [base] (agy.sh) with `--conversation <id>` (a conversation of the terminal or an
+ * ACP session id: the same store) and the mode and the thinking level of the app. Throws on a bad id.
+ */
+export function agyTerminalCommand(base, { resume, mode, effort } = {}) {
+  if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
+  const flags = [
+    resume && `--conversation ${resume}`,
+    mode === 'bypassPermissions' ? '--dangerously-skip-permissions' : { acceptEdits: '--mode accept-edits', plan: '--mode plan', auto: '--mode auto' }[mode],
+    ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) && `--effort ${effort}`,
+  ].filter(Boolean);
+  return flags.length ? `${base} ${flags.join(' ')}` : base;
+}
