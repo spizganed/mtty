@@ -49,8 +49,10 @@ export const headlessUsage = st => (st.model ? {
 
 /** The working row of a chat-only session: the message and a signature that changes each second. [now] is in ms. */
 export function headlessWorking(st, now) {
-  const working = st.busy ? { verb: 'Working', elapsedMs: now - (st.since || now), tokens: st.tokens || null } : null;
-  return { working, sig: working ? `${Math.floor(working.elapsedMs / 1000)}|${working.tokens}` : 'null' };
+  // A retry shows its count: "Retrying 2/3" (the agent gets an error and tries again; the user sees why it takes long).
+  const verb = st.retry ? `Retrying ${st.retry.attempt}${st.retry.max ? `/${st.retry.max}` : ''}` : 'Working';
+  const working = st.busy ? { verb, elapsedMs: now - (st.since || now), tokens: st.tokens || null } : null;
+  return { working, sig: working ? `${verb}|${Math.floor(working.elapsedMs / 1000)}|${working.tokens}` : 'null' };
 }
 
 /** The usage of a Claude Code window, from the JSON that its status line writes. */

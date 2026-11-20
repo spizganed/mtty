@@ -67,6 +67,16 @@ export const SLASH = [
 
 const INIT_PROMPT = 'Create an AGENTS.md file in the root of this repository that tells contributors how it is built: the structure, the commands to build and test, the style rules. Keep it short and base it on the files you read.';
 
+/**
+ * Pure: the collaborationMode of turn/start (experimental in Codex 0.171) for plan mode, or for the first turn after it (back to
+ * default), else null. [model] is required by Codex; with no known model the mode cannot change. Instructions null: the built-in
+ * ones of the mode.
+ */
+export function collaborationOf(plan, planUsed, model, effort) {
+  if (!model || model === 'codex' || (!plan && !planUsed)) return null;
+  return { mode: plan ? 'plan' : 'default', settings: { model, reasoning_effort: effort || null, developer_instructions: null } };
+}
+
 const APPROVAL_OF_MODE = { default: 'on-request', manual: 'on-request', acceptEdits: 'on-request', plan: 'on-request', auto: 'on-request', bypassPermissions: 'never' };
 
 function main() {
@@ -74,7 +84,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'codex-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', transcript: null, started: new Set(), liveBlock: false, queue: [], starting: null, results: 0, waiting: new Map(), contextWindow: null };
+  const state = { personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', plan: process.env.MEOWTTY_CODEX_MODE === 'plan', planUsed: false, planText: null, transcript: null, started: new Set(), liveBlock: false, queue: [], starting: null, results: 0, waiting: new Map(), contextWindow: null };
   const note = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
 
   const say = (user, text) => {
@@ -102,7 +112,7 @@ function main() {
     state.skills.clear();
     state.personal = personalSkills(cwd);
     try { for (const e of (await call('skills/list', { cwds: [cwd] })).data || []) for (const k of e.skills || []) if (k.enabled !== false && k.name) state.skills.set(k.name, k); } catch { /* an older Codex has no skills/list */ }
-    out({ type: 'system', subtype: 'init', session_id: state.thread, model: state.model, effort: state.effort, permissionMode: state.approval === 'never' ? 'bypassPermissions' : 'default', slash_commands: [...state.skills.values()].map(k => ({ name: k.name, description: k.interface?.shortDescription || k.description || '' })).concat(personalHints(state.personal, new Set([...state.skills.keys(), ...SLASH.map(s => s.name)]))) });
+    out({ type: 'system', subtype: 'init', session_id: state.thread, model: state.model, effort: state.effort, permissionMode: state.plan ? 'plan' : state.approval === 'never' ? 'bypassPermissions' : 'default', slash_commands: [...state.skills.values()].map(k => ({ name: k.name, description: k.interface?.shortDescription || k.description || '' })).concat(personalHints(state.personal, new Set([...state.skills.keys(), ...SLASH.map(s => s.name)]))) });
     call('account/rateLimits/read', {}).then(r => r?.rateLimits && out(rateLimitEvent(r.rateLimits))).catch(() => {});
   };
 
@@ -129,7 +139,11 @@ function main() {
     while (state.starting) await state.starting.catch(() => {}); // a turn is starting: wait for its id, then steer
     if (state.turn) { await call('turn/steer', { threadId: state.thread, expectedTurnId: state.turn, input }).catch(e => { if (/cannot steer/i.test(String(e.message))) state.queue.push(message); else out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); }); return; }
     out({ type: 'stream_event', event: { type: 'message_start' } });
-    const start = call('turn/start', { threadId: state.thread, input, approvalPolicy: state.approval, ...(state.model ? { model: state.model } : {}), ...(state.effort ? { effort: state.effort } : {}) }).then(r => { state.turn = r.turn.id; });
+    // Plan mode: the collaborationMode of the turn. The first turn after plan mode sets default again.
+    const collab = collaborationOf(state.plan, state.planUsed, state.model, state.effort);
+    state.planUsed = state.plan;
+    state.planText = null;
+    const start = call('turn/start', { threadId: state.thread, input, approvalPolicy: state.approval, ...(state.model ? { model: state.model } : {}), ...(state.effort ? { effort: state.effort } : {}), ...(collab && { collaborationMode: collab }) }).then(r => { state.turn = r.turn.id; });
     state.starting = start;
     try { await start; } catch (e) { out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); } finally { if (state.starting === start) state.starting = null; }
   };
@@ -169,13 +183,17 @@ function main() {
     }
     if (r.subtype === 'set_model' && r.model) state.model = r.model;
     if (r.subtype === 'set_effort' && r.effort) state.effort = r.effort;
-    if (r.subtype === 'set_permission_mode') state.approval = APPROVAL_OF_MODE[r.mode] || 'on-request';
+    if (r.subtype === 'set_permission_mode') {
+      state.approval = APPROVAL_OF_MODE[r.mode] || 'on-request';
+      state.plan = r.mode === 'plan';
+      out({ type: 'system', subtype: 'status', permissionMode: state.plan ? 'plan' : state.approval === 'never' ? 'bypassPermissions' : 'default' });
+    }
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   };
 
   const onNotification = (method, p) => {
     switch (method) {
-      case 'turn/started': state.turn = p.turn.id; out({ type: 'stream_event', event: { type: 'message_start' } }); break;
+      case 'turn/started': state.turn = p.turn.id; state.retries = 0; out({ type: 'stream_event', event: { type: 'message_start' } }); break;
       case 'item/agentMessage/delta':
         if (!state.liveBlock) { state.liveBlock = true; out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }); }
         out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: p.delta } } });
@@ -184,6 +202,7 @@ function main() {
         out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: p.delta } } });
         break;
       case 'item/completed':
+        if (p.item?.type === 'plan' && typeof p.item.text === 'string' && p.item.text.trim()) state.planText = p.item.text;
         state.liveBlock = false;
         out({ type: 'assistant', message: { role: 'assistant', content: [] } }); // the live text of the stream ends here: the rollout has the item
         break;
@@ -193,6 +212,8 @@ function main() {
         out({ type: 'assistant', message: { role: 'assistant', content: [], usage: { input_tokens: last.inputTokens || 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: last.outputTokens || 0 } } });
         break;
       }
+      // An error that Codex tries again (a stream that broke, an overloaded model): the working line shows the retry.
+      case 'error': if (p.willRetry) out({ type: 'system', subtype: 'api_retry', attempt: (state.retries = (state.retries || 0) + 1), error: p.error?.message || '' }); break;
       case 'account/rateLimits/updated': if (p.rateLimits) out(rateLimitEvent(p.rateLimits)); break;
       case 'turn/completed': {
         const failed = p.turn.status === 'failed';
@@ -200,6 +221,8 @@ function main() {
         const queued = state.queue.shift(); // a message that a compaction or review could not take
         if (queued) setTimeout(() => send(queued), 100);
         out({ type: 'result', subtype: failed ? 'error' : 'success', is_error: failed, result: failed ? String(p.turn.error?.message || 'The turn failed') : '', total_cost_usd: 0, usage: {}, modelUsage: state.contextWindow ? { [state.model]: { contextWindow: state.contextWindow } } : undefined, session_id: state.thread });
+        // A plan of plan mode: the plan card of the app (ExitPlanMode, as Claude Code). After the result: a result clears the cards.
+        if (!failed && state.plan && state.planText) out({ type: 'control_request', request_id: `plan-${p.turn.id}`, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: state.planText }, permission_suggestions: [] } });
         break;
       }
       default: if (process.env.MEOWTTY_CODEX_DEBUG) process.stderr.write(`notification ${method} ${JSON.stringify(p).slice(0, 200)}\n`); break;
@@ -223,6 +246,14 @@ function main() {
 
   const answer = m => {
     const key = String(m.response?.request_id);
+    // The plan card: Yes leaves plan mode and asks Codex to build the plan. No keeps planning; the user writes the changes.
+    if (key.startsWith('plan-')) {
+      if (m.response?.response?.behavior !== 'allow') return;
+      state.plan = false;
+      out({ type: 'system', subtype: 'status', permissionMode: state.approval === 'never' ? 'bypassPermissions' : 'default' });
+      send({ role: 'user', content: [{ type: 'text', text: 'Implement the plan.' }] });
+      return;
+    }
     const w = state.waiting.get(key);
     if (!w) return;
     state.waiting.delete(key);

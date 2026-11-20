@@ -58,7 +58,9 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 | Not signed in | the window shows "Codex is not signed in" and ends |
 | Question form, file-change approval, permissions request | mapped from the schema, never run live |
 | MCP forms (elicitation) | declined |
-| Plan mode | not available: `turn/start` has no collaboration mode and a read-only sandbox policy did not stop a write |
+| Plan mode | `turn/start` with the experimental `collaborationMode` (plan, Codex 0.171 schema); a plan item opens the plan card, Yes sends "Implement the plan." in default mode. Not run live (no Codex sign-in on the test phone) |
+| Subagents | `spawn_agent` is a Task card; its output names the child thread, whose rollout gives the steps (`codexSubagent`). From the source of Codex, not run live |
+| Retries | an `error` with `willRetry` shows "Retrying n" in the working line |
 | 5 h and 7 d windows | mapped, not seen (the free plan has 30 days only) |
 | Terminal to chat only | no button; chat only to terminal works (`codex resume`) |
 | Custom Go-plan models | gone: Codex runs its own models only |

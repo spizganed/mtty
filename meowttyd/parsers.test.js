@@ -354,3 +354,19 @@ test('agyTranscript: failed commands, errors, images, task messages and bad line
   assert.equal(items[4].text, 'quota');
   assert.deepEqual(agyTranscript({ tasks: true }).feed(L({ step_index: 5, type: 'SYSTEM_MESSAGE', content: '<SYSTEM_MESSAGE>\n[Message] sender=p content=Do it.\n</SYSTEM_MESSAGE>' })).map(i => i.text), ['Do it.']);
 });
+
+test('Codex subagents: spawn_agent is a Task card; its output names the child thread; codexDone reads the last turn', async () => {
+  const { codexItems, codexSpawnId, codexDone } = await import('./parsers.js');
+  const L = o => JSON.stringify(o);
+  const call = L({ type: 'response_item', payload: { type: 'function_call', name: 'multi_agent_v1.spawn_agent', call_id: 'call_s', arguments: '{"message":"Count the files","agent_type":"explorer"}' } });
+  assert.deepEqual(codexItems(call)[0], { id: 'call_s', kind: 'tool', name: 'Task', input: { description: 'explorer', prompt: 'Count the files' }, ts: undefined });
+  const out = L({ type: 'response_item', payload: { type: 'function_call_output', call_id: 'call_s', output: '{"agent_id":"0199-child","nickname":"Ada"}' } });
+  assert.deepEqual(codexSpawnId(['junk', call, out], 'call_s'), { id: '0199-child', nickname: 'Ada' });
+  assert.equal(codexSpawnId([call], 'call_s'), null, 'no output yet');
+  assert.equal(codexSpawnId([L({ type: 'response_item', payload: { type: 'function_call_output', call_id: 'call_s', output: '{"agent_id":"../x"}' } })], 'call_s'), null, 'a bad id');
+  const ev = t => L({ type: 'event_msg', payload: { type: t } });
+  assert.equal(codexDone([ev('task_started'), ev('task_complete')]), true);
+  assert.equal(codexDone([ev('task_started'), ev('task_complete'), ev('task_started')]), false);
+  assert.equal(codexDone([ev('task_started'), ev('turn_aborted')]), true);
+  assert.equal(codexDone([]), false);
+});

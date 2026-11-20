@@ -171,3 +171,15 @@ test('jsonLine: U+2028 and U+2029 go escaped, so a line reader keeps the message
   assert.ok(l.endsWith('\n') && l.indexOf('\n') === l.length - 1);
   assert.equal(JSON.parse(l).text, 'a\u2028b\u2029c');
 });
+
+test('headless: api_retry sets the retry until the next output of the turn', () => {
+  const p = streamParser(() => []);
+  p.feed(line({ type: 'stream_event', event: { type: 'message_start' } }));
+  p.feed(line({ type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 3, error: '529' }));
+  assert.deepEqual(p.state.retry, { attempt: 2, max: 3, error: '529' });
+  p.feed(line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'x' } } }));
+  assert.equal(p.state.retry, null);
+  p.feed(line({ type: 'system', subtype: 'api_retry', attempt: 1 }));
+  p.feed(line({ type: 'result', subtype: 'error', is_error: true, result: 'gave up' }));
+  assert.equal(p.state.retry, null);
+});

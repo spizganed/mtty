@@ -61,7 +61,7 @@ test('headlessWorking: a row while busy with seconds in the signature', () => {
   assert.deepEqual(headlessWorking({ busy: false }, 5000), { working: null, sig: 'null' });
   const w = headlessWorking({ busy: true, since: 1000, tokens: 7 }, 6500);
   assert.deepEqual(w.working, { verb: 'Working', elapsedMs: 5500, tokens: 7 });
-  assert.equal(w.sig, '5|7');
+  assert.equal(w.sig, 'Working|5|7');
 });
 
 test('claudeStatusUsage: limits, model, effort for Claude models only, and the cache', () => {
@@ -123,4 +123,12 @@ test('usage: the model windows of get_usage', () => {
   const rl = { model_scoped: [{ display_name: 'Fable', utilization: 10, resets_at: '2026-11-21T03:00:00.3+00:00' }] };
   assert.deepEqual(scopedWindows(rl), [{ label: 'Fable (7 days)', used_percentage: 10, resets_at: 1795230000 }]);
   assert.deepEqual(scopedWindows(null), []);
+});
+
+test('headlessWorking: a retry shows its count', async () => {
+  const { headlessWorking } = await import('./usage.js');
+  assert.equal(headlessWorking({ busy: true, since: 0, retry: { attempt: 2, max: 3 } }, 5000).working.verb, 'Retrying 2/3');
+  assert.equal(headlessWorking({ busy: true, since: 0, retry: { attempt: 1, max: null } }, 5000).working.verb, 'Retrying 1');
+  assert.equal(headlessWorking({ busy: true, since: 0, retry: null }, 5000).working.verb, 'Working');
+  assert.equal(headlessWorking({ busy: false, retry: { attempt: 1 } }, 5000).working, null);
 });

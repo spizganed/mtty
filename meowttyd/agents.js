@@ -93,7 +93,8 @@ export const AGENT_PARTS = {
     // switchTo is { terminal: the way to the terminal, chat: the way to chat only }. 'resume': the other mode resumes the
     // conversation id (switchInterface in server.js).
     switchTo: both('resume', 'resume'),
-    subagents: unsupported('Codex writes no subagent steps that meowttyd can read'),
+    // spawn_agent: the output names the thread of the child, which has its own rollout (codexSubagent in server.js).
+    subagents: 'codex',
     attach: both('paste', 'path'),
     stop: both('Escape', 'interrupt'),
     setModel: both('codex-tui', 'control'),

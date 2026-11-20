@@ -102,6 +102,9 @@ export function streamOf(ev, st) {
       out.push({ type: 'assistant', message: { role: 'assistant', content: [], usage: usageOf(m.usage) } });
       break;
     }
+    case 'auto_retry_start':
+      out.push({ type: 'system', subtype: 'api_retry', attempt: ev.attempt, max_retries: ev.maxAttempts, retry_delay_ms: ev.delayMs, error: ev.errorMessage });
+      break;
     case 'thinking_level_changed':
       if (ev.level) out.push({ type: 'system', subtype: 'status', effort: String(ev.level) });
       break;

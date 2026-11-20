@@ -313,6 +313,40 @@ export function codexPatch(input) {
   }
   return { file_path: files.join(', '), old_string: cut(old.join('\n')), new_string: cut(add.join('\n')) };
 }
+/** The tool name without a namespace ("multi_agent.spawn_agent" -> "spawn_agent"). */
+const codexBaseName = name => String(name ?? '').split(/[.:/]|__/).pop();
+
+/** The thread id of the subagent that the spawn_agent call [tool] started: its output is { agent_id, nickname }. Null: none yet. */
+export function codexSpawnId(lines, tool) {
+  for (const line of lines) {
+    if (!line.includes(tool) || !line.includes('function_call_output')) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    const p = e?.payload;
+    if (e?.type !== 'response_item' || p?.type !== 'function_call_output' || p.call_id !== tool) continue;
+    let out = p.output;
+    if (Array.isArray(out)) out = out.map(c => c?.text || '').join('');
+    if (out && typeof out === 'object' && typeof out.content === 'string') out = out.content;
+    try { const j = typeof out === 'string' ? JSON.parse(out) : out; if (typeof j?.agent_id === 'string' && /^[\w-]{1,100}$/.test(j.agent_id)) return { id: j.agent_id, nickname: typeof j.nickname === 'string' ? j.nickname : null }; } catch {}
+    return null;
+  }
+  return null;
+}
+
+/** True when the last turn of a Codex rollout has ended (its last task event is task_complete or turn_aborted). */
+export function codexDone(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    if (!l.includes('"event_msg"')) continue;
+    let e;
+    try { e = JSON.parse(l); } catch { continue; }
+    const t = e?.payload?.type;
+    if (t === 'task_complete' || t === 'turn_aborted') return true;
+    if (t === 'task_started') return false;
+  }
+  return false;
+}
+
 export function codexItems(line) {
   let e;
   try { e = JSON.parse(line); } catch { return []; }
@@ -346,8 +380,16 @@ export function codexItems(line) {
   if (p.type === 'local_shell_call' || (p.type === 'function_call' && toolName('codex', p.name) === 'Bash')) {
     return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(codexCommandText(p.arguments ?? p.action)) }, ts }];
   }
+  // A subagent (multi_agents spawn_agent: { message, items, agent_type, model, reasoning_effort, fork_context }). Its output names
+  // the thread of the child (codexSpawnId); the app opens a tab for Task. The tool can come with a namespace ("ns.spawn_agent").
+  if (p.type === 'function_call' && codexBaseName(p.name) === 'spawn_agent') {
+    let a = p.arguments;
+    if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
+    const prompt = typeof a?.message === 'string' ? a.message : (Array.isArray(a?.items) ? a.items.map(x => x?.text || '').filter(Boolean).join('\n') : '');
+    return [{ id: p.call_id || id, kind: 'tool', name: 'Task', input: { description: cut(String(a?.agent_type || 'Subagent')), prompt: cut(prompt) }, ts }];
+  }
   if (p.type === 'function_call') {
-    // Any other tool (spawn_agent, update_plan, view_image, an MCP tool) keeps its name and its arguments.
+    // Any other tool (update_plan, view_image, an MCP tool) keeps its name and its arguments.
     // Was: every call was a Bash card with an empty command.
     let args = p.arguments;
     if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { arguments: args }; } }

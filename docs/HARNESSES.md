@@ -23,11 +23,12 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Image attach | yes | yes | yes | yes (terminal: an `@path` mention; chat: base64) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes | yes | yes | yes (chat) |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
-| Permission modes (plan, accept edits, auto) | yes | yes | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
-| Plan approval card | yes | no | no | no | no | yes (Antigravity, chat only) | no |
+| Permission modes (plan, accept edits, auto) | yes | yes (plan: chat only, `collaborationMode`) | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
+| Plan approval card | yes | chat only (not run live) | no | no | no | yes (Antigravity, chat only) | no |
 | Question form | yes | yes (chat only) | yes (chat only) | extension dialogs (chat only) | no | yes (Antigravity, chat only) | no |
+| Retry shown in the working line | chat only | chat only | no | chat only | no | no | no |
 | Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | chat only | chat only | chat only | yes |
-| Show Steps (subagents) | yes | no | yes | yes | yes | chat only (Antigravity), no (Cursor) | no |
+| Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | chat only (Antigravity), no (Cursor) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 

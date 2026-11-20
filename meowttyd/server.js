@@ -20,7 +20,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, jsonLine, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -2320,6 +2320,7 @@ function subagentsOf(s, tool, images) {
   if (how === 'opencode') return opencodeSubagent(tool);
   if (how === 'pi') return piSubagent(newestPiSession(`${statusFile(s.name, s.window)}.pi`), tool);
   if (how === 'hermes') return hermesSubagent(s.chat, tool);
+  if (how === 'codex') return codexSubagent(s, tool);
   if (how === 'agy') {
     if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
     return agySubagentSteps(s.chat, tool) || NO_STEPS;
@@ -2329,6 +2330,22 @@ function subagentsOf(s, tool, images) {
     return file ? subagentSteps(file, tool, images) : NO_STEPS;
   }
   return NO_STEPS;
+}
+
+// The steps of a Codex subagent: the spawn_agent output in the rollout of the window names the thread of the child, and the
+// child has its own rollout (same folder, same shape). Done: the last turn of the child has ended.
+function codexSubagent(s, tool) {
+  if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
+  const parent = s.chat && codexResumeFile(s.chat);
+  if (!parent) return NO_STEPS;
+  let text;
+  try { text = readFileSync(parent, 'utf8'); } catch { return NO_STEPS; }
+  const spawned = codexSpawnId(text.split('\n'), tool);
+  const child = spawned && codexResumeFile(spawned.id);
+  if (!child) return { ...NO_STEPS, done: false }; // the child starts: its rollout comes soon
+  let lines;
+  try { lines = readFileSync(child, 'utf8').split('\n').filter(Boolean); } catch { return NO_STEPS; }
+  return { found: true, title: spawned.nickname || 'Subagent', done: codexDone(lines), items: lines.flatMap(codexItems) };
 }
 
 // Reader: the pi session JSONL as chat items. pi names its tools bash, read, write and edit: tools.js has the app names.
@@ -2911,7 +2928,7 @@ function codexHeadlessCommand(model, effort, mode, resume) {
   if (resume && !/^[0-9a-f-]{36}$/.test(resume)) throw new Error('bad session id');
   if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
   const env = [`MEOWTTY_CODEX_APPROVAL=${CODEX_APPROVAL[mode] || 'on-request'}`, `MEOWTTY_TRANSCRIPT_DIR=${CODEX_CHAT}`,
-    model && `MEOWTTY_CODEX_MODEL=${model}`, effort && `MEOWTTY_CODEX_EFFORT=${effort}`, resume && `MEOWTTY_CODEX_RESUME=${resume}`].filter(Boolean).join(' ');
+    model && `MEOWTTY_CODEX_MODEL=${model}`, effort && `MEOWTTY_CODEX_EFFORT=${effort}`, resume && `MEOWTTY_CODEX_RESUME=${resume}`, mode === 'plan' && 'MEOWTTY_CODEX_MODE=plan'].filter(Boolean).join(' ');
   const f = '"$MEOWTTY_STATUS"';
   return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }

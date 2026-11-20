@@ -18,7 +18,7 @@ test('a known tool gets the app name, in any case', () => {
 });
 
 test('an unknown tool keeps its real name in every table and every parser', () => {
-  for (const agent of Object.keys(TOOLS)) assert.equal(toolName(agent, 'spawn_agent'), 'spawn_agent');
+  for (const agent of Object.keys(TOOLS)) assert.equal(toolName(agent, 'frobnicate'), 'frobnicate');
   assert.equal(opencodeItems({ messages: [{ id: 'm', type: 'assistant', content: [{ type: 'tool', id: 't', name: 'lsp_hover', state: { input: {} } }] }] })[0].name, 'lsp_hover');
   assert.equal(toolOf({ kind: 'think', title: 'plan' }).name, 'plan');
   const call = JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'update_plan', call_id: 'c1', arguments: '{"plan":[{"step":"a"}]}' } });
