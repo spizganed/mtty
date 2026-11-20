@@ -114,8 +114,7 @@ test('the pi bridge: a dialog of an extension, a stop, a steer and a failed turn
   await b.waitFor(m => m.type === 'result');
   let n = b.seen.length;
   b.user('wait here');
-  await b.waitFor(m => m.event?.type === 'message_start', n);
-  b.user('and also this'); // during the turn: a steer
+  b.user('and also this'); // at once, before pi reports agent_start: still a steer
   await new Promise(r => setTimeout(r, 200));
   assert.match(b.err(), /CMD .*"message":"and also this","streamingBehavior":"steer"/);
   b.put({ type: 'control_request', request_id: 'stop', request: { subtype: 'interrupt' } });

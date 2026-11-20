@@ -156,7 +156,7 @@ async function main() {
   const fail = text => { out({ type: 'result', subtype: 'error', is_error: true, result: text }); setTimeout(() => process.exit(1), 300); };
   pi.on('exit', code => { if (!ready) fail(`pi stopped: ${reason() || `exit code ${code}`}`); else process.exit(code ?? 1); });
 
-  const st = { busy: false, cost: 0, contextWindow: null, model: null, error: null, session: null, level: null };
+  const st = { busy: false, started: false, cost: 0, contextWindow: null, model: null, error: null, session: null, level: null };
   let seq = 0;
   const pending = new Map();
   const write = o => pi.stdin.write(JSON.stringify(o) + '\n');
@@ -204,7 +204,12 @@ async function main() {
     return say(echo, `Unknown command: /${name}`);
   };
 
-  const send = async message => {
+  // One message at a time: a second message must know if the first one started a run (then it steers). pi reports agent_start
+  // after the answer to prompt, so an accepted prompt counts as a run at once (st.started). Was possible: a fast second message
+  // went as a plain prompt, pi refused it as busy, and the error ended the turn in meowttyd while pi worked on.
+  let chain = Promise.resolve();
+  const send = message => { chain = chain.then(() => sendOne(message)).catch(() => {}); return chain; };
+  const sendOne = async message => {
     const text = textOf(message.content).trim();
     const images = imagesOf(message.content);
     const m = /^\/(\w[\w:-]*)(?:\s+([\s\S]*))?$/.exec(text);
@@ -215,9 +220,11 @@ async function main() {
     if (!text && !images.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '' }); return; }
     try {
       // A message during a turn steers it: pi takes it after the tool calls of the current step.
-      const r = await call('prompt', { message: text, ...(images.length && { images }), ...(st.busy && { streamingBehavior: 'steer' }) });
+      const running = st.busy || st.started;
+      const r = await call('prompt', { message: text, ...(images.length && { images }), ...(running && { streamingBehavior: 'steer' }) });
+      if (r?.disposition === 'started') st.started = true;
       // A prompt that an extension handled starts no run: the turn ends here.
-      if (r?.disposition === 'handled' && !st.busy) out({ type: 'result', subtype: 'success', is_error: false, result: '' });
+      if (r?.disposition === 'handled' && !running) out({ type: 'result', subtype: 'success', is_error: false, result: '' });
     } catch (e) {
       out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) });
     }
@@ -259,6 +266,7 @@ async function main() {
       return;
     }
     if (e.type === 'thinking_level_changed' && e.level) st.level = e.level;
+    if (e.type === 'agent_settled') st.started = false;
     if (e.type === 'agent_settled') for (const id of dialogs.keys()) out({ type: 'control_cancel_request', request_id: id }), dialogs.delete(id);
     for (const o of streamOf(e, st)) out(o);
   };
