@@ -27,6 +27,8 @@ export function toolOf(call) {
   const title = String(call.title || '');
   if (/^delegate_task\b/.test(title)) return { name: 'Task', input: { description: title.replace(/^delegate_task:\s*/, '') } };
   // Antigravity starts a subagent with invoke_subagent ({ Role, Prompt }): the subagent runs on in the background.
+  const questions = agyQuestions(call);
+  if (questions) return { name: 'AskUserQuestion', input: { questions } };
   if (isAgySubagent(call)) return { name: 'Task', input: { description: String(raw.Role || 'Subagent'), prompt: String(raw.Prompt || '') } };
   // DeepSeek Harness sends kind "other" and the tool name as the title ("bash").
   const named = kind === 'other' && knownTool('acpTitle', title) && toolName('acpTitle', title);
@@ -39,6 +41,29 @@ export function toolOf(call) {
 
 const SUBAGENT_POLL_MS = 3000;
 const IDLE_FLUSH_MS = 1500;
+
+/**
+ * Pure: the questions of an Antigravity ask_question call in the shape of AskUserQuestion, or null. agy 1.5.13 sends
+ * { questions: [{ question, options: [labels], is_multi_select }] }, leaves the call pending and writes the question as text.
+ */
+export function agyQuestions(call) {
+  if (call.name !== 'ask_question' && !/^Run ask_question\b/.test(String(call.title || ''))) return null;
+  const list = (call.rawInput || call.args || {}).questions;
+  if (!Array.isArray(list) || !list.length) return null;
+  const qs = list.filter(q => q && typeof q.question === 'string' && q.question.trim()).map(q => ({
+    question: q.question.trim(), header: '', multiSelect: !!(q.is_multi_select ?? q.multiSelect),
+    options: (Array.isArray(q.options) ? q.options : []).map(o => (typeof o === 'string' ? o : o?.label)).filter(l => typeof l === 'string' && l.trim()).map(label => ({ label: label.trim(), description: '' })),
+  }));
+  return qs.length ? qs : null;
+}
+
+/** Pure: the text of the answers of the question form (AskUserQuestion updatedInput.answers: question -> label or labels). */
+export function answerText(questions, answers) {
+  return questions.map(q => {
+    const a = [].concat(answers?.[q.question] ?? []).map(String).filter(Boolean);
+    return `${q.question} ${a.length ? a.join(', ') : '(no answer)'}`;
+  }).join('\n');
+}
 
 /** Pure: the ACP tool call starts an Antigravity subagent. */
 export const isAgySubagent = call => call.name === 'invoke_subagent' || /^Run invoke_subagent\b/.test(String(call.title || ''));
@@ -202,7 +227,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', wantMode: process.env.MEOWTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MEOWTTY_AGY_MODE || null, wantEffort: process.env.MEOWTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null };
+  const state = { session: null, transcript: null, model: process.env.MEOWTTY_AGY_MODEL || null, models: [], bypass: process.env.MEOWTTY_AGY_MODE === 'bypass', wantMode: process.env.MEOWTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MEOWTTY_AGY_MODE || null, wantEffort: process.env.MEOWTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set() };
   // Each line carries the folder: the History list of meowttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -317,6 +342,7 @@ function main() {
       out({ type: 'assistant', message: { role: 'assistant', content: [], usage: { input_tokens: u.inputTokens || 0, cache_read_input_tokens: u.cachedReadTokens || 0, cache_creation_input_tokens: u.cachedWriteTokens || 0, output_tokens: u.outputTokens || 0 } } });
       out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r?.stopReason,
         ...(state.ctx?.size && { modelUsage: { [state.model]: { contextWindow: state.ctx.size } } }) });
+      askOpen();
     } catch (e) {
       flush();
       out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e), session_id: state.session });
@@ -329,7 +355,7 @@ function main() {
   const slash = async (name, args) => {
     const echo = `/${name}${args ? ` ${args}` : ''}`;
     try {
-      if (name === 'new') { await startSession(); say(echo, 'A new conversation started.'); }
+      if (name === 'new') { askClose(); await startSession(); say(echo, 'A new conversation started.'); }
       else if (name === 'model' && args) {
         const id = state.models.find(m => m.modelId === args.trim() || m.name === args.trim())?.modelId || args.trim();
         await setModel(id);
@@ -381,9 +407,15 @@ function main() {
         // An update can bring the input (rawInput, title, locations) after the first tool_call, and a tool_call can come done.
         // The call keeps all fields it got; a changed input writes the tool_use again with the same id (the chat item updates).
         // Was: the input of the first tool_call only, and a call that came done never got a result.
+        // agy marks an answered question done at the next turn: its card has the answer already.
+        if (state.answered.has(u.toolCallId)) break;
         flush();
         const step = toolStep(state.tools.get(u.toolCallId), u);
         state.tools.set(u.toolCallId, step.call);
+        // A question that agy leaves pending: the form of the app opens when the turn ends (askOpen).
+        const questions = agyQuestions(step.call);
+        if (questions && !step.done) state.asks.set(u.toolCallId, { questions, shown: false });
+        if (step.done) state.asks.delete(u.toolCallId);
         if (step.use) assistant([{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }]);
         if (step.done) {
           state.tools.delete(u.toolCallId);
@@ -451,6 +483,40 @@ function main() {
   };
   const flushThought = () => { if (state.thought.trim()) assistant([{ type: 'thinking', thinking: state.thought.trim() }]); state.thought = ''; };
 
+  // The questions of the turn that ended go to the app as the form of AskUserQuestion. After the result: a result clears the open
+  // cards of meowttyd. The answer comes back as the next message of the user, since agy ended the turn already.
+  const askOpen = () => {
+    for (const [id, a] of state.asks) {
+      if (a.shown) continue;
+      a.shown = true;
+      out({ type: 'control_request', request_id: `ask-${id}`, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: a.questions }, permission_suggestions: [] } });
+    }
+  };
+  // The card of a closed question ends too: a tool_use with no result spins for ever.
+  const askClose = () => {
+    if (!state.asks.size) return;
+    for (const id of state.asks.keys()) {
+      out({ type: 'control_cancel_request', request_id: `ask-${id}` });
+      state.tools.delete(id);
+      state.answered.add(id);
+      log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Answered in the chat' }] });
+    }
+    state.asks.clear();
+    endLive();
+  };
+  const askAnswer = (id, response) => {
+    const a = state.asks.get(id);
+    if (!a) return;
+    state.asks.delete(id);
+    state.tools.delete(id);
+    state.answered.add(id);
+    const given = response?.behavior === 'allow' ? response.updatedInput?.answers : null;
+    const text = given ? answerText(a.questions, given) : '';
+    log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text || 'The user closed the questions without an answer', is_error: !text }] });
+    endLive();
+    if (text) send({ role: 'user', content: [{ type: 'text', text }] });
+  };
+
   const onRequest = (id, method, p) => {
     if (method !== 'session/request_permission') { write({ id, error: { code: -32601, message: `unsupported: ${method}` } }); return; }
     const allow = p.options?.find(o => o.kind === 'allow_once') || p.options?.[0];
@@ -464,6 +530,7 @@ function main() {
 
   const answer = m => {
     const id = String(m.response?.request_id);
+    if (id.startsWith('ask-')) { askAnswer(id.slice(4), m.response?.response); return; }
     const options = state.waiting.get(id);
     if (!options) return;
     state.waiting.delete(id);
@@ -480,7 +547,8 @@ function main() {
 
   const backlog = [];
   const handle = m => {
-    if (m.type === 'user') send(m.message || {});
+    // A message that the user typed answers the open questions too: their forms close.
+    if (m.type === 'user') { askClose(); send(m.message || {}); }
     else if (m.type === 'control_request') control(m);
     else if (m.type === 'control_response') answer(m);
   };

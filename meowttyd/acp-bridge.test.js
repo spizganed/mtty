@@ -195,3 +195,51 @@ test('the bridge sets the mode and the thinking level of the agent, and follows 
   const sets = err.split('\n').filter(l => l.startsWith('SET ')).map(l => JSON.parse(l.slice(4)));
   assert.deepEqual(sets.map(s => s.modeId ?? s.value), ['plan', 'low', 'accept-edits', 'high', 'default', 'plan']);
 });
+
+test('agyQuestions and answerText: the question form of ask_question', async () => {
+  const { agyQuestions, answerText, toolOf } = await import('./acp-bridge.mjs');
+  const call = { name: 'ask_question', title: 'Run ask_question', kind: 'other', rawInput: { questions: [{ is_multi_select: true, options: ['A', { label: 'B' }, '', 3], question: ' Pick? ' }, { question: '' }] } };
+  const qs = agyQuestions(call);
+  assert.deepEqual(qs, [{ question: 'Pick?', header: '', multiSelect: true, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] }]);
+  assert.deepEqual(toolOf(call), { name: 'AskUserQuestion', input: { questions: qs } });
+  assert.equal(agyQuestions({ name: 'ask_question', rawInput: {} }), null);
+  assert.equal(agyQuestions({ name: 'run_command', rawInput: { questions: [{ question: 'x' }] } }), null);
+  assert.equal(answerText(qs, { 'Pick?': ['A', 'B'] }), 'Pick? A, B');
+  assert.equal(answerText(qs, {}), 'Pick? (no answer)');
+});
+
+for (const how of ['form', 'typed']) {
+  test(`an Antigravity question opens the form after the turn, and a ${how} answer closes its card`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+    const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MEOWTTY_TRANSCRIPT_DIR: dir, MEOWTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+    let err = '';
+    p.stderr.on('data', d => { err += d; });
+    const seen = [];
+    createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+    const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+    const user = text => p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n');
+    user('ask me');
+    const req = await waitFor(m => m.type === 'control_request');
+    // The form comes after the result: a result clears the open cards of meowttyd.
+    assert.ok(seen.indexOf(req) > seen.findIndex(m => m.type === 'result'));
+    assert.equal(req.request.tool_name, 'AskUserQuestion');
+    assert.equal(req.request_id, 'ask-call_q');
+    assert.deepEqual(req.request.input.questions[0].options.map(o => o.label), ['(Recommended) Red', 'Green']);
+    if (how === 'form') {
+      p.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, response: { behavior: 'allow', updatedInput: { questions: req.request.input.questions, answers: { 'Which color?': 'Green' } } } } }) + '\n');
+    } else user('Which color? Blue, I type it');
+    await waitFor(m => m.type === 'result' && seen.indexOf(m) > seen.indexOf(req));
+    await new Promise(r => setTimeout(r, 100));
+    p.kill();
+    if (how === 'typed') assert.ok(seen.some(m => m.type === 'control_cancel_request' && m.request_id === 'ask-call_q'), 'the form closes');
+    assert.match(err, how === 'form' ? /ANSWER .*Which color\? Green/ : /ANSWER .*I type it/);
+    const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    const use = lines.find(l => l.message.content?.[0]?.type === 'tool_use');
+    assert.equal(use.message.content[0].name, 'AskUserQuestion');
+    assert.equal(lines.filter(l => l.message.content?.[0]?.type === 'tool_use').length, 1, 'the late done update writes nothing');
+    assert.equal(lines.filter(l => l.message.content?.[0]?.type === 'tool_result').length, 1);
+    const res = lines.find(l => l.message.content?.[0]?.type === 'tool_result');
+    assert.equal(res.message.content[0].tool_use_id, 'call_q', 'the card ends');
+    assert.equal(res.message.content[0].content, how === 'form' ? 'Which color? Green' : 'Answered in the chat');
+  });
+}

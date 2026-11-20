@@ -18,6 +18,18 @@ createInterface({ input: process.stdin }).on('line', l => {
   } else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }] }, ...(process.env.FAKE_ACP_MODES && MODES) } });
   // The modes and the thinking level of agy 1.5.13 (FAKE_ACP_MODES=1). Each change is answered and written to stderr for the test.
   else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') { process.stderr.write(`SET ${JSON.stringify(m.params)}\n`); w({ id: m.id, result: {} }); }
+  // agy 1.5.13: ask_question stays pending, the question comes again as text, and the turn ends.
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('ask me')) {
+    const q = { questions: [{ is_multi_select: false, options: ['(Recommended) Red', 'Green'], question: 'Which color?' }] };
+    upd({ sessionUpdate: 'tool_call', toolCallId: 'call_q', name: 'ask_question', args: q, status: 'pending', kind: 'other', title: 'Run ask_question', rawInput: q });
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Which color?' } });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  } else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('Which color?')) {
+    process.stderr.write(`ANSWER ${JSON.stringify(m.params.prompt)}\n`);
+    upd({ sessionUpdate: 'tool_call_update', toolCallId: 'call_q', name: 'ask_question', kind: 'other', title: 'Run ask_question', status: 'completed' }); // as agy does
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Nice.' } });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  }
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('leave plan')) {
     upd({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
     w({ id: m.id, result: { stopReason: 'end_turn' } });

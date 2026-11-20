@@ -30,6 +30,9 @@ meowttyd writes `agy.sh` (`meowttyd/server.js`, `antigravity` in the harness lis
 - `session/request_permission` becomes a `can_use_tool` card. Tests: `meowttyd/acp-bridge.test.js` with `fixtures/fake-acp.mjs`.
 - Modes: default, accept-edits, auto, plan. The mode pill of the app maps to them (`acpMode`, `session/set_mode`); `current_mode_update` moves the pill back.
   Bypass is the bridge's own: it allows every request, and the agent mode stays. A mode that the agent has not changes nothing.
+- Questions: agy 1.5.13 sends `ask_question` as a tool call that stays pending, writes the question as text and ends the turn.
+  The bridge makes it an `AskUserQuestion` card and, after the result, opens the question form of the app (`ask-<call id>`).
+  An answer in the form ends the card and goes to agy as the next message. A typed message closes the open forms. agy marks the call done later; the bridge drops that update.
 - Effort: the effort pill sets `thought_level` (low, medium, high; xhigh and max take high). The bridge writes the levels with the model list.
 - After each change the bridge sends `{ type: 'system', subtype: 'status', permissionMode, effort }` with the values that hold. The same code serves Hermes, Cursor and DeepSeek if they name modes or a `thought_level`; only Antigravity is checked live, so only it has the effort cap.
 - Resume: History lists `agy-chat` transcripts (harness `antigravity`). A resume starts the bridge with `MEOWTTY_AGY_RESUME`: `session/load`. A transcript that has the chat skips the replay of old messages; a missing or empty one gets it (`replayLines`). Chat only; the terminal mode refuses a resume.
