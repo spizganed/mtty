@@ -119,7 +119,7 @@ export const AGENT_PARTS = {
   pi: PI,
   hermes: acp('Hermes', { tuiStore: 'hermes', store: 'hermes', subagents: 'hermes', switchTo: both('resume', 'resume'), tuiResume: 'hermes' }),
   // agy --conversation resumes an ACP session in the terminal; the conversation of a terminal window comes from its index.
-  antigravity: acp('Antigravity', { subagents: 'agy', effort: true, switchTo: both('resume', 'resume'), tuiResume: 'agy' }),
+  antigravity: acp('Antigravity', { subagents: 'agy', effort: true, switchTo: both('resume', 'resume'), tuiResume: 'agy', tuiStore: 'agy' }),
   cursor: acp('Cursor'),
   deepseek: acp('DeepSeek', { tui: false }),
   shell: PLAIN('A shell is not an agent'),

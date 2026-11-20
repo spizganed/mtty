@@ -504,3 +504,79 @@ export function hermesGatewayNote(text) {
   const first = text.split('\n').map(l => l.replace(/^[-\s]+|[-\s]+$/g, '')).find(l => l && !l.startsWith('[INTERNAL NOTIFICATION')) || 'A background task ended';
   return first.length > 160 ? `${first.slice(0, 157)}...` : first;
 }
+
+// An argument value of the Antigravity transcript is JSON text ("\"ls -la\"", "[{...}]"): the value it holds, else the text.
+const agyArg = v => {
+  if (typeof v !== 'string' || !/^["[{]/.test(v)) return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+// The input of an Antigravity tool call in the field names of the app cards.
+function agyInput(name, args) {
+  const a = Object.fromEntries(Object.entries(args || {}).map(([k, v]) => [k, agyArg(v)]));
+  const path = a.AbsolutePath ?? a.Path ?? a.path;
+  if (name === 'run_command') return { command: String(a.CommandLine ?? a.command ?? ''), ...(a.toolSummary ? { description: String(a.toolSummary) } : {}) };
+  if (name === 'read_file') return { file_path: String(path ?? '') };
+  if (name === 'write_file') return { file_path: String(path ?? ''), content: String(a.Content ?? '') };
+  if (name === 'search_web') return { query: String(a.query ?? a.Query ?? '') };
+  if (name === 'invoke_subagent') return { description: String(a.Role || 'Subagent'), prompt: String(a.Prompt ?? '') };
+  if (name === 'ask_question') {
+    const qs = (Array.isArray(a.questions) ? a.questions : []).filter(q => q && typeof q.question === 'string');
+    return { questions: qs.map(q => ({ question: q.question, header: '', multiSelect: !!q.is_multi_select, options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: String(typeof o === 'string' ? o : o?.label ?? ''), description: '' })) })) };
+  }
+  return a;
+}
+// The result text of a GENERIC step: without the "Created At" and "Completed At" lines and the command frame.
+function agyResult(content) {
+  const text = String(content || '').replace(/^(?:(?:Created|Completed) At: [^\n]*\n)+/, '');
+  const code = /^Command exited with code (\d+)\./.exec(text);
+  return { text: text.replace(/^Command exited with code \d+\.\s*(?:Command output:\s*)?/, '').trim(), failed: !!code && code[1] !== '0' };
+}
+
+/**
+ * The reader of an Antigravity transcript (brain/<id>/.system_generated/logs/transcript.jsonl, agy 1.5.13): feed(line) returns
+ * the chat items of one step. A PLANNER_RESPONSE holds the thinking, the text and the tool calls (no ids); the GENERIC steps that
+ * follow are their results, in the order of the calls. So the reader keeps the open calls: one reader for each file, from its start.
+ */
+export function agyTranscript({ tasks = false } = {}) {
+  const open = []; // the ids of the calls with no result yet, oldest first
+  const feed = line => {
+    let e;
+    try { e = JSON.parse(line); } catch { return []; }
+    if (!e || typeof e !== 'object' || !Number.isInteger(e.step_index)) return [];
+    const id = `agy${e.step_index}`, ts = Date.parse(e.created_at) || undefined;
+    if (e.type === 'USER_INPUT') {
+      // The prompt of the user sits in <USER_REQUEST>; the rest is metadata that agy adds.
+      const c = String(e.content || '');
+      const text = (/<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(c)?.[1] ?? c).trim();
+      return text ? [{ id, kind: 'user', text, ts }] : [];
+    }
+    if (e.type === 'PLANNER_RESPONSE') {
+      const items = [];
+      if (typeof e.thinking === 'string' && e.thinking.trim()) items.push({ id: `${id}.r`, kind: 'thinking', text: cut(e.thinking.trim()), ts });
+      if (typeof e.content === 'string' && e.content.trim()) items.push({ id, kind: 'text', text: e.content.trim(), ts });
+      (Array.isArray(e.tool_calls) ? e.tool_calls : []).forEach((c, k) => {
+        const tid = `${id}.${k}`, raw = String(c?.name || 'tool'), name = toolName('agy', raw);
+        open.push(tid);
+        const input = agyInput(raw, c?.args);
+        items.push({ id: tid, kind: 'tool', name, input: Object.fromEntries(Object.entries(input).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : v])), ts });
+      });
+      return items;
+    }
+    if (e.type === 'GENERIC') {
+      const tool = open.shift();
+      if (!tool) return [];
+      const r = agyResult(e.content);
+      const images = (Array.isArray(e.media) ? e.media : []).map(m => String(m?.uri || '')).filter(u => u.startsWith('file://')).map(u => decodeURIComponent(u.slice(7)));
+      return [{ id, kind: 'result', tool, error: e.status === 'ERROR' || r.failed, text: cut(r.text || String(e.error || '')), images, ts }];
+    }
+    if (e.type === 'ERROR_MESSAGE') return [{ id, kind: 'error', text: cut(String(e.error?.message ?? e.error ?? 'Antigravity reported an error')), ts }];
+    // [tasks] (a subagent): its task comes from the parent as "<SYSTEM_MESSAGE>[Message] sender=<id> content=<task>". Else a
+    // SYSTEM_MESSAGE is what agy tells its model.
+    if (tasks && e.type === 'SYSTEM_MESSAGE') {
+      const text = /content=([\s\S]*?)\n?<\/SYSTEM_MESSAGE>/.exec(String(e.content || ''))?.[1]?.trim();
+      return text ? [{ id, kind: 'user', text, ts }] : [];
+    }
+    return [];
+  };
+  return { feed };
+}

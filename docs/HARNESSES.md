@@ -18,6 +18,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Terminal | yes | yes | yes | yes | yes | yes | no |
 | Chat only | yes | yes | yes | no | yes | yes | yes |
+| Chat view of a terminal window | yes | yes | yes | yes | yes | yes (Antigravity), no (Cursor) | no terminal |
 | Switch terminal and chat only | both ways | both ways | both ways | no | both ways | both ways (Antigravity), no (Cursor) | no |
 | Image attach | yes | yes | yes | yes (terminal, an `@path` mention) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes (terminal) | yes | yes | yes (chat) |
@@ -26,7 +27,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Plan approval card | yes | no | no | no | no | yes (Antigravity, chat only) | no |
 | Question form | yes | yes (chat only) | yes (chat only) | no | no | yes (Antigravity, chat only) | no |
 | Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | no reply | chat only | chat only | yes |
-| Show Steps (subagents) | yes | no | yes | yes | yes | no | no |
+| Show Steps (subagents) | yes | no | yes | yes | yes | chat only (Antigravity), no (Cursor) | no |
 | Resume from History | yes | yes | yes | yes (terminal) | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 

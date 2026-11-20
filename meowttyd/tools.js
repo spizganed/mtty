@@ -10,6 +10,8 @@ export const TOOLS = {
   codex: { exec_command: 'Bash', shell: 'Bash', local_shell: 'Bash', container_exec: 'Bash', shell_command: 'Bash', apply_patch: 'Edit', web_search: 'WebSearch' },
   // ACP: the tool kind of the protocol. DeepSeek Harness sends kind "other" and the tool name as the title: acpTitle.
   acp: { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Bash', move: 'Bash' },
+  // Antigravity: the tool names of its own transcript (brain/<id>/.system_generated/logs/transcript.jsonl).
+  agy: { run_command: 'Bash', read_file: 'Read', write_file: 'Write', search_web: 'WebSearch', invoke_subagent: 'Task', ask_question: 'AskUserQuestion' },
   acpTitle: { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', glob: 'Glob', grep: 'Grep' },
 };
 

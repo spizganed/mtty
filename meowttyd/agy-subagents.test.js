@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyEndNotice, agyStepItems, agySubagentSteps, agySubagents } from './agy-subagents.js';
+import { agyEndNotice, agySubagentSteps, agySubagents } from './agy-subagents.js';
+import { agyTranscript } from './parsers.js';
 
 const brain = mkdtempSync(join(tmpdir(), 'agy-brain-'));
 const put = (id, path, o) => { const f = join(brain, id, '.system_generated', path); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
@@ -39,7 +40,7 @@ test('agySubagentSteps: the steps of a subagent as chat items', () => {
   assert.equal(s.items[0].text, 'Count the files.');
   assert.deepEqual([s.items[3].name, s.items[3].input.command], ['Bash', 'find /usr/include | wc -l']);
   assert.equal(agySubagentSteps('p', 'call_x', brain), null);
-  assert.deepEqual(agyStepItems('not json'), []);
+  assert.deepEqual(agyTranscript().feed('not json'), []);
 });
 
 test('agyEndNotice: a task notification that names the call', () => {

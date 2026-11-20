@@ -10,6 +10,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { agyTranscript } from './parsers.js';
 
 export const AGY_BRAIN = join(homedir(), '.gemini', 'antigravity-cli', 'brain');
 const ID = /^[\w-]{1,100}$/;
@@ -43,40 +44,13 @@ export function agySubagents(parent, brain = AGY_BRAIN) {
   });
 }
 
-// A tool argument of agy is a JSON text ("\"ls -la\""): the value inside it.
-const arg = v => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return v; } };
-
-/** Pure: one step line of an agy transcript as chat items (the shape of chatItems in server.js). */
-export function agyStepItems(line) {
-  let e;
-  try { e = JSON.parse(line); } catch { return []; }
-  const id = `agy-${e.step_index}`;
-  const ts = e.created_at ? Date.parse(e.created_at) : undefined;
-  if (e.type === 'SYSTEM_MESSAGE') {
-    // The task of the parent: "... content=<task>\n</SYSTEM_MESSAGE>".
-    const text = /content=([\s\S]*?)\n?<\/SYSTEM_MESSAGE>/.exec(String(e.content || ''))?.[1]?.trim();
-    return text ? [{ id, kind: 'user', text, ts }] : [];
-  }
-  if (e.type === 'ERROR_MESSAGE') return e.error ? [{ id, kind: 'error', text: String(e.error), ts }] : [];
-  if (e.type !== 'PLANNER_RESPONSE') return [];
-  const items = [];
-  if (String(e.thinking || '').trim()) items.push({ id: `${id}.think`, kind: 'thinking', text: e.thinking.trim(), ts });
-  if (String(e.content || '').trim()) items.push({ id: `${id}.text`, kind: 'text', text: e.content, ts });
-  (e.tool_calls || []).forEach((c, i) => {
-    const a = Object.fromEntries(Object.entries(c.args || {}).map(([k, v]) => [k, arg(v)]));
-    const bash = c.name === 'run_command';
-    items.push({ id: `${id}.tool${i}`, kind: 'tool', name: bash ? 'Bash' : String(c.name || 'tool'), input: bash ? { command: a.CommandLine || '', description: a.toolSummary || '' } : a, ts });
-  });
-  return items;
-}
-
 /** The steps of the subagent that tool call [tool] of the agy conversation [parent] started: { found, title, done, items }. */
 export function agySubagentSteps(parent, tool, brain = AGY_BRAIN) {
   const sub = agySubagents(parent, brain).find(s => s.tool === tool);
   if (!sub) return null;
   let text = '';
   try { text = readFileSync(join(gen(brain, sub.id), 'logs', 'transcript.jsonl'), 'utf8'); } catch {}
-  return { found: true, title: sub.role, done: sub.done, items: text.split('\n').flatMap(l => (l ? agyStepItems(l) : [])) };
+  return { found: true, title: sub.role, done: sub.done, items: (r => text.split('\n').flatMap(l => (l ? r.feed(l) : [])))(agyTranscript({ tasks: true })) };
 }
 
 /** Pure: the transcript line (Claude format) that ends the tab of the subagent [sub]: a task notification that names its call. */

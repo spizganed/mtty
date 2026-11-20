@@ -20,7 +20,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { agyQuotaState, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -2973,6 +2973,7 @@ function hermesTerminalSession(createdSec, cwd, db, taken = new Set()) {
 // Antigravity keeps an index of its conversations (id, folders as file URIs, times), for the terminal and ACP alike: an ACP session
 // id is a conversation id of `agy --conversation`.
 const AGY_INDEX = join(HOME, '.gemini', 'antigravity-cli', 'conversation_summaries.db');
+const AGY_BRAIN = join(HOME, '.gemini', 'antigravity-cli', 'brain');
 function agyRows(where, ...args) {
   let db;
   try {
@@ -3956,6 +3957,7 @@ function reader(out, images) {
   let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
   const live = new Map(); // session -> { at, sig }: the spinner last sent from the screen
   let hmId, hmLast = 0, hmStamp = 0; // Hermes terminal: the session id on screen (undefined: none sent), its last row, the database time
+  let agyReader = null; // Antigravity terminal: the reader of its transcript (it pairs results with calls, so one for each read from the start)
   // The spinner of a terminal window comes from the screen. Its text comes only from the transcript, as in a chat-only window.
   async function liveClaude(session) {
     const st = live.get(session) ?? { at: 0, sig: 'null' };
@@ -4116,6 +4118,17 @@ function reader(out, images) {
     } catch {} finally { try { db?.close(); } catch {} }
   }
 
+  // Antigravity terminal: agy writes each conversation to brain/<id>/.system_generated/logs/transcript.jsonl. The window follows
+  // the conversation that it resumed, else the one of its folder that started after it (agyTerminalConversation).
+  function readAgy(session, cwd) {
+    let id = chatIds.get(session);
+    if (!id) { id = agyTerminalConversation(startOf(session), cwd, otherChats(session)); if (id) chatIds.set(session, id); }
+    const file = id && /^[\w-]{1,80}$/.test(id) ? join(AGY_BRAIN, id, '.system_generated', 'logs', 'transcript.jsonl') : null;
+    const want = file && existsSync(file) ? file : null;
+    if (want && want !== tail.file) agyReader = agyTranscript(); // follow reads this file from its start
+    return follow(session, want, line => (agyReader ? agyReader.feed(line) : []));
+  }
+
   let headless = false; // the window that this reader shows runs chat only
   function check(session, harness, cwd) {
     shownCwd = cwd;
@@ -4147,6 +4160,7 @@ function reader(out, images) {
     if (src === 'opencode') return opencodeRead(send, session, cwd, () => key === k, id);
     if (src === 'codex') return readCodex(session, cwd, id);
     if (src === 'hermes') return readHermes(session, cwd, id);
+    if (src === 'agy') return readAgy(session, cwd);
     if (src === 'pi') return readPi(session, sf);
     // 'bridge': the transcript that the bridge writes. Chat-only Claude Code: its own transcript, at the same place for both modes.
     if (src === 'bridge' || (hl && src === 'claude')) return follow(session, id && existsSync(bridgeTranscript(harness, cwd, id)) ? bridgeTranscript(harness, cwd, id) : null, line => chatItems(line, images), true);

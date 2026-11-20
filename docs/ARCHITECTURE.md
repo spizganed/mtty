@@ -62,7 +62,7 @@ The app shows the bubble at once and sends `send` with a `cid` (`Meowttyd.sendMe
 ### The chat
 
 `reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`.
-- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes: `~/.hermes/state.db`. Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
+- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes: `~/.hermes/state.db`. An Antigravity terminal: its transcript in the brain folder of agy (`agyTranscript`). Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
 - A transcript holds a text block only when it ends, so meowttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
 - Busy comes from the OSC 7501 state of a host session. Without it, a spinner in the last 2.5 s counts (`steadyBusy`).
@@ -116,7 +116,8 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 - A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Codex, OpenCode and Hermes switch both ways.
 - The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, usage.
-- The ACP agents with no store that meowttyd reads (Antigravity, Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
+- The ACP agents with no store that meowttyd reads (Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
+- Antigravity: chat only keeps the bridge transcript too. Its terminal reads the transcript of agy, and the conversation id is the same in both modes. A switch from the terminal replays the conversation into the bridge transcript (`MEOWTTY_AGY_REPLAY`).
 - A terminal claims the first chat of its folder that began after the window (`startOf`) and no other window follows; an unknown start claims none. Hermes follows `/new` (`hermesFollow`).
 
 **Claude Code.** `new` with `headless: true` starts `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` in a window with no screen.
