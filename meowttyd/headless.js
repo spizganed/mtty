@@ -34,6 +34,7 @@ export function streamParser(chatItems) {
     live: '', think: '', limits: null, limitsAt: 0, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
     bg: new Map(), tasks: new Map(), // the background shells that still run (task id -> tool use id), and every Bash task (see trackShells)
     turnSeen: false, // a reply of the agent came after the last user message
+    turns: 0, reply: '', // the turns that ended (a turn that the user stopped does not count), and the last text reply of the agent
     cmd: new Map(), // message uuid -> its last command_lifecycle state: queued, started, completed or cancelled
   };
   // Background shells (Bash with run_in_background). Claude Code counts them in its footer, which chat only has not: the stream says it
@@ -70,7 +71,7 @@ export function streamParser(chatItems) {
         return { items: [] };
       case 'stream_event': {
         const ev = e.event || {};
-        if (ev.type === 'message_start') { state.busy = true; state.turnSeen = true; if (!state.since) state.since = Date.now(); state.live = ''; state.think = ''; }
+        if (ev.type === 'message_start') { if (!state.busy) state.reply = ''; state.busy = true; state.turnSeen = true; if (!state.since) state.since = Date.now(); state.live = ''; state.think = ''; }
         if (ev.type === 'content_block_start') { state.live = ''; state.think = ''; }
         const d = ev.delta;
         if (ev.type === 'content_block_delta' && d?.type === 'text_delta') { state.live += d.text; return { items: [{ id: 'live', kind: 'text', text: state.live }] }; }
@@ -84,6 +85,12 @@ export function streamParser(chatItems) {
         // Was: it set busy, and the chat showed "Working" until the next message.
         if (e.type === 'user' && !e.isReplay) { state.busy = true; state.turnSeen = false; if (!state.since) state.since = Date.now(); }
         if (e.type === 'assistant') state.turnSeen = true;
+        if (e.type === 'user' && !e.isReplay && !e.parent_tool_use_id) state.reply = '';
+        if (e.type === 'assistant' && !e.parent_tool_use_id) {
+          const c = e.message?.content;
+          const t = (typeof c === 'string' ? c : (Array.isArray(c) ? c : []).filter(b => b?.type === 'text').map(b => b.text).join('\n')).trim();
+          if (t) state.reply = t;
+        }
         // A subagent reply (parent_tool_use_id) has its own model, context and cache (Sonnet: 5 min): only main replies set the usage.
         if (e.type === 'assistant' && e.message?.usage && !e.parent_tool_use_id) {
           const u = e.message.usage, c = u.cache_creation;
@@ -94,6 +101,8 @@ export function streamParser(chatItems) {
         state.live = ''; state.think = '';
         return { items: chatItems(line) };
       case 'result':
+        // A local command (a bridge slash command) ends with a result too, but no turn ran: busy is false then.
+        if (state.busy && e.stop_reason !== 'cancelled') state.turns++;
         state.busy = false; state.since = 0; state.tokens = 0; state.live = ''; state.think = '';
         // A turn that ended asks nothing more. The answers go to the input pipe, not to the stream: a meowttyd restart reads the
         // stream from the start and must not show the answered questions again. Was: old permission cards came back (T-39).

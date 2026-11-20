@@ -139,3 +139,27 @@ test('headless: a result ends the questions of its turn, also on a read from the
   p.feed(line({ type: 'result', subtype: 'success', is_error: false, result: '' }));
   assert.equal(p.state.pending.size, 0);
 });
+
+test('headless: turns count only real turns, and the reply is the last main text', () => {
+  const p = streamParser(() => []);
+  const start = () => p.feed(line({ type: 'stream_event', event: { type: 'message_start' } }));
+  const say = (text, extra = {}) => p.feed(line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] }, ...extra }));
+  // A bridge slash command: a result with no turn.
+  p.feed(line({ type: 'result', subtype: 'success', result: '' }));
+  assert.equal(p.state.turns, 0);
+  start(); say('First answer'); say('from the subagent', { parent_tool_use_id: 't1' });
+  p.feed(line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'Bash', input: {} }] } }));
+  p.feed(line({ type: 'result', subtype: 'success' }));
+  assert.equal(p.state.turns, 1);
+  assert.equal(p.state.reply, 'First answer');
+  // A turn that the user stopped does not count.
+  start(); p.feed(line({ type: 'result', subtype: 'success', stop_reason: 'cancelled' }));
+  assert.equal(p.state.turns, 1);
+  // A new user message clears the reply of the turn before.
+  p.feed(line({ type: 'user', message: { role: 'user', content: 'next' } }));
+  assert.equal(p.state.reply, '');
+  // A turn with no text (only tools) has no reply: the reply of the turn before does not come back.
+  say('old'); p.feed(line({ type: 'result', subtype: 'success' }));
+  start(); p.feed(line({ type: 'result', subtype: 'success' }));
+  assert.equal(p.state.reply, '');
+});

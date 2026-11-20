@@ -1040,7 +1040,7 @@ async function sessionsNow() {
     // message (the takeover) only after that process ended.
     const ext = externalOf(name, window);
     if (ext) ready = !ext.alive;
-    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: plain === hostname() || plain === 'localhost' ? '' : plain, ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1523,6 +1523,16 @@ function rememberTitle(s) {
   const titles = savedTitles();
   titles[basename(file, '.jsonl')] = title;
   try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeFileSync(TITLES_FILE, JSON.stringify(titles)); } catch {}
+}
+
+// The title that the app shows for a window title. A shell sets the host name, and Claude Code sets its plain name while it has
+// no topic title (signed out, a new chat): these say nothing. Then the app gets the title kept for the chat, or none (it shows the
+// session name).
+function titleShown(plain, chat) {
+  const t = (plain || '').trim();
+  if (t === hostname() || t === 'localhost') return '';
+  if (/^claude( code)?$/i.test(t)) return (chat && savedTitles()[chat]) || '';
+  return t;
 }
 
 // The database of OpenCode. 2.x renamed the table of chats from `session` to `session_v2`.
@@ -4506,16 +4516,23 @@ function watchSessions() {
     }
     for (const s of all) {
       try { rememberTitle(s); } catch {}
-      const was = last.get(s.name) || { events: -1, prompt: '', busy: false };
+      const was = last.get(s.name) || { events: -1, prompt: '', busy: false, turns: -1 };
       let events = 0;
       try { events = statSync(statusFile(s.name, s.window) + '.events').size; } catch {}
       const prompt = s.prompt ? JSON.stringify([s.prompt.question, s.prompt.options]) : '';
-      // Codex has no Stop hook: its screen going from busy to idle is the end of a turn.
-      const codexDone = s.window === 'codex' && was.busy && !s.busy && !s.prompt;
-      if ((was.events >= 0 && events > was.events && !s.prompt) || codexDone) {
+      // Chat only of an agent with no Stop hook (all but Claude Code): the stream counts the turns that ended. A count sees a turn
+      // that is shorter than a poll. A new run starts the count again at 0.
+      const run = s.headless && !isClaude(s.window) ? headlessFor(statusFile(s.name, s.window)) : null;
+      const parsed = run ? headlessSync(run).parser.state : null;
+      const turns = parsed ? parsed.turns : -1;
+      const streamDone = !!parsed && was.turns >= 0 && turns > 0 && turns !== was.turns && !s.prompt;
+      // The Codex terminal has no Stop hook: its screen going from busy to idle is the end of a turn.
+      const codexDone = s.window === 'codex' && !s.headless && was.busy && !s.busy && !s.prompt;
+      if ((was.events >= 0 && events > was.events && !s.prompt) || codexDone || streamDone) {
         // The reply goes with the alert: the shade shows it, not only "Done". Was: no reply text (T-30).
         const transcript = isClaude(s.window) ? readJson(statusFile(s.name, s.window)).transcript_path || (s.chat && bridgeTranscript(s.window, s.path, s.chat)) : null;
-        const reply = transcript ? claudeLastReply(transcript) : null;
+        const text = parsed ? parsed.reply : transcript ? claudeLastReply(transcript) : null;
+        const reply = text && text.length > 300 ? `${text.slice(0, 297)}...` : text;
         alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}`, ...(reply ? { reply } : {}) });
       }
       if (prompt && prompt !== was.prompt) {
@@ -4524,7 +4541,7 @@ function watchSessions() {
       // The turn is over: the messages that the user sent meanwhile go in now.
       if (was.busy && !s.busy && !s.prompt) drainQueue(s.name).catch(() => {});
       claudeQueueCheck(s.name).catch(() => {});
-      last.set(s.name, { events, prompt, busy: s.busy });
+      last.set(s.name, { events, prompt, busy: s.busy, turns });
     }
   }, 1500);
 }
