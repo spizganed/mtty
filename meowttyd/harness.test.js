@@ -20,9 +20,9 @@ test('pi is known by omp.sh', () => {
   assert.equal(h.isPi('claude'), false);
 });
 
-test('the chat-only mode: Claude Code, Codex, OpenCode, Antigravity and Hermes', () => {
-  for (const n of ['claude', 'openrouter', 'codex', 'opencode', 'antigravity', 'hermes']) assert.equal(h.headlessCapable(n), true, n);
-  for (const n of ['pi', 'shell', 'local']) assert.equal(h.headlessCapable(n), false, n);
+test('the chat-only mode: every agent but the shell (pi and the local models over the pi bridge)', () => {
+  for (const n of ['claude', 'openrouter', 'codex', 'opencode', 'antigravity', 'hermes', 'pi', 'local']) assert.equal(h.headlessCapable(n), true, n);
+  for (const n of ['shell', 'unknown']) assert.equal(h.headlessCapable(n), false, n);
 });
 
 test('the chat of a window: every agent but the shell and an unknown harness', () => {

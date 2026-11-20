@@ -19,7 +19,7 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
-import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
+import { controlRequest, jsonLine, permissionAnswer, streamParser, userMessage } from './headless.js';
 import { agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexItems, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
@@ -907,7 +907,7 @@ function headlessSync(run) {
 function headlessWrite(run, message) {
   // Read and write: it does not wait for the reader. Non-blocking: a full pipe (a dead process) must not freeze meowttyd.
   if (run.fd == null) run.fd = openSync(`${run.sf}.in`, FS.O_RDWR | FS.O_NONBLOCK);
-  const data = Buffer.from(JSON.stringify(message) + '\n');
+  const data = Buffer.from(jsonLine(message));
   const until = Date.now() + 2000;
   for (let at = 0; at < data.length;) {
     try { at += writeSync(run.fd, data, at); } catch (e) {
@@ -1012,7 +1012,7 @@ async function sessionsNow() {
     const hl = headlessCapable(window) ? headlessFor(sf) : null;
     const text = hl ? '' : await screen(name);
     let ready = true;
-    if (isPi(window)) ready = piConns.has(`${sf}.pisock`);
+    if (isPi(window) && !hl) ready = piConns.has(`${sf}.pisock`); // chat only has no extension socket: the stream says it all
     else ready = true;
     // A shell sets the pane title to the host name: that says nothing, so the app shows the session name instead.
     const state = screenState(hl ? '' : text, window);
@@ -1599,7 +1599,8 @@ async function switchInterface(session, to) {
     c = { ...await terminalConversation(session, win, kind, cwd, sf), mode: shown.mode };
   }
   // A chat with no message has nothing to resume (`codex resume <id>` stops with "No saved session"): the new mode starts a new one.
-  const id = c.id && /^[\w-]{1,100}$/.test(c.id) && conversationExists(kind, win, cwd, c.id) ? c.id : undefined;
+  // A pi conversation is its session file name (dots allowed; no slash).
+  const id = c.id && /^[\w.-]{1,120}$/.test(c.id) && !/^\.+$/.test(c.id) && conversationExists(kind, win, cwd, c.id, sf) ? c.id : undefined;
   if (id) chatIds.set(session, id); else chatIds.delete(session);
   // A resumed Hermes session keeps its own model: `hermes chat -r` refuses -m and --provider.
   const model = c.model && /^[\w./:-]{1,100}(\[1m\])?$/.test(c.model) && !(kind === 'hermes' && id) ? c.model : undefined;
@@ -1610,7 +1611,8 @@ async function switchInterface(session, to) {
   // The model and the effort of one mode can be unknown to the other (a variant of OpenCode chat only): then its default.
   let command, used = { model, effort };
   try { command = harnessCommand(win, { ...opts, model, effort }); } catch { command = harnessCommand(win, opts); used = {}; }
-  await respawnFresh(session, win, cwd, withShell(win, command), undefined, sessionId, c.mode, used.model, used.effort);
+  // pi: the window starts on a fresh session folder; restore puts the session file of the conversation back in (freshStatus).
+  await respawnFresh(session, win, cwd, withShell(win, command), kind === 'pi' ? id : undefined, sessionId, c.mode, used.model, used.effort);
   if (to === 'terminal' && kind === 'claude') settleClaude(session);
 }
 // The conversation of a terminal window, from the store of its agent: { id, model, effort }.
@@ -1624,10 +1626,12 @@ async function terminalConversation(session, win, kind, cwd, sf) {
   if (kind === 'opencode') return { id: chatIds.get(session) || ocDbChat(null, cwd, since, otherChats(session))?.id };
   if (kind === 'hermes') return { id: chatIds.get(session) || hermesTerminalSession(since / 1000, cwd, null, otherChats(session)) };
   if (kind === 'antigravity') return { id: chatIds.get(session) || agyTerminalConversation(since, cwd, otherChats(session)) };
+  if (kind === 'pi') { const f = newestPiSession(`${sf}.pi`); return { id: f ? basename(f) : null }; }
   return {};
 }
 // True when [id] is a conversation with at least one message in the store of the agent.
-function conversationExists(kind, win, cwd, id) {
+function conversationExists(kind, win, cwd, id, sf) {
+  if (kind === 'pi') return /\.jsonl$/.test(id) && (piFiles(`${sf}.pi`).some(f => basename(f) === id) || existsSync(join(piHistory(win), id)));
   if (kind === 'claude') return existsSync(join(CONFIG_DIR(win), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`));
   if (kind === 'codex') return !!codexResumeFile(id);
   if (kind === 'opencode') return !!ocDbChat(id)?.id;
@@ -3002,7 +3006,7 @@ const otherChats = session => new Set([...chatIds].filter(([name]) => name !== s
 // The transcript that the bridge of a chat-only window writes (all of the chat, or only its notes when the agent has its own
 // store), or the Claude Code transcript.
 function bridgeTranscript(harness, cwd, id) {
-  const dir = harness === 'codex' ? CODEX_CHAT : harness === 'opencode' ? OPENCODE_CHAT : ACP_CHAT[harness]?.dir;
+  const dir = harness === 'codex' ? CODEX_CHAT : harness === 'opencode' ? OPENCODE_CHAT : isPi(harness) ? PI_CHAT : ACP_CHAT[harness]?.dir;
   return dir ? join(dir, `${id}.jsonl`) : join(CONFIG_DIR(harness), 'projects', (cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
 }
 
@@ -3665,6 +3669,18 @@ function piCommand(model, effort, resume, sh = OMP_SH) {
   return `MEOWTTY_PI_SOCK="$MEOWTTY_STATUS.pisock" sh ${sh}${sh === OMP_SH ? ' --allow-home' : ''} -e ${join(CONF, 'pi-bridge.ts')}${model ? ` --model ${model}` : ''}${effort ? ` --thinking ${effort}` : ''} --session-dir "$MEOWTTY_STATUS.pi"${resume ? ' -c' : ''}`;
 }
 
+// Chat only for pi and Oh My Pi: pi-rpc-bridge.mjs runs `<omp.sh|pimono.sh> --mode rpc` on the session folder of the window, the
+// store of the terminal too (readPi reads it in both modes). The bridge writes only the replies to its own slash commands (notes).
+const PI_CHAT = join(HOME, '.local', 'share', 'meowtty', 'pi-chat');
+function piHeadlessCommand(model, effort, resume, sh = OMP_SH) {
+  if (model && !/^[\w./:-]{1,120}$/.test(model)) throw new Error('bad model name');
+  if (effort && !PI_EFFORTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
+  const env = [`MEOWTTY_TRANSCRIPT_DIR=${PI_CHAT}`, `MEOWTTY_PI_SCRIPT=${sh}`, 'MEOWTTY_PI_SESSIONS="$MEOWTTY_STATUS.pi"',
+    model && `MEOWTTY_PI_MODEL='${model}'`, effort && `MEOWTTY_PI_THINKING=${effort}`, resume && 'MEOWTTY_PI_CONTINUE=1'].filter(Boolean).join(' ');
+  const f = '"$MEOWTTY_STATUS"';
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'pi-rpc-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+}
+
 // The OpenCode Go key is read from two places: pi's auth.json and opencode.env (OpenCode and Codex).
 // Either counts. Saving one fills the other, and meowttyd copies an existing key into the missing one at startup.
 function goKey() {
@@ -3995,13 +4011,17 @@ function reader(out, images) {
     }
     return follow(session, want, codexItems);
   }
+  // pi: the session file in both modes. The terminal gets the live text and the usage from the socket of its extension; chat only
+  // gets them from the stream of the bridge (headlessState).
   function readPi(session, sf) {
-    piBridge(`${sf}.pisock`);
-    sendUsage(piShownUsage(piUsage.get(`${sf}.pisock`), piCost.get(`${sf}.pisock`)));
-    const pending = piLivePending.get(`${sf}.pisock`);
-    const thinking = piThinkPending.get(`${sf}.pisock`);
-    if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
-    if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
+    if (!headless) {
+      piBridge(`${sf}.pisock`);
+      sendUsage(piShownUsage(piUsage.get(`${sf}.pisock`), piCost.get(`${sf}.pisock`)));
+      const pending = piLivePending.get(`${sf}.pisock`);
+      const thinking = piThinkPending.get(`${sf}.pisock`);
+      if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
+      if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
+    }
     const piFile = newestPiSession(`${sf}.pi`);
     return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
   }
@@ -4154,8 +4174,8 @@ function reader(out, images) {
     // Chat only: the conversation id that the bridge names (its init), else the one that the window started with.
     const st = hl && headlessSync(hl).parser.state;
     const id = hl ? st.sessionId || readJson(`${sf}.headless`).sessionId || null : null;
-    const native = ['codex', 'opencode', 'hermes'].includes(src);
-    if (hl) headlessState(harness, st, native ? !!st.sessionId : !!(id && existsSync(bridgeTranscript(harness, cwd, id))), src === 'claude' || src === 'codex');
+    const native = ['codex', 'opencode', 'hermes', 'pi'].includes(src);
+    if (hl) headlessState(harness, st, native ? !!st.sessionId : !!(id && existsSync(bridgeTranscript(harness, cwd, id))), src === 'claude' || src === 'codex' || src === 'pi');
     readNotes(hl && native && id ? bridgeTranscript(harness, cwd, id) : null);
     if (src === 'opencode') return opencodeRead(send, session, cwd, () => key === k, id);
     if (src === 'codex') return readCodex(session, cwd, id);
@@ -4278,22 +4298,22 @@ function claudeSlashCommands(cwd, harness) {
 // slash(cwd, harness, headless, fromAgent) the slash hints. A new agent adds one entry here.
 const NO_MODELS = { list: [], efforts: [], ready: true };
 const piAdapter = {
-  command: (h, { model, effort, resume }) => (model || resume ? piCommand(model, effort, !!resume) : HARNESS[h]),
+  command: (h, { model, effort, resume, headless }) => (headless ? piHeadlessCommand(model, effort, !!resume) : model || resume ? piCommand(model, effort, !!resume) : HARNESS[h]),
   models: async () => {
     const list = piInstalled() ? await piModels() : [];
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'Set a key for a provider in Settings, section Pi providers.' };
   },
-  slash: () => PI_COMMANDS,
+  slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands([], fromAgent) : PI_COMMANDS),
 };
 // pi: the same bridge and commands as Oh My Pi; the model list comes from `pi --list-models` (a table).
 const pimonoInstalled = () => existsSync(join(HOME, '.local', 'bin', 'pi'));
 const pimonoAdapter = {
-  command: (h, { model, effort, resume }) => (model || resume ? piCommand(model, effort, !!resume, PIMONO_SH) : HARNESS[h]),
+  command: (h, { model, effort, resume, headless }) => (headless ? piHeadlessCommand(model, effort, !!resume, PIMONO_SH) : model || resume ? piCommand(model, effort, !!resume, PIMONO_SH) : HARNESS[h]),
   models: async () => {
     const list = pimonoInstalled() ? await pimonoModels() : [];
     return { list, efforts: PI_EFFORTS, ready: list.length > 0, info: 'pi uses the keys of Settings, section Pi providers.' };
   },
-  slash: () => PI_COMMANDS,
+  slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands([], fromAgent) : PI_COMMANDS),
 };
 const claudeAdapter = {
   command: claudeHarnessCommand,
@@ -4350,6 +4370,12 @@ const ADAPTERS = {
   pimono: pimonoAdapter,
   local: {
     command: (h, opts) => {
+      // Chat only: the llama.cpp server starts as for the terminal, then the pi bridge runs on its model.
+      if (opts.headless && !isClaude(h)) {
+        const model = opts.model || 'lfm3';
+        if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
+        return `sh ${join(CONF, 'local-lfm.sh')} ${model} && ${piHeadlessCommand(`local-${model}/${model}`, 'off', !!opts.resume, localSh())}`;
+      }
       if (opts.model) { if (opts.resume && !isClaude(h)) throw new Error('This harness cannot resume a chat yet'); return localCommand(opts.model); }
       return isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts);
     },

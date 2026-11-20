@@ -6,7 +6,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 
 - **Claude Code** (`claude`): also the accounts and the OpenRouter and Go variants (any harness command with `claude` in it). Login: Claude account or API key.
 - **Codex** (ChatGPT login, free plan works; own models only), **OpenCode** (free models need no account, else a Go key): terminal, or chat only through a bridge.
-- **Oh My Pi** (`omp`) and **pi** (`pimono`): terminal only. They share the bridge extension `pi-bridge.ts`, the keys and the chat reader. In the code both are the kind `pi`.
+- **Oh My Pi** (`omp`) and **pi** (`pimono`): terminal, or chat only through `pi-rpc-bridge.mjs` (`docs/PI-RPC.md`). They share the bridge extension `pi-bridge.ts`, the keys and the chat reader. In the code both are the kind `pi`. The local models harness runs Oh My Pi.
 - **ACP agents** (chat only over `acp-bridge.mjs`): Hermes (`hermes acp`), Antigravity (`agy acp`), Cursor (`cursor-agent acp`) and DeepSeek Harness (`dsh --profile acp`). Hermes, Antigravity and Cursor also run in a terminal.
 - **Shell** (the shell of Settings) and any harness from `harness.json`: terminal only, no chat view.
 
@@ -17,18 +17,18 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Feature | Claude Code | Codex | OpenCode | pi, Oh My Pi | Hermes | Antigravity, Cursor | DeepSeek |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Terminal | yes | yes | yes | yes | yes | yes | no |
-| Chat only | yes | yes | yes | no | yes | yes | yes |
+| Chat only | yes | yes | yes | yes | yes | yes | yes |
 | Chat view of a terminal window | yes | yes | yes | yes | yes | yes (Antigravity), no (Cursor) | no terminal |
-| Switch terminal and chat only | both ways | both ways | both ways | no | both ways | both ways (Antigravity), no (Cursor) | no |
-| Image attach | yes | yes | yes | yes (terminal, an `@path` mention) | yes | yes | yes (chat) |
-| Stop | yes | yes | yes | yes (terminal) | yes | yes | yes (chat) |
+| Switch terminal and chat only | both ways | both ways | both ways | both ways | both ways | both ways (Antigravity), no (Cursor) | no |
+| Image attach | yes | yes | yes | yes (terminal: an `@path` mention; chat: base64) | yes | yes | yes (chat) |
+| Stop | yes | yes | yes | yes | yes | yes | yes (chat) |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
 | Permission modes (plan, accept edits, auto) | yes | yes | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
 | Plan approval card | yes | no | no | no | no | yes (Antigravity, chat only) | no |
-| Question form | yes | yes (chat only) | yes (chat only) | no | no | yes (Antigravity, chat only) | no |
-| Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | no reply | chat only | chat only | yes |
+| Question form | yes | yes (chat only) | yes (chat only) | extension dialogs (chat only) | no | yes (Antigravity, chat only) | no |
+| Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | chat only | chat only | chat only | yes |
 | Show Steps (subagents) | yes | no | yes | yes | yes | chat only (Antigravity), no (Cursor) | no |
-| Resume from History | yes | yes | yes | yes (terminal) | yes | both modes (Antigravity), chat only (Cursor) | chat only |
+| Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 
 Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook gets a done alert only when it sends a desktop notification (OSC 9, 99 or 777; `hostEvent` in `server.js`).

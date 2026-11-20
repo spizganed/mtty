@@ -62,7 +62,7 @@ The app shows the bubble at once and sends `send` with a `cid` (`Meowttyd.sendMe
 ### The chat
 
 `reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`.
-- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (the extension `pi-bridge.ts` sends live deltas over a unix socket). Hermes: `~/.hermes/state.db`. An Antigravity terminal: its transcript in the brain folder of agy (`agyTranscript`). Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
+- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (in the terminal the extension `pi-bridge.ts` sends live deltas over a unix socket; chat only runs `pi --mode rpc` through `pi-rpc-bridge.mjs`, `docs/PI-RPC.md`). Hermes: `~/.hermes/state.db`. An Antigravity terminal: its transcript in the brain folder of agy (`agyTranscript`). Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
 - A transcript holds a text block only when it ends, so meowttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
 - Busy comes from the OSC 7501 state of a host session. Without it, a spinner in the last 2.5 s counts (`steadyBusy`).
@@ -112,7 +112,7 @@ The Glass chat shows "This Needs the Terminal" over the chat box (`GlassChat`), 
 
 No terminal screen, only a chat. Each agent has a bridge, and all bridges write the same stream, so the chat code is shared.
 
-**One store per agent (D1).** Both modes read the chat from the store of the agent: the Claude Code transcript, the Codex rollout, the OpenCode database, `~/.hermes/state.db`. The reader (`check`) keys on the window and reads by the conversation id.
+**One store per agent (D1).** Both modes read the chat from the store of the agent: the Claude Code transcript, the Codex rollout, the OpenCode database, `~/.hermes/state.db`, the pi session file (its name is the conversation id). The reader (`check`) keys on the window and reads by the conversation id.
 - A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Codex, OpenCode and Hermes switch both ways.
 - The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, usage.

@@ -36,20 +36,21 @@ const acp = (name, { tui = true, store = 'bridge', subagents, tuiStore = ACP_TUI
   resume: both(tuiResume || (tui ? unsupported(`${name} resumes a chat only in chat only mode`) : NO_TUI), 'acp'),
 });
 
+// pi and Oh My Pi. Chat only runs `--mode rpc` through pi-rpc-bridge.mjs on the same session folder: one store for both modes.
 const PI = {
   terminal: true,
-  chat: NO_CHAT,
-  conversation: both('pi', NO_CHAT),
-  live: both('pi-socket', NO_CHAT),
-  switchTo: unsupported('pi has no chat-only mode'),
+  chat: true,
+  conversation: both('pi', 'pi'),
+  live: both('pi-socket', 'stream'),
+  switchTo: both('resume', 'resume'),
   subagents: 'pi',
-  attach: both('mention', NO_CHAT),
-  stop: both('Escape', NO_CHAT),
-  setModel: both('slash', NO_CHAT),
-  setEffort: both('pi', NO_CHAT),
+  attach: both('mention', 'path'),
+  stop: both('Escape', 'interrupt'),
+  setModel: both('slash', 'control'),
+  setEffort: both('pi', 'control'),
   slash: true,
   history: true,
-  resume: both('pi', NO_CHAT),
+  resume: both('pi', 'pi'),
 };
 
 const PLAIN = reason => ({

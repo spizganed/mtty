@@ -63,7 +63,8 @@ test('caps: the booleans of the protocol, per session mode and per agent', () =>
   for (const kind of Object.keys(AGENT_PARTS)) for (const mode of [null, ...MODES]) assert.deepEqual(Object.keys(capsOf(kind, mode)).sort(), [...CAPS].sort());
   assert.ok(Object.values(capsOf('claude', 'terminal')).every(Boolean), 'Claude Code can do all');
   assert.equal(capsOf('deepseek').terminal, false);
-  assert.equal(capsOf('pi').chat, false);
+  assert.equal(capsOf('pi').chat, true);
+  for (const mode of MODES) assert.equal(capsOf('pi', mode).switch, true, `pi ${mode}: one session folder for both modes`);
   assert.equal(capsOf('cursor', 'terminal').switch, false);
   assert.equal(capsOf('antigravity', 'terminal').switch, true, 'agy --conversation takes an ACP session id');
   // D1: one store per agent, so both ways of the switch resume the same conversation.

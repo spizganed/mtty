@@ -163,3 +163,11 @@ test('headless: turns count only real turns, and the reply is the last main text
   start(); p.feed(line({ type: 'result', subtype: 'success' }));
   assert.equal(p.state.reply, '');
 });
+
+test('jsonLine: U+2028 and U+2029 go escaped, so a line reader keeps the message whole', async () => {
+  const { jsonLine } = await import('./headless.js');
+  const l = jsonLine({ text: 'a\u2028b\u2029c' });
+  assert.ok(!l.includes('\u2028') && !l.includes('\u2029'));
+  assert.ok(l.endsWith('\n') && l.indexOf('\n') === l.length - 1);
+  assert.equal(JSON.parse(l).text, 'a\u2028b\u2029c');
+});

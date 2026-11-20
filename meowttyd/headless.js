@@ -13,6 +13,12 @@ export function userMessage(text, images = [], uuid = null) {
 }
 
 /** A control request: the SDK protocol of the process (interrupt, set_model, set_permission_mode). */
+/**
+ * One JSON line for the input of an agent process. U+2028 and U+2029 are valid raw in JSON, but the line readers of the bridges
+ * (Node readline) end a line there: they go escaped. Was: a pasted text with one broke the message.
+ */
+export const jsonLine = message => JSON.stringify(message).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + '\n';
+
 export const controlRequest = (id, request) => ({ type: 'control_request', request_id: id, request });
 
 /** The answer to a `can_use_tool` request of the process. [answer] is { behavior, updatedInput?, updatedPermissions?, message? }. */
