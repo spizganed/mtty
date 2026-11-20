@@ -27,7 +27,7 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Plan approval card | yes | chat only (not run live) | no | no | no | yes (Antigravity, chat only) | no |
 | Question form | yes | yes (chat only) | yes (chat only) | extension dialogs (chat only) | no | yes (Antigravity, chat only) | no |
 | Retry shown in the working line | chat only | chat only | no | chat only | no | no | no |
-| Done alert with the reply | yes | chat only (the terminal: an alert, no reply) | chat only | chat only | chat only | chat only | yes |
+| Done alert with the reply | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
 | Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | chat only (Antigravity), no (Cursor) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |

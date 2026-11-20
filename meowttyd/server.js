@@ -34,7 +34,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
-import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, agyFolders, agyTime } from './stores.js';
+import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -2414,6 +2414,16 @@ const piLivePending = new Map(); // socket path -> partial reply waiting to be s
 const piThinkText = new Map(); // socket path -> partial thinking text
 const piThinkPending = new Map(); // socket path -> partial thinking waiting to be sent
 const piSockets = new Set();
+// pi terminal: the turns that ended (agent_end with no retry) for each socket, and the last text reply.
+const piTurns = new Map();
+const piReply = messages => {
+  for (const m of [...(Array.isArray(messages) ? messages : [])].reverse()) {
+    if (m?.role !== 'assistant') continue;
+    const t = (typeof m.content === 'string' ? m.content : (Array.isArray(m.content) ? m.content : []).filter(b => b?.type === 'text').map(b => b.text).join('\n')).trim();
+    if (t) return t;
+  }
+  return '';
+};
 function piBridge(path) {
   if (piSockets.has(path)) return;
   piSockets.add(path);
@@ -2456,6 +2466,8 @@ function piBridge(path) {
           toSession(session, { t: 'chat', items: [{ id: 'live', kind: 'text', text: cur, speed }] });
         }
         if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); piThinkText.delete(path); piThinkPending.delete(path); }
+        // A run that ended with no retry to follow is a turn end: the done alert of watchSessions, with the last text reply.
+        if (m.t === 'agent_end' && !m.event?.willRetry) piTurns.set(path, { n: (piTurns.get(path)?.n || 0) + 1, reply: piReply(m.event?.messages) });
       }
     });
     c.on('error', () => {});
@@ -4614,14 +4626,16 @@ function watchSessions() {
       // that is shorter than a poll. A new run starts the count again at 0.
       const run = s.headless && !isClaude(s.window) ? headlessFor(statusFile(s.name, s.window)) : null;
       const parsed = run ? headlessSync(run).parser.state : null;
-      const turns = parsed ? parsed.turns : -1;
-      const streamDone = !!parsed && was.turns >= 0 && turns > 0 && turns !== was.turns && !s.prompt;
+      // A pi terminal counts its turns from the socket of its extension (agent_end).
+      const piTurn = !s.headless && isPi(s.window) ? piTurns.get(`${statusFile(s.name, s.window)}.pisock`) || { n: 0, reply: '' } : null;
+      const turns = parsed ? parsed.turns : piTurn ? piTurn.n : -1;
+      const streamDone = (!!parsed || !!piTurn) && was.turns >= 0 && turns > 0 && turns !== was.turns && !s.prompt;
       // The Codex terminal has no Stop hook: its screen going from busy to idle is the end of a turn.
-      const codexDone = s.window === 'codex' && !s.headless && was.busy && !s.busy && !s.prompt;
-      if ((was.events >= 0 && events > was.events && !s.prompt) || codexDone || streamDone) {
+      const codexTurnEnd = s.window === 'codex' && !s.headless && was.busy && !s.busy && !s.prompt;
+      if ((was.events >= 0 && events > was.events && !s.prompt) || codexTurnEnd || streamDone) {
         // The reply goes with the alert: the shade shows it, not only "Done". Was: no reply text (T-30).
         const transcript = isClaude(s.window) ? readJson(statusFile(s.name, s.window)).transcript_path || (s.chat && bridgeTranscript(s.window, s.path, s.chat)) : null;
-        const text = parsed ? parsed.reply : transcript ? claudeLastReply(transcript) : null;
+        const text = parsed ? parsed.reply : piTurn ? piTurn.reply : transcript ? claudeLastReply(transcript) : codexTurnEnd && s.chat ? codexLastReply(codexResumeFile(s.chat)) : null;
         const reply = text && text.length > 300 ? `${text.slice(0, 297)}...` : text;
         alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}`, ...(reply ? { reply } : {}) });
       }

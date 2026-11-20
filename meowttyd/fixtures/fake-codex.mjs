@@ -3,6 +3,7 @@
 // stderr ("REQ <json>"). A turn in plan mode (collaborationMode.mode plan) writes a plan item.
 const w = o => process.stdout.write(JSON.stringify(o) + '\n');
 let rest = '', n = 0;
+process.stdin.on('end', () => process.exit(0)); // the bridge ended: as codex app-server does
 process.stdin.on('data', d => {
   rest += d;
   let i;

@@ -212,3 +212,17 @@ export function agyTime(t) {
   const ms = Date.parse(`${m[1]}T${m[2]}${m[3] ? m[3].slice(0, 4) : ''}${m[4] || 'Z'}`);
   return Number.isNaN(ms) ? 0 : ms;
 }
+
+/** The last reply of a Codex rollout: last_agent_message of its last task_complete, or null. */
+export function codexLastReply(file) {
+  if (!file) return null;
+  let text = null;
+  eachLineBack(file, line => {
+    if (!line.includes('"task_complete"')) return false;
+    const e = parse(line);
+    if (e?.payload?.type !== 'task_complete') return false;
+    text = typeof e.payload.last_agent_message === 'string' && e.payload.last_agent_message.trim() ? e.payload.last_agent_message.trim() : null;
+    return true;
+  });
+  return text;
+}

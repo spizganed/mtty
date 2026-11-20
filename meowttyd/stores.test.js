@@ -181,3 +181,16 @@ test('agyFolders and agyTime read the conversation index of Antigravity', async 
   assert.equal(agyTime(''), 0);
   assert.equal(agyTime(null), 0);
 });
+
+test('codexLastReply: the last_agent_message of the last task_complete', async () => {
+  const { codexLastReply } = await import('./stores.js');
+  const dir = mkdtempSync(join(tmpdir(), 'cxr-'));
+  const f = join(dir, 'r.jsonl');
+  const ev = (type, extra = {}) => JSON.stringify({ type: 'event_msg', payload: { type, ...extra } });
+  writeFileSync(f, [ev('task_complete', { last_agent_message: 'first' }), ev('task_started'), ev('task_complete', { last_agent_message: ' second ' })].join('\n') + '\n');
+  assert.equal(codexLastReply(f), 'second');
+  writeFileSync(f, ev('task_started') + '\n');
+  assert.equal(codexLastReply(f), null);
+  assert.equal(codexLastReply(null), null);
+  rmSync(dir, { recursive: true, force: true });
+});

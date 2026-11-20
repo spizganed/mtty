@@ -52,6 +52,10 @@ test('streamOf: a run is one turn; a message ends the live block; the cost adds 
   assert.deepEqual([err.is_error, err.result, err.stop_reason], [true, '429', 'cancelled']);
 });
 
+// Every bridge ends after the tests, also after a failed assert: a live one keeps the test file open.
+const bridges = [];
+test.after(() => { for (const p of bridges) p.kill(); });
+
 function bridge(env = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pirpc-'));
   const p = spawn('node', [join(here, 'pi-rpc-bridge.mjs')], { cwd: dir, env: { ...process.env, MEOWTTY_PI_SCRIPT: join(here, 'fixtures', 'fake-pi.mjs'), MEOWTTY_PI_SESSIONS: join(dir, 'sess'), MEOWTTY_TRANSCRIPT_DIR: dir, ...env } });
@@ -62,6 +66,7 @@ function bridge(env = {}) {
   const waitFor = (f, from = 0) => new Promise((res, rej) => { const t0 = Date.now(); const t = setInterval(() => { const m = seen.slice(from).find(f); if (m) { clearInterval(t); res(m); } else if (Date.now() - t0 > 5000) { clearInterval(t); rej(new Error(`timeout; seen ${JSON.stringify(seen).slice(0, 800)}; err ${err}`)); } }, 15); });
   const put = o => p.stdin.write(JSON.stringify(o) + '\n');
   const user = (text, extra = []) => put({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }, ...extra] } });
+  bridges.push(p);
   return { p, dir, seen, waitFor, put, user, err: () => err };
 }
 

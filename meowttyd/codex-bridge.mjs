@@ -84,7 +84,7 @@ function main() {
   const dir = process.env.MEOWTTY_TRANSCRIPT_DIR || join(tmpdir(), 'codex-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', plan: process.env.MEOWTTY_CODEX_MODE === 'plan', planUsed: false, planText: null, transcript: null, started: new Set(), liveBlock: false, queue: [], starting: null, results: 0, waiting: new Map(), contextWindow: null };
+  const state = { personal: new Map(), skills: new Map(), thread: null, turn: null, model: process.env.MEOWTTY_CODEX_MODEL || null, effort: process.env.MEOWTTY_CODEX_EFFORT || null, approval: process.env.MEOWTTY_CODEX_APPROVAL || 'on-request', plan: process.env.MEOWTTY_CODEX_MODE === 'plan', planUsed: false, planText: null, ended: new Set(), transcript: null, started: new Set(), liveBlock: false, queue: [], starting: null, results: 0, waiting: new Map(), contextWindow: null };
   const note = lines => { if (state.transcript) for (const l of lines) appendFileSync(state.transcript, JSON.stringify(l) + '\n'); };
 
   const say = (user, text) => {
@@ -143,7 +143,7 @@ function main() {
     const collab = collaborationOf(state.plan, state.planUsed, state.model, state.effort);
     state.planUsed = state.plan;
     state.planText = null;
-    const start = call('turn/start', { threadId: state.thread, input, approvalPolicy: state.approval, ...(state.model ? { model: state.model } : {}), ...(state.effort ? { effort: state.effort } : {}), ...(collab && { collaborationMode: collab }) }).then(r => { state.turn = r.turn.id; });
+    const start = call('turn/start', { threadId: state.thread, input, approvalPolicy: state.approval, ...(state.model ? { model: state.model } : {}), ...(state.effort ? { effort: state.effort } : {}), ...(collab && { collaborationMode: collab }) }).then(r => { if (!state.ended.has(r.turn.id)) state.turn = r.turn.id; });
     state.starting = start;
     try { await start; } catch (e) { out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) }); } finally { if (state.starting === start) state.starting = null; }
   };
@@ -193,7 +193,7 @@ function main() {
 
   const onNotification = (method, p) => {
     switch (method) {
-      case 'turn/started': state.turn = p.turn.id; state.retries = 0; out({ type: 'stream_event', event: { type: 'message_start' } }); break;
+      case 'turn/started': if (!state.ended.has(p.turn.id)) state.turn = p.turn.id; state.retries = 0; out({ type: 'stream_event', event: { type: 'message_start' } }); break;
       case 'item/agentMessage/delta':
         if (!state.liveBlock) { state.liveBlock = true; out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }); }
         out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: p.delta } } });
@@ -217,6 +217,9 @@ function main() {
       case 'account/rateLimits/updated': if (p.rateLimits) out(rateLimitEvent(p.rateLimits)); break;
       case 'turn/completed': {
         const failed = p.turn.status === 'failed';
+        // The reply to turn/start can come after its turn/completed (a fast turn, one read of the pipe): the ended ids stop it
+        // from setting the turn again. Was: the next message went to turn/steer of a finished turn and was lost.
+        state.ended.add(p.turn.id); if (state.ended.size > 50) state.ended.delete(state.ended.values().next().value);
         state.turn = null; state.liveBlock = false; state.results++;
         const queued = state.queue.shift(); // a message that a compaction or review could not take
         if (queued) setTimeout(() => send(queued), 100);

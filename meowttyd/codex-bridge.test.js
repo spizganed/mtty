@@ -48,7 +48,7 @@ test('codex bridge: collaborationOf sets plan mode, then default once', async ()
   assert.equal(collaborationOf(true, false, 'codex', null), null, 'the fallback name is no model');
 });
 
-test('codex bridge: a plan of plan mode opens the plan card; Yes builds it in default mode', async () => {
+test('codex bridge: a plan of plan mode opens the plan card; Yes builds it in default mode', async t => {
   const { spawn } = await import('node:child_process');
   const { mkdtempSync, writeFileSync, chmodSync, mkdirSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -61,6 +61,7 @@ test('codex bridge: a plan of plan mode opens the plan card; Yes builds it in de
   writeFileSync(join(dir, 'bin', 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${join(here, 'fixtures', 'fake-codex.mjs')}" "$@"\n`);
   chmodSync(join(dir, 'bin', 'codex'), 0o755);
   const p = spawn(process.execPath, [join(here, 'codex-bridge.mjs')], { cwd: dir, env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, MEOWTTY_TRANSCRIPT_DIR: dir, MEOWTTY_CODEX_MODE: 'plan' } });
+  t.after(() => p.kill()); // also when an assert fails: a live bridge keeps the test file open
   let err = '';
   p.stderr.on('data', d => { err += d; });
   const seen = [];

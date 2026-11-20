@@ -16,6 +16,7 @@ const reply = text => {
 };
 const settle = (aborted = false) => { w({ type: 'agent_end', messages: [], willRetry: false }); w({ type: 'agent_settled', aborted }); turn = null; };
 let rest = '';
+process.stdin.on('end', () => process.exit(0)); // the bridge ended
 if (!process.env.FAKE_PI_HANG) process.stdin.on('data', d => {
   rest += d;
   let i;
