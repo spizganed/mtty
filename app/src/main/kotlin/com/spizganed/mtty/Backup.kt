@@ -105,6 +105,9 @@ object Backup {
             jsonToPrefs(JSONObject(prefsFile.readText()), prefs, all = full)
             prefsFile.delete()
         }
+        // The Dev app must not take the network identity of the release app (a restore brings the Tailscale node key,
+        // the Syncthing and mtty sync device keys): its Tailscale, Syncthing and mtty sync stay off until the user turns them on.
+        if (BuildConfig.DEBUG) prefs.edit().putBoolean("ts", false).putBoolean("sync", false).putBoolean(MttySync.PREF, false).commit()
         if (full) for (d in Distro.entries) {
             // The backup leaves /tmp out. It must exist with the sticky bit (see Userland.unpack).
             val root = File(dir, d.name.lowercase())
