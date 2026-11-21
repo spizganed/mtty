@@ -62,7 +62,7 @@ data class Caps(private val on: Set<String>) {
 data class AgentUpdate(val agent: String, val name: String, val version: String, val have: String)
 
 /** A plan limit that stops a chat. [resetsAt] and [LimitAccount.resetsAt] are seconds since 1970. */
-data class UsageLimit(val resetsAt: Long?, val accounts: List<LimitAccount>)
+data class UsageLimit(val resetsAt: Long?, val accounts: List<LimitAccount>, val wait: Boolean = false)
 /** Another Claude Code account: [used] is the last seen use in percent (null: never seen), [resetsAt] is set while it is at a limit. */
 data class LimitAccount(val harness: String, val name: String, val signedIn: Boolean, val used: Int?, val resetsAt: Long?)
 
@@ -781,6 +781,7 @@ class Meowttyd(private val url: String) {
                     val x = a!!.getJSONObject(i)
                     LimitAccount(x.getString("harness"), x.getString("name"), x.optBoolean("signedIn"), if (x.isNull("used")) null else x.optInt("used"), x.optLong("resetsAt").takeIf { it > 0 })
                 },
+                l.optBoolean("wait"),
             )
         },
         o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },

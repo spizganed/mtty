@@ -1040,7 +1040,7 @@ async function sessionsNow() {
     // message (the takeover) only after that process ended.
     const ext = externalOf(name, window);
     if (ext) ready = !ext.alive;
-    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name) }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1783,6 +1783,18 @@ const queues = sessionStores.store();
 let queueSeq = 0;
 const queueOf = session => queues.get(session) || [];
 const lastSent = sessionStores.store(); // session -> the text of its newest prompt, for a Stop that gives it back
+// session -> the reset (s since 1970) of the plan limit that stops it. The user asked on the limit card to go on then:
+// LIMIT_WAIT_SLACK after the reset, the last message goes again. A new message of the user ends the wait.
+const limitWaits = sessionStores.store();
+const LIMIT_WAIT_SLACK = 60;
+setInterval(() => {
+  const now = Date.now() / 1000;
+  for (const [s, at] of limitWaits) {
+    if (now < at + LIMIT_WAIT_SLACK) continue;
+    limitWaits.delete(s);
+    send(s, lastSent.get(s)?.trim() || 'Continue.').catch(e => logError('limit wait', e));
+  }
+}, 30_000).unref();
 
 // Only the connection that shows the session gets its queue: another session's queue is not its news.
 // A message with files only shows the file names on its chip.
@@ -5021,8 +5033,14 @@ function serve(key) {
       // A message for a working window of another harness waits in the meowttyd queue until the turn ends.
       // [cid]: the id that the app gives a message. The answer "sent" or "send-failed" names it, so the app marks the bubble.
       // A retry sends the same cid: a cid seen before is not typed again (the first try may have reached the agent).
+      // The limit card: go on with the last message when the limit resets ([on] false: no longer).
+      'limit-wait': m => {
+        const s = m.session || session, at = Number(m.resetsAt);
+        if (m.on && Number.isFinite(at) && at > 0) limitWaits.set(s, at); else limitWaits.delete(s);
+      },
       send: async m => {
         const s = m.session || session;
+        limitWaits.delete(s);
         const cid = m.cid ? String(m.cid) : undefined;
         if (cid && sentCids.has(cid)) return reply({ t: 'sent', session: s, cid, queued: sentCids.get(cid) });
         try { await sendMessage(s, m, cid, reply); }

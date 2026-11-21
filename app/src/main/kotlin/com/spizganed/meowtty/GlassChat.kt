@@ -789,6 +789,14 @@ private fun LimitCard(limit: UsageLimit, session: Session, meowttyd: Meowttyd, o
                 Text(note, style = GlassTokens.footnote, color = if (blocked) p.secondary else p.onAccent.copy(alpha = 0.8f), maxLines = 1)
             }
         }
+        // Go on by itself when the limit resets: meowttyd sends the last message again a minute after the reset.
+        limit.resetsAt?.let { at ->
+            GlassButton(
+                if (limit.wait) "Waiting: Cancel" else "Continue at ${limitTime(at)}", Modifier.fillMaxWidth(),
+                icon = if (limit.wait) Icons.Rounded.Close else Icons.Rounded.Schedule,
+            ) { meowttyd.send("limit-wait", "session" to session.name, "resetsAt" to at, "on" to !limit.wait) }
+            if (limit.wait) Text("The last message goes again a minute after ${limitTime(at)}. A new message cancels it.", style = GlassTokens.footnote, color = p.secondary)
+        }
         Box(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onHide),
             contentAlignment = Alignment.Center,
