@@ -113,7 +113,7 @@ object Defaults {
 /** The label of a choice in a list: the default gets "(default)". */
 fun choiceLabel(label: String, isDefault: Boolean) = if (isDefault) "$label (default)" else label
 
-/** The cat orange (art/trace.py PALETTE): the accent of the Material scheme under the Glass palette. */
+/** The cat orange (art/icons.py PALETTE): the accent of the Material scheme under the Glass palette. */
 const val DEFAULT_ACCENT = 0xFFC88814.toInt()
 
 /** The theme choice of the user, kept in the app preferences. Both activities read the same state. */

@@ -72,7 +72,7 @@ A model on the phone reads slowly; the harness hints and the Local AI page say s
 
 ## Logo and icons
 
-- The black cat: `art/source` (drawings), `art/*.svg` (traced), `art/trace.py` (makes the SVGs, Android drawables and `colors.xml`). It shows in the launcher icon (adaptive, with a monochrome layer), the notification icon, the bars (head), empty screens and README (full cat).
+- The black cat head with no whiskers: `art/head-mono-launcher.svg` (the mark), `art/icons.py` (makes `art/icon.svg`, the Android drawables and `colors.xml`). It shows in the launcher icon (adaptive, with a monochrome layer), the notification icon, the splash, the top bar and the README.
 - `Brands.kt` draws brand marks of harnesses, models and providers from Simple Icons (CC0) and Lobe Icons (MIT), each in its real brand colour, never the accent.
 
 ## Publish rules
