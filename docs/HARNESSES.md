@@ -24,11 +24,11 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 | Stop | yes | yes | yes | yes | yes | yes | yes (chat) |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
 | Permission modes (plan, accept edits, auto) | yes | yes (plan: chat only, `collaborationMode`) | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
-| Plan approval card | yes | chat only (not run live) | no (the plan agent ends with text; the mode pill moves it to build) | no | no | yes (Antigravity, chat only) | no |
+| Plan approval card | yes | chat only (not run live) | no (OpenCode 2 has no plan-exit event: the plan agent ends with text; the mode pill moves it to build) | no | no | yes (Antigravity, chat only) | no |
 | Question form | yes | yes (chat only) | yes (chat only) | extension dialogs (chat only) | no | yes (Antigravity, chat only) | no |
 | Retry shown in the working line | chat only | chat only | chat only | chat only | no | no | no |
 | Done alert with the reply | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
-| Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | chat only (Antigravity), no (Cursor) | no |
+| Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | yes (Antigravity), no (Cursor) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 
@@ -54,6 +54,7 @@ Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook get
 
 1. A chat fix for one harness changes its row in `agents.js` or its parser. Then check the same row for the other harnesses.
 2. A feature counts as done when a fixture test or a smoke run shows it. Fixtures are real transcripts and screens in `meowttyd/fixtures/<harness>/` with tests in `meowttyd/fixtures.test.js`. They exist for Claude Code, Codex and OpenCode; `fake-acp.mjs` fakes an ACP agent.
-3. Smoke run: `node ~/projects/whiskerADB-meowtty/tests/run.mjs` checks the protocol; `tests/claude-canary.mjs` there runs a real Claude Code. For Codex, OpenCode and Oh My Pi use `pt` in the Dev app with a cheap model.
+3. Reference code: T3 Code (`github.com/pingdotgg/t3code`, MIT) wraps Claude Code, Codex, OpenCode, Antigravity, pi and ACP agents. A sparse clone is in `~/projects/ref/t3code` (not in this repo). Read its module for an agent before a bridge change: `apps/server/src/provider`, `apps/server/src/orchestration-v2/Adapters`, `packages/provider-*`. Take facts, not files; a copied file keeps its MIT notice, credited in `NOTICE`. Write each fact into the docs with "source: t3code <commit>".
+4. Smoke run: `node ~/projects/whiskerADB-meowtty/tests/run.mjs` checks the protocol; `tests/claude-canary.mjs` there runs a real Claude Code. For Codex, OpenCode and Oh My Pi use `pt` in the Dev app with a cheap model.
 
 Open: fixtures for Oh My Pi (its chat data is JSON lines of `pi-bridge.ts` on a socket, so meowttyd needs a debug switch that writes them to a file; model `opencode-zen/deepseek-v4.1-flash-free` needs no key) and screen captures (busy, idle, approval) for all agents.

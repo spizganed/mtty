@@ -47,3 +47,26 @@ test('agyEndNotice: a task notification that names the call', () => {
   assert.equal(agyEndNotice({ tool: 'call_1', role: 'R', result: 'a <b>\nc' }), '<task-notification><tool-use-id>call_1</tool-use-id><summary>R ended: a ‹b> c</summary></task-notification>');
   assert.equal(agyEndNotice({ tool: 'call_1', role: 'R', result: null }), '<task-notification><tool-use-id>call_1</tool-use-id><summary>R ended</summary></task-notification>');
 });
+
+test('agyTranscript and agySubagentSteps: a terminal subagent, from its start to its message (shapes of agy 1.5.13)', () => {
+  put('a', 'messages/m1.json', { sender: 'p', recipient: 'a', content: 'count' }); // a terminal call has no ACP id
+  put('p', 'logs/transcript.jsonl', [
+    { step_index: 0, source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'invoke_subagent', args: { Role: '"File Counter"', Prompt: '"Count."' } }] },
+    { step_index: 1, source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'Created the following subagent:\n{\n  "conversationId":  "a",\n  "logAbsoluteUri":  "file:///x"\n}' },
+    { step_index: 2, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: '<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-20T03:55:04Z sender=a priority=MESSAGE_PRIORITY_HIGH content=1520 files\n</SYSTEM_MESSAGE>' },
+  ].map(JSON.stringify).join('\n') + '\n');
+  const r = agyTranscript();
+  const items = ['0', '1', '2'].flatMap((_, k) => r.feed(JSON.stringify([
+    { step_index: 0, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'invoke_subagent', args: { Role: '"File Counter"' } }] },
+    { step_index: 1, type: 'GENERIC', content: 'Created the following subagent:\n{ "conversationId":  "a" }' },
+    { step_index: 2, type: 'SYSTEM_MESSAGE', content: '[Message] sender=a content=done' },
+  ][k])));
+  assert.equal(items[0].name, 'Task');
+  assert.deepEqual([items[1].running, items[1].child, items[1].tool], [true, 'a', 'agy0.0']);
+  assert.deepEqual([items[2].kind, items[2].tool], ['notice', 'agy0.0']);
+  const s = agySubagentSteps('p', 'agy0.0', brain);
+  assert.equal(s.title, 'File Counter');
+  assert.equal(s.done, true);
+  assert.equal(s.items[0].text, 'Count the files.');
+  assert.equal(agySubagentSteps('p', 'agy9.0', brain), null);
+});

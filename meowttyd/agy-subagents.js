@@ -46,11 +46,32 @@ export function agySubagents(parent, brain = AGY_BRAIN) {
 
 /** The steps of the subagent that tool call [tool] of the agy conversation [parent] started: { found, title, done, items }. */
 export function agySubagentSteps(parent, tool, brain = AGY_BRAIN) {
-  const sub = agySubagents(parent, brain).find(s => s.tool === tool);
-  if (!sub) return null;
+  const subs = agySubagents(parent, brain);
+  // A terminal window names a call by its step (agy<step>.<n>), not by the ACP id: its result in the transcript of the parent
+  // names the child.
+  const term = subs.some(s => s.tool === tool) ? null : terminalChild(parent, tool, brain);
+  const found = subs.find(s => s.tool === tool || (term && s.id === term.child));
+  if (!found) return null;
+  // A terminal writes no idle message: the report of the child to the parent ends it.
+  const sub = term?.reported ? { ...found, done: true } : found;
   let text = '';
   try { text = readFileSync(join(gen(brain, sub.id), 'logs', 'transcript.jsonl'), 'utf8'); } catch {}
   return { found: true, title: sub.role, done: sub.done, items: (r => text.split('\n').flatMap(l => (l ? r.feed(l) : [])))(agyTranscript({ tasks: true })) };
+}
+
+/** { child, reported }: the child conversation that the call [tool] of the terminal transcript of [parent] started, and if
+ * it sent its report. Null: no such call or child. */
+function terminalChild(parent, tool, brain) {
+  if (!/^agy\d+\.\d+$/.test(tool || '')) return null;
+  let text = '';
+  try { text = readFileSync(join(gen(brain, parent), 'logs', 'transcript.jsonl'), 'utf8'); } catch { return null; }
+  const r = agyTranscript();
+  let child = null, reported = false;
+  for (const l of text.split('\n')) for (const i of l ? r.feed(l) : []) {
+    if (i.kind === 'result' && i.tool === tool && i.child) child = i.child;
+    if (i.kind === 'notice' && i.tool === tool) reported = true;
+  }
+  return child ? { child, reported } : null;
 }
 
 /** Pure: the transcript line (Claude format) that ends the tab of the subagent [sub]: a task notification that names its call. */

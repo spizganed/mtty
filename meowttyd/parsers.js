@@ -581,6 +581,10 @@ function agyResult(content) {
  */
 export function agyTranscript({ tasks = false } = {}) {
   const open = []; // the ids of the calls with no result yet, oldest first
+  // A subagent (invoke_subagent) runs on in the background. Its result names the child ("Created the following subagent:
+  // { conversationId }"), and the first message of the child to this chat ("[Message] sender=<child id>") ends its tab.
+  const starts = new Map(); // tool id -> role, for the invoke_subagent calls with no result yet
+  const kids = new Map(); // child conversation id -> { tool, role }
   const feed = line => {
     let e;
     try { e = JSON.parse(line); } catch { return []; }
@@ -600,6 +604,7 @@ export function agyTranscript({ tasks = false } = {}) {
         const tid = `${id}.${k}`, raw = String(c?.name || 'tool'), name = toolName('agy', raw);
         open.push(tid);
         const input = agyInput(raw, c?.args);
+        if (raw === 'invoke_subagent') starts.set(tid, input.description);
         items.push({ id: tid, kind: 'tool', name, input: Object.fromEntries(Object.entries(input).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : v])), ts });
       });
       return items;
@@ -609,11 +614,21 @@ export function agyTranscript({ tasks = false } = {}) {
       if (!tool) return [];
       const r = agyResult(e.content);
       const images = (Array.isArray(e.media) ? e.media : []).map(m => String(m?.uri || '')).filter(u => u.startsWith('file://')).map(u => decodeURIComponent(u.slice(7)));
-      return [{ id, kind: 'result', tool, error: e.status === 'ERROR' || r.failed, text: cut(r.text || String(e.error || '')), images, ts }];
+      const role = starts.get(tool);
+      starts.delete(tool);
+      const child = role !== undefined && /"conversationId":\s*"([\w-]{1,100})"/.exec(String(e.content || ''))?.[1];
+      if (child) kids.set(child, { tool, role });
+      return [{ id, kind: 'result', tool, error: e.status === 'ERROR' || r.failed, text: cut(r.text || String(e.error || '')), images, ...(child ? { running: true, child } : {}), ts }];
     }
     if (e.type === 'ERROR_MESSAGE') return [{ id, kind: 'error', text: cut(String(e.error?.message ?? e.error ?? 'Antigravity reported an error')), ts }];
     // [tasks] (a subagent): its task comes from the parent as "<SYSTEM_MESSAGE>[Message] sender=<id> content=<task>". Else a
     // SYSTEM_MESSAGE is what agy tells its model.
+    const sender = e.type === 'SYSTEM_MESSAGE' && /\[Message\][^\n]*?\bsender=([\w-]{1,100})/.exec(String(e.content || ''))?.[1];
+    if (sender && kids.has(sender)) {
+      const { tool, role } = kids.get(sender);
+      kids.delete(sender);
+      return [{ id, kind: 'notice', text: `${role} reported back`, tool, ts }];
+    }
     if (tasks && e.type === 'SYSTEM_MESSAGE') {
       const text = /content=([\s\S]*?)\n?<\/SYSTEM_MESSAGE>/.exec(String(e.content || ''))?.[1]?.trim();
       return text ? [{ id, kind: 'user', text, ts }] : [];
