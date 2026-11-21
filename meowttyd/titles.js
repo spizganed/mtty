@@ -1,8 +1,8 @@
-// Chat titles from a small model, for the agents that write no title of their own (Codex, pi, Oh My Pi, Cursor, DeepSeek, the
-// local models). Claude Code, OpenCode, Hermes and Antigravity keep their own titles. Pure: no I/O.
+// Chat titles from a small model, for the agents that write no title of their own (Codex, pi, Oh My Pi, Cursor, Grok, DeepSeek,
+// the local models). Claude Code, OpenCode, Hermes and Antigravity keep their own titles. Pure: no I/O.
 
 /** The harness kinds whose chats get a made title. */
-export const TITLE_KINDS = new Set(['codex', 'pi', 'pimono', 'omp', 'local', 'cursor', 'deepseek']);
+export const TITLE_KINDS = new Set(['codex', 'pi', 'pimono', 'omp', 'local', 'cursor', 'grok', 'deepseek']);
 
 /** A first message this short is a title already: no model call. */
 export const needsTitle = first => typeof first === 'string' && first.trim().split(/\s+/).length > 6;

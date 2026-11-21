@@ -1,4 +1,4 @@
-// Chat-only Antigravity, Hermes, Cursor and DeepSeek: a bridge between `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (ACP: JSON-RPC lines on stdio, protocol 1) and meowttyd.
+// Chat-only Antigravity, Hermes, Cursor, Grok and DeepSeek: a bridge between `agy acp`, `hermes acp`, `cursor-agent acp`, `grok agent stdio` or `dsh --profile acp` (ACP: JSON-RPC lines on stdio, protocol 1) and meowttyd.
 // meowttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
 // requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
 // (MEOWTTY_TRANSCRIPT_DIR/<session id>.jsonl) that meowttyd follows. Facts: docs/ANTIGRAVITY.md.
@@ -585,11 +585,11 @@ function main() {
     .then(() => startSession(process.env.MEOWTTY_AGY_RESUME || null))
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
     .catch(e => {
-      const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity';
+      const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /grok/.test(cmd) ? 'Grok' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity';
       const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
       // The next step of each agent, in a terminal session of it (Settings, Chat: Chat only off).
       const off = `Turn off Chat only in Settings, Chat, then start a ${name} session`;
-      const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: `Cursor is not signed in. ${off} and run cursor-agent login.`,
+      const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: `Cursor is not signed in. ${off} and run cursor-agent login.`, Grok: `Grok is not signed in. ${off} and sign in there (a browser login), or put XAI_API_KEY in ~/.config/meowtty/omp.env.`,
         Antigravity: `Antigravity is not signed in. ${off} and sign in there.`,
         DeepSeek: 'DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.' }[name];
       out({ type: 'result', subtype: 'error', is_error: true, result: signin ? step : `${name} did not start: ${e.message}` });

@@ -138,6 +138,7 @@ const HARNESS = {
   shell: 'shell', // placeholder: harnessCommand builds the real command with userShell()
   hermes: 'hermes', // Hermes Agent (Nous Research): the terminal, or chat only over ACP (acp-bridge.mjs)
   cursor: 'cursor-agent', // Cursor CLI: the terminal, or chat only over ACP (`cursor-agent acp`)
+  grok: 'grok', // Grok Build (xAI): the terminal, or chat only over ACP (`grok agent stdio`)
   deepseek: 'dsh', // DeepSeek Harness: chat only over ACP (`dsh --profile acp`). It has no terminal interface.
   antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI in a terminal window (chat only runs acp-bridge.mjs). The script uses the Google Gemini key of Oh My Pi, if any.
   ...readJson(join(CONF, 'harness.json')),
@@ -191,7 +192,7 @@ process.on('uncaughtException', e => { logError('uncaught exception', e); consol
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity', 'cursor', 'deepseek'];
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity', 'cursor', 'grok', 'deepseek'];
 const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
@@ -2981,6 +2982,13 @@ const AGENTS = {
     install: 'curl -fsSL https://cursor.com/install | bash',
     remove: 'rm -rf "$HOME/.local/share/cursor-agent" "$HOME/.local/bin/cursor-agent" "$HOME/.local/bin/agent"',
   },
+  grok: {
+    name: 'Grok', about: "xAI's coding agent (Grok Build). Chat or terminal. Sign in once with grok in the terminal (a browser login), or put XAI_API_KEY in ~/.config/meowtty/omp.env.",
+    check: `test -d "${NPM_ROOT}/@xai-official/grok"`,
+    // npm brings the arm64 binary of the platform as an optional dependency.
+    install: `${NODE_SETUP}\nnpm install -g @xai-official/grok`,
+    remove: `${NPM} uninstall -g @xai-official/grok`,
+  },
   deepseek: {
     name: 'DeepSeek', about: 'DeepSeek Harness (dsh), the agent of DeepSeek. Chat only. Put a DeepSeek key in ~/.dsh/.env (DEEPSEEK_API_KEY), or another provider in ~/.dsh/cordis.patch.yml.',
     check: `test -d "${NPM_ROOT}/@deepseek-ai/dsh"`,
@@ -3153,11 +3161,14 @@ const HERMES_CHAT = join(HOME, '.local', 'share', 'meowtty', 'hermes-chat');
 const HERMES_MODELS = join(HOME, '.cache', 'meowtty', 'hermes-models.json');
 const CURSOR_CHAT = join(HOME, '.local', 'share', 'meowtty', 'cursor-chat');
 const CURSOR_MODELS = join(HOME, '.cache', 'meowtty', 'cursor-models.json');
+const GROK_CHAT = join(HOME, '.local', 'share', 'meowtty', 'grok-chat');
+const GROK_MODELS = join(HOME, '.cache', 'meowtty', 'grok-models.json');
 const DSH_CHAT = join(HOME, '.local', 'share', 'meowtty', 'deepseek-chat');
 const DSH_MODELS = join(HOME, '.cache', 'meowtty', 'deepseek-models.json');
 const ACP_CHAT = {
   antigravity: { dir: AGY_CHAT, models: AGY_MODELS, program: 'agy' }, hermes: { dir: HERMES_CHAT, models: HERMES_MODELS, program: 'hermes' },
   cursor: { dir: CURSOR_CHAT, models: CURSOR_MODELS, program: 'cursor-agent' },
+  grok: { dir: GROK_CHAT, models: GROK_MODELS, program: 'grok', args: 'agent stdio' },
   // bwrap and Landlock cannot run under fastroot or proot: the dsh sandbox refuses every command. Full access runs them, and
   // dsh then asks no permission (no session/request_permission).
   deepseek: { dir: DSH_CHAT, models: DSH_MODELS, program: 'dsh', args: '--profile acp', env: 'DSH_PERMISSION_MODE=danger-full-access' },
@@ -4587,6 +4598,7 @@ const ADAPTERS = {
   antigravity: acpAdapter('antigravity', 'Antigravity', 'The models of your last Antigravity chat. The name holds the thinking level.'),
   deepseek: acpAdapter('deepseek', 'DeepSeek', 'The models of your last DeepSeek chat. Set providers in ~/.dsh/cordis.patch.yml.'),
   cursor: acpAdapter('cursor', 'Cursor', 'The models of your last Cursor chat. Cursor needs a Cursor sign-in: run cursor-agent login in a Cursor terminal.'),
+  grok: acpAdapter('grok', 'Grok', 'The models of your last Grok chat. Grok needs a sign-in: run grok in a Grok terminal once.'),
   // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
   openrouter: {
     command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),

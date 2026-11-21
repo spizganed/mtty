@@ -123,13 +123,14 @@ export const AGENT_PARTS = {
   // agy --conversation resumes an ACP session in the terminal; the conversation of a terminal window comes from its index.
   antigravity: acp('Antigravity', { subagents: 'agy', effort: true, switchTo: both('resume', 'resume'), tuiResume: 'agy', tuiStore: 'agy' }),
   cursor: acp('Cursor'),
+  grok: acp('Grok', { effort: true }),
   deepseek: acp('DeepSeek', { tui: false }),
   shell: PLAIN('A shell is not an agent'),
   custom: PLAIN('meowttyd does not know this harness: it runs as harness.json says'),
 };
 
 /** The kinds that are known by their harness name. The others come from the command (Claude Code, pi) or are custom. */
-export const NAMED_KINDS = ['codex', 'opencode', 'hermes', 'antigravity', 'cursor', 'deepseek', 'shell'];
+export const NAMED_KINDS = ['codex', 'opencode', 'hermes', 'antigravity', 'cursor', 'grok', 'deepseek', 'shell'];
 
 /** The value of [part] of [kind] in [mode] ('terminal' or 'chat'; null: the part as a whole). Can be unsupported(...). */
 export function partOf(kind, part, mode = null) {

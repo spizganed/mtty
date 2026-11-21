@@ -7,14 +7,14 @@ What each agent (harness) can do in MeowTTY, and how to keep them level. The tru
 - **Claude Code** (`claude`): also the accounts and the OpenRouter and Go variants (any harness command with `claude` in it). Login: Claude account or API key.
 - **Codex** (ChatGPT login, free plan works; own models only), **OpenCode** (free models need no account, else a Go key): terminal, or chat only through a bridge.
 - **Oh My Pi** (`omp`) and **pi** (`pimono`): terminal, or chat only through `pi-rpc-bridge.mjs` (`docs/PI-RPC.md`). They share the bridge extension `pi-bridge.ts`, the keys and the chat reader. In the code both are the kind `pi`. The local models harness runs Oh My Pi.
-- **ACP agents** (chat only over `acp-bridge.mjs`): Hermes (`hermes acp`), Antigravity (`agy acp`), Cursor (`cursor-agent acp`) and DeepSeek Harness (`dsh --profile acp`). Hermes, Antigravity and Cursor also run in a terminal.
+- **ACP agents** (chat only over `acp-bridge.mjs`): Hermes (`hermes acp`), Antigravity (`agy acp`), Cursor (`cursor-agent acp`), Grok (`grok agent stdio`, npm `@xai-official/grok`) and DeepSeek Harness (`dsh --profile acp`). Hermes, Antigravity, Cursor and Grok also run in a terminal.
 - **Shell** (the shell of Settings) and any harness from `harness.json`: terminal only, no chat view.
 
 ## What each agent can do
 
 "Yes" means the code does it in at least one mode (`capsOf`):
 
-| Feature | Claude Code | Codex | OpenCode | pi, Oh My Pi | Hermes | Antigravity, Cursor | DeepSeek |
+| Feature | Claude Code | Codex | OpenCode | pi, Oh My Pi | Hermes | Antigravity, Cursor, Grok | DeepSeek |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Terminal | yes | yes | yes | yes | yes | yes | no |
 | Chat only | yes | yes | yes | yes | yes | yes | yes |
@@ -42,6 +42,8 @@ Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook get
 - The terminal and the chat keep one conversation (`hermes chat -r`). Both modes read the chat from `~/.hermes/state.db`, and History lists its chats.
 
 **Antigravity** (`agy`, Google): a chat view through `acp-bridge.mjs`, with modes, effort, the question form and the plan card. The terminal and chat only share one conversation store. Details: `docs/ANTIGRAVITY.md`.
+
+**Grok** (`grok`, xAI Grok Build, npm `@xai-official/grok`): the arm64 binary runs under fastroot (1.0.92). Chat only runs `grok agent stdio` (ACP: `loadSession`, resume, images, models with effort levels); the terminal runs `grok`. It is like Cursor in the table: no shared chat between the modes yet. A live chat is not tested (no Grok sign-in here). Source: T3 Code `packages/provider-grok`.
 
 **DeepSeek Harness** (`deepseek`, `dsh`, npm `@deepseek-ai/dsh`, MIT, preview) runs only in chat only, so a new session is always chat only.
 - Models are ACP `configOptions` (`modelOption` in `acp-bridge.mjs`). `session/resume` does not replay the chat.

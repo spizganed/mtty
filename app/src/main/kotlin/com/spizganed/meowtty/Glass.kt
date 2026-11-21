@@ -424,7 +424,7 @@ private fun statusOf(s: Session): String = when {
 /** The agent of a window for a Glass row: "Claude Code" also for a second account ("claude_b"). Notifications use [agentName]. */
 internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window) {
     "claude" -> "Claude Code"; "codex" -> "Codex"; "opencode" -> "OpenCode"; "omp" -> "Oh My Pi"; "pimono" -> "pi"
-    "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
+    "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "grok" -> "Grok"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
 }
 
 /** The shape of row [i] of [n] in one grouped list: the first and the last row carry the round corners. */

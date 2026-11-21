@@ -4,7 +4,7 @@
 import { AGENT_PARTS, NAMED_KINDS, isUnsupported } from './agents.js';
 
 /** The agents that have a chat-only mode, from the feature table. Used in error texts. */
-const CHAT_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'pi, Oh My Pi', antigravity: 'Antigravity', hermes: 'Hermes', cursor: 'Cursor', deepseek: 'DeepSeek' };
+const CHAT_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'pi, Oh My Pi', antigravity: 'Antigravity', hermes: 'Hermes', cursor: 'Cursor', grok: 'Grok', deepseek: 'DeepSeek' };
 export const HEADLESS_NOTE = `Only ${Object.entries(CHAT_NAMES).filter(([k]) => !isUnsupported(AGENT_PARTS[k].chat)).map(([, n]) => n).join(', ')} have a chat-only mode`;
 
 /** [commands] is a function that returns the table of harness name to command. It can change at run time. */

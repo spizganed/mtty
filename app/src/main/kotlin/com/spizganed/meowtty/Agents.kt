@@ -82,6 +82,7 @@ private fun signInHint(id: String) = when (id) {
     "codex" -> "Sign in from a shell session: run codex login. Or set an OpenAI API key in the environment."
     "antigravity" -> "Use Sign in above, or a Google Gemini key in Oh My Pi accounts."
     "cursor" -> "Sign in from a Cursor terminal chat: run cursor-agent login and open the link."
+    "grok" -> "Sign in from a Grok terminal chat: it opens a browser login. Or put XAI_API_KEY in ~/.config/meowtty/omp.env."
     "deepseek" -> "Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
     else -> "This agent has no account page. Sign in from a shell session."
 }

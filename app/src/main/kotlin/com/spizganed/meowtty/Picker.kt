@@ -319,5 +319,5 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
  */
 internal fun startsChatOnly(harness: String, chatOnly: Boolean, caps: Caps?): Boolean {
     if (caps != null) return caps.has("chat") && (!caps.has("terminal") || chatOnly)
-    return harness == "deepseek" || chatOnly && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor")
+    return harness == "deepseek" || chatOnly && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor" || harness == "grok")
 }
