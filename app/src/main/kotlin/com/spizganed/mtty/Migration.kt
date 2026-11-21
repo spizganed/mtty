@@ -16,10 +16,27 @@ internal object Migration {
         for (dir in listOf(".config", ".local/share", ".cache")) {
             val old = File(home, "$dir/$OLD")
             val new = File(home, "$dir/mtty")
-            if (old.isDirectory && !new.exists()) old.renameTo(new)
+            if (!old.isDirectory) continue
+            if (!new.exists()) old.renameTo(new) else merge(old, new)
         }
         File(home, ".config/mtty/${OLD}d").deleteRecursively() // an old code overlay: it would never load
         File(root, "opt/$OLD").deleteRecursively()
         File(root, "usr/local/bin").listFiles()?.filter { it.name.startsWith("$OLD-") }?.forEach { it.delete() }
+    }
+
+    /**
+     * Moves what [old] has into [new] when both exist: a system that already had a few files of the new name (a tool
+     * of the new app ran in it). An item that [new] lacks moves; folders merge; when both have a file, the one in
+     * [new] stays (the app writes those again). Then [old] goes.
+     */
+    internal fun merge(old: File, new: File) {
+        old.listFiles()?.forEach { c ->
+            val t = File(new, c.name)
+            when {
+                !t.exists() -> if (!c.renameTo(t)) c.copyRecursively(t, overwrite = false)
+                c.isDirectory && t.isDirectory -> merge(c, t)
+            }
+        }
+        old.deleteRecursively()
     }
 }

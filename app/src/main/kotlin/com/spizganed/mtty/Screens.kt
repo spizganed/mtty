@@ -742,7 +742,7 @@ private fun BackupSettings() {
             ?: error("The folder does not take a new file. Pick another folder.")
         val warn = try {
             r.openOutputStream(file)!!.use { out ->
-                Backup.export(context, out, pass.toCharArray(), withModels) { status = "Writing the backup… ${mb(it)}" }
+                Backup.export(context, out, pass.trim().toCharArray(), withModels) { status = "Writing the backup… ${mb(it)}" }
             }
         } catch (e: Exception) {
             runCatching { android.provider.DocumentsContract.deleteDocument(r, file) } // no half file stays in the folder
@@ -781,12 +781,12 @@ private fun BackupSettings() {
             Column(Modifier.padding(GlassTokens.gap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     pass, { pass = it }, Modifier.fillMaxWidth(), enabled = !busy, placeholder = { Text("Passphrase") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), isError = pass.isNotEmpty() && pass.length < 8,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), visualTransformation = PasswordVisualTransformation(), isError = pass.isNotEmpty() && pass.length < 8,
                     supportingText = if (pass.isNotEmpty() && pass.length < 8) { { Text("Use at least 8 characters.") } } else null,
                 )
                 OutlinedTextField(
                     again, { again = it }, Modifier.fillMaxWidth(), enabled = !busy, placeholder = { Text("Passphrase again") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), isError = again.isNotEmpty() && again != pass,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), visualTransformation = PasswordVisualTransformation(), isError = again.isNotEmpty() && again != pass,
                     supportingText = if (again.isNotEmpty() && again != pass) { { Text("The two passphrases differ.") } } else null,
                 )
             }
@@ -830,7 +830,7 @@ private fun BackupSettings() {
                     )
                     else OutlinedTextField(
                         importPass, { importPass = it }, Modifier.fillMaxWidth().padding(top = Space.lg),
-                        label = { Text("Passphrase of the backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Passphrase of the backup") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), visualTransformation = PasswordVisualTransformation(),
                     )
                 }
             },
@@ -845,7 +845,7 @@ private fun BackupSettings() {
                     }
                     else run("Checking the passphrase…") {
                         val warn = context.contentResolver.openInputStream(uri)!!.use { input ->
-                            Backup.import(context, distro, input, importPass.toCharArray(), beforeWrite = { userland.stopAll() }) { status = "Restoring… ${mb(it)}" }
+                            Backup.import(context, distro, input, Backup.passphraseFor({ context.contentResolver.openInputStream(uri)!! }, importPass), beforeWrite = { userland.stopAll() }) { status = "Restoring… ${mb(it)}" }
                         }
                         restored = true
                         status = "Restored. Start the app again." + (warn?.let { " $it" } ?: "")

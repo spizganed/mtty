@@ -90,6 +90,20 @@ object Backup {
      * [distro]. [beforeWrite] runs after the passphrase check and before the first file changes: it stops the Linux
      * system. Start the app again after it. Returns null, or a warning that names the entries that could not be written.
      */
+    /**
+     * The passphrase that opens the file: the typed text, else the text without the spaces at its ends, else that text with
+     * one space after it. A phone keyboard adds a space after a word, so a backup can carry one the user did not mean.
+     * Only the header and the first chunk are read for each try.
+     */
+    fun passphraseFor(open: () -> InputStream, typed: String): CharArray {
+        val tries = listOf(typed, typed.trim(), typed.trim() + " ").distinct()
+        for (t in tries) {
+            val ok = runCatching { open().use { Decrypt(it, t.toCharArray()).open() } }.isSuccess
+            if (ok) return t.toCharArray()
+        }
+        return typed.toCharArray()
+    }
+
     fun import(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? {
         val dec = Decrypt(Counting.reader(input, progress), passphrase)
         dec.open()
