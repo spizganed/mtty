@@ -36,6 +36,8 @@ import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
 import { searchLines, snippet } from './search.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
+import { addUsage, lastDays, mergeDays, usageReader, dayOf } from './usagehistory.js';
+import { open as openFile } from 'node:fs/promises';
 import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
@@ -1524,6 +1526,81 @@ function searchChats(q) {
     db => `SELECT id, directory, title, time_updated AS at FROM ${ocSessionTable(db)} WHERE parent_id IS NULL AND time_archived IS NULL AND title LIKE ? ESCAPE '\\' ORDER BY at DESC LIMIT 20`,
     r => ({ id: r.id, harness: 'opencode', cwd: r.directory || '', title: String(r.title || 'Chat'), modified: r.at || 0, snippet: '', count: 1 })));
   return { q, more, list: hits.sort((a, b) => b.modified - a.modified).slice(0, SEARCH_MAX) };
+}
+
+// Usage history (usagehistory.js): the tokens of each day for each agent. The files of the last USAGE_DAYS days are read
+// once; a file that grew is read from where the last scan stopped (its offset and reader state are kept in USAGE_CACHE).
+// The scan reads in chunks and yields between them, so meowttyd keeps answering during the first long scan.
+const USAGE_CACHE = join(HOME, '.cache', 'meowtty', 'usage-history.json'), USAGE_DAYS = 60, USAGE_CHUNK = 4 * 1024 * 1024;
+let usageScan = null;
+function usageFiles() {
+  const since = Date.now() - USAGE_DAYS * 86400_000, out = [], seen = new Set();
+  const add = (file, kind, agent) => { try { const st = statSync(file); if (st.mtimeMs >= since) out.push({ file, kind, agent, size: st.size, mtimeMs: st.mtimeMs }); } catch {} };
+  for (const [dir, harness] of claudeConfigs()) {
+    const root = join(dir, 'projects');
+    for (const d of safeList(root)) {
+      let real;
+      try { real = realpathSync(join(root, d)); } catch { continue; }
+      if (seen.has(real)) continue;
+      seen.add(real);
+      for (const f of safeList(real)) {
+        if (f.endsWith('.jsonl')) add(join(real, f), 'claude', harness);
+        else for (const g of safeList(join(real, f, 'subagents'))) if (g.endsWith('.jsonl')) add(join(real, f, 'subagents', g), 'claude', harness);
+      }
+    }
+  }
+  const walk = (d, depth) => { for (const f of safeList(d)) { const p = join(d, f); if (f.endsWith('.jsonl')) add(p, 'codex', 'codex'); else if (depth < 3) walk(p, depth + 1); } };
+  walk(join(HOME, '.codex', 'sessions'), 0);
+  for (const [dir, agent] of [[PI_HISTORY, 'pi'], [piHistory('pimono'), 'pimono']]) for (const f of piFiles(dir)) add(f, 'pi', agent);
+  return out;
+}
+async function readNew(entry, f) {
+  const fh = await openFile(f.file, 'r');
+  try {
+    const reader = usageReader(f.kind, entry.state);
+    let rest = '';
+    while (entry.offset < f.size) {
+      const len = Math.min(USAGE_CHUNK, f.size - entry.offset);
+      const buf = Buffer.alloc(len);
+      const { bytesRead } = await fh.read(buf, 0, len, entry.offset);
+      if (!bytesRead) break;
+      const text = rest + buf.subarray(0, bytesRead).toString('utf8');
+      const cut = text.lastIndexOf('\n');
+      if (cut < 0) { // no line end in the chunk: a line still being written (stop), or one longer than a chunk (skip it)
+        if (entry.offset + bytesRead >= f.size) break;
+        entry.offset += bytesRead; rest = ''; continue;
+      }
+      const whole = cut < 0 ? '' : text.slice(0, cut);
+      rest = cut < 0 ? text : text.slice(cut + 1);
+      for (const line of whole.split('\n')) { const r = line && reader.feed(line); if (r) addUsage(entry.days, f.agent, r); }
+      entry.offset += bytesRead - Buffer.byteLength(rest);
+      rest = '';
+      await new Promise(r => setImmediate(r));
+    }
+  } finally { await fh.close(); }
+}
+function scanUsage() {
+  usageScan ??= (async () => {
+    const cache = readJson(USAGE_CACHE) || {}, files = cache.files || {}, next = {};
+    for (const f of usageFiles()) {
+      let entry = files[f.file];
+      if (!entry || entry.kind !== f.kind || f.size < entry.offset) entry = { kind: f.kind, offset: 0, state: {}, days: {} };
+      if (f.size > entry.offset) { try { await readNew(entry, f); } catch {} }
+      next[f.file] = entry;
+    }
+    try { mkdirSync(dirname(USAGE_CACHE), { recursive: true }); writeFileSync(USAGE_CACHE, JSON.stringify({ files: next })); } catch {}
+    // OpenCode keeps the tokens and the cost of each reply in its database.
+    const oc = {};
+    let db;
+    try {
+      db = ocDb();
+      for (const r of db.prepare("SELECT time_created AS at, json_extract(data, '$.tokens.input') AS i, json_extract(data, '$.tokens.output') AS o, json_extract(data, '$.tokens.cache.read') AS cr, json_extract(data, '$.tokens.cache.write') AS cw, json_extract(data, '$.cost') AS c FROM session_message WHERE type = 'assistant' AND time_created >= ?").all(Date.now() - USAGE_DAYS * 86400_000)) {
+        addUsage(oc, 'opencode', { day: dayOf(r.at), input: r.i || 0, output: r.o || 0, cacheRead: r.cr || 0, cacheWrite: r.cw || 0, cost: r.c || 0 });
+      }
+    } catch {} finally { try { db?.close(); } catch {} }
+    return mergeDays(...Object.values(next).map(e => e.days), oc);
+  })().finally(() => { usageScan = null; });
+  return usageScan;
 }
 
 // The Claude Code harnesses, one for each config folder.
@@ -5204,6 +5281,10 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: await withExternal(withOpenCodeChats(chatHistory())) }),
+      'usage-history': async m => {
+        const n = Math.min(Math.max(Number(m.days) || 14, 1), USAGE_DAYS);
+        reply({ t: 'usage-history', days: lastDays(await scanUsage(), n, dayOf(Date.now())) });
+      },
       'history-search': m => { const q = String(m.q || '').trim(); if (q.length >= 2 && q.length <= 200) reply({ t: 'history-search', ...searchChats(q) }); },
       subagent: async m => {
         const s = (await sessions()).find(x => x.name === (m.session || session));

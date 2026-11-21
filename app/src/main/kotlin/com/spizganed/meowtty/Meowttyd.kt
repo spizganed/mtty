@@ -197,6 +197,15 @@ data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int 
  * One earlier chat that can be resumed. [modified] is epoch milliseconds. [external]: it runs in a process outside MeowTTY now.
  * [failed]: the error of a run that never ran a turn (a `claude -p` that failed to sign in). It opens read only, not as a resume.
  */
+/** The tokens of one agent on one day (usage history). [cost] only where the agent records it. */
+data class UsageTotals(val input: Long, val output: Long, val cacheRead: Long, val cacheWrite: Long, val cost: Double, val turns: Int) {
+    /** The tokens that are new on this day: input, output and cache writes. Cache reads cost much less and show apart. */
+    val fresh get() = input + output + cacheWrite
+}
+
+/** One day of the usage history: [day] is YYYY-MM-DD, [agents] the totals of each agent that ran. */
+data class UsageDay(val day: String, val agents: Map<String, UsageTotals>)
+
 /** A hit of the History search: a chat whose messages hold the query, with a quote around the first hit. */
 data class SearchHit(val entry: HistoryEntry, val snippet: String, val count: Int)
 
@@ -336,6 +345,7 @@ class Meowttyd(private val url: String) {
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
     val search = MutableStateFlow<ChatSearch?>(null)
+    val usageHistory = MutableStateFlow<List<UsageDay>?>(null)
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until meowttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
@@ -597,6 +607,17 @@ class Meowttyd(private val url: String) {
                     HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
                         o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() })
                 }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
+            }
+            "usage-history" -> {
+                val list = m.getJSONArray("days")
+                usageHistory.value = (0 until list.length()).map { i ->
+                    val d = list.getJSONObject(i)
+                    val a = d.getJSONObject("agents")
+                    UsageDay(d.getString("day"), a.keys().asSequence().associateWith { k ->
+                        val t = a.getJSONObject(k)
+                        UsageTotals(t.optLong("input"), t.optLong("output"), t.optLong("cacheRead"), t.optLong("cacheWrite"), t.optDouble("cost", 0.0), t.optInt("turns"))
+                    })
+                }
             }
             "history-search" -> {
                 val list = m.getJSONArray("list")

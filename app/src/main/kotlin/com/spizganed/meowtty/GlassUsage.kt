@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,7 +92,7 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
  * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
  */
 @Composable
-fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), window: String? = null, onClose: (() -> Unit)? = null) {
+fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), window: String? = null, history: List<UsageDay>? = null, onClose: (() -> Unit)? = null) {
     val p = glassPaletteOf()
     val now by rememberNow(true)
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -189,6 +190,7 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
             row { GlassRow("Speed", icon = Icons.Rounded.Speed, detail = "tokens/s", value = "read ${"%.0f".format(stats.promptTps)} · write ${"%.1f".format(stats.genTps)}") }
             row { GlassRow("RAM", icon = Icons.Rounded.Memory, value = "${stats.rssMb} MB") }
         }
+        history?.let { UsageHistory(it) }
         usage?.cost?.let { cost ->
             GlassGroup(header = "This chat") {
                 row {
@@ -223,5 +225,64 @@ private fun OnButtonPill() {
         Icon(Icons.Rounded.PushPin, null, Modifier.size(12.dp), tint = p.secondary)
         Spacer(Modifier.width(4.dp))
         Text("On the button", style = GlassTokens.caption1, color = p.secondary)
+    }
+}
+
+/** The days of usage history that the Usage page asks for. */
+const val USAGE_HISTORY_DAYS = 14
+
+/**
+ * The usage of all chats in the last days: one bar for each day (the new tokens), a tap on a bar shows that day, and one row for
+ * each agent with its totals. One series, so one color and no legend; the rows give the numbers as text.
+ */
+@Composable
+private fun UsageHistory(days: List<UsageDay>) {
+    val p = glassPaletteOf()
+    val fresh = days.map { d -> d.agents.values.sumOf { it.fresh } }
+    val top = fresh.maxOrNull()?.takeIf { it > 0 } ?: return
+    var picked by remember(days) { androidx.compose.runtime.mutableIntStateOf(days.lastIndex) }
+    val label = { day: String -> runCatching { java.time.LocalDate.parse(day).let { "${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${it.dayOfMonth}" } }.getOrDefault(day) }
+    GlassGroup(header = "Last ${days.size} Days", footer = "New tokens: input, output and cache writes. Cache reads cost much less and show apart. A cost shows only where the agent records it.") {
+        row {
+            Column(Modifier.padding(GlassTokens.margin)) {
+                val d = days[picked]
+                val turns = d.agents.values.sumOf { it.turns }
+                Text("${label(d.day)}: ${tokens(fresh[picked])} new tokens", style = GlassTokens.headline, color = p.label)
+                Text("$turns replies · ${tokens(d.agents.values.sumOf { it.cacheRead })} cache reads", style = GlassTokens.footnote, color = p.secondary)
+                Spacer(Modifier.height(GlassTokens.gap))
+                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.Bottom) {
+                    days.forEachIndexed { i, _ ->
+                        val h = (fresh[i].toFloat() / top).coerceIn(0f, 1f)
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClickLabel = label(days[i].day)) { picked = i }
+                                .semantics { contentDescription = "${label(days[i].day)}: ${tokens(fresh[i])} new tokens" },
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(
+                                Modifier.padding(horizontal = 2.dp).fillMaxWidth().fillMaxHeight(maxOf(h, 0.02f))
+                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                    .background(if (i == picked) p.label else p.label.copy(alpha = 0.35f)),
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(label(days.first().day), Modifier.weight(1f), style = GlassTokens.caption1, color = p.secondary)
+                    Text(label(days.last().day), style = GlassTokens.caption1, color = p.secondary)
+                }
+            }
+        }
+        // The totals of each agent over these days, the busiest first.
+        days.flatMap { it.agents.entries }.groupBy({ it.key }, { it.value })
+            .mapValues { (_, v) -> UsageTotals(v.sumOf { it.input }, v.sumOf { it.output }, v.sumOf { it.cacheRead }, v.sumOf { it.cacheWrite }, v.sumOf { it.cost }, v.sumOf { it.turns }) }
+            .entries.sortedByDescending { it.value.fresh }.forEach { (agent, t) ->
+                row {
+                    GlassRow(
+                        agentLabel(agent), copy = false, detail = "${t.turns} replies · ${tokens(t.cacheRead)} cache reads" + if (t.cost > 0) " · $${"%.2f".format(t.cost)}" else "",
+                        value = tokens(t.fresh),
+                        leading = brandOfHarness(agent)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
+                    )
+                }
+            }
     }
 }

@@ -194,7 +194,7 @@ fun GlassChat(
     var usageOpen by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
     // The plan usage comes from meowttyd's poll: ask for a fresh answer when the screen opens.
-    LaunchedEffect(usageOpen) { if (usageOpen) meowttyd.send("usage-refresh") }
+    LaunchedEffect(usageOpen) { if (usageOpen) { meowttyd.send("usage-refresh"); meowttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS) } }
 
     // Usage is a screen of its own: a push over the chat, with the same motion as every Glass push.
     val reducedMotion = Motion.reduced()
@@ -202,7 +202,7 @@ fun GlassChat(
     val openImage = remember { { src: String -> viewing = src } }
     traceEnd()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
-    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, meowttyd.localAi.stats.collectAsState().value, window = session?.window) else
+    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, meowttyd.localAi.stats.collectAsState().value, window = session?.window, history = meowttyd.usageHistory.collectAsState().value) else
     // A path in a reply opens Files (rememberFileLinks). Was: no handler, so the tap did nothing.
     CompositionLocalProvider(LocalMeowttyd provides meowttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(meowttyd, session?.path)) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
