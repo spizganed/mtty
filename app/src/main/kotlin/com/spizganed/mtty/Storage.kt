@@ -71,13 +71,10 @@ internal fun StorageOverview(mttyd: Mttyd) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     val scan by mttyd.storage.scan.collectAsState()
-    var path by remember { mutableStateOf("") } // "" is the home folder of the Linux system
-    var fresh by remember { mutableStateOf(0) }
-    LaunchedEffect(path, fresh) {
-        mttyd.storage.scanFolder(path, fresh > 0)
-    }
+    val path by mttyd.storage.overviewPath.collectAsState() // "" is the home folder of the Linux system
+    LaunchedEffect(path) { mttyd.storage.scanFolder(path, fresh = false) }
     val disk = remember(scan?.done) { android.os.StatFs(context.filesDir.path) }
-    GlassOverview(scan, disk, onPath = { path = it }, onScan = { fresh++ })
+    GlassOverview(scan, disk, onPath = { mttyd.storage.overviewPath.value = it }, onScan = { mttyd.storage.scanFolder(path, fresh = true) })
 }
 
 /** The build caches. */

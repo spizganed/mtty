@@ -19,9 +19,19 @@ class StorageClient(private val mttyd: Mttyd) {
     val scan = MutableStateFlow<StorageDir?>(null)
     val caches = MutableStateFlow<Caches?>(null)
 
-    /** Scans a folder ("" is the home folder). [fresh] measures again; mttyd keeps the old sizes otherwise. */
+    /** The folder of the Overview tab ("" is the home folder). It lives here, so the tab keeps it while another tab shows. */
+    val overviewPath = MutableStateFlow("")
+    private var requested: String? = null
+
+    /**
+     * Scans a folder ("" is the home folder). [fresh] measures again; mttyd keeps the old sizes otherwise.
+     * The same folder again (the tab came back) keeps the list on screen and sends nothing. A fresh scan keeps the old
+     * list until the new sizes come. Only a new folder clears the list.
+     */
     fun scanFolder(path: String, fresh: Boolean) {
-        scan.value = null
+        if (!fresh && path == requested && scan.value != null) return
+        scan.value = if (path == requested) scan.value?.copy(done = false) else null
+        requested = path
         mttyd.send("storage-scan", "path" to path, "fresh" to fresh)
     }
 
@@ -37,6 +47,9 @@ class StorageClient(private val mttyd: Mttyd) {
     fun handle(type: String, m: JSONObject): Boolean {
         when (type) {
             "storage" -> {
+                // A scan of the folder before streams on for a moment: only the folder asked for counts ("" is /root).
+                val want = requested?.ifEmpty { "/root" }?.trimEnd('/')
+                if (want != null && m.getString("path").trimEnd('/') != want) return true
                 val l = m.getJSONArray("entries")
                 scan.value = StorageDir(
                     m.getString("path"), m.optString("parent").takeIf { m.has("parent") && !m.isNull("parent") && it.isNotEmpty() },
