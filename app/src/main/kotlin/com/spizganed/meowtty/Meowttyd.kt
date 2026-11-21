@@ -608,6 +608,7 @@ class Meowttyd(private val url: String) {
                         o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() })
                 }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
             }
+            "schedules" -> Schedules.list.value = Schedule.list(m.getJSONArray("list"))
             "usage-history" -> {
                 val list = m.getJSONArray("days")
                 usageHistory.value = (0 until list.length()).map { i ->

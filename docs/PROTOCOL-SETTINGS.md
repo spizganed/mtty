@@ -32,6 +32,10 @@ decoders in `Meowttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `meowt
 | `hf-add` | `repo`, `file`, `size` | Adds the file as a local model and starts the download: `local`, then `hf-added`. |
 | `storage-scan` | `path` (empty: home), `fresh` | Scans a folder. A `storage` message grows until `done`. `fresh` measures again. |
 | `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
+| `schedules` | | Answers `schedules`. |
+| `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/meowtty/schedules.json`). A schedule that cannot run gives an error. Answers `schedules`. |
+| `schedule-remove` | `id` | Removes a scheduled chat. Answers `schedules`. |
+| `schedule-run` | `id` | Runs a scheduled chat now: a new chat with its prompt (chat only when the agent can). Every client gets `schedules`. |
 | `storage-delete` | `path` | Deletes a file or folder. Some folders never go: the home folder, `~/projects`, `~/.config`. Answers `storage-deleted`. |
 
 ## meowttyd to the app
@@ -51,6 +55,7 @@ decoders in `Meowttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `meowt
 | `storage` | `path`, `parent`, `entries`: `{ name, path, bytes, dir }`, `done`, `total`, `free`, `error`, `at` (ms of the oldest size) |
 | `storage-caches` | `items`: `{ path, label, project, bytes }`, `done`, `at` |
 | `storage-deleted` | `path`, `freed` (bytes) |
+| `schedules` | `list`: the schedules of `schedule-save`, each with `last` (ms of the last run, 0: none) and `next` (ms of the next run, null: none) |
 
 ## Other
 

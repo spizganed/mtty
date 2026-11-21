@@ -37,6 +37,7 @@ import { subagentStats } from './subagent-stats.js';
 import { searchLines, snippet } from './search.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, usageReader, dayOf } from './usagehistory.js';
+import { cleanSchedule, isDue, nextRun } from './schedules.js';
 import { open as openFile } from 'node:fs/promises';
 import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
@@ -1999,6 +2000,26 @@ async function sendMessage(s, m, cid, reply) {
   if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true, ...(uuid ? { uuid } : {}) }]); tellQueue(s); }
   done(isClaude(win) && busy);
 }
+
+// Scheduled chats (schedules.js), kept in SCHEDULES_FILE. Every 30 s a due schedule starts a chat with its prompt, as a
+// new chat of the app does (chat only when the agent can), and the done alert of that chat tells the user. A schedule runs
+// only while meowttyd runs (the app process lives); a run that was missed then runs once when meowttyd is back.
+const SCHEDULES_FILE = join(CONF, 'schedules.json');
+const meowttydStart = Date.now();
+const schedules = () => (readJson(SCHEDULES_FILE).list || []).map(cleanSchedule).filter(Boolean);
+const saveSchedules = list => { mkdirSync(dirname(SCHEDULES_FILE), { recursive: true }); writeFileSync(SCHEDULES_FILE, JSON.stringify({ list }, null, 1)); };
+const scheduleView = () => schedules().map(s => ({ ...s, next: nextRun(s, s.last || Math.max(Date.now(), meowttydStart)) }));
+async function runSchedule(s) {
+  const list = schedules().map(x => (x.id === s.id ? { ...x, last: Date.now() } : x));
+  saveSchedules(list);
+  const headless = !!capsOf(kindOf(s.harness)).chat;
+  const name = await newSession({ cwd: s.cwd, harness: s.harness, model: s.model || undefined, headless });
+  for (const c of clients) c({ t: 'schedules', list: scheduleView() });
+  if (await readySoon(name)) await send(name, s.prompt);
+}
+setInterval(() => {
+  for (const s of schedules()) if (isDue(s, Date.now(), meowttydStart)) runSchedule(s).catch(e => logError(`schedule ${s.id}`, e));
+}, 30_000).unref();
 
 // Waits until the agent of [session] is ready for a message (at most [ms]). False: it never got ready.
 async function readySoon(session, ms = 90_000) {
@@ -5296,6 +5317,17 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: await withExternal(withOpenCodeChats(chatHistory())) }),
+      schedules: () => reply({ t: 'schedules', list: scheduleView() }),
+      'schedule-save': m => {
+        const s = cleanSchedule(m.schedule);
+        if (!s) throw new Error('This schedule cannot run: check the prompt, the folder and the time.');
+        const list = schedules(), i = list.findIndex(x => x.id === s.id);
+        if (i >= 0) list[i] = { ...s, last: list[i].last }; else list.push({ ...s, last: 0 });
+        saveSchedules(list);
+        reply({ t: 'schedules', list: scheduleView() });
+      },
+      'schedule-remove': m => { saveSchedules(schedules().filter(x => x.id !== m.id)); reply({ t: 'schedules', list: scheduleView() }); },
+      'schedule-run': async m => { const s = schedules().find(x => x.id === m.id); if (!s) throw new Error('No such schedule'); await runSchedule(s); },
       'usage-history': async m => {
         const n = Math.min(Math.max(Number(m.days) || 14, 1), USAGE_DAYS);
         reply({ t: 'usage-history', days: lastDays(await scanUsage(), n, dayOf(Date.now())) });
