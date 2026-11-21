@@ -1523,10 +1523,15 @@ function searchChats(q) {
   hits.push(...sql(() => new DatabaseSync(HERMES_DB, { readOnly: true }),
     () => "SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at, m.content FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.created_source IN ('cli', 'acp') AND m.role IN ('user', 'assistant') AND m.content LIKE ? ESCAPE '\\' GROUP BY s.id ORDER BY at DESC LIMIT 20",
     r => ({ id: r.id, harness: 'hermes', cwd: r.cwd || '', title: titleOf('hermes', r.id)?.title || String(r.title || 'Chat'), modified: r.at * 1000, snippet: snippet(String(r.content), q) || '', count: 1 })));
-  // OpenCode: the titles only (its messages are parts in another table).
+  // OpenCode 2: the messages of session_message (a user row has text; a reply has content parts of type text), then the titles.
+  const ocText = data => { try { const d = JSON.parse(data); return d.text || (d.content || []).filter(c => c?.type === 'text').map(c => c.text || '').join('\n'); } catch { return ''; } };
+  hits.push(...sql(() => ocDb(),
+    db => `SELECT s.id, s.directory, s.title, s.time_updated AS at, m.data FROM session_message m JOIN ${ocSessionTable(db)} s ON s.id = m.session_id WHERE s.parent_id IS NULL AND s.time_archived IS NULL AND m.type IN ('user', 'assistant') AND m.data LIKE ? ESCAPE '\\' GROUP BY s.id ORDER BY at DESC LIMIT 20`,
+    r => ({ id: r.id, harness: 'opencode', cwd: r.directory || '', title: String(r.title || 'Chat'), modified: r.at || 0, snippet: snippet(ocText(r.data), q) || '', count: 1 })).filter(h => h.snippet)); // a hit only in a tool or the reasoning is no hit
+  const ocSeen = new Set(hits.filter(h => h.harness === 'opencode').map(h => h.id));
   hits.push(...sql(() => ocDb(),
     db => `SELECT id, directory, title, time_updated AS at FROM ${ocSessionTable(db)} WHERE parent_id IS NULL AND time_archived IS NULL AND title LIKE ? ESCAPE '\\' ORDER BY at DESC LIMIT 20`,
-    r => ({ id: r.id, harness: 'opencode', cwd: r.directory || '', title: String(r.title || 'Chat'), modified: r.at || 0, snippet: '', count: 1 })));
+    r => ({ id: r.id, harness: 'opencode', cwd: r.directory || '', title: String(r.title || 'Chat'), modified: r.at || 0, snippet: '', count: 1 })).filter(h => !ocSeen.has(h.id)));
   return { q, more, list: hits.sort((a, b) => b.modified - a.modified).slice(0, SEARCH_MAX) };
 }
 
