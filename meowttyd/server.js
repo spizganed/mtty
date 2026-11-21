@@ -134,7 +134,7 @@ const HARNESS = {
   hermes: 'hermes', // Hermes Agent (Nous Research): the terminal, or chat only over ACP (acp-bridge.mjs)
   cursor: 'cursor-agent', // Cursor CLI: the terminal, or chat only over ACP (`cursor-agent acp`)
   deepseek: 'dsh', // DeepSeek Harness: chat only over ACP (`dsh --profile acp`). It has no terminal interface.
-  antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI: terminal only. The script uses the Google Gemini key of Oh My Pi, if any.
+  antigravity: 'sh "$HOME/.config/meowtty/agy.sh"', // Google Antigravity CLI in a terminal window (chat only runs acp-bridge.mjs). The script uses the Google Gemini key of Oh My Pi, if any.
   ...readJson(join(CONF, 'harness.json')),
 };
 

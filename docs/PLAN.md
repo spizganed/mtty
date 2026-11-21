@@ -78,6 +78,6 @@ A model on the phone reads slowly; the harness hints and the Local AI page say s
 ## Publish rules
 
 - No "Termux" or "Claude" in the app name or logo.
-- The app never stores credentials. Each CLI has its own sign-in flow. meowttyd puts a key that the user gives (OpenCode Go) into the config of the tool; it never reads, exports or imports an agent login file.
+- The app never stores credentials. Each CLI has its own sign-in flow. meowttyd puts a key that the user gives (OpenCode Go) into the config of the tool. It reads the Claude Code OAuth token only to poll the plan usage (the user allowed it), and never logs, stores or sends it. A copy between Linux systems moves agent logins only when the user picks it.
 - The app runs the unmodified `claude` binary with only `--settings` (status line, hooks) and `--append-system-prompt-file`. It types into the terminal, or runs `claude -p` for chat only.
 - Licenses: the app is AGPL-3.0 with the Section 7 conditions in `NOTICE`. No commercial license. proot (GPL-2) ships in the APK with a source link.

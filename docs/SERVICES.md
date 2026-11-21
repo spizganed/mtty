@@ -6,9 +6,9 @@ Quick start: add an entry to `services.toml`, then run `meowtty-svc status <id>`
 
 ## The screen
 
-Settings, "Servers" (title "Servers and services"). One card for each entry: a state dot (green running, grey stopped, red failed), name, state line, a switch, and **Open** (with a port: opens `http://127.0.0.1:<port>/`), **Logs** and a menu (**Rename**, **Edit**, **Logs**, **Remove**). A line on top says how many run.
+Settings, "Servers" (title "Servers and services"). A header line says how many run. One row for each entry: an icon (a server with a port, a script without), the name, the state line (state, `127.0.0.1:<port>`, "Starts with the app"), and a switch. A tap opens the menu: **Open in Browser** (with a port), **Logs**, **Rename…**, **Edit…**, **Start with the App** (a check when on) and **Remove…**. Syncthing and Tailscale have **Set Up…** in place of Rename, Edit and Remove.
 
-**Add** offers five presets: Syncthing, Tailscale, Hermes gateway (`hermes gateway run`), Run a script and Custom. Syncthing and Tailscale open their setup page (install, sign in, device ID); once installed, their rows have **Set up** and **Logs**. Websites and game servers are examples in the screen text, not presets: an agent adds the entry. SSH comes from Tailscale SSH (Servers, Tailscale, Set up). A preset fills the form; nothing starts before you save.
+**Add** offers five presets: Syncthing, Tailscale, Hermes gateway (`hermes gateway run`), Run a script and Custom. Syncthing and Tailscale open their setup page (install, sign in, device ID); once installed, their rows are in the list. Websites and game servers are examples in the screen text, not presets: an agent adds the entry. SSH comes from Tailscale SSH (Servers, Tailscale, Set up). A preset fills the form; nothing starts before you save.
 
 The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line).
 One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on.

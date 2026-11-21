@@ -62,5 +62,5 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 | Subagents | `spawn_agent` is a Task card; its output names the child thread, whose rollout gives the steps (`codexSubagent`). From the source of Codex, not run live |
 | Retries | an `error` with `willRetry` shows "Retrying n" in the working line |
 | 5 h and 7 d windows | mapped, not seen (the free plan has 30 days only) |
-| Terminal to chat only | no button; chat only to terminal works (`codex resume`) |
+| Terminal and chat only | both ways ("Continue in chat only" in the session menu; `codex resume` to the terminal) |
 | Custom Go-plan models | gone: Codex runs its own models only |

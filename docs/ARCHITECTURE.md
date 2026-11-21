@@ -113,7 +113,7 @@ The Glass chat shows "This Needs the Terminal" over the chat box (`GlassChat`), 
 No terminal screen, only a chat. Each agent has a bridge, and all bridges write the same stream, so the chat code is shared.
 
 **One store per agent (D1).** Both modes read the chat from the store of the agent: the Claude Code transcript, the Codex rollout, the OpenCode database, `~/.hermes/state.db`, the pi session file (its name is the conversation id). The reader (`check`) keys on the window and reads by the conversation id.
-- A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Codex, OpenCode and Hermes switch both ways.
+- A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Claude Code, Codex, OpenCode, Hermes, pi, Oh My Pi and Antigravity switch both ways.
 - The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, usage.
 - The ACP agents with no store that meowttyd reads (Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).

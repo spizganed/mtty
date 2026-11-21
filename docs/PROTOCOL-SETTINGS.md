@@ -13,7 +13,7 @@ decoders in `Meowttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `meowt
 | `account-token` | `id`, `token` | Signs in with a token for a host. |
 | `account-logout` | `id` | Signs out of one host. |
 | `account-cancel` | `id` | Stops a login in progress. |
-| `account-install` | | Installs the git CLI (`gh`). |
+| `account-install` | | Installs the git CLIs (`gh` and `glab`). |
 | `pi-status` | | Answers `pi-providers`. |
 | `pi-install` | | Installs Oh My Pi, then answers `pi-providers`. |
 | `pi-key` | `provider`, `key` | Saves the key of a provider, then sends `pi-providers`. |

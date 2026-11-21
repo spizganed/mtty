@@ -23,6 +23,6 @@ An image is part of its message, for every agent. meowttyd keeps a copy in `~/.l
 The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message with no words gets them before the first item after it.
 A queued message keeps its files. The agent gets its own input (the `attach` part of its adapter):
 - Terminal: Claude Code, Codex and OpenCode get the image path pasted alone (they show `[Image #n]`). The other agents get an `@path` word.
-- Chat only: `claude -p` gets an image block with the bytes. Codex gets `localImage`, OpenCode a file part, an ACP agent an image block when its `promptCapabilities.image` is true, else a `resource_link`.
+- Chat only: `claude -p` gets an image block with the bytes. Codex gets `localImage`, OpenCode a file part, an ACP agent an image block when its `promptCapabilities.image` is true, else a `resource_link`. pi and Oh My Pi get base64 images in the RPC `prompt`.
 - Other files are `@path` words.
 

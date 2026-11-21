@@ -21,7 +21,7 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 
 ## What the feature must give
 
-- A user with a home folder and the same files as root where the program needs them (`/` is 0700 today: `chmod 755 /`).
+- A user with a home folder and the same files as root where the program needs them. Done: the app sets `/` to 0755 at each start.
 - `sudo` that works: done (setuid at `execve` in `tools/fastroot/translate.c`).
 - A desktop session of that user: X auth and `XDG_RUNTIME_DIR` must belong to the user, or the program cannot open the screen.
 - One entry point for the agent too: done (`meowtty-as-user <program>`, a line in the agent notes). Open: a desktop session of the user.

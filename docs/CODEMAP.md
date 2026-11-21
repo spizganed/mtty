@@ -28,16 +28,19 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - `SessionScreen.kt`: parts of a session screen that the app and the bubble share. `Session.kt`, `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core. `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons.
 - `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `meowtty-api`, `meowtty-run`, widget, voice input.
 - `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance, fonts, brand marks, code colors.
+- Settings pages in their own files: `Agents.kt` (install and remove agents), `Accounts.kt` (GitHub and GitLab), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Keys.kt` (the keys row), `Guides.kt`.
+- `Files.kt`, `FilesOps.kt`: the Files screen and its file operations. `LogTerminal.kt`: a read-only terminal for the output of a job. `TermFind.kt`: search in the terminal.
+- `Subagent.kt`: the subagent mark of a tool call. `Crashes.kt`: crash reports and the dialog at the next start. `Links.kt`: `openLink` and `openSystemPage`. `LowMemory.kt`: a notice when Android ended the app for low memory. `Perf.kt`: redraw counts (Dev build).
 - Glass, the only style (`MeowTheme` wraps every screen in `GlassTheme`): `Glass.kt` (tokens, `glass()`, `GlassTabBar`, `GlassShell`, `GlassFailedRun`), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassNewChat.kt`, `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit), `GlassStorage.kt`.
 
 ## meowttyd (`meowttyd/`)
 
 - `server.js` is one file, in this order: set-up (`harnessCommand`, `ensure...`); tmux and screen; chat-only sessions (`headlessFor`, `headlessWrite`); sessions and the queue (`newSession`, `switchInterface`, `send`, `drainQueue`); chat from transcripts (`chatHistory`, `chatItems`, `piItems`); accounts and models; Local AI and installs; `reader` (one for each connection, with a function for each kind of window); commands and answers (`commands`, `answer`, `setMode`, `rememberLimits`); projects; `paneScreen`; `serve` (WebSocket server, `handlers`, the two tick timers of a connection). Agent adapters: `ADAPTERS`, `adapterOf`.
-- Pure modules, each with a `*.test.js`: `livestate.js` (live state of a window, `liveStep`), `harness.js`, `usage.js`, `parsers.js`, `tools.js` (tool names per agent), `attachments.js`, `huggingface.js`, `storage.js`, `transcript.js` (`createTail`), `stores.js` (the last model and effort of a chat in the store of its agent). `sessionstate.js`: per-session Maps; `forget(session)` clears them.
+- Pure modules, each with a `*.test.js`: `subagent-stats.js` (the numbers of a Claude Code subagent), `livestate.js` (live state of a window, `liveStep`), `harness.js`, `usage.js`, `parsers.js`, `tools.js` (tool names per agent), `attachments.js`, `huggingface.js`, `storage.js`, `transcript.js` (`createTail`), `stores.js` (the last model and effort of a chat in the store of its agent). `sessionstate.js`: per-session Maps; `forget(session)` clears them.
 - `protocol.test.js` keeps `server.js`, `Meowttyd.kt` and the protocol docs from drifting (known gaps are listed in it).
 - Bridges: `headless.js` (stream of a chat-only Claude process), `codex-bridge.mjs`, `opencode-bridge.mjs`, `acp-bridge.mjs` (with `agy-subagents.js`: the subagents of an agy chat), `pi-bridge.ts` (the extension of a pi terminal), `pi-rpc-bridge.mjs` (chat-only pi and Oh My Pi).
 - `local-commands.js`, `skills.mjs`, `permission.js`, `hook.mjs`: slash commands, skill hints, permission hook. `system-update.js`, `workspaces.js`, `screen.js`.
-- CLI tools: `meowtty-svc.mjs`, `meowtty-run.mjs`, `meowtty-screen.mjs`, `meowtty-api.mjs`. Also `modules/` (module install scripts), `desktop/fb.py`, `shell/`.
+- CLI tools: `meowtty-svc.mjs`, `meowtty-run.mjs`, `meowtty-screen.mjs`, `meowtty-api.mjs`, `meowtty-browser.mjs`. Also `modules/` (module install scripts), `desktop/fb.py`, `shell/`.
 - Tests: `node --test` in `meowttyd/`.
 
 ## Other parts
