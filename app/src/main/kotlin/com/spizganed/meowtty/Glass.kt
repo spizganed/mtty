@@ -584,6 +584,15 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
     val recent = remember(history, query) {
         history.orEmpty().filter { query.isBlank() || listOf(it.title, it.cwd, it.harness).any { f -> f.contains(query, ignoreCase = true) } }.take(6)
     }
+    // A search of 2 or more letters also asks meowttyd for the chats whose messages hold the text (after a short pause in typing).
+    val search by meowttyd.search.collectAsState()
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length >= 2) { kotlinx.coroutines.delay(Motion.SEARCH_DEBOUNCE_MS); meowttyd.send("history-search", "q" to q) }
+    }
+    val inText = remember(search, query, recent) {
+        search?.takeIf { it.q == query.trim() && query.trim().length >= 2 }?.hits.orEmpty().filter { h -> recent.none { it.id == h.entry.id && it.harness == h.entry.harness } }
+    }
     Box(Modifier.fillMaxSize().background(p.content)) {
         // The content layer: solid, no glass. It runs under both bars (Apple: extend content under bars).
         LazyColumn(
@@ -679,6 +688,22 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
                         trailing = e.whenText(), trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else if (e.external) p.accent else p.secondary, onClick = { onResume(e) },
                     )
                 }
+            }
+            // The chats whose messages hold the search text: the quote of the first hit is the detail line.
+            if (inText.isNotEmpty()) item(key = "in-text") {
+                Text("In Messages", Modifier.padding(start = GlassTokens.margin, top = GlassTokens.margin + GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+            }
+            itemsIndexed(inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { i, h ->
+                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
+                    GlassGroupRow(
+                        groupShape(i, inText.size), last = i == inText.lastIndex, brand = h.entry.harness,
+                        title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${h.entry.cwd.substringAfterLast('/').ifEmpty { "root" }}" },
+                        trailing = if (h.count > 1) "${h.count} hits" else h.entry.whenText(), trailingColor = p.secondary, onClick = { onResume(h.entry) },
+                    )
+                }
+            }
+            if (search?.more == true && inText.isNotEmpty()) item(key = "in-text-more") {
+                Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(start = GlassTokens.margin, top = 8.dp), style = GlassTokens.footnote, color = p.secondary)
             }
         }
         // The scroll edge effect: content fades under the bars, so the glass stays legible. Apple: instead of a solid color under controls.

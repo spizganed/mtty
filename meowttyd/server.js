@@ -34,6 +34,7 @@ import { createLinkGate, createSessionStores } from './sessionstate.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
+import { searchLines, snippet } from './search.js';
 import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
@@ -1374,8 +1375,9 @@ const piText = e => {
   return typeof m.content === 'string' ? m.content : (m.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
 };
 
-// The chats of this machine, newest first. Claude Code keeps them by config folder, pi in the kept session files.
-function chatHistory(limit = 60) {
+// The chat files of this machine, one entry for each chat, newest first: { file, harness, id, modified, text | entry }.
+// Claude Code keeps them by config folder, pi in the kept session files.
+function chatFiles() {
   const found = [];
   const seenDirs = new Set(); // linked accounts share one transcript folder (claude-links.txt): list its chats once
   for (const harness of harnessList().filter(h => h !== 'shell' && isClaude(h))) {
@@ -1426,7 +1428,12 @@ function chatHistory(limit = 60) {
   }
   found.push(...hermesChats(), ...agyChats());
   found.sort((a, b) => b.modified - a.modified);
-  const unique = uniqueChats(found, h => (h.text === claudeText && isClaude(h.harness) ? 'claude' : h.harness));
+  return uniqueChats(found, h => (h.text === claudeText && isClaude(h.harness) ? 'claude' : h.harness));
+}
+
+// The chats of this machine for History, newest first.
+function chatHistory(limit = 60) {
+  const unique = chatFiles();
   // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
   const old = historyIndex(), index = {};
   const owners = claudeOwners();
@@ -1447,6 +1454,40 @@ function chatHistory(limit = 60) {
   try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeFileSync(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
   return list;
 }
+// History search: the chats whose messages hold [q] (any case), newest first, with a quote around the first hit.
+// A file store is read line by line (search.js); Hermes and OpenCode are searched in their databases. It stops after
+// SEARCH_MAX hits or SEARCH_BUDGET ms, so a phone with many chats still answers fast; [more] says it stopped early.
+const SEARCH_MAX = 40, SEARCH_BUDGET = 6000, SEARCH_FILE_MAX = 32 * 1024 * 1024;
+function searchChats(q) {
+  const start = Date.now(), hits = [];
+  const known = new Map(chatHistory(1000).map(h => [`${h.harness}:${h.id}`, h]));
+  const titleOf = (harness, id) => known.get(`${harness}:${id}`) || [...known.values()].find(h => h.id === id);
+  let more = false;
+  for (const h of chatFiles()) {
+    if (hits.length >= SEARCH_MAX || Date.now() - start > SEARCH_BUDGET) { more = true; break; }
+    let file = h.file;
+    if (h.harness === 'antigravity' && file === AGY_INDEX) file = join(AGY_BRAIN, h.id, '.system_generated', 'logs', 'transcript.jsonl');
+    if (file === HERMES_DB) continue;
+    let text;
+    try { if (statSync(file).size > SEARCH_FILE_MAX) continue; text = readFileSync(file, 'utf8'); } catch { continue; }
+    const r = searchLines(text.split('\n'), q);
+    if (!r) continue;
+    const meta = titleOf(h.harness, h.id);
+    hits.push({ id: h.id, harness: meta?.harness || h.harness, cwd: meta?.cwd || h.entry?.cwd || '', title: meta?.title || h.entry?.title || 'Chat', modified: h.modified, snippet: r.snippet, count: r.count });
+  }
+  const like = `%${q.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+  // [query] gets the open database (the OpenCode table name depends on its version).
+  const sql = (open, query, map) => { let db; try { db = open(); return db.prepare(query(db)).all(like).map(map); } catch { return []; } finally { try { db?.close(); } catch {} } };
+  hits.push(...sql(() => new DatabaseSync(HERMES_DB, { readOnly: true }),
+    () => "SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at, m.content FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.created_source IN ('cli', 'acp') AND m.role IN ('user', 'assistant') AND m.content LIKE ? ESCAPE '\\' GROUP BY s.id ORDER BY at DESC LIMIT 20",
+    r => ({ id: r.id, harness: 'hermes', cwd: r.cwd || '', title: titleOf('hermes', r.id)?.title || String(r.title || 'Chat'), modified: r.at * 1000, snippet: snippet(String(r.content), q) || '', count: 1 })));
+  // OpenCode: the titles only (its messages are parts in another table).
+  hits.push(...sql(() => ocDb(),
+    db => `SELECT id, directory, title, time_updated AS at FROM ${ocSessionTable(db)} WHERE parent_id IS NULL AND time_archived IS NULL AND title LIKE ? ESCAPE '\\' ORDER BY at DESC LIMIT 20`,
+    r => ({ id: r.id, harness: 'opencode', cwd: r.directory || '', title: String(r.title || 'Chat'), modified: r.at || 0, snippet: '', count: 1 })));
+  return { q, more, list: hits.sort((a, b) => b.modified - a.modified).slice(0, SEARCH_MAX) };
+}
+
 // The Claude Code harnesses, one for each config folder.
 const claudeConfigs = () => {
   const seen = new Map();
@@ -5125,6 +5166,7 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: await withExternal(withOpenCodeChats(chatHistory())) }),
+      'history-search': m => { const q = String(m.q || '').trim(); if (q.length >= 2 && q.length <= 200) reply({ t: 'history-search', ...searchChats(q) }); },
       subagent: async m => {
         const s = (await sessions()).find(x => x.name === (m.session || session));
         reply({ t: 'subagent', tool: m.tool, ...(s ? subagentsOf(s, m.tool, images) : NO_STEPS) });

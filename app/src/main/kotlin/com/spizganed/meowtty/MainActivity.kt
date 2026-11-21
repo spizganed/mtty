@@ -164,6 +164,7 @@ internal object Motion {
     const val PULSE = 1200 // one turn of the working ring
     const val VIEW = 420 // the switch between the chat and the terminal
     const val PAGE = 380 // a screen in or out (a push)
+    const val SEARCH_DEBOUNCE_MS = 300L // the pause in typing before a search goes to meowttyd
     /** True when the system animations are off. The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {

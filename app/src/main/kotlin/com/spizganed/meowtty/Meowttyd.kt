@@ -197,6 +197,12 @@ data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int 
  * One earlier chat that can be resumed. [modified] is epoch milliseconds. [external]: it runs in a process outside MeowTTY now.
  * [failed]: the error of a run that never ran a turn (a `claude -p` that failed to sign in). It opens read only, not as a resume.
  */
+/** A hit of the History search: a chat whose messages hold the query, with a quote around the first hit. */
+data class SearchHit(val entry: HistoryEntry, val snippet: String, val count: Int)
+
+/** The answer to a History search for [q]. [more]: meowttyd stopped early (time or count). */
+data class ChatSearch(val q: String, val hits: List<SearchHit>, val more: Boolean)
+
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false, val failed: String? = null)
 
 /** The label of a chat that another process runs (a `claude -p` job, an agent in another terminal). */
@@ -329,6 +335,7 @@ class Meowttyd(private val url: String) {
     val foundRepos = MutableStateFlow<List<String>?>(null)
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
+    val search = MutableStateFlow<ChatSearch?>(null)
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until meowttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
@@ -590,6 +597,13 @@ class Meowttyd(private val url: String) {
                     HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
                         o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() })
                 }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
+            }
+            "history-search" -> {
+                val list = m.getJSONArray("list")
+                search.value = ChatSearch(m.getString("q"), (0 until list.length()).map {
+                    val o = list.getJSONObject(it)
+                    SearchHit(HistoryEntry(o.getString("id"), o.getString("harness"), o.optString("cwd"), o.optString("title"), o.getLong("modified")), o.optString("snippet"), o.optInt("count", 1))
+                }.distinctBy { it.entry.harness to it.entry.id }, m.optBoolean("more"))
             }
             "repos" -> {
                 val list = m.getJSONArray("list")
