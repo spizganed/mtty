@@ -23,6 +23,7 @@ private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
 class App : Application() {
     val mttyd by lazy { Mttyd(MTTYD_URL) }
     val userland by lazy { Userland(this) }
+    val mttySync by lazy { MttySync(this) }
     val services by lazy { Services(this, userland) }
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */

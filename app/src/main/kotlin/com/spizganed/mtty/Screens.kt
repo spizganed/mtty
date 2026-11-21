@@ -203,7 +203,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
-    Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
+    MttySync("mtty sync", Icons.Rounded.Sync), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
@@ -316,6 +316,7 @@ fun SettingsScreen(
                         row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, chevron = true) { page = SettingsPage.Linux } }
                         row { GlassRow("Permissions", icon = Icons.Rounded.Lock, chevron = true) { page = SettingsPage.Permissions } }
                         row { GlassRow("Servers", icon = Icons.Rounded.Dns, chevron = true, onClick = onServices) }
+                        row { GlassRow("mtty sync", detail = "Repos, folders and agent data, in sync with your PC.", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
                         row { GlassRow("Backup and restore", icon = Icons.Rounded.Save, chevron = true) { page = SettingsPage.Backup } }
                         row { GlassRow("Errors", icon = Icons.Rounded.Warning, value = if (errors.isEmpty()) "None" else "${errors.size}", chevron = true) { showErrors = true } }
                         row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
@@ -421,6 +422,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Sync -> SyncSettings()
+                SettingsPage.MttySync -> MttySyncSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Tools -> ToolsSettings()

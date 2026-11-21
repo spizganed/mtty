@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
  * Same actions as Settings, Agents and Developer tools; the layout is Glass: a large title and grouped rows with one capsule button each.
  */
 @Composable
-fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit) {
+fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onSync: () -> Unit) {
     val p = glassPalette()
     val haze = LocalGlassHaze.current
     val agents by mttyd.agentSetup.agents.collectAsState()
@@ -97,7 +98,8 @@ fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit) {
             }
             // The output of a module install, live and after a failure.
             androidx.compose.animation.AnimatedVisibility(moduleLog.isNotEmpty() && (busy != null || error != null)) { LogBox(moduleLog, Modifier.padding(bottom = GlassTokens.margin)) }
-            GlassGroup(header = "Desktop") {
+            GlassGroup(header = "Features") {
+                row { GlassRow("mtty sync", detail = "Repos, folders and agent data, in sync with your PC.", icon = androidx.compose.material.icons.Icons.Rounded.Sync, chevron = true, onClick = onSync) }
                 row { GlassRow("Linux Desktop", detail = "KDE Plasma or XFCE, in Settings, Desktop.", icon = Icons.Rounded.DesktopWindows, chevron = true, onClick = onDesktop) }
             }
         }

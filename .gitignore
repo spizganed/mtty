@@ -7,3 +7,4 @@ app/src/main/jniLibs/
 app/src/main/assets/mttyd.tar
 .kotlin/
 app/src/main/assets/modules/
+app/src/main/assets/mtty-sync

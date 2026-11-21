@@ -6,12 +6,19 @@ Syncthing stays in the release app until mtty sync replaces it.
 
 ## How mtty uses it
 
-- The daemon `mtty-sync` runs in the Linux system of mtty (arm64, under fastroot), with no window. The commands
-  `mtty-sync status`, `pair`, `accept`, `take` and `agent` answer from the phone.
-- The window `mtty-sync-gui` (Rust, gpui) runs on the Linux PC and on Windows. It does not show in the mtty desktop:
-  gpui needs a Vulkan surface that the X servers of the app do not give (Turnip fails to make one; lavapipe draws
-  nothing on Xvfb).
-- Not done yet: a service entry or a module that installs and starts the daemon in mtty, and a page in the app.
+- **The feature:** Settings, mtty sync (also Tools, Features). `MttySync.kt` unpacks the daemon from the APK
+  (`assets/mtty-sync`, put there by `tools/fetch-mtty-sync.sh`) into `/usr/local/bin/mtty-sync` of the Linux system,
+  starts it with the process tools of the services (marker `MTTY_SVC=mtty-sync`), and reads its local API. It is not an
+  entry of `services.toml`. The switch is the pref `mtty-sync`; the app starts the daemon at each start while it is on.
+- **Ports:** the release app 8390 (API) and 8391 (links), the Dev app 18390 and 18391, so both apps run at once. A PC
+  finds the release app on 8391; the Dev app pairs by address (`<host>:18391`).
+- **Name:** the daemon of a new config takes the device name of the phone (`MTTY_SYNC_NAME`); an older config named
+  after the Linux host gets renamed.
+- **The page** (`MttySyncScreen.kt`): what waits for an answer first (a device that asks to pair, a shared folder, an
+  agent found here), then devices (with Nearby and Pair by Address), folders with their repos and the device that writes
+  there (Take Over), agents (switches), conflicts (Resolve) and the activity log. It reads the daemon every 2 s.
+- **The PC side:** the window `mtty-sync-gui` from the releases of mtty-sync (Linux x86_64, Windows x86_64). It does not
+  show in the mtty desktop: gpui needs a Vulkan surface that the X servers of the app do not give.
 
 ## Requirements (user)
 

@@ -1415,7 +1415,7 @@ class Userland(private val context: Context) {
         for (i in 0 until 20) { if (!desktopRunning()) break; Thread.sleep(250) }
     }
 
-    private fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
+    internal fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     private companion object {
         /** Arch Linux ARM mirrors that answered in the test (PLAN "Proot test"). */

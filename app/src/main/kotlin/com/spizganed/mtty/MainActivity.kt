@@ -263,6 +263,7 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 app.userland.startMttyd()?.let { mttyd.open(it) }
+                                launch(kotlinx.coroutines.Dispatchers.IO) { app.mttySync.startIfWanted() }
                                 if (prefs.getBoolean("ts", false)) {
                                     // SSH follows its own start choice. tailscaled needs a moment before it takes the setting.
                                     val ssh = prefs.getBoolean("ts.ssh", false)
@@ -584,6 +585,7 @@ private fun Main(
                     if (s?.headless == true) terminalFor = name else screen = Screen.Main
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
+                onSync = { settingsStart = "MttySync"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar,
                 storage = { active, back -> FilesScreen(mttyd, start = null, active = active, onBack = back) },

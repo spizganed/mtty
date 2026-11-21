@@ -87,7 +87,7 @@ After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble l
 
 ### Services and backup
 
-`Services.kt` reads `~/.config/mtty/services.toml` and starts each entry (`docs/SERVICES.md`). Syncthing and Tailscale are app features (`Sync.kt`, `Userland.kt`).
+`Services.kt` reads `~/.config/mtty/services.toml` and starts each entry (`docs/SERVICES.md`). Syncthing and Tailscale are app features (`Sync.kt`, `Userland.kt`). mtty sync is one too: `MttySync.kt` runs the daemon of github.com/spizganed/mtty-sync in the Linux system and `MttySyncScreen.kt` shows it (`docs/SYNC.md`).
 `Backup.kt` writes one `.mttybak` file (AES-256-GCM) with each Linux system, the fonts and the settings. A restore into the other app moves the link2symlink files to its folder (`Backup.moveLink`).
 toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each system and the restore puts them back (`Owners.kt`).
 
