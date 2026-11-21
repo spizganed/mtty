@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /**
  * The style of a cell, packed into one Long. 0 is the default style: default colors and no attributes.

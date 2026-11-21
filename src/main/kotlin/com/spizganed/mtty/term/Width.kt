@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /** The number of columns a code point uses: 0, 1 or 2. Controls get 0; the parser sends no controls to print. */
 object Width {

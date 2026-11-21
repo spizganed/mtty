@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,7 +9,7 @@ import java.util.Random
 
 /** Random input, random resizes and big output on the core. A crash, a hang or a wrong row count fails the test. */
 class StressTest {
-    @Before fun library() = assumeTrue("libmeowtty-vt-host.so is missing", GhosttyTerminal.available)
+    @Before fun library() = assumeTrue("libmtty-vt-host.so is missing", GhosttyTerminal.available)
 
     private val noHost = object : TerminalHost {}
 

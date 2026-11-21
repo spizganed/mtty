@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /** The scroll history: a ring of rows. Row 0 is the oldest. When it is full, a new row drops the oldest one. */
 class History(val capacity: Int) {

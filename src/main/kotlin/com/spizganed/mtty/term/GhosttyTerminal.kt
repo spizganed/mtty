@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -15,7 +15,7 @@ class GhosttyTerminal(
     private val host: TerminalHost = object : TerminalHost {},
 ) : TermCore {
     init {
-        check(GhosttyNative.available) { "libmeowtty-vt.so did not load" }
+        check(GhosttyNative.available) { "libmtty-vt.so did not load" }
     }
 
     private var titleChanged = false

@@ -1,10 +1,10 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
-import com.spizganed.meowtty.term.Keys.ALT
-import com.spizganed.meowtty.term.Keys.Button
-import com.spizganed.meowtty.term.Keys.CTRL
-import com.spizganed.meowtty.term.Keys.MouseAction
-import com.spizganed.meowtty.term.Keys.SHIFT
+import com.spizganed.mtty.term.Keys.ALT
+import com.spizganed.mtty.term.Keys.Button
+import com.spizganed.mtty.term.Keys.CTRL
+import com.spizganed.mtty.term.Keys.MouseAction
+import com.spizganed.mtty.term.Keys.SHIFT
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -15,7 +15,7 @@ class KeysTest {
     private lateinit var t: GhosttyTerminal
 
     @Before fun core() {
-        assumeTrue("libmeowtty-vt-host.so is missing", GhosttyTerminal.available)
+        assumeTrue("libmtty-vt-host.so is missing", GhosttyTerminal.available)
         t = GhosttyTerminal(80, 24, 10, object : TerminalHost {
             override fun write(text: String) { written.append(text) }
         })

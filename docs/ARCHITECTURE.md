@@ -1,7 +1,7 @@
 # Architecture
 
-meowtty-term is the terminal core of MeowTTY: bytes in, a screen of cells out, and keys back to bytes.
-It is an Android library (Gradle module `:term`, package `com.spizganed.meowtty.term`) with no import of app code.
+mtty-term is the terminal core of mtty: bytes in, a screen of cells out, and keys back to bytes.
+It is an Android library (Gradle module `:term`, package `com.spizganed.mtty.term`) with no import of app code.
 
 ## The parts
 
@@ -14,7 +14,7 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─�
 ```
 
 - `TermCore.kt`: what `TermView`, `Keys` and the app need from a core, and `TerminalHost` (what goes back to the app: replies, OSC 52, title, bell).
-- `GhosttyTerminal.kt`: the one core, on libghostty-vt. `GhosttyNative.kt` calls the JNI shim (`tools/libghostty/shim.c` in the MeowTTY repo), which holds one libghostty terminal for each handle. Rows are read when the view asks (`nReadRows`: 24 bytes for each cell, `tools/libghostty/README.md`), not after each feed. Without the native library `GhosttyTerminal.available` is false and the JVM tests that need it skip. It is the only core.
+- `GhosttyTerminal.kt`: the one core, on libghostty-vt. `GhosttyNative.kt` calls the JNI shim (`tools/libghostty/shim.c` in the mtty repo), which holds one libghostty terminal for each handle. Rows are read when the view asks (`nReadRows`: 24 bytes for each cell, `tools/libghostty/README.md`), not after each feed. Without the native library `GhosttyTerminal.available` is false and the JVM tests that need it skip. It is the only core.
 - `Row.kt`, `Style.kt`, `History.kt`: a row is cells (a code point and a `Style` packed in one `Long`; a wide character uses 2 cells, combining marks go into `extra`). History is a ring of rows that gives back the oldest row for reuse.
 - `Width.kt`, `WidthTable.kt` (from `tools/gen-width.py`), `Glyphs.kt`, `BoxTable.kt` (from `tools/gen-box.py`): column width, and box drawing, block elements and Powerline separators drawn as shapes.
 - `Keys.kt`: keys, text and mouse events to bytes, from the modes of the core.
@@ -23,10 +23,10 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─�
 
 ## Main flow
 
-1. The app (`Term.kt` in MeowTTY) makes a `GhosttyTerminal(columns, rows, history, host)` and a `TermView`.
-2. Bytes from meowttyd go to `feed()`. libghostty changes the rows.
+1. The app (`Term.kt` in mtty) makes a `GhosttyTerminal(columns, rows, history, host)` and a `TermView`.
+2. Bytes from mttyd go to `feed()`. libghostty changes the rows.
 3. The view draws on the next frame. With synchronized output (mode 2026) on, it waits for the end mark or a time out.
-4. A key goes from `TermView` to `Keys`, then to `Client`, which sends the bytes to meowttyd.
+4. A key goes from `TermView` to `Keys`, then to `Client`, which sends the bytes to mttyd.
 
 ## Why it is built this way
 
@@ -35,11 +35,11 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─�
 - **A cell is a code point and a `Long`.** No object for each cell, so a 60000-line flood draws at about 3 ms a frame.
 - **Shapes for box drawing.** Phone fonts leave gaps between cells and lack some symbols. A shape fills the cell.
 - **Generated tables.** The width and box tables come from the Unicode data, so a new Unicode version is one script run.
-- **No app code.** The module has no link to meowttyd, so its tests run on the JVM (`sh gradlew :term:testDebugUnitTest`).
+- **No app code.** The module has no link to mttyd, so its tests run on the JVM (`sh gradlew :term:testDebugUnitTest`).
 
 ## The tests and the shim
 
 `CoreTest` runs on `GhosttyTerminal`. The JVM tests load the host build of the shim (`tools/libghostty/build.sh host`,
-a property `meowtty.vt.host`) and skip when it is missing. `StressTest` feeds random input and random resizes.
+a property `mtty.vt.host`) and skip when it is missing. `StressTest` feeds random input and random resizes.
 The shim feeds a write in pieces of about 48 rows of scroll, so that its anchor row stays in the history and the scroll count stays exact.
 Known difference: libghostty keeps only the URI of an OSC 8 link, so two links with the same URI and a different `id=` share a link id.

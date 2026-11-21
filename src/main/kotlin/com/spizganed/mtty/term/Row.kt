@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /**
  * One row of cells. A cell holds one code point ([cp]) and its style. 0 is an empty cell (it shows as a space).

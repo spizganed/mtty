@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /** One search hit: the cells [start]..[end] (both included) of [line]. A line is [TermCore.scrolledRows] plus the row. */
 data class FindHit(val line: Long, val start: Int, val end: Int)

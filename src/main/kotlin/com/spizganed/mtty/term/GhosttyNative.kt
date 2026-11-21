@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 import java.nio.ByteBuffer
 
@@ -15,13 +15,13 @@ internal object GhosttyNative {
         fun clipboard(data: ByteArray)
     }
 
-    /** True when the shim library loads. The app has it as libmeowtty-vt.so. A JVM test sets -Dmeowtty.vt.host=PATH. */
+    /** True when the shim library loads. The app has it as libmtty-vt.so. A JVM test sets -Dmtty.vt.host=PATH. */
     val available: Boolean by lazy {
         try {
-            System.loadLibrary("meowtty-vt")
+            System.loadLibrary("mtty-vt")
             true
         } catch (e: UnsatisfiedLinkError) {
-            val path = System.getProperty("meowtty.vt.host") ?: System.getenv("MEOWTTY_VT_HOST")
+            val path = System.getProperty("mtty.vt.host") ?: System.getenv("MTTY_VT_HOST")
             if (path == null) false else try { System.load(path); true } catch (e: UnsatisfiedLinkError) { false }
         }
     }

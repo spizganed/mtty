@@ -4,7 +4,7 @@ plugins {
 
 // The terminal core: a parser, a screen, keys and the view. No import of app code.
 android {
-    namespace = "com.spizganed.meowtty.term"
+    namespace = "com.spizganed.mtty.term"
     compileSdk = 37
 
     defaultConfig {
@@ -18,7 +18,7 @@ android {
 
     // The JVM tests of GhosttyTerminal load the host build of the shim: `tools/libghostty/build.sh host`.
     testOptions {
-        unitTests.all { it.systemProperty("meowtty.vt.host", file("build/native/libmeowtty-vt-host.so").absolutePath) }
+        unitTests.all { it.systemProperty("mtty.vt.host", file("build/native/libmtty-vt-host.so").absolutePath) }
     }
 }
 

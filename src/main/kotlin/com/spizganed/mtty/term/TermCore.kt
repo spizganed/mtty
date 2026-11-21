@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /** What the terminal sends back to the app. All functions have empty defaults. */
 interface TerminalHost {

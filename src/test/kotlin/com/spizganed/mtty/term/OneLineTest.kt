@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

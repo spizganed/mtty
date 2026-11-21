@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /**
  * Joins copied lines into one line: for a command that a program (Claude Code, a pager) wrapped with real line breaks.

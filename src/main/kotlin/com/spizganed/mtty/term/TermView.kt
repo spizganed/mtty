@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 import android.annotation.SuppressLint
 import android.content.Context

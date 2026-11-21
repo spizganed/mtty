@@ -1,4 +1,4 @@
-package com.spizganed.meowtty.term
+package com.spizganed.mtty.term
 
 /** The keys that are not text. The view maps the platform key codes to these. */
 enum class Key {
