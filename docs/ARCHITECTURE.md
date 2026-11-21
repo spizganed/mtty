@@ -95,6 +95,7 @@ toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each sy
 
 **Use what the harness already has.** meowttyd does not copy Claude Code features.
 - History: `chatHistory()` reads the chat files and shows the title that Claude Code stores (`agentName`, `customTitle`, `aiTitle`), in the order of its `/resume`. A new window reads only the head of a big chat file (4 MB).
+- Titles of other agents: Codex, pi, Oh My Pi, Cursor, DeepSeek and local models write none. `queueTitles` asks Haiku through a signed-in Claude Code (`claude -p`, no tools, no saved session) for a short title of a chat with a long first message (`titles.js`), one call at a time, and keeps it with the other titles.
 - Slash commands: `commands()` takes the names from the first message of `claude -p --output-format stream-json` (`probeClaudeCommands`, cached 12 h in `claude-commands.json`) for each config folder and project.
 
 **Approvals by hook.** meowttyd writes a `PermissionRequest` hook into `claude-settings.json`.

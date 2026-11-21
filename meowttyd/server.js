@@ -35,6 +35,7 @@ import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
 import { searchLines, snippet } from './search.js';
+import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
@@ -1452,7 +1453,44 @@ function chatHistory(limit = 60) {
     if (entry.e) list.push({ id: h.id, harness: (h.text === claudeText && owners.get(h.id)) || h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });
   }
   try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeFileSync(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
+  queueTitles(list);
   return list;
+}
+
+// Made titles (titles.js): a chat of an agent with no own title, whose first message is long, gets a short title from Haiku
+// through a signed-in Claude Code (its own login; no tools, no saved session). One call at a time; a chat that failed is not
+// tried again until meowttyd restarts. The title goes to the kept titles, so History, Recent and the window show it.
+const titleTried = new Set();
+let titleBusy = false;
+function queueTitles(list) {
+  const todo = list.filter(h => TITLE_KINDS.has(h.harness) && !savedTitles()[h.id] && !titleTried.has(h.id) && needsTitle(h.title)).slice(0, 5);
+  if (!todo.length || titleBusy) return;
+  const account = claudeAccountList().find(a => a.signedIn);
+  if (!account) return;
+  titleBusy = true;
+  const next = () => {
+    const h = todo.shift();
+    if (!h) { titleBusy = false; return; }
+    titleTried.add(h.id);
+    const child = spawn('claude', ['-p', titlePrompt(h.title), '--model', 'haiku', '--output-format', 'json', '--no-session-persistence', '--tools', '', '--disable-slash-commands', '--strict-mcp-config'], {
+      cwd: HOME, env: { ...process.env, CLAUDE_CONFIG_DIR: CONFIG_DIR(account.harness), IS_SANDBOX: '1' }, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    let out = '';
+    const timer = setTimeout(() => child.kill(), 60_000);
+    child.stdout.on('data', d => { out += d; });
+    child.on('error', () => {});
+    child.on('close', () => {
+      clearTimeout(timer);
+      const t = parseTitle(out);
+      if (t) {
+        const titles = savedTitles();
+        titles[h.id] = t;
+        try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeFileSync(TITLES_FILE, JSON.stringify(titles)); } catch {}
+      }
+      next();
+    });
+  };
+  next();
 }
 // History search: the chats whose messages hold [q] (any case), newest first, with a quote around the first hit.
 // A file store is read line by line (search.js); Hermes and OpenCode are searched in their databases. It stops after
@@ -1572,7 +1610,7 @@ function rememberTitle(s) {
 function titleShown(plain, chat) {
   const t = (plain || '').trim();
   if (t === hostname() || t === 'localhost') return '';
-  if (/^claude( code)?$/i.test(t)) return (chat && savedTitles()[chat]) || '';
+  if (!t || /^claude( code)?$/i.test(t)) return (chat && savedTitles()[chat]) || ''; // no title of its own: the kept or made one
   return t;
 }
 
