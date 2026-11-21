@@ -1,21 +1,21 @@
 <resources>
   <!-- The splash shows the black cat head on its orange disc (splash_head), on the ground of the theme. -->
-  <style name="Theme.MeowTTY" parent="android:Theme.Material.NoActionBar">
+  <style name="Theme.mtty" parent="android:Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/ground_oled</item>
     <item name="android:statusBarColor">@android:color/transparent</item>
     <item name="android:navigationBarColor">@android:color/transparent</item>
     <item name="android:windowSplashScreenBackground">@color/ground_oled</item>
     <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_head</item>
   </style>
-  <style name="Theme.MeowTTY.Dark">
+  <style name="Theme.mtty.Dark">
     <item name="android:windowBackground">@color/ground_dark</item>
     <item name="android:windowSplashScreenBackground">@color/ground_dark</item>
   </style>
-  <style name="Theme.MeowTTY.Light">
+  <style name="Theme.mtty.Light">
     <item name="android:windowBackground">@color/ground_light</item>
     <item name="android:windowSplashScreenBackground">@color/ground_light</item>
   </style>
-  <style name="Theme.MeowTTY.System">
+  <style name="Theme.mtty.System">
     <item name="android:windowBackground">@color/ground_system</item>
     <item name="android:windowSplashScreenBackground">@color/ground_system</item>
   </style>

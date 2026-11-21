@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- meowtty-api share copies a file here before it hands it to another app (ApiCommand.kt). -->
+<!-- mtty-api share copies a file here before it hands it to another app (ApiCommand.kt). -->
 <paths>
   <cache-path name="share" path="share/" />
 </paths>

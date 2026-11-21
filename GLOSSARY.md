@@ -1,4 +1,4 @@
-# MeowTTY
+# mtty
 
 A Linux computer in your pocket, with a chat for AI coding agents. This file lists the words the user sees. Code can use other names inside.
 

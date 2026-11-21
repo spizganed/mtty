@@ -1,0 +1,639 @@
+// The pure parsers of mttyd: a screen text or a transcript line as chat items, a prompt or usage.
+// No state, no native modules: the tests run on any machine with `node --test mttyd/parsers.test.js`.
+import { toolInput, toolName } from './tools.js';
+import { readFileSync } from 'node:fs';
+
+const MAX_FIELD = 4000;
+export const cut = s => (s.length > MAX_FIELD ? s.slice(0, MAX_FIELD) + '\n…' : s);
+
+// Claude Code: "Enter to confirm". Codex: "Press enter to confirm or esc to cancel" and "Press esc to go back".
+export const PROMPT_FOOT = /enter to confirm|esc to cancel|esc to go back/i;
+// The selected option: Claude Code marks it with ❯, Codex with › (and > on its sign-in menu).
+export const SELECTOR = '[❯›>]';
+// Logo art and the banner on the screen: block characters, or lines of only dots and stars.
+export const ART = /[█▓▒░▀▄▌▐▖▗▘▝▚▞▙▛▜▟▮■▪]|^[\s.*·•]+$|^[.*·•\s]{3,}[^\w]*$|^Welcome to Claude Code/;
+export const indent = line => line.search(/\S/);
+
+/** Joins the lines that the screen width cut: a line near the longest length goes on in the next one. */
+export function joinWrapped(list, width, lens = list.map(x => x.length)) {
+  const out = [];
+  list.forEach((raw, i) => {
+    const l = raw.trim(), prev = { length: lens[i - 1] };
+    // The terminal cuts a row that fills the whole width anywhere, even in a word, and goes on at column 0. Claude Code
+    // wraps at a word and indents its next row. So: a full row and a next row at column 0 join with no space.
+    // Was: always a space, and words broke apart ("t he", "GlassT okens").
+    if (i && prev.length >= width - 14) out[out.length - 1] += (prev.length >= width && /^\S/.test(raw) ? '' : ' ') + l;
+    else out.push(l);
+  });
+  return out;
+}
+
+/**
+ * A prompt on the agent screen: the question, the detail, the options and the selected one.
+ * The options are the lines at one indent around the "❯" line, above a foot line such as "Esc to cancel".
+ * Returns { question, detail, options, selected } or null.
+ */
+export function parsePrompt(text) {
+  const lines = text.split('\n').map(l => l.trimEnd());
+  let foot = -1;
+  for (let i = lines.length - 1; i >= 0 && foot < 0; i--) if (PROMPT_FOOT.test(lines[i])) foot = i;
+  if (foot < 0) {
+    // Some menus (the login and theme choices) have no foot line: a "❯ 1." or "❯ ✔" option marks them.
+    let end = lines.length;
+    while (end > 0 && !lines[end - 1].trim()) end--;
+    for (let i = end - 1; i >= Math.max(0, end - 40); i--) if (new RegExp(`^\\s*${SELECTOR}\\s+(?:\\d+\\.|[✔✓])\\s+\\S`).test(lines[i])) { foot = end; break; }
+    // A screen that waits for Enter (login done, security notes) gets one Continue button.
+    const c = lines.findLastIndex(l => /Press Enter to continue/i.test(l));
+    if (foot < 0 && c >= 0 && c >= end - 3) return continuePrompt(lines, c);
+  }
+  if (foot < 0) return null;
+  let sel = -1;
+  for (let i = foot - 1; i >= Math.max(0, foot - 40) && sel < 0; i--) if (new RegExp(`^\\s*${SELECTOR}\\s+\\S`).test(lines[i])) sel = i;
+  if (sel < 0) return null;
+  const mark = lines[sel].match(/[❯›>]\s*(?:[✔✓]\s*)?/);
+  const col = lines[sel].search(/[❯›>]/) + mark[0].length;
+  const isOption = l => l.trim() && (indent(l) === col || (/^\s*[❯›✔✓]/.test(l) && l.search(/[❯›✔✓]/) < col));
+  // The first option above the selected line, then every option and its wrapped lines down to the foot.
+  // Codex lines of text sit at the option indent: there only the numbered lines are options, and deeper lines continue them.
+  const numbered = !lines[sel].includes('❯') && /^\s*[›>]\s*\d+\.\s/.test(lines[sel]);
+  const isNumbered = l => /^\s*(?:[›>]\s*)?\d+\.\s/.test(l);
+  const optionLine = l => (numbered ? isNumbered(l) : isOption(l));
+  let top = sel;
+  for (let i = sel - 1; i >= 0; i--) {
+    if (optionLine(lines[i])) top = i;
+    else if (numbered ? false : (!lines[i].trim() || indent(lines[i]) < col)) break;
+  }
+  const options = [];
+  let selected = 0;
+  for (let i = top; i < foot; i++) {
+    const l = lines[i];
+    if (!l.trim()) continue;
+    if (optionLine(l)) {
+      if (i === sel) selected = options.length;
+      options.push(l.replace(/^\s*(?:[❯›>]\s*)?(?:[✔✓]\s*)?/, '').replace(/^\d+\.\s+/, '').replace(/\s+\([a-z]+\)$/, ''));
+    } else if (numbered) {
+      continue; // the description under a Codex option: the pane wraps it without the indent, so it is not kept
+    } else if (indent(l) > col && options.length) {
+      options[options.length - 1] += ' ' + l.trim();
+    } else break;
+  }
+  // The question is the text line above the options; the detail is the text above it, up to a rule line.
+  const above = [];
+  for (let i = top - 1; i >= 0 && above.length < 12; i--) {
+    const l = lines[i].trim().replace(/^│\s*|\s*│$/g, '');
+    if (/^─{8,}/.test(l)) break;
+    if (l && !/^╌{8,}/.test(l) && !ART.test(l)) above.unshift(l);
+  }
+  if (!options.length) return null;
+  const para = joinWrapped(above, Math.max(0, ...lines.map(l => l.length)));
+  const q = para.findLastIndex(l => /[?:]$/.test(l) || /^(Choose|Select|Pick)\b/.test(l));
+  const question = q >= 0 ? para.splice(q, 1)[0] : '';
+  return { question, detail: para.slice(-6).join('\n'), options, selected };
+}
+
+/** A screen that waits for Enter ("Press Enter to continue"): the text above it, and one Continue button. */
+export function continuePrompt(lines, c) {
+  const own = lines[c].replace(/\s*Press Enter to continue.*$/i, '').trim();
+  const raw = [];
+  for (let i = c - 1; i >= 0 && raw.length < 24; i--) {
+    const l = lines[i].trim();
+    if (ART.test(l)) break;
+    if (l) raw.unshift(l);
+  }
+  const text = joinWrapped(raw, Math.max(0, ...lines.map(l => l.length)));
+  const head = own ? -1 : text.findIndex(l => /:$/.test(l));
+  const question = own || (head >= 0 ? text[head] : '');
+  const detail = (head >= 0 ? text.slice(head + 1) : text).join('\n');
+  return { question, detail, options: ['Continue'], selected: 0 };
+}
+
+/**
+ * The "What's new in 2.x" dialog that OpenCode 2 shows after an update. It covers the prompt until Esc: one Close button.
+ * Returns a prompt with `escape: true` (the answer sends Esc, not Enter), or null.
+ */
+export function opencodeNews(text) {
+  const lines = text.split('\n');
+  // A narrow window wraps the title: "esc" can sit on the next line.
+  const i = lines.findIndex((l, k) => /What's new in [\d.]+(?:\s+esc)?\s*$/.test(l) && (/\sesc\s*$/.test(l) || lines[k + 1]?.trim() === 'esc'));
+  if (i < 0) return null;
+  const detail = [];
+  for (let j = i + 1; j < lines.length && detail.length < 10; j++) {
+    if (lines[j].includes('┃')) break; // the prompt box starts under the dialog text
+    const t = lines[j].trim();
+    if (t && t !== 'esc') detail.push(t);
+  }
+  return { question: lines[i].replace(/\s+esc\s*$/, '').trim(), detail: detail.join('\n'), options: ['Close'], selected: 0, escape: true };
+}
+
+export function ocAuthState(text) {
+  const lines = text.split('\n').map(l => l.replace(/\s+$/, ''));
+  const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));
+  const failure = lines.findLast(l => /^■\s+/.test(l));
+  if (exit) {
+    const ok = exit === '[exit 0]' && !failure;
+    return { kind: ok ? 'done' : 'error', text: ok ? 'Connected' : (failure || 'The sign-in did not finish').replace(/^■\s+/, '') };
+  }
+  const q = lines.findLastIndex(l => /^◆\s+/.test(l));
+  if (q >= 0) {
+    const title = lines[q].replace(/^◆\s+/, '');
+    const options = [];
+    let selected = 0;
+    for (const l of lines.slice(q + 1)) {
+      const m = l.match(/^│\s+([●○◻◼])\s+(.*)$/);
+      if (!m) continue;
+      if (m[1] === '●' || m[1] === '◼') selected = options.length;
+      options.push(m[2].trim());
+    }
+    if (options.length) return { kind: 'choice', title, options, selected };
+    return { kind: 'text', title, secret: /key|token|secret|password/i.test(title) };
+  }
+  const url = lines.map(l => l.match(/https?:\/\/\S+/)?.[0]).find(Boolean);
+  if (url) {
+    const code = text.match(/Enter code:\s*([A-Z0-9-]{4,})/)?.[1];
+    const hint = lines.find(l => /Complete authorization|Waiting for authorization/.test(l))?.replace(/^[●◇]\s+/, '');
+    return { kind: 'link', url, code, hint: hint || null };
+  }
+  return { kind: 'wait' };
+}
+
+// The spinner line of a working Claude Code window: "* Discombobulating… (1m 44s · ↓ 5.9k tokens · esc to interrupt)".
+// The frame changes many times a second: the asterisk is one of them, so the busy check must know it too.
+export const SPINNER_FRAME = '·✢✳✶✻✽*';
+// A screen that works: a spinner frame with its word, a braille frame, or the Codex "Working (3s" line.
+// The first frames of a turn have no timer yet ("✻ Considering…"): the word with no parenthesis counts too.
+export const SPINNER = new RegExp(`⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\\.\\.\\.|Working \\(\\d+[ms]|^[ \\t]*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*(?:\\(|$)`, 'mu');
+const SPINNER_LINE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+(\\S.*?)…?\\s*\\((.*)\\)\\s*$`);
+
+/** "1m 44s" or "12s" or "1h 2m" as milliseconds. Null for any other text. */
+export function durationMs(s) {
+  const m = s.trim().match(/^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?$/);
+  if (!m || !m.slice(1).some(Boolean)) return null;
+  return ((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60 + Number(m[3] || 0)) * 1000;
+}
+
+/**
+ * What a working Claude Code window says about itself: the word of the spinner ("Cascading"), the time of the
+ * turn and the tokens that came down. Returns { verb, elapsedMs, tokens } or null when no spinner line shows.
+ */
+export function spinnerStatus(text) {
+  const lines = text.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    // On a narrow screen the line wraps: "✻ Flibbertigibbeting… (" and then "23s · ↓ 1.0k tokens)".
+    const m = lines[i].match(SPINNER_LINE) ?? `${lines[i]} ${lines[i + 1] ?? ''}`.match(SPINNER_LINE);
+    if (!m) continue;
+    let elapsedMs = null, tokens = null;
+    for (const part of m[2].split('·').map(s => s.trim())) {
+      const d = durationMs(part);
+      if (d != null) { elapsedMs = d; continue; }
+      const t = part.match(/[↓↑]\s*([\d.]+)(k?)\s*tokens/);
+      if (t) tokens = Math.round(Number(t[1]) * (t[2] ? 1000 : 1));
+    }
+    return { verb: m[1].replace(/\s*\(esc to interrupt\)\s*$/, '').trim(), elapsedMs, tokens };
+  }
+  return null;
+}
+
+/**
+ * The text in the input box at the foot of a Claude Code screen, or null when the box is empty.
+ * The box is the "❯" line and the lines under it, above the last rule line.
+ */
+export function inputBox(text) {
+  const lines = text.split('\n').map(l => l.trimEnd());
+  let foot = lines.findLastIndex(l => /^\s*[─━]{20,}\s*$/.test(l));
+  if (foot < 0) foot = lines.length;
+  let start = -1;
+  for (let i = foot - 1; i >= 0; i--) if (/^\s*❯/.test(lines[i])) { start = i; break; }
+  if (start < 0) return null;
+  const out = [lines[start].replace(/^\s*❯\s?/, '')];
+  for (let i = start + 1; i < foot; i++) out.push(lines[i].trim());
+  return out.join('\n').trim() || null;
+}
+
+/**
+ * The suggestion that Claude Code shows in its empty input box after a reply: dimmed text after the "❯" mark.
+ * [rows] is parseStyled output (rows of runs). Typed text is never dim, so a line with any text that is not dim gives null.
+ * The example prompt of an empty window ('Try "fix typecheck errors"') is a hint, not a suggestion: null too.
+ */
+export function ghostSuggestion(rows) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    const text = row.map(r => r.text).join('');
+    if (!/^\s*❯/.test(text)) continue;
+    // The runs after the mark: all of them dim, or there is no suggestion.
+    let seen = false;
+    const rest = [];
+    for (const r of row) {
+      let t = r.text;
+      if (!seen) {
+        const k = t.indexOf('❯');
+        if (k < 0) continue;
+        seen = true;
+        t = t.slice(k + 1);
+      }
+      if (t.trim()) rest.push({ t, dim: r.dim === true });
+    }
+    if (!rest.length || !rest.every(x => x.dim)) return null;
+    const s = rest.map(x => x.t).join('').trim();
+    // "Press up to edit queued messages" is the hint of a box with queued messages: no suggestion either.
+    return s && !/^Try "|^Press up to edit queued/.test(s) ? s : null;
+  }
+  return null;
+}
+
+// The model pill of an OpenCode window: the model that the prompt footer shows ("Build · GPT-6 Luna OpenCode Go"),
+// for a window that has no message yet. `names` maps "provider/model" to the name on the screen.
+export function ocFooterModel(text, names = new Map()) {
+  const line = text.split('\n').find(l => /^\s*┃\s+(?:Build|Plan)\s+·\s+/.test(l));
+  if (!line) return null;
+  let name = line.replace(/^\s*┃\s+(?:Build|Plan)\s+·\s+/, '').trim();
+  // With an effort set the footer reads "Claude Haiku 5.5 · high".
+  let effort = null;
+  const v = name.match(/\s+·\s+(none|low|medium|high|xhigh|max)$/);
+  if (v) { effort = v[1]; name = name.slice(0, -v[0].length).trim(); }
+  let label = null;
+  for (const l of Object.values(OC_PROVIDER_LABEL).sort((a, b) => b.length - a.length)) {
+    if (name.endsWith(` ${l}`)) { label = l; name = name.slice(0, -l.length - 1).trim(); break; }
+  }
+  const entry = [...names].find(([id, n]) => n === name && (!label || OC_PROVIDER_LABEL[id.split('/')[0]] === label));
+  return { modelId: entry?.[0] || null, model: name, effort };
+}
+
+export const OC_PROVIDER_LABEL = { 'opencode-go': 'OpenCode Go', opencode: 'OpenCode' };
+
+// OpenCode keeps its sessions in SQLite. `opencode session export <id>` gives a JSON document we can turn into chat items.
+// A text that is a whole JSON string loses its quotes; a text with other quotes stays as it is.
+const unquote = s => { if (!/^"[\s\S]*"$/.test(s)) return s; try { const v = JSON.parse(s); return typeof v === 'string' ? v : s; } catch { return s; } };
+// [done]: only the text and the thinking of finished replies. Chat only streams the reply that grows (a live item), and a
+// half reply from the database would show twice.
+export function opencodeItems(data, { done = false } = {}) {
+  const items = [];
+  for (const m of data.messages || []) {
+    if (m.type === 'user') {
+      // An attached image: the app loads the file from its path.
+      (m.files || []).forEach((f, i) => {
+        const path = f.source?.uri?.startsWith('file://') ? decodeURIComponent(f.source.uri.slice(7)) : null;
+        if (path && /^image\//.test(f.mime || '')) items.push({ id: `${m.id}.img${i}`, kind: 'image', src: path, ts: m.time?.created });
+      });
+      if (m.text) items.push({ id: m.id, kind: 'user', text: unquote(String(m.text)), ts: m.time?.created });
+    } else if (m.type === 'assistant') {
+      const growing = done && !m.time?.completed;
+      m.content?.forEach((c, i) => {
+        // Was: the thinking was dropped, so an OpenCode terminal showed no thinking card.
+        if (c.type === 'reasoning' && c.text?.trim() && !growing) items.push({ id: c.id || `${m.id}.r${i}`, kind: 'thinking', text: cut(c.text), ts: m.time?.created });
+        else if (c.type === 'text' && c.text?.trim() && !growing) items.push({ id: c.id || (i ? `${m.id}.t${i}` : m.id), kind: 'text', text: c.text, ts: m.time?.created });
+        else if (c.type === 'tool') {
+          const name = toolName('opencode', c.name);
+          const input = toolInput(name, c.state?.input || {});
+          const fields = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
+          items.push({ id: c.id, kind: 'tool', name, input: fields, ts: c.time?.created || m.time?.created });
+          const resultText = (c.state?.content || []).map(x => x.text).filter(Boolean).join('\n');
+          if (resultText) items.push({ id: `${c.id}.result`, kind: 'result', tool: c.id, error: c.state?.status !== 'completed', text: cut(resultText), images: [], ts: c.time?.completed || m.time?.completed });
+        }
+      });
+    }
+  }
+  return items;
+}
+
+// Reader: the Codex rollout JSONL (~/.codex/sessions/Y/M/D/rollout-*.jsonl) as chat items. Codex names its tools exec_command, shell and apply_patch.
+export const CODEX_HIDDEN = /^\s*<(environment_context|user_instructions|turn_aborted|permissions)|^# AGENTS\.md/;
+export function codexCommandText(args) {
+  let a = args;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { return a; } }
+  const c = a?.cmd ?? a?.command;
+  return Array.isArray(c) ? c.join(' ').replace(/^(?:bash|sh) -lc /, '') : String(c ?? '');
+}
+// An apply_patch body as one Edit: the removed lines and the added lines.
+export function codexPatch(input) {
+  const files = [...input.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)].map(m => m[1]);
+  const old = [], add = [];
+  for (const l of input.split('\n')) {
+    if (l.startsWith('+') && !l.startsWith('+++')) add.push(l.slice(1));
+    else if (l.startsWith('-') && !l.startsWith('---')) old.push(l.slice(1));
+  }
+  return { file_path: files.join(', '), old_string: cut(old.join('\n')), new_string: cut(add.join('\n')) };
+}
+/** The tool name without a namespace ("multi_agent.spawn_agent" -> "spawn_agent"). */
+const codexBaseName = name => String(name ?? '').split(/[.:/]|__/).pop();
+
+/** The thread id of the subagent that the spawn_agent call [tool] started: its output is { agent_id, nickname }. Null: none yet. */
+export function codexSpawnId(lines, tool) {
+  for (const line of lines) {
+    if (!line.includes(tool) || !line.includes('function_call_output')) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    const p = e?.payload;
+    if (e?.type !== 'response_item' || p?.type !== 'function_call_output' || p.call_id !== tool) continue;
+    let out = p.output;
+    if (Array.isArray(out)) out = out.map(c => c?.text || '').join('');
+    if (out && typeof out === 'object' && typeof out.content === 'string') out = out.content;
+    try { const j = typeof out === 'string' ? JSON.parse(out) : out; if (typeof j?.agent_id === 'string' && /^[\w-]{1,100}$/.test(j.agent_id)) return { id: j.agent_id, nickname: typeof j.nickname === 'string' ? j.nickname : null }; } catch {}
+    return null;
+  }
+  return null;
+}
+
+/** True when the last turn of a Codex rollout has ended (its last task event is task_complete or turn_aborted). */
+export function codexDone(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    if (!l.includes('"event_msg"')) continue;
+    let e;
+    try { e = JSON.parse(l); } catch { continue; }
+    const t = e?.payload?.type;
+    if (t === 'task_complete' || t === 'turn_aborted') return true;
+    if (t === 'task_started') return false;
+  }
+  return false;
+}
+
+export function codexItems(line) {
+  let e;
+  try { e = JSON.parse(line); } catch { return []; }
+  const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
+  const p = e.payload || {};
+  if (e.type === 'event_msg' && p.type === 'error') return [{ id: `err.${ts}`, kind: 'error', text: cut(p.message || 'Codex reported an error'), ts }];
+  if (e.type !== 'response_item') return [];
+  const id = p.id || p.call_id || `${e.type}.${ts}`;
+  if (p.type === 'message') {
+    // An attached image comes as <image name=[Image #1] path="/x.png"> and </image> around the image block: show the file.
+    const pics = [];
+    const parts = (p.content || []).map(c => c.text || '').filter(t => {
+      const m = p.role === 'user' && t.match(/^<image\b[^>]*\bpath="([^"]+)"[^>]*>$/);
+      if (m) pics.push(m[1]);
+      return !m && !(p.role === 'user' && t === '</image>');
+    });
+    const text = parts.join('\n').trim();
+    if (p.role === 'user') {
+      if (CODEX_HIDDEN.test(text)) return [];
+      const images = pics.map((src, i) => ({ id: `${id}.img${i}`, kind: 'image', src, ts }));
+      return text ? [...images, { id, kind: 'user', text, ts }] : images;
+    }
+    if (!text) return [];
+    if (p.role === 'assistant') return [{ id, kind: 'text', text, ts }];
+    return [];
+  }
+  if (p.type === 'reasoning') {
+    const text = (p.summary || []).map(c => c.text || '').join('\n').trim();
+    return text ? [{ id, kind: 'thinking', text: cut(text), ts }] : [];
+  }
+  if (p.type === 'local_shell_call' || (p.type === 'function_call' && toolName('codex', p.name) === 'Bash')) {
+    return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(codexCommandText(p.arguments ?? p.action)) }, ts }];
+  }
+  // A subagent (multi_agents spawn_agent: { message, items, agent_type, model, reasoning_effort, fork_context }). Its output names
+  // the thread of the child (codexSpawnId); the app opens a tab for Task. The tool can come with a namespace ("ns.spawn_agent").
+  if (p.type === 'function_call' && codexBaseName(p.name) === 'spawn_agent') {
+    let a = p.arguments;
+    if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
+    const prompt = typeof a?.message === 'string' ? a.message : (Array.isArray(a?.items) ? a.items.map(x => x?.text || '').filter(Boolean).join('\n') : '');
+    return [{ id: p.call_id || id, kind: 'tool', name: 'Task', input: { description: cut(String(a?.agent_type || 'Subagent')), prompt: cut(prompt) }, ts }];
+  }
+  if (p.type === 'function_call') {
+    // Any other tool (update_plan, view_image, an MCP tool) keeps its name and its arguments.
+    // Was: every call was a Bash card with an empty command.
+    let args = p.arguments;
+    if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { arguments: args }; } }
+    const input = Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
+    return [{ id: p.call_id || id, kind: 'tool', name: toolName('codex', p.name || 'tool'), input, ts }];
+  }
+  if (p.type === 'custom_tool_call') {
+    const input = String(p.input || '');
+    if (p.name === 'apply_patch' || input.startsWith('*** Begin Patch')) return [{ id: p.call_id || id, kind: 'tool', name: 'Edit', input: codexPatch(input), ts }];
+    // The "exec" tool takes a small script that calls tools.exec_command({ cmd: "..." }): show the command.
+    const cmd = input.match(/\bcmd:\s*("(?:[^"\\]|\\.)*")/)?.[1];
+    let command = input;
+    if (cmd) { try { command = JSON.parse(cmd); } catch {} }
+    return [{ id: p.call_id || id, kind: 'tool', name: 'Bash', input: { command: cut(command) }, ts }];
+  }
+  if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
+    let out = p.output;
+    if (Array.isArray(out)) out = out.map(c => c.text || '').join('');
+    if (typeof out === 'string' && out.startsWith('Script completed')) out = out.replace(/^Script completed\nWall time [^\n]*\nOutput:\n/, '');
+    if (typeof out === 'string') { try { const j = JSON.parse(out); if (j && typeof j === 'object' && 'output' in j) out = j.output; } catch {} }
+    else if (out && typeof out === 'object') out = out.content ?? out.output ?? JSON.stringify(out);
+    const text = String(out ?? '');
+    return [{ id: `${p.call_id}.out`, kind: 'result', tool: p.call_id, error: /^(?:error|Exited \(status [1-9])/.test(text), text: cut(text), images: [], ts }];
+  }
+  return [];
+}
+
+// The model, effort and context use of a Codex window, from the last lines of its rollout.
+export function codexUsage(file) {
+  let model = null, effort = null, window = null, used = null, rate = null;
+  try {
+    const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+    for (let i = lines.length - 1; i >= 0 && (!model || used == null); i--) {
+      let e; try { e = JSON.parse(lines[i]); } catch { continue; } // the last line can be half written
+      if (!model && e.type === 'turn_context') { model = e.payload.model; effort = e.payload.effort || null; }
+      if (used == null && e.type === 'event_msg' && e.payload?.type === 'token_count' && e.payload.info) {
+        window = e.payload.info.model_context_window; used = e.payload.info.last_token_usage?.total_tokens ?? null;
+        rate = e.payload.rate_limits || null;
+      }
+    }
+  } catch {}
+  if (!model) return null;
+  const usage = { fiveHour: null, sevenDay: null, windows: [], model, modelId: model, effort,
+    context: used != null && window ? { used_percentage: Math.min(100, (used / window) * 100), total_input_tokens: used, context_window_size: window } : null };
+  // Codex names each limit by its window in minutes: 300 is 5 hours, 10080 is 7 days; a plan can have another (30 days on the free plan).
+  for (const w of [rate?.primary, rate?.secondary]) {
+    if (!w || w.used_percent == null) continue;
+    const limit = { used_percentage: w.used_percent, resets_at: w.resets_at };
+    if (w.window_minutes <= 360) usage.fiveHour = limit;
+    else if (w.window_minutes === 10080) usage.sevenDay = limit;
+    else usage.windows.push({ label: w.window_minutes % 1440 === 0 ? `${w.window_minutes / 1440} days` : `${Math.round(w.window_minutes / 60)} hours`, ...limit });
+  }
+  return usage;
+}
+
+/**
+ * The number of shells that Claude Code runs in the background, as its footer shows it under the input box:
+ * "⏵⏵ bypass permissions on · 1 shell". 0 when the footer names none.
+ */
+export function backgroundShells(text) {
+  const lines = text.split('\n');
+  const rule = lines.findLastIndex(l => /^\s*[─━]{20,}\s*$/.test(l));
+  const foot = (rule >= 0 ? lines.slice(rule + 1) : lines.slice(-3)).join(' ');
+  const m = foot.match(/·\s*(\d+)\s+(?:background\s+)?(?:shells?|tasks?)\b/);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * The text of a message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment.
+ * The prompt is a string, or a list of content blocks (newer versions, with no `origin`). A command of the system
+ * (a task notification, a hook) has an `origin` that is not "human": it is no bubble. Returns '' for those.
+ */
+export function queuedPrompt(attachment) {
+  const a = attachment;
+  if (a?.type !== 'queued_command') return '';
+  if (a.origin && a.origin.kind !== 'human') return '';
+  if (a.commandMode && a.commandMode !== 'prompt' && !a.origin) return '';
+  const p = a.prompt;
+  const text = typeof p === 'string' ? p : Array.isArray(p) ? p.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n') : '';
+  return text.trim() ? text : '';
+}
+
+/**
+ * A line of status for a system message that Claude Code queues: a finished background task or monitor event
+ * (`<task-notification>` with a `<summary>`), or a prompt from a schedule. It is no bubble of the user. Returns '' for a human prompt.
+ */
+const decodeEntities = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+export function queuedNotice(attachment) {
+  const a = attachment;
+  if (a?.type !== 'queued_command' || queuedPrompt(a)) return '';
+  const raw = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map(b => b?.text || '').join('\n') : '';
+  const summary = decodeEntities(/<summary>([\s\S]*?)<\/summary>/.exec(raw)?.[1]?.trim() || '');
+  // A finished background command names the whole command: keep its first words. Was: the full command, and "&amp;&amp;".
+  const task = /^Background command "([\s\S]*)" (completed|failed|was stopped)(.*)$/.exec(summary);
+  if (task) { const cmd = task[1].replace(/\s+/g, ' ').trim(); return `Background command "${cmd.length > 40 ? `${cmd.slice(0, 37)}...` : cmd}" ${task[2]}${task[3]}`; }
+  if (summary) return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary;
+  if (a.commandMode === 'task-notification' || a.origin?.kind === 'task-notification') return 'A background task sent an update';
+  const text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const who = a.origin?.kind && a.origin.kind !== 'human' ? a.origin.kind : (a.commandMode && a.commandMode !== 'prompt' ? a.commandMode : '');
+  return text && who ? `${who}: ${text.length > 120 ? `${text.slice(0, 117)}...` : text}` : '';
+}
+
+/**
+ * The /usage panel of Antigravity ("Models & Quota"), as text. A group header is an upper case line ("GEMINI MODELS"). Each limit has
+ * a label ending in "Remaining", a bar with the percent, and a note ("Refreshes in 167h 58m", "Quota available").
+ * Returns { account, groups: [{ name, limits: [{ label, pct, note }] }] }.
+ */
+export function agyQuotaState(text) {
+  const lines = String(text || '').split('\n').map(l => l.replace(/\s+$/, ''));
+  const account = lines.map(l => l.match(/Account:\s*(\S+)/)).find(Boolean)?.[1] || '';
+  const groups = [];
+  let group = null, limit = null;
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (/^[A-Z][A-Z0-9 &]{3,}$/.test(l)) { group = { name: l, limits: [] }; groups.push(group); limit = null; continue; }
+    if (!group) continue;
+    const label = l.match(/^(.*?)\s*Remaining$/);
+    if (label) { limit = { label: label[1], pct: null, note: '' }; group.limits.push(limit); continue; }
+    if (!limit) continue;
+    const bar = l.match(/[█▓▒░]\s*([\d.]+)\s*%?/) || l.match(/\]\s*([\d.]+)\s*%?/);
+    if (bar && limit.pct === null) { limit.pct = Number(bar[1]); continue; }
+    if (limit.pct !== null && !limit.note && l) { limit.note = l; limit = null; }
+  }
+  return { account, groups };
+}
+
+/** The table of `pi --list-models`: a header line, then provider, model, context and more, split by spaces. */
+export function parsePiModelTable(text) {
+  const rows = text.split('\n').map(l => l.trim().split(/\s+/)).filter(r => r.length >= 3);
+  const start = rows.findIndex(r => r[0] === 'provider' && r[1] === 'model');
+  return start < 0 ? [] : rows.slice(start + 1).map(([provider, model, context]) => ({ provider, model, context }));
+}
+
+/**
+ * The model list of an ACP agent names a model "Provider · id" (Hermes). For the app: the id as people say it ("Fable 5.2"),
+ * the provider as the group, and "1M context" for a [1m] id. Other names stay as they are, in the group [agent].
+ */
+export function acpModelLabel(name, agent) {
+  const [group, raw] = name.includes(' · ') ? name.split(' · ', 2) : [agent, name];
+  const wide = /\[1m\]$/i.test(raw);
+  const id = raw.replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '');
+  const claude = /^(claude-)?(opus|sonnet|haiku|fable)\b/i.test(id);
+  const pretty = !claude ? id : id.replace(/^claude-/, '').replace(/-(\d+)[-.](\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1').replace(/^./, c => c.toUpperCase());
+  return { name: pretty, group, note: wide ? '1M context' : '' };
+}
+
+/**
+ * The Hermes gateway writes the results of background subagents into the chat as a user message, marked as an internal
+ * notification. It is not the user's words: a muted notice with its first line. Null for a message of the user.
+ * Was: an orange bubble of the user with the raw task output (T-18).
+ */
+export function hermesGatewayNote(text) {
+  if (!/\[INTERNAL NOTIFICATION\b/.test(text)) return null;
+  const first = text.split('\n').map(l => l.replace(/^[-\s]+|[-\s]+$/g, '')).find(l => l && !l.startsWith('[INTERNAL NOTIFICATION')) || 'A background task ended';
+  return first.length > 160 ? `${first.slice(0, 157)}...` : first;
+}
+
+// An argument value of the Antigravity transcript is JSON text ("\"ls -la\"", "[{...}]"): the value it holds, else the text.
+const agyArg = v => {
+  if (typeof v !== 'string' || !/^["[{]/.test(v)) return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+// The input of an Antigravity tool call in the field names of the app cards.
+function agyInput(name, args) {
+  const a = Object.fromEntries(Object.entries(args || {}).map(([k, v]) => [k, agyArg(v)]));
+  const path = a.AbsolutePath ?? a.Path ?? a.path;
+  if (name === 'run_command') return { command: String(a.CommandLine ?? a.command ?? ''), ...(a.toolSummary ? { description: String(a.toolSummary) } : {}) };
+  if (name === 'read_file') return { file_path: String(path ?? '') };
+  if (name === 'write_file') return { file_path: String(path ?? ''), content: String(a.Content ?? '') };
+  if (name === 'search_web') return { query: String(a.query ?? a.Query ?? '') };
+  if (name === 'invoke_subagent') return { description: String(a.Role || 'Subagent'), prompt: String(a.Prompt ?? '') };
+  if (name === 'ask_question') {
+    const qs = (Array.isArray(a.questions) ? a.questions : []).filter(q => q && typeof q.question === 'string');
+    return { questions: qs.map(q => ({ question: q.question, header: '', multiSelect: !!q.is_multi_select, options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: String(typeof o === 'string' ? o : o?.label ?? ''), description: '' })) })) };
+  }
+  return a;
+}
+// The result text of a GENERIC step: without the "Created At" and "Completed At" lines and the command frame.
+function agyResult(content) {
+  const text = String(content || '').replace(/^(?:(?:Created|Completed) At: [^\n]*\n)+/, '');
+  const code = /^Command exited with code (\d+)\./.exec(text);
+  return { text: text.replace(/^Command exited with code \d+\.\s*(?:Command output:\s*)?/, '').trim(), failed: !!code && code[1] !== '0' };
+}
+
+/**
+ * The reader of an Antigravity transcript (brain/<id>/.system_generated/logs/transcript.jsonl, agy 1.5.13): feed(line) returns
+ * the chat items of one step. A PLANNER_RESPONSE holds the thinking, the text and the tool calls (no ids); the GENERIC steps that
+ * follow are their results, in the order of the calls. So the reader keeps the open calls: one reader for each file, from its start.
+ */
+export function agyTranscript({ tasks = false } = {}) {
+  const open = []; // the ids of the calls with no result yet, oldest first
+  // A subagent (invoke_subagent) runs on in the background. Its result names the child ("Created the following subagent:
+  // { conversationId }"), and the first message of the child to this chat ("[Message] sender=<child id>") ends its tab.
+  const starts = new Map(); // tool id -> role, for the invoke_subagent calls with no result yet
+  const kids = new Map(); // child conversation id -> { tool, role }
+  const feed = line => {
+    let e;
+    try { e = JSON.parse(line); } catch { return []; }
+    if (!e || typeof e !== 'object' || !Number.isInteger(e.step_index)) return [];
+    const id = `agy${e.step_index}`, ts = Date.parse(e.created_at) || undefined;
+    if (e.type === 'USER_INPUT') {
+      // The prompt of the user sits in <USER_REQUEST>; the rest is metadata that agy adds.
+      const c = String(e.content || '');
+      const text = (/<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(c)?.[1] ?? c).trim();
+      return text ? [{ id, kind: 'user', text, ts }] : [];
+    }
+    if (e.type === 'PLANNER_RESPONSE') {
+      const items = [];
+      if (typeof e.thinking === 'string' && e.thinking.trim()) items.push({ id: `${id}.r`, kind: 'thinking', text: cut(e.thinking.trim()), ts });
+      if (typeof e.content === 'string' && e.content.trim()) items.push({ id, kind: 'text', text: e.content.trim(), ts });
+      (Array.isArray(e.tool_calls) ? e.tool_calls : []).forEach((c, k) => {
+        const tid = `${id}.${k}`, raw = String(c?.name || 'tool'), name = toolName('agy', raw);
+        open.push(tid);
+        const input = agyInput(raw, c?.args);
+        if (raw === 'invoke_subagent') starts.set(tid, input.description);
+        items.push({ id: tid, kind: 'tool', name, input: Object.fromEntries(Object.entries(input).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : v])), ts });
+      });
+      return items;
+    }
+    if (e.type === 'GENERIC') {
+      const tool = open.shift();
+      if (!tool) return [];
+      const r = agyResult(e.content);
+      const images = (Array.isArray(e.media) ? e.media : []).map(m => String(m?.uri || '')).filter(u => u.startsWith('file://')).map(u => decodeURIComponent(u.slice(7)));
+      const role = starts.get(tool);
+      starts.delete(tool);
+      const child = role !== undefined && /"conversationId":\s*"([\w-]{1,100})"/.exec(String(e.content || ''))?.[1];
+      if (child) kids.set(child, { tool, role });
+      return [{ id, kind: 'result', tool, error: e.status === 'ERROR' || r.failed, text: cut(r.text || String(e.error || '')), images, ...(child ? { running: true, child } : {}), ts }];
+    }
+    if (e.type === 'ERROR_MESSAGE') return [{ id, kind: 'error', text: cut(String(e.error?.message ?? e.error ?? 'Antigravity reported an error')), ts }];
+    // [tasks] (a subagent): its task comes from the parent as "<SYSTEM_MESSAGE>[Message] sender=<id> content=<task>". Else a
+    // SYSTEM_MESSAGE is what agy tells its model.
+    const sender = e.type === 'SYSTEM_MESSAGE' && /\[Message\][^\n]*?\bsender=([\w-]{1,100})/.exec(String(e.content || ''))?.[1];
+    if (sender && kids.has(sender)) {
+      const { tool, role } = kids.get(sender);
+      kids.delete(sender);
+      return [{ id, kind: 'notice', text: `${role} reported back`, tool, ts }];
+    }
+    if (tasks && e.type === 'SYSTEM_MESSAGE') {
+      const text = /content=([\s\S]*?)\n?<\/SYSTEM_MESSAGE>/.exec(String(e.content || ''))?.[1]?.trim();
+      return text ? [{ id, kind: 'user', text, ts }] : [];
+    }
+    return [];
+  };
+  return { feed };
+}

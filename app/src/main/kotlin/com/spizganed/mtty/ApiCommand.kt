@@ -1,0 +1,201 @@
+package com.spizganed.mtty
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.VibratorManager
+import android.widget.Toast
+import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The calls of `mtty-api` (mttyd/mtty-api.mjs): the phone from a shell. [run] answers {ok, text?, data?, error?}.
+ * Android lets an app read the clipboard only while it is in front, so `clipboard-get` can fail with mtty in the background.
+ */
+object ApiCommand {
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The ids of script notifications: each `notify` call is its own notification. They start above the ids of the app. */
+    private val SCRIPT_IDS = java.util.concurrent.atomic.AtomicInteger(1000)
+
+    /** The questions of `dialog` that wait for the user: notification id to the answer (null: dismissed). */
+    private val asked = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.CompletableFuture<String?>>()
+
+    /** From [NotifyReceiver]: the answer to the question with notification id [id]. */
+    fun answer(id: Int, text: String?) { asked.remove(id)?.complete(text) }
+
+    /**
+     * `dialog`: a heads-up notification that asks, and waits up to 5 minutes. A notification works with the app in the
+     * background too; Android does not let a background app open a window. [spec]: {kind: confirm|choice|text, question, options}.
+     */
+    private fun dialog(context: Context, spec: JSONObject): JSONObject {
+        val id = SCRIPT_IDS.getAndIncrement()
+        val kind = spec.optString("kind", "confirm")
+        val question = spec.optString("question").ifBlank { return JSONObject().put("ok", false).put("error", "dialog needs a question") }
+        fun pending(code: Int, pick: String?, mutable: Boolean = false): android.app.PendingIntent {
+            val i = Intent(context, NotifyReceiver::class.java).setAction(Notify.ACTION_DIALOG).putExtra(Notify.EXTRA_DIALOG, id)
+            if (pick != null) i.putExtra(Notify.EXTRA_PICK, pick)
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) android.app.PendingIntent.FLAG_MUTABLE else android.app.PendingIntent.FLAG_IMMUTABLE
+            return android.app.PendingIntent.getBroadcast(context, id * 8 + code, i, flags)
+        }
+        val b = android.app.Notification.Builder(context, Notify.QUESTIONS)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("A script asks").setContentText(question)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(question))
+            .setContentIntent(Notify.open(context, null)).setDeleteIntent(pending(7, null)).setOngoing(false)
+        when (kind) {
+            "text" -> b.addAction(
+                android.app.Notification.Action.Builder(null, "Answer", pending(1, null, mutable = true))
+                    .addRemoteInput(android.app.RemoteInput.Builder(Notify.KEY_REPLY).setLabel("Your answer").build()).build(),
+            )
+            "choice" -> {
+                val options = spec.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                if (options.isEmpty() || options.size > 3) return JSONObject().put("ok", false).put("error", "choice needs 1 to 3 options (Android shows 3 buttons)")
+                options.forEachIndexed { i, o -> b.addAction(android.app.Notification.Action.Builder(null, o, pending(1 + i, o)).build()) }
+            }
+            else -> {
+                b.addAction(android.app.Notification.Action.Builder(null, "Yes", pending(1, "yes")).build())
+                b.addAction(android.app.Notification.Action.Builder(null, "No", pending(2, "no")).build())
+            }
+        }
+        val wait = java.util.concurrent.CompletableFuture<String?>()
+        asked[id] = wait
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.notify(id, b.build())
+        val got = runCatching { wait.get(DIALOG_WAIT_S, TimeUnit.SECONDS) }.getOrNull()
+        asked.remove(id)
+        nm.cancel(id)
+        return if (got == null) JSONObject().put("ok", false).put("error", "No answer") else JSONObject().put("ok", true).put("text", got)
+    }
+    private const val DIALOG_WAIT_S = 300L
+
+    /** Runs [block] on the main thread and waits for its result. */
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        val done = CountDownLatch(1)
+        main.post { result = runCatching(block); done.countDown() }
+        check(done.await(5, TimeUnit.SECONDS)) { "The app did not answer in time" }
+        return result!!.getOrThrow()
+    }
+
+    fun run(context: Context, cmd: String, text: String): JSONObject {
+        fun ok() = JSONObject().put("ok", true)
+        return try {
+            when (cmd) {
+                "clipboard-get" -> {
+                    val cm = context.getSystemService(ClipboardManager::class.java)
+                    val clip = onMain { cm.primaryClip }
+                    val value = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                        ?: return JSONObject().put("ok", false).put("error", "The clipboard is empty, or Android blocks the read: open mtty and try again.")
+                    ok().put("text", value)
+                }
+                "clipboard-set" -> {
+                    val cm = context.getSystemService(ClipboardManager::class.java)
+                    onMain { cm.setPrimaryClip(ClipData.newPlainText("mtty-api", text)) }
+                    ok()
+                }
+                "dialog" -> dialog(context, JSONObject(text))
+                "toast" -> { onMain { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }; ok() }
+                "vibrate" -> {
+                    val ms = text.trim().toLongOrNull()?.coerceIn(1, 5000) ?: 200L
+                    context.getSystemService(VibratorManager::class.java).defaultVibrator
+                        .vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                    ok()
+                }
+                "battery" -> {
+                    val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val level = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                    val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                    val status = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    ok().put("data", JSONObject()
+                        .put("percentage", if (level >= 0) level * 100 / scale else JSONObject.NULL)
+                        .put("charging", status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
+                        .put("temperature", (i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0))
+                }
+                "open" -> {
+                    val uri = Uri.parse(text.trim())
+                    if (uri.scheme != "http" && uri.scheme != "https") return JSONObject().put("ok", false).put("error", "Only http and https links open.")
+                    if (openLink(context, uri.toString())) ok() else JSONObject().put("ok", false).put("error", "No app on the phone opens the link.")
+                }
+                "notify" -> {
+                    val title = text.substringBefore('\n').ifBlank { "mtty" }
+                    val body = text.substringAfter('\n', "")
+                    val n = android.app.Notification.Builder(context, Notify.SCRIPTS)
+                        .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle(title).setContentText(body)
+                        .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setAutoCancel(true)
+                        .setContentIntent(Notify.open(context, null)).build()
+                    context.getSystemService(android.app.NotificationManager::class.java).notify(SCRIPT_IDS.getAndIncrement(), n)
+                    ok()
+                }
+                "share" -> {
+                    // The file lives in the Linux system: copy it to the share folder of the cache, then hand Android a content link.
+                    val app = context.applicationContext as App
+                    val distro = app.userland.installed.value ?: return JSONObject().put("ok", false).put("error", "No Linux system is installed.")
+                    val src = java.io.File(app.userland.root(distro), text.trimStart('/'))
+                    if (!src.isFile) return JSONObject().put("ok", false).put("error", "No such file: $text")
+                    val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+                    val copy = java.io.File(dir, src.name).also { src.copyTo(it, overwrite = true) }
+                    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", copy)
+                    val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(src.extension.lowercase()) ?: "application/octet-stream"
+                    val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(Intent.createChooser(send, src.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    ok()
+                }
+                "share-text" -> {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    ok()
+                }
+                "network" -> {
+                    val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                    val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                    fun has(c: Int) = caps?.hasCapability(c) == true
+                    val transport = when {
+                        caps == null -> JSONObject.NULL
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                        else -> "other"
+                    }
+                    ok().put("data", JSONObject()
+                        .put("connected", caps != null)
+                        .put("transport", transport)
+                        .put("internet", has(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                        .put("metered", caps != null && !has(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+                        .put("downKbps", caps?.linkDownstreamBandwidthKbps ?: JSONObject.NULL)
+                        .put("upKbps", caps?.linkUpstreamBandwidthKbps ?: JSONObject.NULL))
+                }
+                "location" -> {
+                    // A script cannot answer a permission dialog: the user allows it once in the Android settings of the app.
+                    val fine = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    val coarse = context.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (!fine && !coarse) return JSONObject().put("ok", false).put("error", "mtty has no location access. Allow it in Android Settings, Apps, mtty, Permissions, Location.")
+                    val lm = context.getSystemService(android.location.LocationManager::class.java)
+                    val provider = listOf(android.location.LocationManager.FUSED_PROVIDER, android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
+                        .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+                        ?: return JSONObject().put("ok", false).put("error", "Location is off on the phone.")
+                    var loc: android.location.Location? = null
+                    val done = CountDownLatch(1)
+                    val cancel = android.os.CancellationSignal()
+                    lm.getCurrentLocation(provider, cancel, context.mainExecutor) { loc = it; done.countDown() }
+                    if (!done.await(8, TimeUnit.SECONDS)) cancel.cancel()
+                    val l = loc ?: lm.getLastKnownLocation(provider) ?: return JSONObject().put("ok", false).put("error", "No location fix in 8 s.")
+                    ok().put("data", JSONObject().put("latitude", l.latitude).put("longitude", l.longitude)
+                        .put("accuracy", l.accuracy.toDouble()).put("altitude", if (l.hasAltitude()) l.altitude else JSONObject.NULL)
+                        .put("provider", l.provider).put("time", l.time))
+                }
+                else -> JSONObject().put("ok", false).put("error", "Unknown command: $cmd")
+            }
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: e.toString())
+        }
+    }
+}

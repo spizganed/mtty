@@ -1,6 +1,6 @@
 # Liquid Glass
 
-What Apple says about Liquid Glass (Part A, from "Adopting Liquid Glass", "Applying Liquid Glass to custom views" and the HIG pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars, Sheets) and how MeowTTY maps it to Android (Part B, our own plan, not Apple advice). Liquid Glass is the Glass style (Settings, Appearance, Style), the default. Every screen has a Glass layout (`docs/ARCHITECTURE.md`).
+What Apple says about Liquid Glass (Part A, from "Adopting Liquid Glass", "Applying Liquid Glass to custom views" and the HIG pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars, Sheets) and how mtty maps it to Android (Part B, our own plan, not Apple advice). Liquid Glass is the Glass style (Settings, Appearance, Style), the default. Every screen has a Glass layout (`docs/ARCHITECTURE.md`).
 
 ## Part A: the Apple specification
 

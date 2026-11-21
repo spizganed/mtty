@@ -6,7 +6,7 @@
 # Neverball and downloads Big Buck Bunny (CC BY 3.0, Blender Foundation, about 350 MB) into ~/bench of the guest.
 # GUEST: the ssh name of the Dev Linux system (docs: dev-app-ssh).
 set -e
-GUEST=${GUEST:-meowtty-dev}
+GUEST=${GUEST:-mtty-dev}
 G() { ssh "$GUEST" "$@"; }
 G 'pgrep -f "Xvfb.* :2 " >/dev/null' || { echo "The desktop does not run. Open it in the Dev app first."; exit 1; }
 
@@ -27,9 +27,9 @@ printf "fullscreen 1\nwidth 2400\nheight 1080\nvsync 0\nfps 1\naudio 0\n" > ~/.n
 
 # The environment of the desktop. screen.sh starts Xvfb again: do not source it, copy its GPU choice.
 # VLC does not find its plugins under proot without VLC_PLUGIN_PATH.
-ENV='export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg PULSE_SERVER=tcp:127.0.0.1:$(cat /tmp/meowtty-pulse-port) VLC_PLUGIN_PATH=$(ls -d /usr/lib/*/vlc/plugins) SDL_VIDEO_X11_FORCE_EGL=1
-if [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then export MESA_LOADER_DRIVER_OVERRIDE=kgsl
-elif [ -e /etc/meowtty-gpu ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw
+ENV='export DISPLAY=:2 XDG_RUNTIME_DIR=/tmp/xdg PULSE_SERVER=tcp:127.0.0.1:$(cat /tmp/mtty-pulse-port) VLC_PLUGIN_PATH=$(ls -d /usr/lib/*/vlc/plugins) SDL_VIDEO_X11_FORCE_EGL=1
+if [ -e /etc/mtty-gpu ] && [ -x /usr/local/bin/Xvfb-mtty ]; then export MESA_LOADER_DRIVER_OVERRIDE=kgsl
+elif [ -e /etc/mtty-gpu ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw
 else export LIBGL_ALWAYS_SOFTWARE=1; fi'
 
 # The "fb N frames/s" lines of the app while a test runs. The log buffer of the phone is small: record it as it comes.

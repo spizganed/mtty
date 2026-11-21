@@ -1,48 +1,48 @@
 # Code map
 
-Where things are in the big files. `ARCHITECTURE.md` says how the parts connect and why. Find a symbol with `rg -n "fun Name"` (app) or `rg -n "function name"` (meowttyd). Update this file when a file is added, removed or split.
+Where things are in the big files. `ARCHITECTURE.md` says how the parts connect and why. Find a symbol with `rg -n "fun Name"` (app) or `rg -n "function name"` (mttyd). Update this file when a file is added, removed or split.
 
 ## Where to change what
 
 - **A chat row** (message, tool capsule, table, image): `GlassChat.kt`, `GlassChatRows`, `GlassChatItem`, `GlassToolCapsule`; Markdown and images in `Chat.kt` (`Markdown`, `ImageViewer`).
 - **Prompt card, waiting card, background shells, voice**: `GlassChat.kt`, `PermissionCard` (`promptLayout`), `GlassShells` (`backgroundShells`), the mic in the composer.
 - **Usage screen**: `GlassUsage.kt` (also `usageIcon`); `Chat.kt` has `usageBars` (with the pace of a limit) and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
-- **Usage that meowttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
+- **Usage that mttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
 - **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Terminal bar**: `GlassTerminal.kt`, `GlassTerminalBar`.
 - **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
 - **New chat screen**: `GlassNewChat.kt` (`AgentChoice`); rules (effort, model source) with tests in `NewSessionRules.kt`.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, one `...Settings` function for each page.
 - **Chat options sheet** (head with usage tiles and quick actions, model, effort, mode, account): `GlassChat.kt`, `ChatSheetHead` and `GlassModels`. **Login card, launch prefs**: `Picker.kt`.
-- **A new message between meowttyd and the app**: `server.js`, the `handlers` object in `serve` (app to meowttyd), the `send({ t: ... })` calls (meowttyd to app) and the `when` in `Meowttyd.kt`. Document it in `PROTOCOL.md`, `PROTOCOL-SETTINGS.md` or `PROTOCOL-CHAT.md`.
+- **A new message between mttyd and the app**: `server.js`, the `handlers` object in `serve` (app to mttyd), the `send({ t: ... })` calls (mttyd to app) and the `when` in `Mttyd.kt`. Document it in `PROTOCOL.md`, `PROTOCOL-SETTINGS.md` or `PROTOCOL-CHAT.md`.
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 
-## App (`app/src/main/kotlin/com/spizganed/meowtty/`)
+## App (`app/src/main/kotlin/com/spizganed/mtty/`)
 
 - `Screens.kt`: the screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`).
 - `Chat.kt`: shared chat parts (Markdown, images, file links, usage bars). `MainActivity.kt`: `Main` (holds all screens; `Screen.Main` is the terminal screen), `Motion`, keys.
-- `Meowttyd.kt`: the WebSocket client, the shared protocol data classes and the state flows. `attach(name)` drops the chat and usage of the session before; `settling` ignores late messages of that session until meowttyd answers.
-- Feature clients (each owns its flows, sends and decode; `Meowttyd.handle` offers a message to each): `StorageClient.kt`, `HuggingFaceClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `LocalAiClient.kt`, `FilesClient.kt`.
+- `Mttyd.kt`: the WebSocket client, the shared protocol data classes and the state flows. `attach(name)` drops the chat and usage of the session before; `settling` ignores late messages of that session until mttyd answers.
+- Feature clients (each owns its flows, sends and decode; `Mttyd.handle` offers a message to each): `StorageClient.kt`, `HuggingFaceClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `LocalAiClient.kt`, `FilesClient.kt`.
 - `Userland.kt`: install, start and stop of the Linux system. `Setup.kt`, `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, distro page, unpack and check. `ChildLimit.kt`: the phantom process killer (detect, record a kill, the fix page).
 - `Desktop.kt`, `DesktopFb.kt`, `DesktopGl.kt`, `DesktopAudio.kt`: the desktop (`docs/DESKTOP.md`).
 - `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: `services.toml`. `Sync.kt`, `Backup.kt`, `SmallBackup.kt`, `Storage.kt`: Syncthing client, backup, storage page. `LinkService.kt` checks every 30 min if the nightly small backup is due.
 - `SessionScreen.kt`: parts of a session screen that the app and the bubble share. `Session.kt`, `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core. `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons.
-- `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `meowtty-api`, `meowtty-run`, widget, voice input.
+- `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `mtty-api`, `mtty-run`, widget, voice input.
 - `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance, fonts, brand marks, code colors.
 - Settings pages in their own files: `Agents.kt` (install and remove agents), `Accounts.kt` (GitHub and GitLab), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Keys.kt` (the keys row), `Guides.kt`.
 - `Files.kt`, `FilesOps.kt`: the Files screen and its file operations. `LogTerminal.kt`: a read-only terminal for the output of a job. `TermFind.kt`: search in the terminal.
 - `Subagent.kt`: the subagent mark of a tool call. `Crashes.kt`: crash reports and the dialog at the next start. `Links.kt`: `openLink` and `openSystemPage`. `Handoff.kt`: the first message of a chat moved to another agent. `Schedules.kt`: Settings, Scheduled chats. `LowMemory.kt`: a notice when Android ended the app for low memory. `Perf.kt`: redraw counts (Dev build).
 - Glass, the only style (`MeowTheme` wraps every screen in `GlassTheme`): `Glass.kt` (tokens, `glass()`, `GlassTabBar`, `GlassShell`, `GlassFailedRun`), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassNewChat.kt`, `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit), `GlassStorage.kt`.
 
-## meowttyd (`meowttyd/`)
+## mttyd (`mttyd/`)
 
 - `server.js` is one file, in this order: set-up (`harnessCommand`, `ensure...`); tmux and screen; chat-only sessions (`headlessFor`, `headlessWrite`); sessions and the queue (`newSession`, `switchInterface`, `send`, `drainQueue`); chat from transcripts (`chatHistory`, `chatItems`, `piItems`); accounts and models; Local AI and installs; `reader` (one for each connection, with a function for each kind of window); commands and answers (`commands`, `answer`, `setMode`, `rememberLimits`); projects; `paneScreen`; `serve` (WebSocket server, `handlers`, the two tick timers of a connection). Agent adapters: `ADAPTERS`, `adapterOf`.
 - Pure modules, each with a `*.test.js`: `subagent-stats.js` (the numbers of a Claude Code subagent), `livestate.js` (live state of a window, `liveStep`), `harness.js`, `usage.js`, `parsers.js`, `tools.js` (tool names per agent), `attachments.js`, `huggingface.js`, `storage.js`, `transcript.js` (`createTail`), `stores.js` (the last model and effort of a chat in the store of its agent), `search.js` (the History search in the text of a chat), `titles.js` (made chat titles), `usagehistory.js` (tokens by day and agent), `schedules.js` (scheduled chats). `sessionstate.js`: per-session Maps; `forget(session)` clears them.
-- `protocol.test.js` keeps `server.js`, `Meowttyd.kt` and the protocol docs from drifting (known gaps are listed in it).
+- `protocol.test.js` keeps `server.js`, `Mttyd.kt` and the protocol docs from drifting (known gaps are listed in it).
 - Bridges: `headless.js` (stream of a chat-only Claude process), `codex-bridge.mjs`, `opencode-bridge.mjs`, `acp-bridge.mjs` (with `agy-subagents.js`: the subagents of an agy chat), `pi-bridge.ts` (the extension of a pi terminal), `pi-rpc-bridge.mjs` (chat-only pi and Oh My Pi).
 - `local-commands.js`, `skills.mjs`, `permission.js`, `hook.mjs`: slash commands, skill hints, permission hook. `system-update.js`, `workspaces.js`, `screen.js`.
-- CLI tools: `meowtty-svc.mjs`, `meowtty-run.mjs`, `meowtty-screen.mjs`, `meowtty-api.mjs`, `meowtty-browser.mjs`. Also `modules/` (module install scripts), `desktop/fb.py`, `shell/`.
-- Tests: `node --test` in `meowttyd/`.
+- CLI tools: `mtty-svc.mjs`, `mtty-run.mjs`, `mtty-screen.mjs`, `mtty-api.mjs`, `mtty-browser.mjs`. Also `modules/` (module install scripts), `desktop/fb.py`, `shell/`.
+- Tests: `node --test` in `mttyd/`.
 
 ## Other parts
 
-`term/` (own repo, `:term`): `term/docs/ARCHITECTURE.md`. `tools/fastroot/` (own repo): `tools/fastroot/docs/ARCHITECTURE.md`. `setup/`: scripts (`pack-meowttyd.sh` copies meowttyd into the app).
+`term/` (own repo, `:term`): `term/docs/ARCHITECTURE.md`. `tools/fastroot/` (own repo): `tools/fastroot/docs/ARCHITECTURE.md`. `setup/`: scripts (`pack-mttyd.sh` copies mttyd into the app).

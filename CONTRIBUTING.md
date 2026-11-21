@@ -12,6 +12,6 @@ Send only code that you wrote yourself, or that you have the right to send under
 
 ## No outside code
 
-Do not copy code from other projects into MeowTTY, also not code under a permissive license. Write new code from the
+Do not copy code from other projects into mtty, also not code under a permissive license. Write new code from the
 public specifications (for example the xterm documentation, vt100.net, the Unicode standard). Name the specification
 in a comment.

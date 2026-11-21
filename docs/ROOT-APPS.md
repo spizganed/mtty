@@ -1,6 +1,6 @@
 # Programs that complain about root
 
-This is a reference list and a how-to for `meowtty-as-user`. It is an input for the feature "run one program as a fake normal user, with sudo" (`docs/HANDOFF.md`, next steps). fastroot shows uid 0 to every program.
+This is a reference list and a how-to for `mtty-as-user`. It is an input for the feature "run one program as a fake normal user, with sudo" (`docs/HANDOFF.md`, next steps). fastroot shows uid 0 to every program.
 Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results and from knowledge. "Seen" means a source or the repo says it. "Likely" means not checked.
 
 ## Desktop (the main case)
@@ -24,11 +24,11 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 - A user with a home folder and the same files as root where the program needs them. Done: the app sets `/` to 0755 at each start.
 - `sudo` that works: done (setuid at `execve` in `tools/fastroot/translate.c`).
 - A desktop session of that user: X auth and `XDG_RUNTIME_DIR` must belong to the user, or the program cannot open the screen.
-- One entry point for the agent too: done (`meowtty-as-user <program>`, a line in the agent notes). Open: a desktop session of the user.
+- One entry point for the agent too: done (`mtty-as-user <program>`, a line in the agent notes). Open: a desktop session of the user.
 
 ## Run one program as a normal user
 
-`meowtty-as-user [program]` (`meowttyd/meowtty-as-user.sh`, installed by meowttyd). Root stays the default.
+`mtty-as-user [program]` (`mttyd/mtty-as-user.sh`, installed by mttyd). Root stays the default.
 It makes `/` 0755, adds the user `user` (uid 1000), gives `sudo` its setuid bit back and a `NOPASSWD` rule, then runs the program
 with `runuser`. With no program: a login shell of the user. fastroot honors the setuid bit at `execve` and gives the loader the
 `RUNPATH` folders, so `sudo` works (it failed before, also for root). Seen in the Dev app with the test shim.

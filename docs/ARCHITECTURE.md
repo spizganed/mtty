@@ -1,6 +1,6 @@
 # Architecture
 
-How MeowTTY is built: the parts, the main flows and the reasons. The terminal core has `term/docs/ARCHITECTURE.md`, fastroot has `tools/fastroot/docs/ARCHITECTURE.md`.
+How mtty is built: the parts, the main flows and the reasons. The terminal core has `term/docs/ARCHITECTURE.md`, fastroot has `tools/fastroot/docs/ARCHITECTURE.md`.
 `docs/architecture.html` draws the same facts as a map: update it in the same commit. To find code, use `docs/CODEMAP.md`. For the messages, use `docs/PROTOCOL.md`.
 
 ## Overview
@@ -8,31 +8,31 @@ How MeowTTY is built: the parts, the main flows and the reasons. The terminal co
 ```text
 Android app (Kotlin, Compose)                  Linux system (files/<distro>/, run by fastroot)
 ┌──────────────────────────────┐               ┌───────────────────────────────────────────────┐
-│ MainActivity, Screens, Chat  │               │ meowttyd (node server.js)                       │
-│ Session, Term (term module)  │  WebSocket    │  ├─ PTY host (meowtty-ptyhost): one session     │
-│ Meowttyd.kt (OkHttp client) ─┼─127.0.0.1────▶│  │   for each chat: claude, codex, opencode,    │
+│ MainActivity, Screens, Chat  │               │ mttyd (node server.js)                       │
+│ Session, Term (term module)  │  WebSocket    │  ├─ PTY host (mtty-ptyhost): one session     │
+│ Mttyd.kt (OkHttp client) ─┼─127.0.0.1────▶│  │   for each chat: claude, codex, opencode,    │
 │ App.kt, LinkService          │  text = JSON  │  │   pi, shell (tmux only as a fallback)        │
 │ Userland.kt (install, start) │  binary=bytes │  ├─ readers: transcripts + screen reads         │
 │ Services.kt, Sync.kt, Backup │               │  ├─ bridges: codex, opencode, acp, pi           │
-└──────────────┬───────────────┘               │  └─ CLI tools: meowtty-svc, -run, -api, -screen │
+└──────────────┬───────────────┘               │  └─ CLI tools: mtty-svc, -run, -api, -screen │
                │ ProcessBuilder                └───────────────────────────────────────────────┘
                └─ libfastroot-launch.so (or libproot.so), then "node server.js"
 ```
 
-The app draws the screens and owns the phone (services, backup, notifications, clipboard). meowttyd runs inside the Linux system, starts the agents, reads their transcripts and screens, and sends the result to the app.
+The app draws the screens and owns the phone (services, backup, notifications, clipboard). mttyd runs inside the Linux system, starts the agents, reads their transcripts and screens, and sends the result to the app.
 The Linux system is a real ARM64 distribution in the app folder. fastroot lets its programs see that folder as `/`.
 
 ## The parts
 
-- **App** (`app/`, package `com.spizganed.meowtty`). `App.kt` owns the meowttyd link and the userland. `LinkService.kt` is the foreground service (wakelock) that keeps the process alive.
+- **App** (`app/`, package `com.spizganed.mtty`). `App.kt` owns the mttyd link and the userland. `LinkService.kt` is the foreground service (wakelock) that keeps the process alive.
 - **Userland** (`Userland.kt`) installs a distro into `files/<distro>/`: Ubuntu 26.04 (default, `cdimage.ubuntu.com`), Debian 13 and Fedora 45 (Docker images), Arch (LXC image server). `Pgp.kt` checks the signed sums.
   - The unpack keeps the file modes and non-root owners of the tarball (`Owners.kt`) and marks the system (`var/lib/fastroot/modes-kept`). fastroot then checks the rights of fake users (`FR_DAC=1`).
   - Every program runs under fastroot (`libfastroot-launch.so`). proot (`libproot.so`) is only the fallback.
   - The phone storage (`/sdcard`, `/storage`) is bound only when the file `phone-storage` exists (Settings, Permissions).
-- **meowttyd** (`meowttyd/server.js`, Node) listens on `127.0.0.1`: port 18766 in the Dev app, 8765 in the release app (`BuildConfig.MEOWTTYD_PORT`). The token is in `~/.config/meowtty/token`.
-- **Harnesses**: Claude Code, Codex, OpenCode, pi, Oh My Pi, the ACP agents (Antigravity, Hermes, Cursor, DeepSeek Harness) and a shell. Each runs in a PTY host session. meowttyd types into it and reads its transcript and screen.
-- **Terminal core** (`term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the meowttyd link.
-- **CLI tools** for agents: `meowtty-svc`, `meowtty-run`, `meowtty-api`, `meowtty-screen` (`meowttyd/*.mjs`). Each opens a WebSocket to meowttyd. meowttyd passes the first three to the app (`ApiCommand.kt`), because the app runs the services and the other Linux systems.
+- **mttyd** (`mttyd/server.js`, Node) listens on `127.0.0.1`: port 18767 in the Dev app, 8767 in the release app (`BuildConfig.MTTYD_PORT`). The token is in `~/.config/mtty/token`.
+- **Harnesses**: Claude Code, Codex, OpenCode, pi, Oh My Pi, the ACP agents (Antigravity, Hermes, Cursor, DeepSeek Harness) and a shell. Each runs in a PTY host session. mttyd types into it and reads its transcript and screen.
+- **Terminal core** (`term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the mttyd link.
+- **CLI tools** for agents: `mtty-svc`, `mtty-run`, `mtty-api`, `mtty-screen` (`mttyd/*.mjs`). Each opens a WebSocket to mttyd. mttyd passes the first three to the app (`ApiCommand.kt`), because the app runs the services and the other Linux systems.
 - **Home screen**: `ServicesWidget.kt` and `ScriptsWidget.kt` (the files of `~/.shortcuts`). There is no start at boot (Play Protect).
 
 ## Main flows
@@ -40,74 +40,74 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 ### App start
 
 1. `App.kt` starts `LinkService`. With no distro installed, `Setup.kt` shows the install screen.
-2. `Userland.startMeowttyd()` hashes `assets/meowttyd.tar` with the files of the overlay `~/.config/meowtty/meowttyd`. When the hash changed, it stops the old meowttyd and waits until the port is free.
-3. It unpacks the tar to `/opt/meowtty/meowttyd`, copies the overlay on top and runs `node server.js` under fastroot. The log goes to `files/meowttyd.log`.
-4. It waits up to 15 s for the port and the token file. Then `Meowttyd.kt` connects. A dropped link connects again after 2 s. Before meowttyd starts, the app sets `/` to 0755 and `/etc/localtime` to the zone of the phone; a `TIMEZONE_CHANGED` broadcast sets the zone again (`App`).
-5. meowttyd installs `meowtty-svc` and `meowtty-module`, sets the tmux options, opens the port, sets the npm prefix and git defaults, and installs missing agent tools (`ensureTools`).
-6. When meowttyd ends by a SIGKILL that the app did not send, and the child process limit of Android 12 or later is on, `Userland.phantomKill` records it and posts a notice. `onResume` then opens Settings, Permissions, Child process limit (`ChildLimit.kt`).
+2. `Userland.startMttyd()` hashes `assets/mttyd.tar` with the files of the overlay `~/.config/mtty/mttyd`. When the hash changed, it stops the old mttyd and waits until the port is free.
+3. It unpacks the tar to `/opt/mtty/mttyd`, copies the overlay on top and runs `node server.js` under fastroot. The log goes to `files/mttyd.log`.
+4. It waits up to 15 s for the port and the token file. Then `Mttyd.kt` connects. A dropped link connects again after 2 s. Before mttyd starts, the app sets `/` to 0755 and `/etc/localtime` to the zone of the phone; a `TIMEZONE_CHANGED` broadcast sets the zone again (`App`).
+5. mttyd installs `mtty-svc` and `mtty-module`, sets the tmux options, opens the port, sets the npm prefix and git defaults, and installs missing agent tools (`ensureTools`).
+6. When mttyd ends by a SIGKILL that the app did not send, and the child process limit of Android 12 or later is on, `Userland.phantomKill` records it and posts a notice. `onResume` then opens Settings, Permissions, Child process limit (`ChildLimit.kt`).
 
 ### A new session
 
 The app sends `new` (cwd, harness, mode, model, effort). `newSession()` starts a PTY host session (a tmux session when the file `ptyhost-off` exists) with the command from `harnessCommand()`.
-For Claude Code it writes a settings file with a `statusLine` command that writes `$MEOWTTY_STATUS` (`<session>.<harness>.json`). That is how meowttyd learns the transcript path, the model and the usage.
+For Claude Code it writes a settings file with a `statusLine` command that writes `$MTTY_STATUS` (`<session>.<harness>.json`). That is how mttyd learns the transcript path, the model and the usage.
 
 ### A message
 
-The app shows the bubble at once and sends `send` with a `cid` (`Meowttyd.sendMessage`). If the window is idle, meowttyd pastes the text (bracketed paste), then sends Enter.
-- **The answer:** meowttyd answers `sent` (the message is in the window or a queue) or `send-failed` with the cause. The app also fails a message when the link is down or no answer comes in 20 s. A failed bubble is red with the cause, and a tap sends the same `cid` again: meowttyd types a `cid` only once. The transcript line replaces the bubble.
+The app shows the bubble at once and sends `send` with a `cid` (`Mttyd.sendMessage`). If the window is idle, mttyd pastes the text (bracketed paste), then sends Enter.
+- **The answer:** mttyd answers `sent` (the message is in the window or a queue) or `send-failed` with the cause. The app also fails a message when the link is down or no answer comes in 20 s. A failed bubble is red with the cause, and a tap sends the same `cid` again: mttyd types a `cid` only once. The transcript line replaces the bubble.
 - **The queue and the bubbles:** a queue item keeps the `cid` of its message, so the app ties a bubble to its queue item by id, never by text. A queued message of another window (no bubble here) gets its own bubble until it leaves the queue.
-- **Claude Code, busy:** the text goes in at once and Claude Code queues it. meowttyd lists it in `queue` (`claude: true`) until the screen shows no queued message. A tap takes it back (`claudeUnqueue`): Up moves the queued messages into the input box, Ctrl+U clears it, and the others go in again.
-- **Other harnesses:** the meowttyd queue (`drainQueue`) holds the text and sends it when the turn ends.
+- **Claude Code, busy:** the text goes in at once and Claude Code queues it. mttyd lists it in `queue` (`claude: true`) until the screen shows no queued message. A tap takes it back (`claudeUnqueue`): Up moves the queued messages into the input box, Ctrl+U clears it, and the others go in again.
+- **Other harnesses:** the mttyd queue (`drainQueue`) holds the text and sends it when the turn ends.
 
 ### The chat
 
 `reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`.
 - Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (in the terminal the extension `pi-bridge.ts` sends live deltas over a unix socket; chat only runs `pi --mode rpc` through `pi-rpc-bridge.mjs`, `docs/PI-RPC.md`). Hermes: `~/.hermes/state.db`. An Antigravity terminal: its transcript in the brain folder of agy (`agyTranscript`). Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
-- A transcript holds a text block only when it ends, so meowttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
+- A transcript holds a text block only when it ends, so mttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
 - Busy comes from the OSC 7501 state of a host session. Without it, a spinner in the last 2.5 s counts (`steadyBusy`).
 - Show Steps (`subagent`, `subagentsOf`) reads Claude Code's `subagents/`, OpenCode's child chat, Oh My Pi's `<chat>/<agent>.jsonl` Hermes' `state.db`, agy's `brain/`. It finds them by the conversation id of the session. Codex: no rollout here has a subagent call, so it has none.
-- The subagent tabs come from the item marks (`subagent` on a tool, `running` on a background result). The app reads the tool names only when meowttyd sends no `caps` (an old meowttyd).
+- The subagent tabs come from the item marks (`subagent` on a tool, `running` on a background result). The app reads the tool names only when mttyd sends no `caps` (an old mttyd).
 
-In the app, `Meowttyd.kt` turns the items into `ChatItem`s. `GlassChat.kt` draws them; `Chat.kt` has Markdown, images and usage bars. In compact mode, 2 or more tool cards in a row show as one card; a thinking card ends the run.
+In the app, `Mttyd.kt` turns the items into `ChatItem`s. `GlassChat.kt` draws them; `Chat.kt` has Markdown, images and usage bars. In compact mode, 2 or more tool cards in a row show as one card; a thinking card ends the run.
 
 ### The terminal
 
-The app sends `attach` with the size. For a host session, meowttyd gives the view its own host connection: a snapshot, then live bytes. For a tmux session, it spawns `tmux attach` in a node-pty.
+The app sends `attach` with the size. For a host session, mttyd gives the view its own host connection: a snapshot, then live bytes. For a tmux session, it spawns `tmux attach` in a node-pty.
 Output and keys travel as binary frames. `Term.kt` feeds the bytes to `TermCore`. `tmux()` sends each call for a host session to `hostTmux()`. The C host `tools/ptyhost/host.c` owns the PTYs and screens: see `docs/PTYHOST.md`.
 
 ### A usage limit
 
 `limitOf()` marks a Claude Code window at 100 % or with the limit line. The Glass card offers the other accounts. `account` runs `switchAccount()`: `--resume` of the same chat under the other config folder.
 
-### meowtty-api
+### mtty-api
 
-The CLI sends `{t:'api', cmd, text}`. meowttyd gives it to the app links with a request number. The main link runs `ApiCommand.run` and answers once, then meowttyd sends `api-res` to the CLI.
+The CLI sends `{t:'api', cmd, text}`. mttyd gives it to the app links with a request number. The main link runs `ApiCommand.run` and answers once, then mttyd sends `api-res` to the CLI.
 After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble link stays silent.
 
 ### Services and backup
 
-`Services.kt` reads `~/.config/meowtty/services.toml` and starts each entry (`docs/SERVICES.md`). Syncthing and Tailscale are app features (`Sync.kt`, `Userland.kt`).
-`Backup.kt` writes one `.meowbak` file (AES-256-GCM) with each Linux system, the fonts and the settings. A restore into the other app moves the link2symlink files to its folder (`Backup.moveLink`).
+`Services.kt` reads `~/.config/mtty/services.toml` and starts each entry (`docs/SERVICES.md`). Syncthing and Tailscale are app features (`Sync.kt`, `Userland.kt`).
+`Backup.kt` writes one `.mttybak` file (AES-256-GCM) with each Linux system, the fonts and the settings. A restore into the other app moves the link2symlink files to its folder (`Backup.moveLink`).
 toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each system and the restore puts them back (`Owners.kt`).
 
 ## Claude Code in detail
 
-**Use what the harness already has.** meowttyd does not copy Claude Code features.
+**Use what the harness already has.** mttyd does not copy Claude Code features.
 - History: `chatHistory()` reads the chat files and shows the title that Claude Code stores (`agentName`, `customTitle`, `aiTitle`), in the order of its `/resume`. A new window reads only the head of a big chat file (4 MB).
 - Titles of other agents: Codex, pi, Oh My Pi, Cursor, DeepSeek and local models write none. `queueTitles` asks Haiku through a signed-in Claude Code (`claude -p`, no tools, no saved session) for a short title of a chat with a long first message (`titles.js`), one call at a time, and keeps it with the other titles.
 - Slash commands: `commands()` takes the names from the first message of `claude -p --output-format stream-json` (`probeClaudeCommands`, cached 12 h in `claude-commands.json`) for each config folder and project.
 
-**Approvals by hook.** meowttyd writes a `PermissionRequest` hook into `claude-settings.json`.
-- `meowttyd/hook.mjs` writes the request to `<status file>.perm.<id>.json` and waits for `.answer`. `pendingPermission()` turns it into the card of the app. `answer()` writes the answer, and Claude Code closes its own dialog.
+**Approvals by hook.** mttyd writes a `PermissionRequest` hook into `claude-settings.json`.
+- `mttyd/hook.mjs` writes the request to `<status file>.perm.<id>.json` and waits for `.answer`. `pendingPermission()` turns it into the card of the app. `answer()` writes the answer, and Claude Code closes its own dialog.
 - The hooks `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit` and `Stop` release a request that the user answered in the terminal. A dead hook process or a vanished dialog also ends a request.
 - `AskUserQuestion` uses the same request: the app shows a form, and `answer` sends `answers`, which the hook returns as `updatedInput`.
 - The plan card (`ExitPlanMode`) and the sign-in screens come from `parsePrompt()`.
 - The status line JSON gives the prompt cache time (`prompt_cache.expires_at`) to the Usage screen.
 
 **A dialog with no card.** `sessions()` adds `waiting` for a Claude Code window that has no prompt card and no sign-in. The `Notification` hook (`<status file>.notify`) or a dialog footer in the last 3 screen lines (`WAIT_FOOT` in `livestate.js`) sets it.
-The Glass chat shows "This Needs the Terminal" over the chat box (`GlassChat`), with "Open the Terminal" and "Save Report". `report` writes screen, hook log and version to `~/.local/share/meowtty/reports`.
-`docs/CLAUDE-FEATURES.md` lists what is native. The tests use `meowttyd/fixtures/claude` (recorded screens and hook payloads).
+The Glass chat shows "This Needs the Terminal" over the chat box (`GlassChat`), with "Open the Terminal" and "Save Report". `report` writes screen, hook log and version to `~/.local/share/mtty/reports`.
+`docs/CLAUDE-FEATURES.md` lists what is native. The tests use `mttyd/fixtures/claude` (recorded screens and hook payloads).
 
 ## Chat only (headless)
 
@@ -115,18 +115,18 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 
 **One store per agent (D1).** Both modes read the chat from the store of the agent: the Claude Code transcript, the Codex rollout, the OpenCode database, `~/.hermes/state.db`, the pi session file (its name is the conversation id). The reader (`check`) keys on the window and reads by the conversation id.
 - A switch (`interface`, `switchInterface`) is one function for all agents: stop the window (`respawn-window -k`), start the other mode with `resume` = the conversation id (`chatIds`). The chat stays, and nothing comes twice. Claude Code, Codex, OpenCode, Hermes, pi, Oh My Pi and Antigravity switch both ways.
-- The bridges of these agents write only notes to `~/.local/share/meowtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
+- The bridges of these agents write only notes to `~/.local/share/mtty/<agent>-chat/<id>.jsonl`: the replies to their own slash commands, and alias lines (the text of a personal skill, and the `/name args` that the chat shows). `readNotes` merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, usage.
-- The ACP agents with no store that meowttyd reads (Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
-- Antigravity: chat only keeps the bridge transcript too. Its terminal reads the transcript of agy, and the conversation id is the same in both modes. A switch from the terminal replays the conversation into the bridge transcript (`MEOWTTY_AGY_REPLAY`).
+- The ACP agents with no store that mttyd reads (Cursor, DeepSeek) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`replayLines`).
+- Antigravity: chat only keeps the bridge transcript too. Its terminal reads the transcript of agy, and the conversation id is the same in both modes. A switch from the terminal replays the conversation into the bridge transcript (`MTTY_AGY_REPLAY`).
 - A terminal claims the first chat of its folder that began after the window (`startOf`) and no other window follows; an unknown start claims none. Hermes follows `/new` (`hermesFollow`).
 
 **Claude Code.** `new` with `headless: true` starts `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` in a window with no screen.
 - The shell makes a pipe `<status file>.in` (opened with `<>`, so Claude Code starts with the chat, not at the first message) and redirects stdout to `<status file>.stream`. The marker `<status file>.headless` names such a window.
 - `headlessFor()` keeps the state of each run for all clients (`headless.js`): busy, the model and the `can_use_tool` requests.
-- meowttyd writes the pipe (`headlessWrite`): user messages (images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`. `pendingPermission()` gives the same card as the hook path.
-- The chat is the transcript file, which meowttyd follows. The stream adds the text that grows now: live text grows one item, and the assistant line replaces it.
-- Live plan limits (`planusage.js`, `planPoll`): while a client is connected, meowttyd reads the OAuth token of each signed-in account (user allowed it) and calls `/api/oauth/usage` every 30 s (slower after a 401 or a 429) and on `usage-refresh`. The answer goes to `limits.json` and bumps `planVersion`; each reader sends its usage again, and the newest sample wins by its own time. A status line dates from its last request (`statusSampleAt`), not the file time. The token is never logged, stored or sent. A 401 makes the data stale.
+- mttyd writes the pipe (`headlessWrite`): user messages (images as content blocks), `interrupt`, `set_model`, `set_permission_mode` and the answers to `can_use_tool`. `pendingPermission()` gives the same card as the hook path.
+- The chat is the transcript file, which mttyd follows. The stream adds the text that grows now: live text grows one item, and the assistant line replaces it.
+- Live plan limits (`planusage.js`, `planPoll`): while a client is connected, mttyd reads the OAuth token of each signed-in account (user allowed it) and calls `/api/oauth/usage` every 30 s (slower after a 401 or a 429) and on `usage-refresh`. The answer goes to `limits.json` and bumps `planVersion`; each reader sends its usage again, and the newest sample wins by its own time. A status line dates from its last request (`statusSampleAt`), not the file time. The token is never logged, stored or sent. A 401 makes the data stale.
 - The usage pill shows the model, the context of the last request and the plan limits (`rate_limit_event`). `limits.json` keeps the last limits of each account, `context-windows.json` the context window of each model. Model windows (Fable) come from a `claude -p` `get_usage` (`probeClaudeUsage`, 5 min).
 - `local-commands.js` answers the slash commands that `claude -p` refuses.
 
@@ -136,23 +136,23 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 - Events become the `claude -p` stream. `opencode serve` writes the same database as the terminal. A reply that still grows comes from the stream (`opencodeItems` with `done`).
 - `form.created` becomes the `AskUserQuestion` card (reply: `.../form/<id>/reply`). `permission.asked` becomes a `can_use_tool` card (`once`, `always`, `reject`). Stop is `POST .../interrupt`.
 - The model is set with `POST .../model` (`provider/model`, a variant for the effort). `/new`, `/model`, `/compact`, `/status` and `/help` run in the bridge.
-- The bridge reads the account keys (`~/.config/meowtty/opencode.env`) at start.
+- The bridge reads the account keys (`~/.config/mtty/opencode.env`) at start.
 
-**ACP agents.** `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT`). A permission request becomes a `can_use_tool` card. Hermes: the bridge gets `MEOWTTY_AGY_NOTES_ONLY=1`; a terminal resumes with `hermes chat -r`, and a new terminal gets `-m` and `--provider`.
+**ACP agents.** `acp-bridge.mjs` runs `agy acp`, `hermes acp`, `cursor-agent acp` or `dsh --profile acp` (`ACP_CHAT`). A permission request becomes a `can_use_tool` card. Hermes: the bridge gets `MTTY_AGY_NOTES_ONLY=1`; a terminal resumes with `hermes chat -r`, and a new terminal gets `-m` and `--provider`.
 
-**Slash hints.** The init message of each bridge carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`meowttyd/skills.mjs`), which these agents do not load. `streamParser` keeps them in `state.commands`, and `commands()` adds them. A `/name args` of a personal skill goes to the agent as the skill text. The chat keeps the `/name args`.
+**Slash hints.** The init message of each bridge carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`mttyd/skills.mjs`), which these agents do not load. `streamParser` keeps them in `state.commands`, and `commands()` adds them. A `/name args` of a personal skill goes to the agent as the skill text. The chat keeps the `/name args`.
 
 **Agent notes.** At each session start `notes.js` builds notes from facts (distro, engine, tools, modules). Each agent gets them in the file it reads.
 
-**The feature table.** `meowttyd/agents.js` lists what each agent can do (terminal, chat, switch, attach, stop, model, effort, subagents, history, resume, slash). `server.js` dispatches on it (`adapterOf`), and the app gets the `caps` booleans.
+**The feature table.** `mttyd/agents.js` lists what each agent can do (terminal, chat, switch, attach, stop, model, effort, subagents, history, resume, slash). `server.js` dispatches on it (`adapterOf`), and the app gets the `caps` booleans.
 
 ## Instances and outside chats
 
 Each agent window is its own instance. Nothing of one window reaches another.
 - **State.** Per-session state lives in `sessionStores` maps. `forgetSession` clears them at a kill and at a new session of that name; `freshStatus` clears the status files and the pi maps of the window. The reader state (`tail`, `hmId`, `statusMtime`, `sentUsage`) belongs to one link. Usage and limits are keyed by the account (`seenLimits`, `limits.json`).
-- **Env.** meowttyd drops the per-window variables (`STRIP_ENV`) from its own env. The Bash tool of Claude Code loses `MEOWTTY_STATUS`, `MEOWTTY_PI_SOCK` and `CLAUDE_CODE_ENTRYPOINT` (a SessionStart hook writes `unset` to `$CLAUDE_ENV_FILE`). `pi-bridge.ts` removes them from pi's env. `MEOWTTY_SESSION` stays (scripts reach their own session).
+- **Env.** mttyd drops the per-window variables (`STRIP_ENV`) from its own env. The Bash tool of Claude Code loses `MTTY_STATUS`, `MTTY_PI_SOCK` and `CLAUDE_CODE_ENTRYPOINT` (a SessionStart hook writes `unset` to `$CLAUDE_ENV_FILE`). `pi-bridge.ts` removes them from pi's env. `MTTY_SESSION` stays (scripts reach their own session).
   No full allow-list: fastroot needs `FR_*`, `PROOT_*` and the Android variables from the app.
-- **Outside chats.** `external.js` finds a chat that another process runs: the Claude Code process files (`<config>/sessions/<pid>.json`, checked against `/proc/<pid>/stat`) and ids on command lines. A process under a window root with no agent between is MeowTTY's own. Such a chat is "active"; its window follows the store read only and refuses a second writer until the process ends (`docs/PROTOCOL.md`, `external`).
+- **Outside chats.** `external.js` finds a chat that another process runs: the Claude Code process files (`<config>/sessions/<pid>.json`, checked against `/proc/<pid>/stat`) and ids on command lines. A process under a window root with no agent between is mtty's own. Such a chat is "active"; its window follows the store read only and refuses a second writer until the process ends (`docs/PROTOCOL.md`, `external`).
 - **Resume.** A resume with no model and effort gets them from the agent's own store (`stores.js`).
 
 ## The app UI
@@ -162,9 +162,9 @@ Each agent window is its own instance. Nothing of one window reaches another.
 - All chats share one `GlassChat`: a tab switch slides only the list (`GlassChatRows`). Compose content capture is off (`App`).
 - The open tab and chat live in `MainActivity`: they stay under a shared screen.
 - `MeowTheme` wraps every screen in `GlassTheme` (Glass palette, type, shapes). `ScreenFrame`: a large title, no back arrow. Pages use `GlassKit.kt`.
-- Errors: `Crashes.kt` writes a report for each uncaught exception to `files/crashes/`; `CrashDialog` shows the newest one once at the next start. `Event.Failed` shows over the chat box of an open chat (`SessionEvents`), else on the main screen (`errorScreens` counts the open chats). `Meowttyd.send` fails an action with no link, except state requests (kept for the link) and view signals (`QUIET`). Links and Android Settings pages open through `Links.kt` (`openLink`, `openSystemPage`); `MeowTheme` provides it as `LocalUriHandler`, so a missing app gives a message, not a crash.
+- Errors: `Crashes.kt` writes a report for each uncaught exception to `files/crashes/`; `CrashDialog` shows the newest one once at the next start. `Event.Failed` shows over the chat box of an open chat (`SessionEvents`), else on the main screen (`errorScreens` counts the open chats). `Mttyd.send` fails an action with no link, except state requests (kept for the link) and view signals (`QUIET`). Links and Android Settings pages open through `Links.kt` (`openLink`, `openSystemPage`); `MeowTheme` provides it as `LocalUriHandler`, so a missing app gives a message, not a crash.
 - A shell and the terminal of a chat open the terminal screen (`Screen.Main`: `SessionColumnContent`, `SessionPane`), with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.
-  It shows a terminal only; with no session, Show chat or chat only, Glass shows. A chat-only chat opens it after meowttyd moves it (`terminalFor`).
+  It shows a terminal only; with no session, Show chat or chat only, Glass shows. A chat-only chat opens it after mttyd moves it (`terminalFor`).
 - A bubble shows `GlassChat`; its terminal button shows the terminal screen. Bubble and app share `SessionScreen.kt`.
 - Each bubble activity counts on its link (`App.bubbleLink`). A bubble opens no other bubbles. Its Glass chat attaches the terminal only when it shows.
 - The buttons come from the session `caps` (`canOpenTerminal`, `canSwitchToChat`): the terminal button of a chat-only window, and "Continue in chat only" in the session menu of a terminal.
@@ -173,10 +173,10 @@ Each agent window is its own instance. Nothing of one window reaches another.
 
 - **No root, no kernel module.** fastroot runs a normal Linux system as an app. The app has no Termux code.
 - **fastroot is the engine, proot the fallback.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites instead (15 to 90 times faster on file work).
-  Settings, Linux systems, "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If meowttyd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts. No feature needs proot.
-- **meowttyd inside the Linux system.** The agents and their files are there, so one small server reads them in place and the app only draws. A second client (`pt`) uses the same protocol.
-- **A PTY host for every session.** It lives on when the app closes or meowttyd restarts (`docs/PTYHOST.md`).
+  Settings, Linux systems, "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If mttyd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts. No feature needs proot.
+- **mttyd inside the Linux system.** The agents and their files are there, so one small server reads them in place and the app only draws. A second client (`pt`) uses the same protocol.
+- **A PTY host for every session.** It lives on when the app closes or mttyd restarts (`docs/PTYHOST.md`).
 - **Transcript plus screen.** The transcript gives the chat items; the screen gives the spinner, prompts and login cards.
-- **The harness is not changed.** meowttyd types into the real CLI. A new Claude Code or Codex needs only a parser fix (`docs/HARNESSES.md`).
-- **The meowttyd overlay.** To test a change with no APK build, edit `~/.config/meowtty/meowttyd`, then stop node. The app restarts it within 10 s.
-- **Two apps side by side.** The Dev app (`com.spizganed.meowtty.dev`) is for tests. The release app (`com.spizganed.meowtty`) is for real work and runs Syncthing. Each has its own Linux system and port.
+- **The harness is not changed.** mttyd types into the real CLI. A new Claude Code or Codex needs only a parser fix (`docs/HARNESSES.md`).
+- **The mttyd overlay.** To test a change with no APK build, edit `~/.config/mtty/mttyd`, then stop node. The app restarts it within 10 s.
+- **Two apps side by side.** The Dev app (`com.spizganed.mtty.dev`) is for tests. The release app (`com.spizganed.mtty`) is for real work and runs Syncthing. Each has its own Linux system and port.

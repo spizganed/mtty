@@ -207,7 +207,7 @@ static void title_stack(H* h, int k) {
 
 // ---- JNI ----
 
-#define J(name) JNIEXPORT JNICALL Java_com_spizganed_meowtty_term_GhosttyNative_##name
+#define J(name) JNIEXPORT JNICALL Java_com_spizganed_mtty_term_GhosttyNative_##name
 
 jlong J(nCreate)(JNIEnv* e, jclass k, jint cols, jint rows, jlong scrollback_lines, jobject cb) {
   (void)k;

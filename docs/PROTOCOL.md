@@ -1,15 +1,15 @@
-# meowttyd protocol
+# mttyd protocol
 
-WebSocket messages between the app (or the `pt` test client) and meowttyd. Settings, storage and Local AI messages: `docs/PROTOCOL-SETTINGS.md`. Chat items, attachments, agent capabilities and subagents: `docs/PROTOCOL-CHAT.md`. `meowttyd/protocol.test.js` fails when code and these files drift apart.
+WebSocket messages between the app (or the `pt` test client) and mttyd. Settings, storage and Local AI messages: `docs/PROTOCOL-SETTINGS.md`. Chat items, attachments, agent capabilities and subagents: `docs/PROTOCOL-CHAT.md`. `mttyd/protocol.test.js` fails when code and these files drift apart.
 
 ## Connection
 
-The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the Dev app uses port 18766). The token is in `~/.config/meowtty/token`. A wrong token closes the socket with code 4001.
+The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the Dev app uses port 18767). The token is in `~/.config/mtty/token`. A wrong token closes the socket with code 4001.
 
 - Binary frames carry terminal bytes: the output of the attached session to the app, and keys from the app.
 - Text frames carry JSON with a type in `t`. A message can have an `id`; an error echoes it.
 
-## App to meowttyd
+## App to mttyd
 
 | `t` | Fields | Does |
 | --- | --- | --- |
@@ -19,19 +19,19 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
 | `window` | `harness`, `session`, `mode`, `bypass` (optional) | Opens or selects the harness window |
-| `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A request that meowttyd holds (hook or `can_use_tool`): `index` picks; a question form takes `answers` (labels joined by a comma, or typed text); none cancels. A choice on the screen: arrow keys, then Enter; `text` goes into a "Type something" row |
+| `answer` | `index`, `answers` (object, question to text), `text` | Answers the choice of the session. A request that mttyd holds (hook or `can_use_tool`): `index` picks; a question form takes `answers` (labels joined by a comma, or typed text); none cancels. A choice on the screen: arrow keys, then Enter; `text` goes into a "Type something" row |
 | `interface` | `session`, `to` (`chat` or `terminal`) | Switches a window between chat only and terminal on the same conversation (resume = its id). An agent with no `switch` cap refuses it with the reason. A running turn must end first. Replies `interface` |
 | `account` | `session`, `to` (a Claude Code harness), `retry` | Restarts the window on another Claude Code account with `--resume`. Copies the transcript when the folders are not linked. An account with no login gets the terminal. Replies `interface`. With `retry` (the limit card), it then sends the last message of the session again |
-| `limit-wait` | `session`, `resetsAt`, `on` | The limit card: with `on`, meowttyd sends the last message of the session again 60 s after `resetsAt` (s since 1970). A `send` to the session or `on` false ends the wait. No reply: `limit.wait` of the session shows it |
-| `report` | `session` | Saves a report (screen, hook log, version) to `~/.local/share/meowtty/reports`. Replies `reported` with `path` |
+| `limit-wait` | `session`, `resetsAt`, `on` | The limit card: with `on`, mttyd sends the last message of the session again 60 s after `resetsAt` (s since 1970). A `send` to the session or `on` false ends the wait. No reply: `limit.wait` of the session shows it |
+| `report` | `session` | Saves a report (screen, hook log, version) to `~/.local/share/mtty/reports`. Replies `reported` with `path` |
 | `mode` | `mode` | Presses Shift+Tab until the screen shows the permission mode: `manual`, `acceptEdits`, `plan`, `auto` or `bypassPermissions` |
-| `send` | `text`, `files` (optional: paths from `uploaded`), `cid` (optional: the id that the app gives the message) | Pastes the text, then Enter. `files`: see `PROTOCOL-CHAT.md`. Claude Code queues a busy message itself; other harnesses use the meowttyd queue. With a `cid`, the answer is `sent` or `send-failed`. A `cid` that meowttyd has seen before is answered `sent` and not typed again, so a retry of the app never sends a message twice |
+| `send` | `text`, `files` (optional: paths from `uploaded`), `cid` (optional: the id that the app gives the message) | Pastes the text, then Enter. `files`: see `PROTOCOL-CHAT.md`. Claude Code queues a busy message itself; other harnesses use the mttyd queue. With a `cid`, the answer is `sent` or `send-failed`. A `cid` that mttyd has seen before is answered `sent` and not typed again, so a retry of the app never sends a message twice |
 | `unqueue` | `id` | Takes a message out of the queue. Replies `queue` |
 | `stop` | | Sends Esc. The queue goes in when the turn ends. A prompt that comes back to the Claude Code input box replies `taken-back` |
 | `capture` | `lines` (2000) | Replies `capture` with clean text |
 | `screen` | `session`, `history` (rows, 10000 max) | Replies `screen`: the active pane as data |
 | `shell-commands` | `session`, `count` (20), `outputs` (1) | Replies `shell-commands`: the commands that the shell hooks logged, with the output of the last `outputs` ones |
-| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<temp>/meowtty-attach/<id>-<name>`; a sweep removes it after 10 min. Replies `uploaded` with the absolute path |
+| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<temp>/mtty-attach/<id>-<name>`; a sweep removes it after 10 min. Replies `uploaded` with the absolute path |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
 | `scrollbar` | `session` (optional) | Replies `scrollbar`: `mode` (tmux copy mode), `pos` (lines up from the bottom), `hist`, `rows` |
@@ -46,34 +46,34 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `local-install` | `model` | Starts the install of one Local AI model. Sends `local` on each output line |
 | `usage-refresh` | | Polls the plan usage of every signed-in Claude Code account now. The app sends it when the Usage screen opens. No reply: the `usage` message follows when the limits changed. Polls also run every 30 s while a client is connected (60 s after a 401; a 429 waits 60 s, doubling to 5 min, and then the interval stays 60 s) |
 | `claude-accounts` | | Replies `claude-accounts`: `main` and the extra accounts, each with `harness` (`claude`, `claude_<id>`), `name`, `signedIn` |
-| `claude-account-add` | `name` | Makes an account: folder `~/.claude-<id>`, harness `claude_<id>`, stored in `~/.config/meowtty/claude-accounts.json`. Every client gets `claude-accounts` |
+| `claude-account-add` | `name` | Makes an account: folder `~/.claude-<id>`, harness `claude_<id>`, stored in `~/.config/mtty/claude-accounts.json`. Every client gets `claude-accounts` |
 | `claude-account-remove` | `id` | Deletes the account and its folder (login and chats). Refused while a session of it runs |
-| `go-key` | `key` | Saves the OpenCode Go key in `~/.config/meowtty/opencode.env`. Replies `models` for `opencode` |
+| `go-key` | `key` | Saves the OpenCode Go key in `~/.config/mtty/opencode.env`. Replies `models` for `opencode` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
 | `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
 | `open` | `path` (relative to `cwd`, `~/` or absolute; a `:line` suffix is ignored), `cwd` | Replies `opened`: `{ path, dir }`, or an error when the path does not exist |
-| `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified, external, failed }`, earlier chats of Claude Code, pi, Codex and OpenCode, newest first. `harness` of a Claude Code chat is the account that ran it last (its process files). `external` is `{ pid, since }` (`since`: epoch ms) for a chat that runs outside MeowTTY now; `pid` is null when only a Codex rollout written in the last 30 s shows it. `failed` (Claude Code chats) is the error text of a run that never ran a turn (only a synthetic error reply, as a `claude -p` that failed to sign in), else null |
+| `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified, external, failed }`, earlier chats of Claude Code, pi, Codex and OpenCode, newest first. `harness` of a Claude Code chat is the account that ran it last (its process files). `external` is `{ pid, since }` (`since`: epoch ms) for a chat that runs outside mtty now; `pid` is null when only a Codex rollout written in the last 30 s shows it. `failed` (Claude Code chats) is the error text of a run that never ran a turn (only a synthetic error reply, as a `claude -p` that failed to sign in), else null |
 | `history-search` | `q` (2 to 200 characters) | Searches the text of the messages of every chat, any case, newest first. Replies `history-search`: `q`, `more` (true: it stopped after 40 hits or 6 s) and `list` of `{ id, harness, cwd, title, modified, snippet, count }`. `snippet` is about 90 characters around the first hit, `count` the messages with a hit. File stores are read line by line (`search.js`); Hermes and OpenCode (its `session_message` rows and titles) are searched in their databases |
-| `usage-history` | `days` (1 to 60, default 14) | Replies `usage-history`: `days`, oldest first, each `{ day (YYYY-MM-DD), agents: { <agent>: { input, output, cacheRead, cacheWrite, cost, turns } } }`. From the transcripts of Claude Code (each account, subagents too), Codex and pi, and the OpenCode database. `cost` only where the agent records it (pi, OpenCode). The first scan reads the last 60 days; later scans read only what the files added (`usagehistory.js`, cache in `~/.cache/meowtty/usage-history.json`) |
+| `usage-history` | `days` (1 to 60, default 14) | Replies `usage-history`: `days`, oldest first, each `{ day (YYYY-MM-DD), agents: { <agent>: { input, output, cacheRead, cacheWrite, cost, turns } } }`. From the transcripts of Claude Code (each account, subagents too), Codex and pi, and the OpenCode database. `cost` only where the agent records it (pi, OpenCode). The first scan reads the last 60 days; later scans read only what the files added (`usagehistory.js`, cache in `~/.cache/mtty/usage-history.json`) |
 | `subagent` | `tool`: the id of a tool call that starts a subagent; `session` (default: the followed one) | Claude Code, OpenCode, pi and Hermes. Replies `subagent`: `tool`, `found`, `title`, `done`, `items`, and for Claude Code `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
-| `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode mini --session <id>`. With no `model` and no `effort`, the window gets the last model and effort of the chat from the store of its agent (`meowttyd/stores.js`; Hermes keeps its own). A chat that runs outside MeowTTY gets a window that follows it read only (no agent process; see `external` below) |
+| `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode mini --session <id>`. With no `model` and no `effort`, the window gets the last model and effort of the chat from the store of its agent (`mttyd/stores.js`; Hermes keeps its own). A chat that runs outside mtty gets a window that follows it read only (no agent process; see `external` below) |
 | `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
-| `project-trash` | `name` | Moves the folder to `~/.local/share/meowtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
-| `workspace-add`, `workspace-remove` | `path` | Saves or drops a folder in `~/.config/meowtty/workspaces.json`. Replies `projects` (an entry has `saved`) |
+| `project-trash` | `name` | Moves the folder to `~/.local/share/mtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
+| `workspace-add`, `workspace-remove` | `path` | Saves or drops a folder in `~/.config/mtty/workspaces.json`. Replies `projects` (an entry has `saved`) |
 | `workspace-find` | none | Finds git repos in `$HOME`, 4 levels deep. Replies `workspace-found` with `list` |
 | `branches` | `path` | Replies `branches`: `current`, `list`, `dirty` |
-| `branch-use` | `path`, `branch`, `mode` | `checkout` switches the folder. `worktree` adds one under `~/.local/share/meowtty/worktrees` on a new branch. Replies `branch-ready` with the folder |
+| `branch-use` | `path`, `branch`, `mode` | `checkout` switches the folder. `worktree` adds one under `~/.local/share/mtty/worktrees` on a new branch. Replies `branch-ready` with the folder |
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
 
-## meowttyd to app
+## mttyd to app
 
 | `t` | Fields |
 | --- | --- |
-| `sessions` | `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `meowttyd/agents.js`; a missing key is false) |
+| `sessions` | `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `mttyd/agents.js`; a missing key is false) |
 | `created` | `session` |
 | `interface` | `session`, `to` |
 | `reported` | `path` |
@@ -94,7 +94,7 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `working` | `working`: `{ verb, elapsedMs, tokens }` or null. The spinner line of a working Claude Code window, read from the screen every 600 ms. The app counts `elapsedMs` on. Null when work stops |
 | `queue` | `session`; `list`: `{ id, text, files, claude?, cid? }` (`text` holds the file names when the message has no words), messages that wait for the turn to end (`claude`: in Claude Code's own queue). Sent on change and on `attach` |
 | `taken-back` | `session`, `text`: the prompt that a Stop gave back to the input box of Claude Code. |
-| `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON, plus one model's weekly window ("Fable (7 days)") in `windows`. Codex: rollout `rate_limits` (300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other goes in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again. `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`; `context` is the status line `context_window` object. Claude Code plan limits are live: meowttyd polls the usage API (`usage-refresh`) and the newest sample wins by its own time (a status line: the time of its last request). The usage message is sent again when a poll changes the limits. On a 401 the poll data is stale and the status line numbers show |
+| `usage` | `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON, plus one model's weekly window ("Fable (7 days)") in `windows`. Codex: rollout `rate_limits` (300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other goes in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again. `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`; `context` is the status line `context_window` object. Claude Code plan limits are live: mttyd polls the usage API (`usage-refresh`) and the newest sample wins by its own time (a status line: the time of its last request). The usage message is sent again when a poll changes the limits. On a 401 the poll data is stale and the status line numbers show |
 | `commands` | `list`: `{ name, description }`: built-ins, then skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
 | `local` | `model`, `name`, `size`, `gpu`; `state`: `none`, `installing`, `ready` or `failed`; `line`: the last output line of the install |
@@ -104,33 +104,33 @@ The app connects to `ws://127.0.0.1:8765/?token=<token>` (the release app; the D
 | `sent` | `session`, `cid`, `queued`: the message with that `cid` is in the window (`queued` false) or in a queue (`queued` true). The app shows "Sent" until the transcript line replaces the bubble |
 | `send-failed` | `session`, `cid`, `error`: the message did not reach the agent (the chat is closed, the paste failed, or a queued message could not go in when the turn ended). The app marks the bubble red; a tap sends the same `cid` again |
 
-A session is `{ name, path, window, chat, limit, title, busy, mode, prompt, waiting, headless, attached }`. `chat` is the Claude Code chat id: a `new` with `resume` of a running chat replies with its session. `limit` is `{ resetsAt, wait, accounts: [{ harness, name, signedIn, used, resetsAt }] }` while a plan limit stops the window; `wait` is true after a `limit-wait`. `headless` is true for a chat-only window (any agent whose `caps.chat` is true). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal). `external` is `{ pid, since }` while the window follows a chat that another process runs (a `claude -p` job, a `claude` in another terminal), else null. meowttyd refuses `send`, `interface` and `account` on it while that process lives. After the process ends, the first `send` takes the chat over: meowttyd starts the agent on it with the options of the `new`, then sends the text.
-`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (a permission, the trust, a question), else null. `kind` is `permission` or `form` (a list of questions) when meowttyd holds the request.
+A session is `{ name, path, window, chat, limit, title, busy, mode, prompt, waiting, headless, attached }`. `chat` is the Claude Code chat id: a `new` with `resume` of a running chat replies with its session. `limit` is `{ resetsAt, wait, accounts: [{ harness, name, signedIn, used, resetsAt }] }` while a plan limit stops the window; `wait` is true after a `limit-wait`. `headless` is true for a chat-only window (any agent whose `caps.chat` is true). `waiting` is `{ type, message }` when Claude Code waits for something with no card (the app offers the terminal). `external` is `{ pid, since }` while the window follows a chat that another process runs (a `claude -p` job, a `claude` in another terminal), else null. mttyd refuses `send`, `interface` and `account` on it while that process lives. After the process ends, the first `send` takes the chat over: mttyd starts the agent on it with the options of the `new`, then sends the text.
+`mode` is the permission mode from the foot of the screen. `prompt` is `{ question, detail, options, selected, kind, form }` while Claude Code shows a choice (a permission, the trust, a question), else null. `kind` is `permission` or `form` (a list of questions) when mttyd holds the request.
 A `done` alert comes from the Claude Code `Stop` hook, which writes a line to `<status file>.events`. A `waiting` alert comes when a new `prompt` shows.
 `busy` is true while the spinner line of the agent shows.
 
 
 ## Status line
 
-meowttyd starts each Claude Code window with `--settings ~/.config/meowtty/claude-settings.json`, `MEOWTTY_STATUS` in the environment and `--append-system-prompt-file` (the notes of `meowttyd/notes.js`).
-The status line command saves the status JSON to `~/.cache/meowtty/status/<session>.<harness>.json`, then runs the user's own status line command. The JSON gives the transcript path. A window from before this uses the newest transcript of its folder. `claude` models come from its own catalog, with a built-in fallback list.
+mttyd starts each Claude Code window with `--settings ~/.config/mtty/claude-settings.json`, `MTTY_STATUS` in the environment and `--append-system-prompt-file` (the notes of `mttyd/notes.js`).
+The status line command saves the status JSON to `~/.cache/mtty/status/<session>.<harness>.json`, then runs the user's own status line command. The JSON gives the transcript path. A window from before this uses the newest transcript of its folder. `claude` models come from its own catalog, with a built-in fallback list.
 
 ## Harnesses
 
 `local` lists the Local AI models (table `LOCAL_MODELS` in `server.js`). Each runs on the CPU in its own llama.cpp server. The first install builds llama.cpp and downloads the model.
-The table `HARNESS` in `server.js` maps harness names to commands. `~/.config/meowtty/harness.json` adds or overrides names.
+The table `HARNESS` in `server.js` maps harness names to commands. `~/.config/mtty/harness.json` adds or overrides names.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: own login and chats, shared `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
-Tmux sessions use their own server: `tmux -L meowtty attach`. meowttyd removes `SSH_*`, `CLAUDE*` and `TMUX*` from the window environment.
+Tmux sessions use their own server: `tmux -L mtty attach`. mttyd removes `SSH_*`, `CLAUDE*` and `TMUX*` from the window environment.
 
 ## Shell hooks and the command log
 
-meowttyd starts bash, zsh and fish with the hooks in `meowttyd/shell`, after the user's rc file. The hooks send OSC 133 marks and write one JSON line per command start and end to `$MEOWTTY_STATUS.cmds` (`start`, `cmd`, `time`; `end`, `exit`, `time`). After `clear` the output can be wrong.
+mttyd starts bash, zsh and fish with the hooks in `mttyd/shell`, after the user's rc file. The hooks send OSC 133 marks and write one JSON line per command start and end to `$MTTY_STATUS.cmds` (`start`, `cmd`, `time`; `end`, `exit`, `time`). After `clear` the output can be wrong.
 
-`meowtty-screen` uses `screen` and `shell-commands`: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
+`mtty-screen` uses `screen` and `shell-commands`: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
 
-## meowtty-api (CLI to the app)
+## mtty-api (CLI to the app)
 
-`meowtty-api <command>` (`meowttyd/meowtty-api.mjs`) sends `{t:'api', cmd, text}`. The main app link answers `{t:'api', req, ok, text?, data?, error?}` (`ApiCommand.kt`). Flow and time-outs: `docs/ARCHITECTURE.md`.
+`mtty-api <command>` (`mttyd/mtty-api.mjs`) sends `{t:'api', cmd, text}`. The main app link answers `{t:'api', req, ok, text?, data?, error?}` (`ApiCommand.kt`). Flow and time-outs: `docs/ARCHITECTURE.md`.
 
 | `cmd` | `text` | Answer |
 | --- | --- | --- |

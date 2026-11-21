@@ -1,4 +1,4 @@
-<title>MeowTTY Architecture Map</title>
+<title>mtty Architecture Map</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <!-- Source of truth: docs/ARCHITECTURE.md. This page draws the same facts. Update both in the same commit. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -85,9 +85,9 @@ footer { color: var(--muted); font-size: 13px; }
 
 <div class="wrap">
   <header>
-    <div class="prompt">$ meowtty --explain</div>
-    <h1>How MeowTTY fits together</h1>
-    <p class="lede">The phone runs a real Linux system inside the app. A small server in it (meowttyd) runs the coding agents in PTY host sessions and tells the app what they do. Tap a part to read about it. Pick a flow to see the path a request takes.</p>
+    <div class="prompt">$ mtty --explain</div>
+    <h1>How mtty fits together</h1>
+    <p class="lede">The phone runs a real Linux system inside the app. A small server in it (mttyd) runs the coding agents in PTY host sessions and tells the app what they do. Tap a part to read about it. Pick a flow to see the path a request takes.</p>
   </header>
 
   <section aria-label="Flows" class="flows" id="flows"></section>
@@ -106,85 +106,85 @@ footer { color: var(--muted); font-size: 13px; }
 
 <script>
 const LAYERS = [
-  { id: 'app', name: 'Android app', note: 'Kotlin, Compose · com.spizganed.meowtty', nodes: ['ui', 'link', 'userland', 'term', 'services', 'api', 'home'] },
-  { wire: 'ws', label: 'WebSocket on 127.0.0.1:8765 (Dev 18766) · text frames = JSON · binary frames = terminal bytes' },
+  { id: 'app', name: 'Android app', note: 'Kotlin, Compose · com.spizganed.mtty', nodes: ['ui', 'link', 'userland', 'term', 'services', 'api', 'home'] },
+  { wire: 'ws', label: 'WebSocket on 127.0.0.1:8767 (Dev 18767) · text frames = JSON · binary frames = terminal bytes' },
   { wire: 'launch', label: 'ProcessBuilder → libfastroot-launch.so → node server.js' },
   { id: 'engine', name: 'Engine', note: 'no root, no ptrace on the fast path', nodes: ['fastroot', 'proot'] },
   { wire: 'sys', label: 'the distro’s own glibc loader · files/<distro>/' },
-  { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04 by default · Debian 13 · Fedora 45', nodes: ['meowttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
+  { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04 by default · Debian 13 · Fedora 45', nodes: ['mttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
   { wire: 'net', label: 'each agent CLI talks to its own servers with its own login' },
   { id: 'net', name: 'The internet', note: 'each agent CLI keeps its own login', nodes: ['vendors'] },
 ];
 
 const NODES = {
   ui: { name: 'Screens', files: 'MainActivity.kt · Screens.kt · Chat.kt · GlassChat.kt', text: 'The chat, the terminal and Settings. Glass is the only style. GlassChat.kt draws the chat; Chat.kt has Markdown, the image viewer and the usage bars.' },
-  link: { name: 'Meowttyd link', files: 'Meowttyd.kt · OkHttp', text: 'One WebSocket to meowttyd. It turns meowttyd messages into state flows (chat, usage, sessions, working). A dropped link connects again after 2 s.' },
-  userland: { name: 'Userland', files: 'Userland.kt · Pgp.kt · TarExtract.kt · Owners.kt', text: 'Downloads the distro image, checks its signature or hash, unpacks it with plain file calls, keeps the file modes and owners. Starts meowttyd under fastroot.' },
+  link: { name: 'Mttyd link', files: 'Mttyd.kt · OkHttp', text: 'One WebSocket to mttyd. It turns mttyd messages into state flows (chat, usage, sessions, working). A dropped link connects again after 2 s.' },
+  userland: { name: 'Userland', files: 'Userland.kt · Pgp.kt · TarExtract.kt · Owners.kt', text: 'Downloads the distro image, checks its signature or hash, unpacks it with plain file calls, keeps the file modes and owners. Starts mttyd under fastroot.' },
   term: { name: 'Terminal', files: 'Term.kt · term/ (GhosttyTerminal, libghostty-vt)', text: 'Our own terminal view. The VT core is libghostty-vt through a JNI shim. It gets the bytes of its PTY host session over the link.' },
-  services: { name: 'Services, sync, backup', files: 'Services.kt · Sync.kt · Backup.kt', text: 'Runs the entries of ~/.config/meowtty/services.toml in the Linux system, plus Syncthing and Tailscale as built-in rows. Backup writes one encrypted .meowbak file.' },
-  api: { name: 'Phone tools', files: 'ApiCommand.kt', text: 'Answers meowtty-api: clipboard, toast, vibrate, battery, open a link. The app owns the phone, so meowttyd passes these requests to it.' },
+  services: { name: 'Services, sync, backup', files: 'Services.kt · Sync.kt · Backup.kt', text: 'Runs the entries of ~/.config/mtty/services.toml in the Linux system, plus Syncthing and Tailscale as built-in rows. Backup writes one encrypted .mttybak file.' },
+  api: { name: 'Phone tools', files: 'ApiCommand.kt', text: 'Answers mtty-api: clipboard, toast, vibrate, battery, open a link. The app owns the phone, so mttyd passes these requests to it.' },
   home: { name: 'Home screen and service', files: 'ServicesWidget.kt · ScriptsWidget.kt · LinkService.kt', text: 'The services widget and the scripts widget for ~/.shortcuts. There is no start at boot (Play Protect). LinkService is the foreground service with a wakelock that keeps it all alive.' },
   fastroot: { name: 'fastroot', files: 'tools/fastroot (submodule) · libfastroot.so', text: 'Makes the Linux system think it is a normal computer. It patches the system call sites instead of tracing them: 15 to 90 times faster than proot on file work. On by default.' },
-  proot: { name: 'proot (fallback)', files: 'libproot.so · our fork with a netlink fix', text: 'Only runs when fastroot is off, or when meowttyd dies at start under fastroot (fastrootFailed). No feature needs it, so it can go later.' },
-  meowttyd: { name: 'meowttyd', files: 'meowttyd/server.js (Node)', text: 'The one server in the Linux system. It owns the agent sessions, types into the agents, reads their transcripts and screens, and sends chat, usage and alerts to the app. The token is in ~/.config/meowtty/token.' },
-  ptyhost: { name: 'PTY host', files: 'tools/ptyhost/host.c · meowtty-ptyhost', text: 'One session per chat: the C host owns the PTYs and the screens (libghostty-vt). A session lives on when the app closes or meowttyd restarts. tmux runs only when the file ptyhost-off exists.' },
-  harness: { name: 'Agent windows', files: 'claude · codex · opencode · omp · agy · hermes · shell', text: 'The real, unchanged agent CLIs. meowttyd types into them (bracketed paste, then Enter). A new agent version needs no new app, only a parser fix when its transcript changes.' },
+  proot: { name: 'proot (fallback)', files: 'libproot.so · our fork with a netlink fix', text: 'Only runs when fastroot is off, or when mttyd dies at start under fastroot (fastrootFailed). No feature needs it, so it can go later.' },
+  mttyd: { name: 'mttyd', files: 'mttyd/server.js (Node)', text: 'The one server in the Linux system. It owns the agent sessions, types into the agents, reads their transcripts and screens, and sends chat, usage and alerts to the app. The token is in ~/.config/mtty/token.' },
+  ptyhost: { name: 'PTY host', files: 'tools/ptyhost/host.c · mtty-ptyhost', text: 'One session per chat: the C host owns the PTYs and the screens (libghostty-vt). A session lives on when the app closes or mttyd restarts. tmux runs only when the file ptyhost-off exists.' },
+  harness: { name: 'Agent windows', files: 'claude · codex · opencode · omp · agy · hermes · shell', text: 'The real, unchanged agent CLIs. mttyd types into them (bracketed paste, then Enter). A new agent version needs no new app, only a parser fix when its transcript changes.' },
   headless: { name: 'Chat-only bridges', files: 'headless.js · codex-bridge.mjs · opencode-bridge.mjs · acp-bridge.mjs · pi-rpc-bridge.mjs', text: 'Chat only runs claude -p with stream-json in a window with no screen. The Codex, OpenCode, ACP (Antigravity, Hermes, Cursor, DeepSeek) and pi bridges turn their own protocols into the same stream, so cards, Stop, the queue and usage are shared code.' },
   readers: { name: 'Readers', files: 'parsers.js · screen.js · transcript.js · usage.js', text: 'Follow the store of the window in front (JSONL, rollout, the OpenCode database, state.db). Capture the screen every 600 ms for the live reply and the spinner. Busy means a spinner in the last 2.5 s.' },
-  hooks: { name: 'Hooks and status line', files: 'hook.mjs · $MEOWTTY_STATUS', text: 'Claude Code writes its status line JSON (transcript path, model, plan limits, context). A PermissionRequest hook writes each request to a file and waits for the answer from the app card.' },
-  cli: { name: 'CLI tools for agents', files: 'meowtty-svc · meowtty-run · meowtty-api · meowtty-screen · meowtty-module', text: 'Small commands that open a WebSocket to meowttyd. Services, other Linux systems and phone calls go on to the app.' },
-  vendors: { name: 'Agent vendors', files: 'Anthropic · OpenAI · OpenCode · Google · providers', text: 'Each agent signs in with its own flow and keeps its own key files. meowttyd reads the Claude Code OAuth token only to poll the plan usage (the user allowed it) and never logs, stores or sends it.' },
+  hooks: { name: 'Hooks and status line', files: 'hook.mjs · $MTTY_STATUS', text: 'Claude Code writes its status line JSON (transcript path, model, plan limits, context). A PermissionRequest hook writes each request to a file and waits for the answer from the app card.' },
+  cli: { name: 'CLI tools for agents', files: 'mtty-svc · mtty-run · mtty-api · mtty-screen · mtty-module', text: 'Small commands that open a WebSocket to mttyd. Services, other Linux systems and phone calls go on to the app.' },
+  vendors: { name: 'Agent vendors', files: 'Anthropic · OpenAI · OpenCode · Google · providers', text: 'Each agent signs in with its own flow and keeps its own key files. mttyd reads the Claude Code OAuth token only to poll the plan usage (the user allowed it) and never logs, stores or sends it.' },
 };
 
 const FLOWS = [
-  { id: 'start', name: 'App start', nodes: ['home', 'userland', 'fastroot', 'meowttyd', 'ptyhost', 'link'], wires: ['launch', 'sys', 'ws'], steps: [
+  { id: 'start', name: 'App start', nodes: ['home', 'userland', 'fastroot', 'mttyd', 'ptyhost', 'link'], wires: ['launch', 'sys', 'ws'], steps: [
     'App.kt starts LinkService. With no distro installed, the setup screen shows first.',
-    'Userland.startMeowttyd() hashes assets/meowttyd.tar with the overlay in ~/.config/meowtty/meowttyd. A new hash stops the old meowttyd.',
-    'It unpacks meowttyd to /opt/meowtty/meowttyd and runs node server.js under fastroot. proot runs only as the fallback.',
-    'It waits up to 15 s for the port and the token file. Then Meowttyd.kt connects.',
-    'meowttyd opens the port, sets git defaults and installs missing tools for agents.' ] },
-  { id: 'session', name: 'New session', nodes: ['ui', 'link', 'meowttyd', 'ptyhost', 'harness', 'hooks'], wires: ['ws'], steps: [
+    'Userland.startMttyd() hashes assets/mttyd.tar with the overlay in ~/.config/mtty/mttyd. A new hash stops the old mttyd.',
+    'It unpacks mttyd to /opt/mtty/mttyd and runs node server.js under fastroot. proot runs only as the fallback.',
+    'It waits up to 15 s for the port and the token file. Then Mttyd.kt connects.',
+    'mttyd opens the port, sets git defaults and installs missing tools for agents.' ] },
+  { id: 'session', name: 'New session', nodes: ['ui', 'link', 'mttyd', 'ptyhost', 'harness', 'hooks'], wires: ['ws'], steps: [
     'The app sends new with the folder, harness, mode, model and effort.',
     'newSession() starts a PTY host session with the command from harnessCommand().',
-    'For Claude Code it writes a settings file whose statusLine command writes $MEOWTTY_STATUS. That is how meowttyd learns the transcript path, the model and the usage.' ] },
-  { id: 'message', name: 'A message', nodes: ['ui', 'link', 'meowttyd', 'harness'], wires: ['ws'], steps: [
-    'The app shows the bubble and sends send with a cid. meowttyd answers sent or send-failed.',
+    'For Claude Code it writes a settings file whose statusLine command writes $MTTY_STATUS. That is how mttyd learns the transcript path, the model and the usage.' ] },
+  { id: 'message', name: 'A message', nodes: ['ui', 'link', 'mttyd', 'harness'], wires: ['ws'], steps: [
+    'The app shows the bubble and sends send with a cid. mttyd answers sent or send-failed.',
     'An idle window gets the text as a bracketed paste, then Enter.',
     'A busy Claude Code queues it itself. The app shows it as its bubble, and a tap takes it back (Up, then Ctrl+U).',
-    'Other agents wait in the meowttyd queue, which sends the text when the turn ends.' ] },
-  { id: 'chat', name: 'The chat', nodes: ['harness', 'readers', 'hooks', 'meowttyd', 'link', 'ui'], wires: ['ws'], steps: [
+    'Other agents wait in the mttyd queue, which sends the text when the turn ends.' ] },
+  { id: 'chat', name: 'The chat', nodes: ['harness', 'readers', 'hooks', 'mttyd', 'link', 'ui'], wires: ['ws'], steps: [
     'reader() follows the store of the window in front: Claude Code JSONL, the Codex rollout, the OpenCode database, the pi session, Hermes state.db.',
-    'A transcript holds a text block only when it ends, so meowttyd also captures the screen every 600 ms for the live reply.',
+    'A transcript holds a text block only when it ends, so mttyd also captures the screen every 600 ms for the live reply.',
     'Each line becomes chat items (user, text, thinking, tool, result, image, error), sent as chat.',
-    'Meowttyd.kt turns them into ChatItems. GlassChat.kt draws them.' ] },
-  { id: 'chatonly', name: 'Chat only', nodes: ['ui', 'link', 'meowttyd', 'headless', 'ptyhost', 'harness'], wires: ['ws'], steps: [
+    'Mttyd.kt turns them into ChatItems. GlassChat.kt draws them.' ] },
+  { id: 'chatonly', name: 'Chat only', nodes: ['ui', 'link', 'mttyd', 'headless', 'ptyhost', 'harness'], wires: ['ws'], steps: [
     'new with headless starts claude -p with stream-json in a session with no screen.',
-    'meowttyd writes user messages, interrupts and answers into the pipe <status>.in. The output goes to <status>.stream.',
+    'mttyd writes user messages, interrupts and answers into the pipe <status>.in. The output goes to <status>.stream.',
     'headless.js parses the stream: live text grows one item, the busy state, the can_use_tool requests.',
     'Codex, OpenCode, pi and the ACP agents run behind bridges that speak the same stream, so the app needs one code path.' ] },
-  { id: 'terminal', name: 'Terminal', nodes: ['ui', 'term', 'link', 'meowttyd', 'ptyhost'], wires: ['ws'], steps: [
+  { id: 'terminal', name: 'Terminal', nodes: ['ui', 'term', 'link', 'mttyd', 'ptyhost'], wires: ['ws'], steps: [
     'The app sends attach with the size of the view.',
-    'meowttyd gives the view its own PTY host connection: a snapshot, then live bytes as binary frames.',
+    'mttyd gives the view its own PTY host connection: a snapshot, then live bytes as binary frames.',
     'Keys go back as binary frames. Term.kt feeds the bytes to libghostty-vt.' ] },
-  { id: 'approve', name: 'Approval card', nodes: ['harness', 'hooks', 'meowttyd', 'link', 'ui'], wires: ['ws'], steps: [
+  { id: 'approve', name: 'Approval card', nodes: ['harness', 'hooks', 'mttyd', 'link', 'ui'], wires: ['ws'], steps: [
     'Claude Code calls the PermissionRequest hook. hook.mjs writes the request to <status>.perm.<id>.json and waits.',
     'pendingPermission() turns it into the card of the app.',
     'answer() writes the answer file. Claude Code then closes its own dialog.',
     'An answer in the terminal, a dead hook or a dialog gone from the screen also ends the request.' ] },
-  { id: 'api', name: 'meowtty-api', nodes: ['cli', 'meowttyd', 'link', 'api'], wires: ['ws'], steps: [
-    'An agent runs meowtty-api. The CLI sends {t: api, cmd, text} to meowttyd.',
-    'meowttyd hands it to the app links with a request number.',
+  { id: 'api', name: 'mtty-api', nodes: ['cli', 'mttyd', 'link', 'api'], wires: ['ws'], steps: [
+    'An agent runs mtty-api. The CLI sends {t: api, cmd, text} to mttyd.',
+    'mttyd hands it to the app links with a request number.',
     'The main link runs ApiCommand.run and answers once. A bubble link stays silent.',
-    'meowttyd sends api-res back to the CLI. After 18 s with no answer (5 min for dialog) the CLI gets an error.' ] },
+    'mttyd sends api-res back to the CLI. After 18 s with no answer (5 min for dialog) the CLI gets an error.' ] },
 ];
 
 const WHY = [
   { t: 'No root, no kernel module', p: 'fastroot runs a normal Linux system as an app. The app has no Termux code.' },
   { t: 'fastroot is the engine', p: 'proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites; proot is only the fallback.' },
-  { t: 'meowttyd inside the Linux system', p: 'The agents and their files are there. The server reads them where they are, and the app only draws.' },
-  { t: 'A PTY host for every session', p: 'A session lives on when the app closes or meowttyd restarts. You can open the real terminal of any chat.' },
+  { t: 'mttyd inside the Linux system', p: 'The agents and their files are there. The server reads them where they are, and the app only draws.' },
+  { t: 'A PTY host for every session', p: 'A session lives on when the app closes or mttyd restarts. You can open the real terminal of any chat.' },
   { t: 'Transcript plus screen', p: 'The transcript gives exact items. The screen gives the live text, the spinner, prompts and sign-in cards.' },
-  { t: 'The agent is not changed', p: 'meowttyd types into the real CLI. A new agent version needs only a parser fix when its transcript changes.' },
+  { t: 'The agent is not changed', p: 'mttyd types into the real CLI. A new agent version needs only a parser fix when its transcript changes.' },
   { t: 'Logins stay with the agent', p: 'Each agent keeps its own login. Plan limits come from the status line and from a usage poll with the Claude Code token (the user allowed it); the token is never logged, stored or sent.' },
   { t: 'One terminal core', p: 'libghostty-vt does the VT work; the view and the keys are ours.' },
 ];
@@ -243,7 +243,7 @@ function showNode(id) {
 }
 
 function intro() {
-  panel.replaceChildren(el('h3', {}, 'Start here'), el('p', {}, 'The app on top draws. meowttyd in the Linux system does the work. fastroot between them makes the Linux system run with no root. Pick “A message” to follow one request from the chat box to the agent.'));
+  panel.replaceChildren(el('h3', {}, 'Start here'), el('p', {}, 'The app on top draws. mttyd in the Linux system does the work. fastroot between them makes the Linux system run with no root. Pick “A message” to follow one request from the chat box to the agent.'));
 }
 
 const why = $('#why');

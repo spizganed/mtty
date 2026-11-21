@@ -37,11 +37,11 @@ Most of the cost is the wake-up between the program and the tracer on two cores.
 | `git status` | 3.5 s | 2.3 s |
 | `xz -T8` of 150 MB | 22 s | 76 s |
 
-Decided by the user: no pin by default. meowttyd writes `/usr/local/bin/meowtty-fast <command>`: it runs the command on the core with the highest `cpuinfo_max_freq` (`taskset -c`). meowttyd uses it for its own `git status` and `du`, and the agent notes tell agents to use it for one-thread file work. `meowtty-fast du -s .`: 5.1 s against 15 s.
+Decided by the user: no pin by default. mttyd writes `/usr/local/bin/mtty-fast <command>`: it runs the command on the core with the highest `cpuinfo_max_freq` (`taskset -c`). mttyd uses it for its own `git status` and `du`, and the agent notes tell agents to use it for one-thread file work. `mtty-fast du -s .`: 5.1 s against 15 s.
 
 ## git
 
-meowttyd sets `core.untrackedCache=true` in the global git config (keeps a value the user chose). `git status`: 6.6 s to 4.5 s.
+mttyd sets `core.untrackedCache=true` in the global git config (keeps a value the user chose). `git status`: 6.6 s to 4.5 s.
 
 Tried with no clear gain: `index.threads=1`, `core.checkStat=minimal`, `feature.manyFiles`, `core.preloadIndex=false` (slower: 10.5 s). The fsmonitor daemon of git 2.53 says "not supported on this platform".
 

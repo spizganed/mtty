@@ -1,6 +1,6 @@
 # Linux systems
 
-This is a reference for the Linux systems that MeowTTY installs: where each image comes from, how the app checks it and what differs. It is for developers who add or change a distro.
+This is a reference for the Linux systems that mtty installs: where each image comes from, how the app checks it and what differs. It is for developers who add or change a distro.
 
 Ubuntu is the one default. Settings, Linux systems and the setup screen show it first, then a short "Other systems" list. Each image comes from the distro itself, never from Termux. The code is `Distro` and `download()` in `Userland.kt`.
 

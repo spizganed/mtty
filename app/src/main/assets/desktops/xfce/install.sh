@@ -17,5 +17,5 @@ case "$ID" in
     dnf -y install xorg-x11-server-Xvfb python3-xlib pulseaudio pulseaudio-utils dbus-x11 xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings xfconf xfce4-terminal Thunar mousepad ristretto atril xfce4-taskmanager adwaita-icon-theme gnome-themes-extra dejavu-sans-fonts ;;
   *) echo "No recipe for $ID in this file. Add one."; exit 1 ;;
 esac
-. /root/.config/meowtty/desktops/firefox.sh
-. /root/.config/meowtty/desktops/gpu.sh
+. /root/.config/mtty/desktops/firefox.sh
+. /root/.config/mtty/desktops/gpu.sh

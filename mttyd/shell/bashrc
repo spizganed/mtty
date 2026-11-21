@@ -1,0 +1,3 @@
+# The rc file of the bash shells that mttyd starts: the user's ~/.bashrc, then the mtty integration.
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+. "${BASH_SOURCE[0]%/*}/integration.bash"

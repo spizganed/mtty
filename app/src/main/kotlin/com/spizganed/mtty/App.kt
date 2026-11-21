@@ -1,0 +1,415 @@
+package com.spizganed.mtty
+
+import kotlinx.coroutines.flow.collectLatest
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.os.Build
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+
+private const val MTTYD_URL = "ws://127.0.0.1:${BuildConfig.MTTYD_PORT}"
+
+/** Owns the mttyd link and the userland, so they live on while the app is in the background. */
+/** How long the link of a closed bubble stays open. */
+private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
+
+class App : Application() {
+    val mttyd by lazy { Mttyd(MTTYD_URL) }
+    val userland by lazy { Userland(this) }
+    val services by lazy { Services(this, userland) }
+
+    /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
+    fun newLink() = Mttyd(MTTYD_URL)
+
+    /** Opens [link] with the token of the userland. */
+    suspend fun connectLink(link: Mttyd) {
+        val token = userland.startMttyd()
+        if (!token.isNullOrEmpty()) link.open(token)
+    }
+    val scope = MainScope()
+
+    // The links of the bubbles, one for each session. A bubble that opens again gets its link back with the chat and
+    // the usage already loaded, so it shows at once. A link closes BUBBLE_KEEP_MS after its bubble closed.
+    private val bubbleLinks = mutableMapOf<String, Mttyd>()
+    private val bubbleClose = mutableMapOf<String, kotlinx.coroutines.Job>()
+
+    /** The session state of the app window (drafts, scroll places): it outlives a new MainActivity. */
+    val mainWindow = SessionWindow()
+
+    /** The session state of each bubble window, kept as long as its link. */
+    private val bubbleWindows = mutableMapOf<String, SessionWindow>()
+
+    /** The session state of the bubble of [session]. Call on the main thread. */
+    fun bubbleWindow(session: String): SessionWindow = bubbleWindows.getOrPut(session) { SessionWindow() }
+
+    /** The bubble activities that use the link of each session: a session can have two (documentLaunchMode "always"). */
+    private val bubbleUsers = mutableMapOf<String, Int>()
+
+    /** The link for the bubble of [session]. Call on the main thread, once for each activity; [releaseBubbleLink] gives it back. */
+    fun bubbleLink(session: String): Mttyd {
+        bubbleClose.remove(session)?.cancel()
+        bubbleUsers[session] = (bubbleUsers[session] ?: 0) + 1
+        return bubbleLinks.getOrPut(session) { newLink().also { it.attach(session); scope.launch { connectLink(it) } } }
+    }
+
+    /**
+     * A bubble activity of [session] closed. When it was the last one, the link stays for a while, in case the bubble opens again.
+     * Was: the first close scheduled the end of the link, and a second activity of the session lost its connection for good (B4).
+     */
+    fun releaseBubbleLink(session: String) {
+        val left = (bubbleUsers[session] ?: 1) - 1
+        if (left > 0) { bubbleUsers[session] = left; return }
+        bubbleUsers.remove(session)
+        bubbleClose.remove(session)?.cancel()
+        bubbleClose[session] = scope.launch {
+            kotlinx.coroutines.delay(BUBBLE_KEEP_MS)
+            bubbleClose.remove(session)
+            bubbleLinks.remove(session)?.close()
+            bubbleWindows.remove(session)
+        }
+    }
+
+    /** Installs [d] and keeps the process alive with the foreground service while it runs. */
+    fun install(d: Distro, modules: Set<String> = emptySet()) {
+        if (userland.running.value || installing) return
+        installing = true
+        if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
+        scope.launch { try { userland.install(d, modules) } finally { installing = false } }
+    }
+
+    /** True from the tap on Install until the install ends: `userland.running` turns true only later, in the IO thread. */
+    private var installing = false
+
+    /** True while MainActivity is in front. */
+    @Volatile
+    var foreground = false
+
+    override fun onCreate() {
+        super.onCreate()
+        // First: a crash from here on leaves a report (Crashes).
+        Crashes.install(this)
+        // The Linux system follows the zone of this phone, also when the user changes it or travels.
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { val id = i.getStringExtra("time-zone"); scope.launch(kotlinx.coroutines.Dispatchers.IO) { userland.syncTimeZoneNow(id) } }
+        }, android.content.IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
+        // No content capture: Compose then sends no screen text (chats, the terminal) to the system capture service, and a
+        // screen change does not walk the semantics tree on the main thread (about 18 ms for each chat switch, Dev build).
+        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+        androidx.compose.ui.contentcapture.ContentCaptureManager.isEnabled = false
+        com.spizganed.mtty.term.TermPerf.enabled = BuildConfig.DEBUG
+        Notify.channels(this)
+        // The services of services.toml: the file is watched, and the entries that ask for it start now.
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
+        mttyd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
+        ScriptsWidget.update(this)
+        mttyd.onApi = { cmd, text -> ApiCommand.run(this, cmd, text) }
+        mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
+        // mttyd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts mttyd. Start it again
+        // after 10 s with no link. startMttyd does nothing while a mttyd still holds the port.
+        scope.launch {
+            mttyd.connected.collectLatest { up ->
+                if (up) return@collectLatest
+                while (true) {
+                    kotlinx.coroutines.delay(10_000)
+                    // A closed link (Exit in the notification) stays closed.
+                    if (!mttyd.linkWanted || userland.installed.value == null || userland.running.value) continue
+                    userland.startMttyd()?.let { mttyd.open(it) }
+                }
+            }
+        }
+        // The home screen widget follows the list and the states.
+        scope.launch { kotlinx.coroutines.flow.combine(services.list, services.states) { l, st -> l to st }.collect { ServicesWidget.update(this@App) } }
+        // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
+        scope.launch {
+            mttyd.events.collect { e ->
+                if (e is Event.Alert && !foreground) {
+                    val s = mttyd.sessions.value.firstOrNull { it.name == e.session }
+                    Notify.alert(this@App, e, s?.window, s?.prompt, s?.path)
+                }
+            }
+        }
+    }
+}
+
+/** The name of the agent of a harness, for people: "Claude", "Codex", "OpenCode", "Oh My Pi", "pi", "Shell". */
+fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?: harness) {
+    "claude", "openrouter" -> "Claude"
+    "codex" -> "Codex"
+    "opencode" -> "OpenCode"
+    "omp" -> "Oh My Pi"
+    "pimono" -> "pi"
+    "hermes" -> "Hermes"
+    "antigravity" -> "Antigravity"
+    "cursor" -> "Cursor"
+    "grok" -> "Grok"
+    "deepseek" -> "DeepSeek"
+    "shell" -> "Shell"
+    else -> "The agent"
+}
+
+/** The folder of a session as a name: "QuickBuds", or "Linux system" for "/". */
+fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmpty()) "Linux system" else it.substringAfterLast('/') }
+
+/** "Claude · QuickBuds": the title of a session outside the app. Null when the harness is not known. */
+fun sessionTitle(harness: String?, path: String?): String? =
+    harness?.let { listOfNotNull(agentName(it), projectName(path)).joinToString(" · ") }
+
+object Notify {
+    const val ALERTS = "alerts"
+    const val LINK = "link_quiet"
+    const val BUBBLES = "bubbles"
+    /** Chat bubbles are on until the user turns them off. */
+    const val BUBBLES_DEFAULT = true
+    const val OPENED = "opened"
+    const val EXTRA_SESSION = "session"
+    const val EXTRA_SERVICES = "services"
+    const val SERVICES = "services"
+    /** Notifications that a script posts with `mtty-api notify`. */
+    const val SCRIPTS = "scripts"
+    /** Questions that a script asks with `mtty-api dialog`: heads-up, because the script waits. */
+    const val QUESTIONS = "questions"
+    private const val SERVICES_ID = 2
+    /** Android stopped a process of the Linux system (the child process limit). */
+    const val STOPPED = "stopped"
+    private const val STOPPED_ID = 3
+    private const val STOPPED_AT = "stopped.at"
+
+    /**
+     * mttyd ended by SIGKILL while the app ran on: Android's child process limit is the likely cause (low memory ends the
+     * whole app). One notice a day; a tap opens Developer options ("Disable child process restrictions", Android 14 and up).
+     */
+    private const val BACKUP_FAILED_ID = 4
+
+    /** The nightly small backup failed: say why. A tap opens the app. The next failure replaces this alert. */
+    fun backupFailed(context: Context, error: String) {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val target = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val tap = PendingIntent.getActivity(context, BACKUP_FAILED_ID, target, PendingIntent.FLAG_IMMUTABLE)
+        context.getSystemService(NotificationManager::class.java).notify(
+            BACKUP_FAILED_ID,
+            Notification.Builder(context, ALERTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("The small backup failed")
+                .setContentText(error).setStyle(Notification.BigTextStyle().bigText(error)).setContentIntent(tap).setAutoCancel(true).build(),
+        )
+    }
+
+    fun stopped(context: Context) {
+        if (Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - prefs.getLong(STOPPED_AT, 0L) < 24 * 3600_000L) return
+        prefs.edit().putLong(STOPPED_AT, System.currentTimeMillis()).apply()
+        // The tap opens the page with the fix for this Android version (ChildLimitPanel).
+        val target = Intent(context, MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, ChildLimit.PAGE).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val tap = PendingIntent.getActivity(context, STOPPED_ID, target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val text = "mtty started it again. Tap to see how to lift the child process limit, so agents keep running."
+        context.getSystemService(NotificationManager::class.java).notify(
+            STOPPED_ID,
+            Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("Android stopped the Linux system")
+                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build(),
+        )
+    }
+
+    fun channels(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel("link") // Was: a visible channel. Is: a silent one, hidden on the lock screen.
+        nm.createNotificationChannels(
+            listOf(
+                NotificationChannel(ALERTS, "Agent finished or waits", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(OPENED, "Bubble of a new session", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(SCRIPTS, "From your scripts (mtty-api notify)", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(QUESTIONS, "Questions from your scripts (mtty-api dialog)", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(STOPPED, "Android stopped the Linux system", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
+                    setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
+                    setSound(null, null)
+                    enableVibration(false)
+                },
+            ),
+        )
+    }
+
+    /** One notification while services run. A tap opens the Services screen. */
+    fun services(context: Context, n: Int) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (n <= 0) { nm.cancel(SERVICES_ID); return }
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val intent = PendingIntent.getActivity(
+            context, SERVICES_ID,
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_SERVICES, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = Notification.Builder(context, SERVICES)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+            .setContentTitle(if (n == 1) "1 service running" else "$n services running")
+            .setContentIntent(intent)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
+        nm.notify(SERVICES_ID, b.build())
+    }
+
+    /** Opens MainActivity on [session]. */
+    fun open(context: Context, session: String?): PendingIntent = PendingIntent.getActivity(
+        context,
+        session.hashCode(),
+        Intent(context, MainActivity::class.java).putExtra(EXTRA_SESSION, session).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** A new session opens in its own bubble, already expanded. Each session has its own bubble. */
+    @androidx.annotation.RequiresApi(30)
+    fun openBubble(context: Context, session: String, harness: String?, path: String? = null) {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val b = Notification.Builder(context, OPENED)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+            .setContentTitle(sessionTitle(harness, path) ?: session)
+            .setContentText("Session started")
+            .setContentIntent(open(context, session))
+        bubble(context, b, session, "Session started", harness, expand = true, path = path)
+        context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), b.build())
+    }
+
+    const val BACKGROUND = "bg"
+
+    /**
+     * The app went to the background: each open agent session floats as a bubble, folded, with no entry in the shade.
+     * [hideBackgroundBubbles] removes them when the app is in front again.
+     */
+    @androidx.annotation.RequiresApi(30)
+    fun showBackgroundBubbles(context: Context, sessions: List<Session>) {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        sessions.filter { it.window != "shell" }.forEach { s ->
+            // A session that has its own bubble already (a new one, or an alert) keeps it.
+            if (nm.activeNotifications.any { it.id == s.name.hashCode() && it.tag == null }) return@forEach
+            val text = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; else -> "Idle" }
+            val b = Notification.Builder(context, OPENED)
+                .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+                .setContentTitle(sessionTitle(s.window, s.path) ?: s.name)
+                .setContentText(text)
+                .setContentIntent(open(context, s.name))
+            runCatching {
+                bubble(context, b, s.name, text, s.window, suppress = true, path = s.path)
+                nm.notify(BACKGROUND, s.name.hashCode(), b.build())
+            }.onFailure { android.util.Log.e("Notify", "background bubble failed", it) }
+        }
+    }
+
+    /** A closed session: its bubble and its alerts go away. They all use the id of the session, with or without a tag. */
+    fun closeBubble(context: Context, session: String) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.id == session.hashCode() }.forEach { nm.cancel(it.tag, it.id) }
+    }
+
+    fun hideBackgroundBubbles(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.tag == BACKGROUND }.forEach { nm.cancel(BACKGROUND, it.id) }
+    }
+
+    /**
+     * The user is back in the app: the alerts are old news. A bubble stays: it is the open conversation of a session,
+     * and the user comes back to it from the floating button.
+     */
+    fun clearAlerts(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications
+            .filter { it.notification.channelId == ALERTS && it.notification.bubbleMetadata == null }
+            .forEach { nm.cancel(it.id) }
+    }
+
+    const val ACTION_REPLY = "com.spizganed.mtty.REPLY"
+    const val ACTION_ANSWER = "com.spizganed.mtty.ANSWER"
+    const val ACTION_DIALOG = "com.spizganed.mtty.DIALOG"
+    const val EXTRA_DIALOG = "dialog"
+    const val EXTRA_PICK = "pick"
+    const val KEY_REPLY = "reply"
+    const val EXTRA_INDEX = "index"
+
+    /** A broadcast to [NotifyReceiver]. [code] makes each button of a session its own PendingIntent. */
+    private fun receiver(context: Context, session: String, action: String, code: Int, extra: Int = 0, mutable: Boolean = false): PendingIntent {
+        val intent = Intent(context, NotifyReceiver::class.java).setAction(action).putExtra(EXTRA_SESSION, session).putExtra(EXTRA_INDEX, extra)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(context, session.hashCode() * 31 + code, intent, flags)
+    }
+
+    /** One notification for each session: a new alert replaces the last one. */
+    fun alert(context: Context, a: Event.Alert, harness: String? = null, prompt: Prompt? = null, path: String? = null) {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        // The agent is the sender, by its own name ("Claude", never the window name "claude_2"). The folder is the sub text.
+        val waiting = a.kind == "waiting"
+        val agent = agentName(harness)
+        val heading = when {
+            waiting && prompt != null -> "$agent needs an answer"
+            waiting -> "$agent needs your OK"
+            else -> "$agent is done"
+        }
+        // The window title of a done alert is the task: "Fix the login bug". With no title, the state words of the background bubbles.
+        // Was: "Tap to read the reply." Is: no tap hint; the user found it noisy in the bubbles.
+        // A done alert shows the reply when mttyd sends it (Claude Code): the user reads and answers it from the shade (T-30).
+        val body = (if (waiting) null else a.reply) ?: a.title.ifBlank { if (waiting) "Waiting for you" else "Done" }
+        val b = Notification.Builder(context, ALERTS)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+            .setContentTitle(heading)
+            .setContentText(body)
+            .setSubText(projectName(path))
+            .setCategory(if (waiting) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
+            .setContentIntent(open(context, a.session))
+            .setAutoCancel(true)
+        // Buttons: a typed reply, and for a question the first and the last answer (the rest are in the app).
+        val reply = Notification.Action.Builder(null, "Reply", receiver(context, a.session, ACTION_REPLY, 0, mutable = true))
+            .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to $agent").build()).build()
+        if (waiting && prompt != null && prompt.options.isNotEmpty()) {
+            val picks = listOf(0, prompt.options.lastIndex).distinct()
+            picks.forEachIndexed { n, i ->
+                b.addAction(Notification.Action.Builder(null, prompt.options[i].take(20), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i)).build())
+            }
+        }
+        b.addAction(reply)
+        // A bubble that fails must not lose the alert: the plain notification still goes out.
+        if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("mtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, BUBBLES_DEFAULT)) {
+            runCatching { bubble(context, b, a.session, body, harness, path = path) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }
+        }
+        // The app was in the background: the session floats already as a background bubble. Update that one in place.
+        // A second notification (another tag) for the same conversation shows a second bubble.
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val floating = nm.activeNotifications.any { it.tag == BACKGROUND && it.id == a.session.hashCode() }
+        if (floating) nm.notify(BACKGROUND, a.session.hashCode(), b.build()) else nm.notify(a.session.hashCode(), b.build())
+    }
+
+    /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
+    @androidx.annotation.RequiresApi(30)
+    private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand, path: String? = null) {
+        // Each session is a person of its own: the agent and its folder ("Claude · QuickBuds"), and the mark of its harness as the face.
+        val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(brandBitmap(brandOfHarness(harness ?: ""), 288))
+        val name = sessionTitle(harness, path) ?: session
+        val person = android.app.Person.Builder().setKey(session).setName(name).setIcon(icon).build()
+        val shortcut = android.content.pm.ShortcutInfo.Builder(context, session)
+            .setShortLabel(name).setLongLived(true)
+            .setLocusId(android.content.LocusId(session))
+            .setIcon(icon)
+            .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_SESSION, session))
+            .setPerson(person)
+            .build()
+        context.getSystemService(android.content.pm.ShortcutManager::class.java).pushDynamicShortcut(shortcut)
+        val intent = PendingIntent.getActivity(
+            context, session.hashCode(), Intent(context, BubbleActivity::class.java).putExtra(EXTRA_SESSION, session),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        // A conversation with one person has no title of its own: the person names it. Was: "Claude · alpha: Claude · alpha".
+        b.setStyle(Notification.MessagingStyle(person).addMessage(text, System.currentTimeMillis(), person))
+        b.setLargeIcon(icon).setShortcutId(session).setLocusId(android.content.LocusId(session))
+        // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.
+        b.setBubbleMetadata(
+            Notification.BubbleMetadata.Builder(intent, icon)
+                .setDesiredHeight(4000).setAutoExpandBubble(expand).setSuppressNotification(suppress).build(),
+        )
+    }
+}

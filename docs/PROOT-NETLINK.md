@@ -24,7 +24,7 @@ Go calls netlink for each interface list (`net.Interfaces`, `syscall.NetlinkRIB`
 
 Fixed in our proot fork. Upstream: pull request https://github.com/termux/proot/pull/426, issue https://github.com/termux/proot/issues/425 (full report and Go repro). The fake netlink sockets now live in a table that follows the fd table: shared with `CLONE_FILES`, copied on fork, unshared on execve.
 
-The app ships this fix now. `tools/fetch-proot.sh` takes proot and its loader from a release of `github.com/spizganed/proot` (branch `meowtty`). Its workflow "MeowTTY build" builds proot as the Termux package does (NDK, bionic, libandroid-shmem, unbundled loader), and each release names its source commit (GPL-2). libtalloc and libandroid-shmem still come from Termux.
+The app ships this fix now. `tools/fetch-proot.sh` takes proot and its loader from a release of `github.com/spizganed/proot` (branch `mtty`). Its workflow "mtty build" builds proot as the Termux package does (NDK, bionic, libandroid-shmem, unbundled loader), and each release names its source commit (GPL-2). libtalloc and libandroid-shmem still come from Termux.
 
 When upstream merges the fix: take proot from Termux again in `tools/fetch-proot.sh`, test the repro, and then the Tailscale watchdog and the Syncthing setting can go.
 

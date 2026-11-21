@@ -2,28 +2,28 @@
 
 How a Linux desktop (KDE Plasma or XFCE) runs on the phone and reaches the screen. For developers who change `Desktop.kt`, `screen.sh` or the X server.
 
-One tap in Settings, System, Desktop installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `meowtty-shell` (written by meowttyd): the same shell, PATH and `IS_SANDBOX` as a MeowTTY window.
+One tap in Settings, System, Desktop installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
 
-- **KDE Plasma** (X11, picked first) needs `kwin-x11`: Debian 13 and Ubuntu 26.04. Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself. Colours: `plasma/MeowTTY.colors`, `plasma/theme.sh` (OLED black, orange accent, wallpaper).
+- **KDE Plasma** (X11, picked first) needs `kwin-x11`: Debian 13 and Ubuntu 26.04. Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself. Colours: `plasma/mtty.colors`, `plasma/theme.sh` (OLED black, orange accent, wallpaper).
 - **XFCE** is the light option and works on all distros. Arch offers XFCE only.
 
 ## How the picture reaches the screen
 
 `screen.sh` and the app choose by what the guest has:
 
-1. **Native X server (default).** `spizganed/meowtty-xvfb` (MIT) is X.Org Xvfb plus our DRI3, GLX and Android patches, built for Android (bionic, API 28) as one static 2 MB file. Termux:X11 has the same idea, but its code is GPL-3 and the app takes no outside code.
-   - The APK carries it as `libmeowtty-xvfb.so` (run `tools/fetch-xvfb.sh` before a debug build). Android lets an app start a program only from its native library folder. `Userland.startNativeX` starts it in the root folder of the Linux system before `start.sh`; `screen.sh` then starts no Xvfb (`MEOWTTY_NATIVE_X=1`). The server runs with `-noreset`: a reset sets up the screen again and asks for the buffer again, but the app sends it once, so without `-noreset` the desktop fails after a cold start. Log: `/tmp/meowtty-xserver.log`. The file `/etc/meowtty-proot-x` gives the old Xvfb under proot.
-   - The screen is a `HardwareBuffer` (RGBX) that the app makes and sends over the abstract socket `meowtty-xbuf-<package>` (`XBuffer.kt`). The server draws into it and the app shows it with no copy. After a change report the app redraws at each display frame for 0.5 s (60 per second at most). After a restart of the app process the app has no handle, so a start of the desktop starts the server again.
-   - Source patches (`patch-android.py`): lock file and socket in the guest `/tmp`, no hard links, an absolute `xkbcomp` output path (`MEOWTTY_XKBCOMP`), no `setuid` or `setgid` (Android kills an app for them).
+1. **Native X server (default).** `spizganed/mtty-xvfb` (MIT) is X.Org Xvfb plus our DRI3, GLX and Android patches, built for Android (bionic, API 28) as one static 2 MB file. Termux:X11 has the same idea, but its code is GPL-3 and the app takes no outside code.
+   - The APK carries it as `libmtty-xvfb.so` (run `tools/fetch-xvfb.sh` before a debug build). Android lets an app start a program only from its native library folder. `Userland.startNativeX` starts it in the root folder of the Linux system before `start.sh`; `screen.sh` then starts no Xvfb (`MTTY_NATIVE_X=1`). The server runs with `-noreset`: a reset sets up the screen again and asks for the buffer again, but the app sends it once, so without `-noreset` the desktop fails after a cold start. Log: `/tmp/mtty-xserver.log`. The file `/etc/mtty-proot-x` gives the old Xvfb under proot.
+   - The screen is a `HardwareBuffer` (RGBX) that the app makes and sends over the abstract socket `mtty-xbuf-<package>` (`XBuffer.kt`). The server draws into it and the app shows it with no copy. After a change report the app redraws at each display frame for 0.5 s (60 per second at most). After a restart of the app process the app has no handle, so a start of the desktop starts the server again.
+   - Source patches (`patch-android.py`): lock file and socket in the guest `/tmp`, no hard links, an absolute `xkbcomp` output path (`MTTY_XKBCOMP`), no `setuid` or `setgid` (Android kills an app for them).
    - GPU: clients render with their own Mesa through DRI3 (Freedreno on the Adreno). GLX is a provider with no GL (`vfb-glx.c`): direct rendering works, indirect contexts fail. MIT-SHM works with fds only (`memfd_create`): Android kills a SysV attach.
-2. **Mapped file.** The distro Xvfb keeps the screen in a file (`-fbdir /tmp/meowtty-fb`, an XWD image) and the app maps it (`FbClient` in `DesktopFb.kt`). The helper `meowttyd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1. `FbRenderer` (`DesktopGl.kt`) uploads only the changed area into an RGBA texture; the shader swaps blue and red. No change copies the whole screen.
-3. **VNC (old fallback).** Xvnc and the own `RfbClient`, raw pixels. `screen.sh` uses it when Xvfb or python3-xlib is missing, or with `MEOWTTY_VNC=1`.
+2. **Mapped file.** The distro Xvfb keeps the screen in a file (`-fbdir /tmp/mtty-fb`, an XWD image) and the app maps it (`FbClient` in `DesktopFb.kt`). The helper `mttyd/desktop/fb.py` (python3-xlib) sends the changed areas (XDamage, 8 ms batches) and the pointer shape (XFixes), and takes the input (XTest) on 127.0.0.1. `FbRenderer` (`DesktopGl.kt`) uploads only the changed area into an RGBA texture; the shader swaps blue and red. No change copies the whole screen.
+3. **VNC (old fallback).** Xvnc and the own `RfbClient`, raw pixels. `screen.sh` uses it when Xvfb or python3-xlib is missing, or with `MTTY_VNC=1`.
 
-The screen size is the phone screen in landscape (`MEOWTTY_W`, `MEOWTTY_H`). `/root/.config/meowtty/desktop-width` (at least 640) caps the width; the app scales the picture up.
+The screen size is the phone screen in landscape (`MTTY_W`, `MTTY_H`). `/root/.config/mtty/desktop-width` (at least 640) caps the width; the app scales the picture up.
 
 ### Ports and displays
 
-The apps share the phone network, so each has its own. The base is `DESKTOP_SLOT` in `app/build.gradle.kts`; the app passes `MEOWTTY_DISPLAY`, `MEOWTTY_FB_PORT` and `MEOWTTY_VNC_PORT` to `screen.sh`.
+The apps share the phone network, so each has its own. The base is `DESKTOP_SLOT` in `app/build.gradle.kts`; the app passes `MTTY_DISPLAY`, `MTTY_FB_PORT` and `MTTY_VNC_PORT` to `screen.sh`.
 
 | App | X display | Helper port (`fb.py`) | Xvnc port |
 | --- | --- | --- | --- |
@@ -32,31 +32,31 @@ The apps share the phone network, so each has its own. The base is `DESKTOP_SLOT
 
 ## GPU and compositing
 
-On an Adreno GPU (`/dev/kgsl-3d0`), `gpu.sh` installs the Mesa build of `lfdevs/mesa-for-android-container` (MIT, downloaded at desktop install) and writes `/etc/meowtty-gpu`. Delete that file to go back to llvmpipe. `screen.sh` then picks the driver by X server:
-- **Native server and `Xvfb-meowtty`** (the DRI3 patch as a binary from the release `XVFB_TAG`, checked by SHA-256): `MESA_LOADER_DRIVER_OVERRIDE=kgsl` (Freedreno with DRI3). SDL and Qt keep EGL (`SDL_VIDEO_X11_FORCE_EGL`, `QT_XCB_GL_INTEGRATION=xcb_egl`).
+On an Adreno GPU (`/dev/kgsl-3d0`), `gpu.sh` installs the Mesa build of `lfdevs/mesa-for-android-container` (MIT, downloaded at desktop install) and writes `/etc/mtty-gpu`. Delete that file to go back to llvmpipe. `screen.sh` then picks the driver by X server:
+- **Native server and `Xvfb-mtty`** (the DRI3 patch as a binary from the release `XVFB_TAG`, checked by SHA-256): `MESA_LOADER_DRIVER_OVERRIDE=kgsl` (Freedreno with DRI3). SDL and Qt keep EGL (`SDL_VIDEO_X11_FORCE_EGL`, `QT_XCB_GL_INTEGRATION=xcb_egl`).
 - **Distro Xvfb:** `zink` with `LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw`. Freedreno cannot run there (needs DRI3: "XIO: fatal IO error 25"); `GALLIUM_DRIVER=zink` alone shows a black window.
 - No GPU file: `LIBGL_ALWAYS_SOFTWARE=1`. The distro llvmpipe of Ubuntu 26.04 (LLVM 21) stops with "Illegal instruction"; the llvmpipe of the new Mesa runs.
 
 Mesa 27 r1 is 5 times slower on Wayland (issue 111 of that repo). X11 is not affected.
 
-Compositing is off (`KWIN_COMPOSE=N`, `QT_QUICK_BACKEND=software`). KWin with OpenGL needs dma-buf import in the client Mesa, and kgsl is no DRM node. A fork (`spizganed/mesa-for-android-container`, branch `meowtty-dmabuf`) makes it work, but it gave no speed gain (compositing costs about 25 % in a 720p video). Its gain is the look.
+Compositing is off (`KWIN_COMPOSE=N`, `QT_QUICK_BACKEND=software`). KWin with OpenGL needs dma-buf import in the client Mesa, and kgsl is no DRM node. A fork (`spizganed/mesa-for-android-container`, branch `mtty-dmabuf`) makes it work, but it gave no speed gain (compositing costs about 25 % in a 720p video). Its gain is the look.
 
 Open: WebGL in Firefox ESR; Plasma with a GL compositor.
 
 ## Video and Firefox
 
 - VLC: `screen.sh` sets `vout=xcb_x11` in `vlcrc` when the user set no output (the `gl` output caused late pictures). `xcb_x11` needs SysV shared memory, and `shmget` fails under fastroot, so `screen.sh` tests `shmget` and sets `vout=gl` where it fails. `gl` was black in an `import` screenshot (not seen on the real screen). `gles2`, `glx` and `xcb_xv` fail.
-- Firefox (`desktops/firefox.sh`, `screen.sh`) drops 1.2 % of 1080p60 H.264 frames with these steps: `MOZ_WEBRENDER=1` through the wrapper `/usr/local/bin/firefox-esr` when `/etc/meowtty-gpu` exists (Firefox sees the driver as software); `layout.frame_rate=120` in `meowtty.cfg` (software vsync ran at 59 Hz); h264ify (YouTube sent VP9); the desktop pinned to the fast cores with a priority loop for Firefox, VLC and Xvfb; a 1600 px wide screen. Also uBlock Origin, the sandbox bar hidden and a fractional scale (`layout.css.devPixelsPerPx`).
+- Firefox (`desktops/firefox.sh`, `screen.sh`) drops 1.2 % of 1080p60 H.264 frames with these steps: `MOZ_WEBRENDER=1` through the wrapper `/usr/local/bin/firefox-esr` when `/etc/mtty-gpu` exists (Firefox sees the driver as software); `layout.frame_rate=120` in `mtty.cfg` (software vsync ran at 59 Hz); h264ify (YouTube sent VP9); the desktop pinned to the fast cores with a priority loop for Firefox, VLC and Xvfb; a 1600 px wide screen. Also uBlock Origin, the sandbox bar hidden and a fractional scale (`layout.css.devPixelsPerPx`).
 - Firefox 157 and 159 crash their content processes under proot and fastroot ("Shared memory PlatformHandle is not safe to map"): SELinux denies `open("/proc/self/fd/N")` on a memfd. `MOZ_SHM_NO_SEALS=1` (set by `screen.sh`) ends the seal check.
 
 ## Sound
 
-`screen.sh` starts PulseAudio with a TCP module on 127.0.0.1 and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/meowtty-audio`. Programs use `PULSE_SERVER=tcp:127.0.0.1:<port>` (a free port, written to `/tmp/meowtty-pulse-port`). The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`).
+`screen.sh` starts PulseAudio with a TCP module on 127.0.0.1 and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/mtty-audio`. Programs use `PULSE_SERVER=tcp:127.0.0.1:<port>` (a free port, written to `/tmp/mtty-pulse-port`). The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`).
 It is TCP, not a Unix socket: under fastroot a Unix socket client dies right after login (the socket credentials fail).
 
 ## Scale and clipboard
 
-- **Scale:** `screen.sh` sets 200 % (`QT_SCREEN_SCALE_FACTORS`, `GDK_SCALE`, kdeglobals `ScaleFactor`), less on a smaller screen width (1.33 at 1600 px). A number in `/root/.config/meowtty/desktop-scale` overrides it. GTK takes only whole numbers.
+- **Scale:** `screen.sh` sets 200 % (`QT_SCREEN_SCALE_FACTORS`, `GDK_SCALE`, kdeglobals `ScaleFactor`), less on a smaller screen width (1.33 at 1600 px). A number in `/root/.config/mtty/desktop-scale` overrides it. GTK takes only whole numbers.
 - **Clipboard** (mapped-file path only): `fb.py` owns CLIPBOARD and PRIMARY with the Android text (message `P`; Shift+Insert and a middle click paste PRIMARY). A copy in X goes to the app as `P`. No INCR: 1 MB at most. The app reads the Android clipboard at open and at each change. A highlight in X (PRIMARY) does not go to Android.
 
 ## Controls (trackpad style)
@@ -70,7 +70,7 @@ It is TCP, not a Unix socket: under fastroot a Unix socket client dies right aft
 
 ## A desktop is a folder
 
-Each desktop is a folder of plain files in `~/.config/meowtty/desktops/<id>/` inside the Linux system. The app copies its built-in desktops there (`app/src/main/assets/desktops/`). To add a desktop, make a new folder. No app rebuild.
+Each desktop is a folder of plain files in `~/.config/mtty/desktops/<id>/` inside the Linux system. The app copies its built-in desktops there (`app/src/main/assets/desktops/`). To add a desktop, make a new folder. No app rebuild.
 
 | File | Meaning |
 | --- | --- |
@@ -83,8 +83,8 @@ Each desktop is a folder of plain files in `~/.config/meowtty/desktops/<id>/` in
 | `start.sh` | Sources `../screen.sh` (X screen, helper, environment), then starts the desktop |
 
 - A built-in folder holds a file `.default`: the app replaces the folder at each start. Delete `.default` to keep your changes.
-- A failed start shows "The desktop did not start. The log is below." with the end of `/tmp/meowtty-desktop-install.log` and `/tmp/meowtty-desktop.log` (`Userland.desktopLog`).
-- Before a start, the app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/meowtty/wallpaper.png`. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04), and bwrap does not run under proot.
+- A failed start shows "The desktop did not start. The log is below." with the end of `/tmp/mtty-desktop-install.log` and `/tmp/mtty-desktop.log` (`Userland.desktopLog`).
+- Before a start, the app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/mtty/wallpaper.png`. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04), and bwrap does not run under proot.
 - Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after about 10 s under proot.
 - The client does not depend on the distro. The guest needs a desktop, an X server (native, Xvfb with python3-xlib, or Xvnc) and the bwrap stand-in where GTK needs it.
 

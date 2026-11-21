@@ -1,0 +1,600 @@
+// Chat-only Antigravity, Hermes, Cursor, Grok and DeepSeek: a bridge between `agy acp`, `hermes acp`, `cursor-agent acp`, `grok agent stdio` or `dsh --profile acp` (ACP: JSON-RPC lines on stdio, protocol 1) and mttyd.
+// mttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
+// requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
+// (MTTY_TRANSCRIPT_DIR/<session id>.jsonl) that mttyd follows. Facts: docs/ANTIGRAVITY.md.
+// An agent with its own store that mttyd reads (Hermes: ~/.hermes/state.db) gets MTTY_AGY_NOTES_ONLY=1: the transcript
+// then has only the replies to the slash commands of the bridge.
+// Env: MTTY_AGY_MODEL (a model id such as gemini-3.8-flash), MTTY_AGY_MODE (bypass: allow every action; acceptEdits, plan, auto: that
+// mode of the agent, if it has it; else the app asks), MTTY_AGY_EFFORT (a thinking level: low, medium, high),
+// MTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MTTY_AGY_ARGS (its arguments, default acp), MTTY_AGY_RESUME (a session id: session/load continues it),
+// MTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app).
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { dirname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { knownTool, toolName } from './tools.js';
+import { agyEndNotice, agySubagents } from './agy-subagents.js';
+
+
+/** Pure: the Claude tool name and input of an ACP tool call. */
+export function toolOf(call) {
+  const raw = call.rawInput || call.args || {};
+  const kind = call.kind || 'other';
+  const path = call.locations?.[0]?.path || raw.Path || raw.AbsolutePath || raw.path || '';
+  // Hermes sends its subagent tool as a command titled "delegate_task: 1 tasks: <goal>". The app shows Show Steps for Task.
+  const title = String(call.title || '');
+  if (/^delegate_task\b/.test(title)) return { name: 'Task', input: { description: title.replace(/^delegate_task:\s*/, '') } };
+  // Antigravity starts a subagent with invoke_subagent ({ Role, Prompt }): the subagent runs on in the background.
+  const questions = agyQuestions(call);
+  if (questions) return { name: 'AskUserQuestion', input: { questions } };
+  if (isAgySubagent(call)) return { name: 'Task', input: { description: String(raw.Role || 'Subagent'), prompt: String(raw.Prompt || '') } };
+  // DeepSeek Harness sends kind "other" and the tool name as the title ("bash").
+  const named = kind === 'other' && knownTool('acpTitle', title) && toolName('acpTitle', title);
+  if (named) return { name: named, input: raw.path && !raw.file_path ? { ...raw, file_path: raw.path } : raw };
+  if (kind === 'execute') return { name: 'Bash', input: { command: raw.CommandLine || raw.command || call.title || '' } };
+  if (kind === 'edit') return { name: 'Edit', input: { file_path: path, new_string: raw.Content || call.content?.find(c => c.type === 'diff')?.newText || '' } };
+  if (kind === 'read') return { name: 'Read', input: { file_path: path } };
+  return { name: knownTool('acp', kind) ? toolName('acp', kind) : String(call.name || call.title || kind), input: raw };
+}
+
+const SUBAGENT_POLL_MS = 3000;
+const IDLE_FLUSH_MS = 1500;
+
+/**
+ * Pure: the questions of an Antigravity ask_question call in the shape of AskUserQuestion, or null. agy 1.5.13 sends
+ * { questions: [{ question, options: [labels], is_multi_select }] }, leaves the call pending and writes the question as text.
+ */
+export function agyQuestions(call) {
+  if (call.name !== 'ask_question' && !/^Run ask_question\b/.test(String(call.title || ''))) return null;
+  const list = (call.rawInput || call.args || {}).questions;
+  if (!Array.isArray(list) || !list.length) return null;
+  const qs = list.filter(q => q && typeof q.question === 'string' && q.question.trim()).map(q => ({
+    question: q.question.trim(), header: '', multiSelect: !!(q.is_multi_select ?? q.multiSelect),
+    options: (Array.isArray(q.options) ? q.options : []).map(o => (typeof o === 'string' ? o : o?.label)).filter(l => typeof l === 'string' && l.trim()).map(label => ({ label: label.trim(), description: '' })),
+  }));
+  return qs.length ? qs : null;
+}
+
+/**
+ * Pure: the plan text of an Antigravity plan artifact, or null. In plan mode agy 1.5.13 writes plan.md with write_file and
+ * ArtifactMetadata.RequestFeedback true, then asks in text for an approval.
+ */
+export function agyPlan(call) {
+  const raw = call.rawInput || call.args || {};
+  return raw.ArtifactMetadata?.RequestFeedback === true && typeof raw.Content === 'string' && raw.Content.trim() ? raw.Content : null;
+}
+
+/** Pure: the text of the answers of the question form (AskUserQuestion updatedInput.answers: question -> label or labels). */
+export function answerText(questions, answers) {
+  return questions.map(q => {
+    const a = [].concat(answers?.[q.question] ?? []).map(String).filter(Boolean);
+    return `${q.question} ${a.length ? a.join(', ') : '(no answer)'}`;
+  }).join('\n');
+}
+
+/** Pure: the ACP tool call starts an Antigravity subagent. */
+export const isAgySubagent = call => call.name === 'invoke_subagent' || /^Run invoke_subagent\b/.test(String(call.title || ''));
+
+/**
+ * Pure: one tool_call or tool_call_update [u] on the call [prev] that the bridge has (undefined: none yet). Returns the merged
+ * call, the tool_use to write (when the name or input changed, else null) and done (the call ended).
+ */
+export function toolStep(prev, u) {
+  const call = { ...(prev || {}), ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) };
+  const use = toolOf(call);
+  const before = prev && toolOf(prev);
+  const changed = !before || before.name !== use.name || JSON.stringify(before.input) !== JSON.stringify(use.input);
+  return { call, use: changed ? use : null, done: call.status === 'completed' || call.status === 'failed' };
+}
+
+/** Pure: the ACP option for an answer of the app. "always" (the app sends updatedPermissions) picks allow_always when the agent has it. Was: allow_once only. */
+export function permissionPick(options, answer) {
+  const allow = answer?.behavior === 'allow';
+  const always = allow && Array.isArray(answer.updatedPermissions) && answer.updatedPermissions.length > 0;
+  const kinds = allow ? (always ? ['allow_always', 'allow_once'] : ['allow_once']) : ['reject_once'];
+  for (const k of kinds) { const o = options.find(x => x.kind === k); if (o) return o; }
+  return options[allow ? 0 : options.length - 1];
+}
+
+/** Pure: the slash hints of an available_commands_update. */
+export const commandHints = list => (list || []).filter(c => c?.name).map(c => ({ name: String(c.name).replace(/^\//, ''), description: String(c.description || '') }));
+
+/** Pure: the text of the result of a finished ACP tool call. */
+export function resultText(call) {
+  const out = call.rawOutput?.output;
+  if (typeof out === 'string') return out.replace(/^Command exited with code \d+\.\s*(?:Command output:\s*)?/, '').trim();
+  const diff = call.content?.find(c => c.type === 'diff');
+  if (diff) return 'Applied';
+  // DeepSeek Harness: the output as text content blocks.
+  const text = (call.content || []).filter(c => c.type === 'content' && c.content?.type === 'text').map(c => c.content.text).join('');
+  if (text) return text.trim();
+  return call.status === 'failed' ? 'Failed' : '';
+}
+
+/**
+ * Pure: the model choice of an ACP configOptions list (DeepSeek Harness), or null. A value can be a JSON list
+ * ('["provider","model"]'): its id for the app is "provider/model", which mttyd accepts as a model name.
+ */
+export function modelOption(options) {
+  const o = (options || []).find(x => x.category === 'model' && x.type === 'select');
+  if (!o) return null;
+  const idOf = v => { try { const a = JSON.parse(v); return Array.isArray(a) ? a.join('/') : String(v); } catch { return String(v); } };
+  const flat = (o.options || []).flatMap(x => (x.options ? x.options.map(y => ({ ...y, group: x.name })) : [x]));
+  return {
+    id: o.id, current: idOf(o.currentValue),
+    models: flat.map(x => ({ modelId: idOf(x.value), value: x.value, name: x.group ? `${x.group} · ${x.name}` : x.name })),
+  };
+}
+
+const norm = v => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Pure: the modes of an ACP session (session/new or session/load result), or null. The agent names them in `modes`
+ * (session/set_mode) or as a configOptions select of the category 'mode' (session/set_config_option).
+ * Antigravity 1.5.13: default, accept-edits, auto, plan.
+ */
+export function modesOf(r) {
+  const m = r?.modes;
+  if (Array.isArray(m?.availableModes) && m.availableModes.length) return { config: null, current: m.currentModeId ?? null, ids: m.availableModes.map(x => String(x.id)) };
+  const o = (r?.configOptions || []).find(x => x.category === 'mode' && x.type === 'select');
+  if (o && Array.isArray(o.options) && o.options.length) return { config: o.id, current: o.currentValue ?? null, ids: o.options.map(x => String(x.value)) };
+  return null;
+}
+
+/** Pure: the ACP mode id for a permission mode of the app (default, acceptEdits, plan, auto), or null when the agent has no such mode. */
+export function acpMode(mode, modes) {
+  if (!modes) return null;
+  const want = norm(mode === 'manual' ? 'default' : mode);
+  return modes.ids.find(id => norm(id) === want) ?? null;
+}
+
+/** Pure: the permission mode of the app for an ACP mode id (the reverse of acpMode). An unknown id is 'default'. */
+export function appMode(id) {
+  const n = norm(id);
+  return { acceptedits: 'acceptEdits', plan: 'plan', auto: 'auto' }[n] || 'default';
+}
+
+/** Pure: the thinking level choice of an ACP configOptions list (the category 'thought_level'), or null. */
+export function effortOption(options) {
+  const o = (options || []).find(x => x.category === 'thought_level' && x.type === 'select');
+  if (!o || !Array.isArray(o.options) || !o.options.length) return null;
+  return { id: o.id, current: o.currentValue ?? null, values: o.options.map(x => String(x.value)) };
+}
+
+/**
+ * Pure: the value of [opt] for an effort level of the app, or null. A level above the top value (xhigh, max) takes the top value,
+ * a level below the lowest (minimal) takes the lowest. The values are in order, low to high.
+ */
+export function effortValue(level, opt) {
+  if (!opt) return null;
+  const exact = opt.values.find(v => norm(v) === norm(level));
+  if (exact) return exact;
+  if (['xhigh', 'max', 'ultra'].includes(level)) return opt.values[opt.values.length - 1];
+  if (['minimal', 'off'].includes(level)) return opt.values[0];
+  return null;
+}
+
+/**
+ * Pure: the ACP prompt of a message. An image goes as an image block only when the agent says it takes images
+ * (promptCapabilities.image); else as a resource_link to the file, which every ACP agent takes. mttyd sends the path of its kept copy.
+ * Was: an image block for every agent.
+ */
+export function promptOf(content, caps = {}, read = p => readFileSync(p).toString('base64')) {
+  const prompt = [];
+  for (const b of content || []) {
+    if (b.type === 'text' && b.text) prompt.push({ type: 'text', text: b.text });
+    if (b.type !== 'image' || b.source?.type !== 'path' || !b.source.path) continue;
+    const mimeType = b.source.media_type || 'image/png', path = b.source.path;
+    let data = null;
+    if (caps?.image) { try { data = read(path); } catch {} }
+    prompt.push(data ? { type: 'image', mimeType, data } : { type: 'resource_link', uri: `file://${encodeURI(path)}`, name: path.split('/').pop(), mimeType });
+  }
+  return prompt;
+}
+
+/**
+ * Pure: the transcript lines (Claude format) of the replay of a resumed chat (the session/update messages that session/load
+ * sends first). [line](type, message) makes one line. Chunks of one kind in a row are one message.
+ */
+export function replayLines(updates, line) {
+  const lines = [];
+  let cur = null; // { kind: 'user' | 'text' | 'thought', text }
+  const end = () => {
+    const t = cur?.text.trim();
+    if (t) lines.push(cur.kind === 'user' ? line('user', { role: 'user', content: t })
+      : line('assistant', { role: 'assistant', content: [cur.kind === 'text' ? { type: 'text', text: cur.text } : { type: 'thinking', thinking: t }] }));
+    cur = null;
+  };
+  const tools = new Map();
+  const kinds = { user_message_chunk: 'user', agent_message_chunk: 'text', agent_thought_chunk: 'thought' };
+  for (const u of updates) {
+    const kind = kinds[u.sessionUpdate];
+    if (kind) {
+      if (cur?.kind !== kind) { end(); cur = { kind, text: '' }; }
+      cur.text += u.content?.text || '';
+    } else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+      end();
+      const step = toolStep(tools.get(u.toolCallId), u);
+      tools.set(u.toolCallId, step.call);
+      if (step.use) lines.push(line('assistant', { role: 'assistant', content: [{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }] }));
+      if (step.done) { tools.delete(u.toolCallId); lines.push(line('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: resultText(step.call), is_error: step.call.status === 'failed' }] })); }
+    }
+  }
+  end();
+  return lines;
+}
+
+/** The slash commands of a chat-only Antigravity window: the bridge answers them. */
+export const SLASH = [
+  ['model', 'Show or change the model'], ['new', 'Start a new conversation'], ['status', 'Show the model and the folder'], ['help', 'Show the commands'],
+].map(([name, description]) => ({ name, description }));
+
+function main() {
+  const out = o => process.stdout.write(JSON.stringify(o) + '\n');
+  const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
+  mkdirSync(dir, { recursive: true });
+  const cwd = process.cwd();
+  const state = { session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set() };
+  // Each line carries the folder: the History list of mttyd reads it (chatHead).
+  const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
+  const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
+  const notesOnly = process.env.MTTY_AGY_NOTES_ONLY === '1';
+  const log = notesOnly ? () => {} : note;
+  const assistant = content => log('assistant', { role: 'assistant', content });
+  const say = (user, text) => { note('user', { role: 'user', content: user }); note('assistant', { role: 'assistant', content: [{ type: 'text', text }] }); };
+  const endLive = () => out({ type: 'assistant', message: { role: 'assistant', content: [] } }); // the live text ends: the transcript has it
+  const flush = () => {
+    if (state.thought.trim()) assistant([{ type: 'thinking', thinking: state.thought.trim() }]);
+    if (state.text.trim()) assistant([{ type: 'text', text: state.text }]);
+    if (state.thought || state.text) endLive();
+    state.thought = ''; state.text = ''; state.liveBlock = false;
+  };
+
+  const cmd = process.env.MTTY_AGY_COMMAND || 'agy';
+  // A .mjs command (the fake agent of the tests) runs through node: it needs no exec bit.
+  const args = (process.env.MTTY_AGY_ARGS || 'acp').split(' ');
+  const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, ...args], { cwd, stdio: ['pipe', 'pipe', 'inherit'] }) : spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  agy.on('exit', code => process.exit(code ?? 1));
+  let seq = 0;
+  const pending = new Map();
+  const write = o => agy.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+  const call = (method, params) => new Promise((res, rej) => { const id = ++seq; pending.set(id, { res, rej }); write({ id, method, params }); });
+
+  // The model list goes to a file: mttyd reads it for the model list of the app (there is no other way to ask agy for it).
+  const saveModels = () => {
+    const file = process.env.MTTY_AGY_MODELS;
+    if (!file || !state.models.length) return;
+    try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(state.models.map(m => ({ id: m.modelId, name: m.name || m.modelId, ...(state.effortOpt && { efforts: state.effortOpt.values }) })))); } catch {}
+  };
+  // [resume]: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
+  // has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
+  // Was: always skipped, so such a chat showed only its new turns.
+  // A model of the configOptions (DeepSeek Harness) goes through session/set_config_option; the others have session/set_model.
+  const setModel = id => state.modelConfig
+    ? call('session/set_config_option', { sessionId: state.session, configId: state.modelConfig, value: state.models.find(m => m.modelId === id)?.value ?? id })
+    : call('session/set_model', { sessionId: state.session, modelId: id });
+  // The permission mode that the app shows: bypass is the bridge's own (it allows every request), the others are modes of the agent.
+  const shownMode = () => (state.bypass ? 'bypassPermissions' : state.modes ? appMode(state.modes.current) : 'default');
+  const status = () => out({ type: 'system', subtype: 'status', permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }) });
+  // A mode the agent does not have changes nothing: the status line tells the app the mode that holds.
+  const setMode = async mode => {
+    state.wantMode = mode;
+    state.bypass = mode === 'bypassPermissions';
+    const id = state.bypass ? null : acpMode(mode, state.modes);
+    if (id == null || id === state.modes.current) return;
+    if (state.modes.config) await call('session/set_config_option', { sessionId: state.session, configId: state.modes.config, value: id });
+    else await call('session/set_mode', { sessionId: state.session, modeId: id });
+    state.modes.current = id;
+  };
+  const setEffort = async level => {
+    state.wantEffort = level;
+    const v = effortValue(level, state.effortOpt);
+    if (v == null || v === state.effortOpt.current) return;
+    await call('session/set_config_option', { sessionId: state.session, configId: state.effortOpt.id, value: v });
+    state.effortOpt.current = v;
+  };
+  const startSession = async resume => {
+    let r;
+    if (resume) {
+      state.loading = true;
+      const file = join(dir, `${resume}.jsonl`);
+      let had = false;
+      try { had = readFileSync(file, 'utf8').trim().length > 0; } catch {}
+      // MTTY_AGY_REPLAY=1 (a switch from the terminal): the transcript misses the turns of the terminal, so the replay replaces it.
+      state.replay = notesOnly || (had && process.env.MTTY_AGY_REPLAY !== '1') ? null : [];
+      // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
+      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers: [] }); } finally { state.loading = false; }
+      state.session = resume;
+      if (state.replay?.length) writeFileSync(file, replayLines(state.replay, line).map(l => JSON.stringify(l) + '\n').join(''));
+      state.replay = null;
+    } else {
+      state.open.clear(); // the tabs of the old conversation stay as they are
+      r = await call('session/new', { cwd, mcpServers: [] });
+      state.session = r.sessionId;
+    }
+    state.modes = modesOf(r);
+    state.effortOpt = effortOption(r?.configOptions);
+    const opt = modelOption(r?.configOptions);
+    // agy 1.5.13 has both: the ids of models.availableModels carry the thinking level (gemini-3.8-flash-low) and take
+    // session/set_model; session/set_config_option ignores them. The config choice serves only an agent with no model list.
+    state.modelConfig = r?.models?.availableModels ? null : opt?.id || null;
+    state.models = r?.models?.availableModels || opt?.models || state.models;
+    saveModels();
+    const current = r?.models?.currentModelId || opt?.current;
+    if (state.model && state.model !== current) await setModel(state.model).catch(() => {});
+    else state.model = current || state.model;
+    state.transcript = join(dir, `${state.session}.jsonl`);
+    if (!notesOnly && (!resume || !existsSync(state.transcript))) writeFileSync(state.transcript, '');
+    if (resume && !notesOnly) reopenSubagents();
+    // The mode and the thinking level that the window was started with go to the new session too (a /new keeps them).
+    if (state.wantMode) await setMode(state.wantMode).catch(() => {});
+    if (state.wantEffort) await setEffort(state.wantEffort).catch(() => {});
+    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }), slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
+  };
+
+  const send = async message => {
+    const prompt = promptOf(message.content, state.caps?.prompt);
+    if (!prompt.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session }); return; }
+    if (state.busy) { state.queue.push(message); return; }
+    state.busy = true;
+    clearTimeout(state.idleFlush); flush(); // text that agy sent between turns ends before the new turn
+    // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
+    const said = prompt.filter(b => b.type === 'text').map(b => b.text).join('\n');
+    if (said) log('user', { role: 'user', content: said });
+    out({ type: 'stream_event', event: { type: 'message_start' } });
+    try {
+      const r = await call('session/prompt', { sessionId: state.session, prompt });
+      flush();
+      // DeepSeek Harness reports no usage here, only usage_update (the tokens in the context and the window size).
+      const u = r?.usage || (state.ctx ? { inputTokens: state.ctx.used } : {});
+      out({ type: 'assistant', message: { role: 'assistant', content: [], usage: { input_tokens: u.inputTokens || 0, cache_read_input_tokens: u.cachedReadTokens || 0, cache_creation_input_tokens: u.cachedWriteTokens || 0, output_tokens: u.outputTokens || 0 } } });
+      out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r?.stopReason,
+        ...(state.ctx?.size && { modelUsage: { [state.model]: { contextWindow: state.ctx.size } } }) });
+      askOpen();
+    } catch (e) {
+      flush();
+      out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e), session_id: state.session });
+    }
+    state.busy = false;
+    const next = state.queue.shift();
+    if (next) send(next); // no gap: send sets busy at once, so a new message cannot pass the queue
+  };
+
+  const slash = async (name, args) => {
+    const echo = `/${name}${args ? ` ${args}` : ''}`;
+    try {
+      if (name === 'new') { askClose(); await startSession(); say(echo, 'A new conversation started.'); }
+      else if (name === 'model' && args) {
+        const id = state.models.find(m => m.modelId === args.trim() || m.name === args.trim())?.modelId || args.trim();
+        await setModel(id);
+        state.model = id; say(echo, `Model: ${id}`);
+      } else if (name === 'model') say(echo, `**Models** (now ${state.model})\n\n${state.models.map(m => `- \`${m.modelId}\`: ${m.name}`).join('\n')}`);
+      else if (name === 'status') say(echo, ['**Status**', '', `- Model: ${state.model}`, `- Session: \`${state.session}\``, `- Folder: \`${cwd}\``].join('\n'));
+      else if (name === 'help') say(echo, `**Commands**\n\n${SLASH.map(c => `- \`/${c.name}\`: ${c.description}`).join('\n')}`);
+    } catch (e) { say(echo, `The command failed: ${e.message}`); }
+    out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session });
+  };
+
+  const control = m => {
+    const r = m.request || {};
+    if (r.subtype === 'slash') slash(r.command, r.args || '');
+    if (r.subtype === 'interrupt' && state.busy) {
+      write({ method: 'session/cancel', params: { sessionId: state.session } });
+      // ACP: every pending permission request gets the outcome "cancelled". The app card goes away too.
+      for (const id of [...state.waiting.keys()]) {
+        state.waiting.delete(id);
+        write({ id: Number.isNaN(Number(id)) ? id : Number(id), result: { outcome: { outcome: 'cancelled' } } });
+        out({ type: 'control_cancel_request', request_id: id });
+      }
+    }
+    if (r.subtype === 'set_model' && r.model) setModel(r.model).then(() => { state.model = r.model; }).catch(() => {});
+    if (r.subtype === 'set_permission_mode') setMode(r.mode).catch(() => {}).then(status);
+    if (r.subtype === 'set_effort' && r.effort) setEffort(r.effort).catch(() => {}).then(status);
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+  };
+
+  const onUpdate = u => {
+    if (state.loading) { state.replay?.push(u); return; } // the replay of a resumed chat
+    switch (u.sessionUpdate) {
+      case 'agent_message_chunk': {
+        const t = u.content?.text || '';
+        if (state.thought) flushThought();
+        state.text += t;
+        if (!state.liveBlock) { state.liveBlock = true; out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }); }
+        out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } });
+        break;
+      }
+      case 'agent_thought_chunk': {
+        const t = u.content?.text || '';
+        if (state.text) { if (state.text.trim()) assistant([{ type: 'text', text: state.text }]); endLive(); state.text = ''; state.liveBlock = false; } // the text came first: write it before the thought
+        state.thought += t;
+        out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: t } } });
+        break;
+      }
+      case 'tool_call': case 'tool_call_update': {
+        // An update can bring the input (rawInput, title, locations) after the first tool_call, and a tool_call can come done.
+        // The call keeps all fields it got; a changed input writes the tool_use again with the same id (the chat item updates).
+        // Was: the input of the first tool_call only, and a call that came done never got a result.
+        // agy marks an answered question done at the next turn: its card has the answer already.
+        if (state.answered.has(u.toolCallId)) break;
+        flush();
+        const step = toolStep(state.tools.get(u.toolCallId), u);
+        state.tools.set(u.toolCallId, step.call);
+        // A question that agy leaves pending: the form of the app opens when the turn ends (askOpen).
+        const questions = agyQuestions(step.call);
+        if (questions && !step.done) state.asks.set(u.toolCallId, { questions, shown: false });
+        if (step.done) state.asks.delete(u.toolCallId);
+        // A plan to approve: the approval card of the app opens when the turn ends, as ExitPlanMode of Claude Code.
+        const plan = step.done && step.call.status === 'completed' && state.modes?.current === 'plan' ? agyPlan(step.call) : null;
+        if (plan) state.asks.set(u.toolCallId, { plan, shown: false });
+        if (step.use) assistant([{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }]);
+        if (step.done) {
+          state.tools.delete(u.toolCallId);
+          // A started Antigravity subagent works on after its call: the result says so in the words of Claude Code, so mttyd
+          // and the app mark the tab as running. The tab ends with the notice of watchSubagents. Was: a bare result, no tab (T-25).
+          const sub = isAgySubagent(step.call) && step.call.status !== 'failed';
+          if (sub) { state.open.add(u.toolCallId); watchSubagents(); }
+          log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call), is_error: step.call.status === 'failed' }] });
+        }
+        if (step.use || step.done) endLive();
+        break;
+      }
+      case 'available_commands_update':
+        // The slash commands of the agent: the hints of the app (the parser of mttyd keeps them). Was: dropped.
+        out({ type: 'system', subtype: 'commands', slash_commands: commandHints(u.availableCommands) });
+        break;
+      case 'config_option_update': {
+        // A model with its own thinking level (agy: set_model of gemini-3.8-flash-low) changes the level: the pill follows.
+        const e = effortOption(u.configOptions);
+        const md = modesOf({ configOptions: u.configOptions });
+        if (e && state.effortOpt) state.effortOpt.current = e.current;
+        if (md && state.modes?.config) state.modes.current = md.current;
+        if (e || md) status();
+        break;
+      }
+      case 'current_mode_update':
+        // The agent changed its mode itself (plan mode ends): the pill of the app follows.
+        if (state.modes && u.currentModeId) { state.modes.current = u.currentModeId; status(); }
+        break;
+      case 'usage_update':
+        if (u.used >= 0 && u.size > 0) state.ctx = { used: u.used, size: u.size };
+        break;
+      default: break; // user_message_chunk, session_info_update, plan
+    }
+    // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. The bridge
+    // writes that text after a quiet second (or at the usage_update). Was: it stayed live and joined the next reply.
+    if (!state.busy && (state.text || state.thought)) {
+      clearTimeout(state.idleFlush);
+      state.idleFlush = u.sessionUpdate === 'usage_update' ? null : setTimeout(flush, IDLE_FLUSH_MS);
+      if (u.sessionUpdate === 'usage_update') flush();
+    }
+  };
+  // The open Antigravity subagents (their tool call ids). agy ends a turn before its subagents end and tells the chat nothing
+  // over ACP: the bridge reads the files of agy every 3 s (agy-subagents.js) and writes a notice for each subagent that ended.
+  // No new turn starts: the results come with the next message of the user (a turn of its own would spend quota).
+  const watchSubagents = () => {
+    if (state.watch || !state.open.size) return;
+    state.watch = setInterval(() => {
+      for (const s of agySubagents(state.session)) {
+        if (!s.done || !state.open.has(s.tool)) continue;
+        state.open.delete(s.tool);
+        note('user', { role: 'user', content: agyEndNotice(s) });
+      }
+      if (!state.open.size) { clearInterval(state.watch); state.watch = null; }
+    }, SUBAGENT_POLL_MS);
+  };
+  // A resumed chat: the subagents that it started and that have no notice yet are open again.
+  const reopenSubagents = () => {
+    let text = '';
+    try { text = readFileSync(state.transcript, 'utf8'); } catch { return; }
+    for (const s of agySubagents(state.session)) {
+      if (s.tool && text.includes(`"tool_use_id":"${s.tool}"`) && !text.includes(`<tool-use-id>${s.tool}</tool-use-id>`)) state.open.add(s.tool);
+    }
+    watchSubagents();
+  };
+  const flushThought = () => { if (state.thought.trim()) assistant([{ type: 'thinking', thinking: state.thought.trim() }]); state.thought = ''; };
+
+  // The questions of the turn that ended go to the app as the form of AskUserQuestion. After the result: a result clears the open
+  // cards of mttyd. The answer comes back as the next message of the user, since agy ended the turn already.
+  const askOpen = () => {
+    for (const [id, a] of state.asks) {
+      if (a.shown) continue;
+      a.shown = true;
+      out({ type: 'control_request', request_id: `ask-${id}`, request: a.plan
+        ? { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: a.plan }, permission_suggestions: [] }
+        : { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: a.questions }, permission_suggestions: [] } });
+    }
+  };
+  // The card of a closed question ends too: a tool_use with no result spins for ever.
+  const askClose = () => {
+    if (!state.asks.size) return;
+    for (const [id, a] of state.asks) {
+      out({ type: 'control_cancel_request', request_id: `ask-${id}` });
+      if (a.plan) continue; // the card of the plan file ended already
+      state.tools.delete(id);
+      state.answered.add(id);
+      log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Answered in the chat' }] });
+    }
+    state.asks.clear();
+    endLive();
+  };
+  const askAnswer = (id, response) => {
+    const a = state.asks.get(id);
+    if (!a) return;
+    state.asks.delete(id);
+    // An approved plan: agy leaves plan mode (to default: it asks before edits and commands) and goes on. No: it keeps planning,
+    // and the user says what to change in a message.
+    if (a.plan) {
+      if (response?.behavior !== 'allow') return;
+      setMode('manual').catch(() => {}).then(() => { status(); send({ role: 'user', content: [{ type: 'text', text: 'I approve the plan. Go ahead.' }] }); });
+      return;
+    }
+    state.tools.delete(id);
+    state.answered.add(id);
+    const given = response?.behavior === 'allow' ? response.updatedInput?.answers : null;
+    const text = given ? answerText(a.questions, given) : '';
+    log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text || 'The user closed the questions without an answer', is_error: !text }] });
+    endLive();
+    if (text) send({ role: 'user', content: [{ type: 'text', text }] });
+  };
+
+  const onRequest = (id, method, p) => {
+    if (method !== 'session/request_permission') { write({ id, error: { code: -32601, message: `unsupported: ${method}` } }); return; }
+    const allow = p.options?.find(o => o.kind === 'allow_once') || p.options?.[0];
+    if (state.bypass) { write({ id, result: { outcome: { outcome: 'selected', optionId: allow?.optionId } } }); return; }
+    const t = toolOf(p.toolCall || {});
+    state.waiting.set(String(id), p.options || []);
+    // An "always" option of the agent is the "always" button of the app: a suggestion that the answer sends back.
+    const always = p.options?.some(o => o.kind === 'allow_always') ? [{ type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName: t.name }] }] : [];
+    out({ type: 'control_request', request_id: String(id), request: { subtype: 'can_use_tool', tool_name: t.name, input: { ...t.input, description: p.toolCall?.title || '' }, permission_suggestions: always } });
+  };
+
+  const answer = m => {
+    const id = String(m.response?.request_id);
+    if (id.startsWith('ask-')) { askAnswer(id.slice(4), m.response?.response); return; }
+    const options = state.waiting.get(id);
+    if (!options) return;
+    state.waiting.delete(id);
+    const pick = permissionPick(options, m.response?.response);
+    write({ id: Number.isNaN(Number(id)) ? id : Number(id), result: { outcome: pick ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } } });
+  };
+
+  createInterface({ input: agy.stdout }).on('line', line => {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    if (m.id !== undefined && m.method) onRequest(m.id, m.method, m.params || {});
+    else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(new Error(m.error.message)) : p.res(m.result)); }
+    else if (m.method === 'session/update') onUpdate(m.params?.update || {});
+  });
+
+  const backlog = [];
+  const handle = m => {
+    // A message that the user typed answers the open questions too: their forms close.
+    if (m.type === 'user') { askClose(); send(m.message || {}); }
+    else if (m.type === 'control_request') control(m);
+    else if (m.type === 'control_response') answer(m);
+  };
+  createInterface({ input: process.stdin }).on('line', line => {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    if (state.session) handle(m); else backlog.push(m);
+  });
+
+  call('initialize', { protocolVersion: 1, clientCapabilities: {} })
+    .then(r => { state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities, prompt: r?.agentCapabilities?.promptCapabilities || {} }; })
+    .then(() => startSession(process.env.MTTY_AGY_RESUME || null))
+    .then(() => { for (const m of backlog.splice(0)) handle(m); })
+    .catch(e => {
+      const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /grok/.test(cmd) ? 'Grok' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity';
+      const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
+      // The next step of each agent, in a terminal session of it (Settings, Chat: Chat only off).
+      const off = `Turn off Chat only in Settings, Chat, then start a ${name} session`;
+      const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: `Cursor is not signed in. ${off} and run cursor-agent login.`, Grok: `Grok is not signed in. ${off} and sign in there (a browser login), or put XAI_API_KEY in ~/.config/mtty/omp.env.`,
+        Antigravity: `Antigravity is not signed in. ${off} and sign in there.`,
+        DeepSeek: 'DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.' }[name];
+      out({ type: 'result', subtype: 'error', is_error: true, result: signin ? step : `${name} did not start: ${e.message}` });
+      setTimeout(() => process.exit(1), 300);
+    });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main();

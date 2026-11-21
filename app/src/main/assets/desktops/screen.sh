@@ -1,31 +1,31 @@
 # The shared start of each desktop: the X screen and the environment. A start.sh sources it.
-# MEOWTTY_W and MEOWTTY_H: the size of the phone screen in landscape (the app sets them).
-# The app sets MEOWTTY_DISPLAY and the ports: the release and the Dev app share the network, so each has its own.
-DN=${MEOWTTY_DISPLAY:-2}; export MEOWTTY_FB_PORT=${MEOWTTY_FB_PORT:-5903}
+# MTTY_W and MTTY_H: the size of the phone screen in landscape (the app sets them).
+# The app sets MTTY_DISPLAY and the ports: the release and the Dev app share the network, so each has its own.
+DN=${MTTY_DISPLAY:-2}; export MTTY_FB_PORT=${MTTY_FB_PORT:-5903}
 export DISPLAY=:$DN XDG_RUNTIME_DIR=/tmp/xdg
-# OpenGL on the Adreno GPU when gpu.sh installed its Mesa. With our Xvfb (DRI3, spizganed/meowtty-xvfb) the
+# OpenGL on the Adreno GPU when gpu.sh installed its Mesa. With our Xvfb (DRI3, spizganed/mtty-xvfb) the
 # Adreno driver runs directly; with the distro Xvfb it goes through Zink. Else OpenGL runs on the CPU.
-# MEOWTTY_NATIVE_X=1: the app runs the native X server on :2 already (docs/DESKTOP.md, "A native X server"). It has DRI3.
+# MTTY_NATIVE_X=1: the app runs the native X server on :2 already (docs/DESKTOP.md, "A native X server"). It has DRI3.
 XVFB=Xvfb
 # The native server has GLX with direct rendering (v5), but SDL and Qt keep EGL: it is the path that the benchmark measured.
-[ -n "${MEOWTTY_NATIVE_X:-}" ] && export SDL_VIDEO_X11_FORCE_EGL=1 QT_XCB_GL_INTEGRATION=xcb_egl
-if [ -e /etc/meowtty-gpu ] && [ -n "${MEOWTTY_NATIVE_X:-}" ]; then
+[ -n "${MTTY_NATIVE_X:-}" ] && export SDL_VIDEO_X11_FORCE_EGL=1 QT_XCB_GL_INTEGRATION=xcb_egl
+if [ -e /etc/mtty-gpu ] && [ -n "${MTTY_NATIVE_X:-}" ]; then
   export MESA_LOADER_DRIVER_OVERRIDE=kgsl
-elif [ -e /etc/meowtty-gpu ] && [ -x /usr/local/bin/Xvfb-meowtty ]; then
-  XVFB=/usr/local/bin/Xvfb-meowtty
+elif [ -e /etc/mtty-gpu ] && [ -x /usr/local/bin/Xvfb-mtty ]; then
+  XVFB=/usr/local/bin/Xvfb-mtty
   export MESA_LOADER_DRIVER_OVERRIDE=kgsl
-elif [ -e /etc/meowtty-gpu ]; then
+elif [ -e /etc/mtty-gpu ]; then
   export MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=1 MESA_VK_WSI_DEBUG=sw
 else
   export LIBGL_ALWAYS_SOFTWARE=1
 fi
 mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 # The scale of the desktop: 2 (200 %) by default; the phone screen has small pixels. Put another number (1, 1.5) in
-# /root/.config/meowtty/desktop-scale to change it. Qt and Plasma read QT_SCREEN_SCALE_FACTORS; startplasma-x11 sets it
+# /root/.config/mtty/desktop-scale to change it. Qt and Plasma read QT_SCREEN_SCALE_FACTORS; startplasma-x11 sets it
 # from kdeglobals. GTK (Firefox, XFCE) takes only whole numbers in GDK_SCALE.
 # With a smaller X screen (desktop-width) the default scale shrinks in step: 2 at 2400 px, 1.33 at 1600 px. Firefox takes the
-# fraction through layout.css.devPixelsPerPx (firefox.sh, meowtty.cfg); GDK_SCALE stays whole.
-SCALE=$(cat /root/.config/meowtty/desktop-scale 2>/dev/null || awk -v w="${MEOWTTY_W:-2400}" 'BEGIN{s=int(2*w/2400*100+0.5)/100; print (s>2?2:s)}')
+# fraction through layout.css.devPixelsPerPx (firefox.sh, mtty.cfg); GDK_SCALE stays whole.
+SCALE=$(cat /root/.config/mtty/desktop-scale 2>/dev/null || awk -v w="${MTTY_W:-2400}" 'BEGIN{s=int(2*w/2400*100+0.5)/100; print (s>2?2:s)}')
 export QT_SCREEN_SCALE_FACTORS="$SCALE" GDK_SCALE="${SCALE%%.*}"
 [ "${GDK_SCALE:-0}" -lt 1 ] && export GDK_SCALE=1
 command -v kwriteconfig6 >/dev/null && kwriteconfig6 --file kdeglobals --group KScreen --key ScaleFactor "$SCALE"
@@ -34,12 +34,12 @@ FAST=$(for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do c
 [ -n "$FAST" ] && command -v taskset >/dev/null && taskset -cp "$FAST" $$ >/dev/null 2>&1
 # A higher priority for the programs that play video (Firefox, VLC) and for the X server. A thread starts at the priority of its
 # process, so a loop raises the new threads.
-( while sleep 4; do for p in $(pgrep -x firefox-bin) $(pgrep -x vlc) $(pgrep -f 'Xvfb|libmeowtty-xvfb'); do
+( while sleep 4; do for p in $(pgrep -x firefox-bin) $(pgrep -x vlc) $(pgrep -f 'Xvfb|libmtty-xvfb'); do
     for t in /proc/$p/task/*; do renice -n -8 -p "${t##*/}" >/dev/null 2>&1; done; done; done ) &
-W=${MEOWTTY_W:-2400}; H=${MEOWTTY_H:-1080}
-# The terminal of the desktop gives the same setup as a MeowTTY window: PATH, IS_SANDBOX and the shell (meowttyd writes meowtty-shell).
+W=${MTTY_W:-2400}; H=${MTTY_H:-1080}
+# The terminal of the desktop gives the same setup as a mtty window: PATH, IS_SANDBOX and the shell (mttyd writes mtty-shell).
 export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
-[ -x /usr/local/bin/meowtty-shell ] && export SHELL=/usr/local/bin/meowtty-shell
+[ -x /usr/local/bin/mtty-shell ] && export SHELL=/usr/local/bin/mtty-shell
 # VLC: under proot it does not find its plugins by itself, and it stops when it runs as root (the desktop runs as root).
 for d in /usr/lib/*/vlc/plugins; do [ -d "$d" ] && export VLC_PLUGIN_PATH="$d"; done
 # VLC video output. "xcb_x11" drops no frames (measured 2026-11-06), but it needs SysV shared memory. Where shmget fails
@@ -53,26 +53,26 @@ else printf '[core]\nvout=%s\n' "$VOUT" >> /root/.config/vlc/vlcrc; fi
 grep -q geteuid /usr/bin/vlc 2>/dev/null && sed -i 's/geteuid/getppid/' /usr/bin/vlc
 # Firefox: its sandbox does not run under proot.
 export MOZ_SHM_NO_SEALS=1 MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
-# MEOWTTY_VNC=1 forces Xvnc (for a comparison of the two paths).
-# The sound: PulseAudio with a pipe sink. It writes raw PCM (16 bit, 48 kHz, stereo) into /tmp/meowtty-audio, and the
+# MTTY_VNC=1 forces Xvnc (for a comparison of the two paths).
+# The sound: PulseAudio with a pipe sink. It writes raw PCM (16 bit, 48 kHz, stereo) into /tmp/mtty-audio, and the
 # app plays that FIFO. Programs reach PulseAudio on its socket (PULSE_SERVER). -n: no default.pa, only these modules.
 if command -v pulseaudio >/dev/null; then
-  pkill -x pulseaudio 2>/dev/null; rm -f /tmp/meowtty-audio
+  pkill -x pulseaudio 2>/dev/null; rm -f /tmp/mtty-audio
   # Every app shares the network of the phone: take a free port, not a fixed one.
   PAPORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])' 2>/dev/null || echo 4713)
   pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit -n --use-pid-file=no \
     --load="module-native-protocol-tcp listen=127.0.0.1 port=$PAPORT auth-anonymous=1" \
-    --load="module-pipe-sink file=/tmp/meowtty-audio format=s16le rate=48000 channels=2 sink_name=meowtty" >/tmp/pulse.log 2>&1 &
-  echo $PAPORT > /tmp/meowtty-pulse-port; export PULSE_SERVER=tcp:127.0.0.1:$PAPORT
+    --load="module-pipe-sink file=/tmp/mtty-audio format=s16le rate=48000 channels=2 sink_name=mtty" >/tmp/pulse.log 2>&1 &
+  echo $PAPORT > /tmp/mtty-pulse-port; export PULSE_SERVER=tcp:127.0.0.1:$PAPORT
 fi
-if [ -n "${MEOWTTY_NATIVE_X:-}" ] && python3 -c 'import Xlib' 2>/dev/null; then
-  python3 /opt/meowtty/meowttyd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
-elif [ -z "$MEOWTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
-  rm -rf /tmp/meowtty-fb; mkdir -p /tmp/meowtty-fb
-  "$XVFB" ":$DN" -screen 0 "${W}x${H}x24" -fbdir /tmp/meowtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
+if [ -n "${MTTY_NATIVE_X:-}" ] && python3 -c 'import Xlib' 2>/dev/null; then
+  python3 /opt/mtty/mttyd/desktop/fb.py >/tmp/mtty-fb.log 2>&1 &
+elif [ -z "$MTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib' 2>/dev/null; then
+  rm -rf /tmp/mtty-fb; mkdir -p /tmp/mtty-fb
+  "$XVFB" ":$DN" -screen 0 "${W}x${H}x24" -fbdir /tmp/mtty-fb -dpi 144 -nolisten tcp +extension DAMAGE +extension XFIXES +extension XTEST >/tmp/xvfb.log 2>&1 &
   for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X$DN ] && break; sleep 0.5; done
-  python3 /opt/meowtty/meowttyd/desktop/fb.py >/tmp/meowtty-fb.log 2>&1 &
+  python3 /opt/mtty/mttyd/desktop/fb.py >/tmp/mtty-fb.log 2>&1 &
 else
-  Xvnc ":$DN" -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport "${MEOWTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
+  Xvnc ":$DN" -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport "${MTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
   sleep 3
 fi

@@ -6,10 +6,10 @@ Status: requirements only (2026-11-12). Nothing is built. It becomes its own pro
 ## What syncs
 
 - **Repos.** Every machine has the same state at all times: the working tree, uncommitted changes and unpushed commits. A pull model is not enough.
-- **Agent data** for every harness MeowTTY supports (Claude Code with all accounts, Codex, OpenCode, pi, Oh My Pi, Hermes, Antigravity, Cursor): memories, transcripts, and settings (skills, hooks, default model and effort, permissions, MCP servers, plugins). Logins and keys are a separate choice, off by default.
+- **Agent data** for every harness mtty supports (Claude Code with all accounts, Codex, OpenCode, pi, Oh My Pi, Hermes, Antigravity, Cursor): memories, transcripts, and settings (skills, hooks, default model and effort, permissions, MCP servers, plugins). Logins and keys are a separate choice, off by default.
 - **The config of any program.** The user can add any program; its config syncs by itself. The agent harnesses are the built-in profiles of this feature.
-- **Whole folders and single files.** Each machine picks its own place for each (for example the Desktop on Windows, `~/projects` on the Linux PC and in MeowTTY).
-- **File modes** (for example the execute bit) stay the same between Linux machines and MeowTTY. Windows has none: the sync keeps them in its own data and gives them back on Linux.
+- **Whole folders and single files.** Each machine picks its own place for each (for example the Desktop on Windows, `~/projects` on the Linux PC and in mtty).
+- **File modes** (for example the execute bit) stay the same between Linux machines and mtty. Windows has none: the sync keeps them in its own data and gives them back on Linux.
 - **Across operating systems.** Most agent data is the same on Windows and Linux. Some parts depend on the system: hook commands, MCP server commands, plugins with binaries, and the folder names that Claude Code makes from a path. A profile marks such a part "for each system" or "for each machine".
 
 Never syncs: caches and build outputs (`node_modules`, `build/`, `.gradle`, `target/`, `__pycache__`; a shared default list plus one for each repo), and big files that a rule marks (models, Linux system images).
@@ -26,9 +26,9 @@ Never syncs: caches and build outputs (`node_modules`, `build/`, `.gradle`, `tar
 
 ## Where it runs and setup
 
-- Windows (x86_64, arm64), Linux (x86_64, arm64), MeowTTY (fastroot, arm64), Termux (arm64). The link is SSH over Tailscale. No password.
+- Windows (x86_64, arm64), Linux (x86_64, arm64), mtty (fastroot, arm64), Termux (arm64). The link is SSH over Tailscale. No password.
 - Setup in 1, 2, 3 clicks: no config files, no IDs to copy.
-- The GUI is a web page that the sync serves (HTML, CSS, JS), as Syncthing does, but well designed and comfortable (decided 2026-11-12). MeowTTY opens the same page. It shows what syncs, the state of each machine, conflicts and ignore lists.
+- The GUI is a web page that the sync serves (HTML, CSS, JS), as Syncthing does, but well designed and comfortable (decided 2026-11-12). mtty opens the same page. It shows what syncs, the state of each machine, conflicts and ignore lists.
 
 ## Why not Syncthing
 

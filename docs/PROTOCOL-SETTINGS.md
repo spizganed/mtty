@@ -1,11 +1,11 @@
 # Protocol: Settings, storage and Local AI messages
 
-This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from `meowttyd/server.js` (`handlers`) and the
-decoders in `Meowttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `meowttyd/protocol.test.js` fails when a message is missing here and in `PROTOCOL.md`.
+This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from `mttyd/server.js` (`handlers`) and the
+decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/protocol.test.js` fails when a message is missing here and in `PROTOCOL.md`.
 
-## App to meowttyd
+## App to mttyd
 
-| Message | Fields | What meowttyd does |
+| Message | Fields | What mttyd does |
 | --- | --- | --- |
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
@@ -33,12 +33,12 @@ decoders in `Meowttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `meowt
 | `storage-scan` | `path` (empty: home), `fresh` | Scans a folder. A `storage` message grows until `done`. `fresh` measures again. |
 | `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
 | `schedules` | | Answers `schedules`. |
-| `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/meowtty/schedules.json`). A schedule that cannot run gives an error. Answers `schedules`. |
+| `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/mtty/schedules.json`). A schedule that cannot run gives an error. Answers `schedules`. |
 | `schedule-remove` | `id` | Removes a scheduled chat. Answers `schedules`. |
 | `schedule-run` | `id` | Runs a scheduled chat now: a new chat with its prompt (chat only when the agent can). Every client gets `schedules`. |
 | `storage-delete` | `path` | Deletes a file or folder. Some folders never go: the home folder, `~/projects`, `~/.config`. Answers `storage-deleted`. |
 
-## meowttyd to the app
+## mttyd to the app
 
 | Message | Fields |
 | --- | --- |
@@ -59,4 +59,4 @@ decoders in `Meowttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `meowt
 
 ## Other
 
-`thinking` is a request from meowttyd to the pi extension of a window (`{ t: 'thinking', level }`), not a message to the app.
+`thinking` is a request from mttyd to the pi extension of a window (`{ t: 'thinking', level }`), not a message to the app.

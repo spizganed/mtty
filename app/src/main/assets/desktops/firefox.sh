@@ -36,9 +36,9 @@ for d in /usr/lib/firefox-esr /usr/lib/firefox /usr/lib64/firefox; do
 JSON
   # The bar "The security sandbox is disabled" has no pref (MOZ_DISABLE_CONTENT_SANDBOX makes it). An autoconfig file hides it with a user style sheet.
   if [ -d "$d/defaults/pref" ]; then
-    printf 'pref("general.config.filename", "meowtty.cfg");\npref("general.config.obscure_value", 0);\npref("security.sandbox.warn_unprivileged_namespaces", false);\n' > "$d/defaults/pref/meowtty.js"
-    cat > "$d/meowtty.cfg" <<'CFG'
-// MeowTTY autoconfig
+    printf 'pref("general.config.filename", "mtty.cfg");\npref("general.config.obscure_value", 0);\npref("security.sandbox.warn_unprivileged_namespaces", false);\n' > "$d/defaults/pref/mtty.js"
+    cat > "$d/mtty.cfg" <<'CFG'
+// mtty autoconfig
 try {
   var sss = Components.classes["@mozilla.org/content/style-sheet-service;1"].getService(Components.interfaces.nsIStyleSheetService);
   var ios = Components.classes["@mozilla.org/network/io-service;1"].getService(Components.interfaces.nsIIOService);
@@ -55,19 +55,19 @@ try {
 // With the GPU module, Firefox draws on the Adreno GPU (WebRender through EGL) instead of on the CPU.
 try {
   var f = Components.classes["@mozilla.org/file/local;1"].createInstance(Components.interfaces.nsIFile);
-  f.initWithPath("/etc/meowtty-gpu");
+  f.initWithPath("/etc/mtty-gpu");
   if (f.exists()) { defaultPref("gfx.webrender.all", true); defaultPref("gfx.x11-egl.force-enabled", true); }
 } catch (e) {}
 CFG
   fi
 done
 # With the GPU module Firefox sees the driver as "software" (no device information) and blocks hardware WebRender. MOZ_WEBRENDER=1
-# overrides the block. The wrapper sets it only when /etc/meowtty-gpu exists.
+# overrides the block. The wrapper sets it only when /etc/mtty-gpu exists.
 for b in firefox-esr firefox; do
   [ -x "/usr/bin/$b" ] || continue
   cat > "/usr/local/bin/$b" <<WRAP
 #!/bin/sh
-[ -e /etc/meowtty-gpu ] && export MOZ_WEBRENDER=1 MOZ_X11_EGL=1
+[ -e /etc/mtty-gpu ] && export MOZ_WEBRENDER=1 MOZ_X11_EGL=1
 exec /usr/bin/$b "\$@"
 WRAP
   chmod 755 "/usr/local/bin/$b"

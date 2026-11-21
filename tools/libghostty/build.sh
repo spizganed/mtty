@@ -1,11 +1,11 @@
 #!/bin/bash
 # Build libghostty-vt and the JNI shim. Usage: build.sh android|host [WORKDIR]
-#   android: libmeowtty-vt.so for arm64 Android, into app/src/main/jniLibs/arm64-v8a (the app loads it).
-#   host:    libmeowtty-vt-host.so for arm64 glibc, into term/build/native (the JVM unit tests load it).
+#   android: libmtty-vt.so for arm64 Android, into app/src/main/jniLibs/arm64-v8a (the app loads it).
+#   host:    libmtty-vt-host.so for arm64 glibc, into term/build/native (the JVM unit tests load it).
 # Runs on the phone (arm64 Linux). Needs curl, tar, unzip, python3, strip. About 700 MB download, 7 min for each target.
 set -euo pipefail
 WHAT=${1:?android|host}
-W=${2:-$HOME/.cache/meowtty-libghostty}
+W=${2:-$HOME/.cache/mtty-libghostty}
 V=1.0.0; ZV=0.17.0; NDKV=r27c
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$HERE/../..
 mkdir -p "$W"; cd "$W"
@@ -63,11 +63,11 @@ if [ "$WHAT" = android ]; then
     "$NDK/usr/include" "$NDK/usr/include/$T" "$NDK/usr/lib/$T/26" "$NDK/usr/lib/$T/26" > libc.txt
   export ZIG_LIBC=$W/libc.txt
   JNI=$(find /usr/lib/jvm -name jni.h | head -1); JNID=$(dirname "$JNI")
-  DEST=$REPO/app/src/main/jniLibs/arm64-v8a; NAME=libmeowtty-vt.so
+  DEST=$REPO/app/src/main/jniLibs/arm64-v8a; NAME=libmtty-vt.so
   EXTRA="-Wl,-z,max-page-size=16384"
 else
   JNI=$(find /usr/lib/jvm -name jni.h | head -1); JNID=$(dirname "$JNI")
-  DEST=$REPO/term/build/native; NAME=libmeowtty-vt-host.so; EXTRA=
+  DEST=$REPO/term/build/native; NAME=libmtty-vt-host.so; EXTRA=
 fi
 mkdir -p "$DEST"
 "$ZIG" cc -target $TARGET -O2 -shared -fPIC -fvisibility=hidden -Wall -I $OUT/include -I "$JNID" -I "$JNID/linux" \

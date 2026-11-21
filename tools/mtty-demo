@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# mtty-demo: test output for the mtty terminal. Run it with no arguments for the list.
+set -u
+esc=$'\e'
+
+usage() {
+  cat <<EOF
+mtty-demo: test output for the terminal
+
+  mtty-demo long [N]    N numbered lines at full speed (default 5000): scroll and fling tests
+  mtty-demo slow [N]    N lines like a build log, 20 a second (default 200)
+  mtty-demo colors      the 256 colors and a 24-bit gradient
+  mtty-demo boxes       box drawing, blocks and shades
+  mtty-demo text        bold, italic, underline styles, a link, emoji, wide chars
+  mtty-demo all         colors, boxes and text
+EOF
+}
+
+long() {
+  local n=${1:-5000} i
+  for ((i = 1; i <= n; i++)); do
+    printf '%s[2m%6d%s[0m  %s[3%dmline %d of %d%s[0m  the quick brown fox jumps over the lazy cat 🐱\n' \
+      "$esc" "$i" "$esc" "$esc" $((i % 6 + 1)) "$i" "$n" "$esc"
+  done
+}
+
+slow() {
+  local n=${1:-200} i
+  local steps=(Compiling Linking Testing Packing)
+  for ((i = 1; i <= n; i++)); do
+    printf '%s[32m%s%s[0m module_%03d.kt (%d/%d)\n' "$esc" "${steps[i % 4]}" "$esc" "$i" "$i" "$n"
+    sleep 0.05
+  done
+  printf '%s[1;32mBUILD SUCCESSFUL%s[0m\n' "$esc" "$esc"
+}
+
+colors() {
+  local i
+  echo "The 16 base colors:"
+  for i in {0..15}; do printf '%s[48;5;%dm  %s[0m' "$esc" "$i" "$esc"; done; echo
+  echo "The 6x6x6 cube and the greys:"
+  for i in {16..255}; do
+    printf '%s[48;5;%dm %s[0m' "$esc" "$i" "$esc"
+    (( (i - 15) % 36 == 0 )) && echo
+  done; echo
+  echo "24-bit:"
+  for i in {0..63}; do printf '%s[48;2;%d;%d;%dm %s[0m' "$esc" $((i * 4)) $((255 - i * 4)) 128 "$esc"; done; echo
+}
+
+boxes() {
+  cat <<'EOF'
+┌─────┬─────┐  ╭─────╮  ┏━━━━━┳━━━━━┓  ╔═════╦═════╗
+│ one │ two │  │ arc │  ┃heavy┃     ┃  ║ dbl ║     ║
+├─────┼─────┤  ╰─────╯  ┣━━━━━╋━━━━━┫  ╠═════╬═════╣
+└─────┴─────┘           ┗━━━━━┻━━━━━┛  ╚═════╩═════╝
+dashes ┄┄┄┄ ┅┅┅┅ ┈┈┈┈  diagonals ╱╲╳╱╲╳
+blocks ▁▂▃▄▅▆▇█  ▏▎▍▌▋▊▉█  shades ░░▒▒▓▓██  quadrants ▖▗▘▙▚▛▜▝▞▟
+EOF
+}
+
+text() {
+  printf '%s[1mbold%s[0m %s[2mdim%s[0m %s[3mitalic%s[0m %s[7minverse%s[0m %s[9mstrike%s[0m\n' \
+    "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc"
+  printf '%s[4msingle%s[0m %s[4:2mdouble%s[0m %s[4:3;58;5;196mcurly red%s[0m %s[4:4mdotted%s[0m %s[4:5mdashed%s[0m\n' \
+    "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc" "$esc"
+  printf 'a link: %s]8;;https://github.com/spizganed%s\\tap me%s]8;;%s\\ and a plain one: https://example.com\n' "$esc" "$esc" "$esc" "$esc"
+  echo 'wide: 日本語 한국어 中文   emoji: 🐱 🐈‍⬛ 👍🏽 🇵🇱   accents: é ñ ü é' | sed 's/\\u0301/́/'
+}
+
+case "${1:-}" in
+  long) long "${2:-}" ;;
+  slow) slow "${2:-}" ;;
+  colors) colors ;;
+  boxes) boxes ;;
+  text) text ;;
+  all) colors; echo; boxes; echo; text ;;
+  *) usage ;;
+esac

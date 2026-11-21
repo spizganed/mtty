@@ -1,4 +1,4 @@
-# MeowTTY design
+# mtty design
 
 Theme tokens and rules for UI code. Read the `ui-ux` skill too. Glass is the only style. The Glass values are at the end.
 

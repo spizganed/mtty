@@ -3,13 +3,13 @@
 # Termux repository. Puts them into app/src/main/jniLibs/arm64-v8a of the app, or of the app folder in $1, with lib*.so
 # names, because Android packs only those into an APK. Needs curl, bsdtar, patchelf and sha256sum.
 # proot is GPL-2. The fork adds the netlink fix of https://github.com/termux/proot/pull/426 to Termux proot. Its workflow
-# "MeowTTY build" builds proot as the Termux package does (NDK, bionic) and names the source commit in each release.
+# "mtty build" builds proot as the Termux package does (NDK, bionic) and names the source commit in each release.
 # When upstream merges the fix, take proot from Termux again (the loop below) and remove PROOT_RELEASE.
 set -eu
 T=$(realpath "${1:-$(dirname "$0")/../app}")
 cd "$(dirname "$0")"
 REPO=https://packages-cf.termux.dev/apt/termux-main
-PROOT_RELEASE=https://github.com/spizganed/proot/releases/download/meowtty-20261103-e27b755d
+PROOT_RELEASE=https://github.com/spizganed/proot/releases/download/mtty-20261103-e27b755d
 J=$T/src/main/jniLibs/arm64-v8a
 W=$(mktemp -d)
 curl -s $REPO/dists/stable/main/binary-aarch64/Packages.gz | gunzip > "$W/Packages"

@@ -1,0 +1,275 @@
+// The ACP bridge for chat-only Antigravity, against a fake `agy acp` (fixtures/fake-acp.mjs).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
+import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines } from './acp-bridge.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+test('toolOf and resultText map ACP tool calls to Claude tools', () => {
+  assert.deepEqual(toolOf({ kind: 'execute', rawInput: { CommandLine: 'ls' } }), { name: 'Bash', input: { command: 'ls' } });
+  assert.deepEqual(toolOf({ kind: 'edit', locations: [{ path: '/a' }], rawInput: { Content: 'x' } }), { name: 'Edit', input: { file_path: '/a', new_string: 'x' } });
+  assert.equal(resultText({ rawOutput: { output: 'Command exited with code 0.\n\nCommand output:\nhi' } }), 'hi');
+});
+
+for (const allow of [true, false]) {
+  test(`the bridge asks for an action and ${allow ? 'runs' : 'stops'} it`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+    const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+    const seen = [];
+    const done = new Promise(res => createInterface({ input: p.stdout }).on('line', l => {
+      const m = JSON.parse(l); seen.push(m);
+      if (m.type === 'control_request') p.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: m.request_id, response: { behavior: allow ? 'allow' : 'deny' } } }) + '\n');
+      if (m.type === 'result') res();
+    }));
+    p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'list' }] } }) + '\n');
+    await done; p.kill();
+    const req = seen.find(m => m.type === 'control_request');
+    assert.equal(req.request.tool_name, 'Bash');
+    assert.equal(req.request.input.command, 'ls');
+    const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    // The message of the user comes first: the chat shows it after a reload, and History takes its title from it.
+    assert.deepEqual(lines.map(l => (typeof l.message.content === 'string' ? l.message.content : l.message.content[0].type)), ['list', 'thinking', 'tool_use', 'tool_result', 'text']);
+    assert.equal(lines.at(-1).message.content[0].text, allow ? 'Done.' : 'Denied.');
+    assert.equal(lines[3].message.content[0].is_error, !allow);
+    assert.ok(lines.every(l => l.cwd === dir), 'each line carries the folder');
+  });
+}
+
+test('the bridge resumes a chat: it skips the replay, keeps the transcript and saves the model list', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  writeFileSync(join(dir, 'old1.jsonl'), '{"type":"user","message":{"role":"user","content":"earlier"}}\n');
+  const models = join(dir, 'models.json');
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_RESUME: 'old1', MTTY_AGY_MODELS: models, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const init = await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); if (m.subtype === 'init') res(m); }));
+  p.kill();
+  assert.equal(init.session_id, 'old1');
+  assert.equal(readFileSync(join(dir, 'old1.jsonl'), 'utf8').trim().split('\n').length, 1, 'the replay is not written again');
+  assert.deepEqual(JSON.parse(readFileSync(models, 'utf8')).map(m => m.id), ['m-low', 'm-high']);
+});
+
+test('the bridge resumes a chat with no transcript: it writes the replay; notes only writes nothing', async () => {
+  for (const notesOnly of [false, true]) {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+    const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_RESUME: 'old2', MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs'), ...(notesOnly ? { MTTY_AGY_NOTES_ONLY: '1' } : {}) } });
+    await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { if (JSON.parse(l).subtype === 'init') res(); }));
+    p.kill();
+    if (notesOnly) { assert.equal(existsSync(join(dir, 'old2.jsonl')), false); continue; }
+    const lines = readFileSync(join(dir, 'old2.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.deepEqual(lines.map(l => l.message.content[0].text), ['old reply']);
+  }
+});
+
+test('DeepSeek Harness: the model of configOptions, its tool names and its text results', async () => {
+  const { modelOption, toolOf, resultText } = await import('./acp-bridge.mjs');
+  const v = '["amd-tokenlab","DeepSeek-V4.1-Flash"]';
+  const o = modelOption([{ id: 'model', category: 'model', type: 'select', currentValue: v, options: [{ group: 'amd-tokenlab', name: 'AMD Token Lab', options: [{ value: v, name: 'DeepSeek V4.1 Flash' }] }] }]);
+  assert.deepEqual(o, { id: 'model', current: 'amd-tokenlab/DeepSeek-V4.1-Flash', models: [{ modelId: 'amd-tokenlab/DeepSeek-V4.1-Flash', value: v, name: 'AMD Token Lab · DeepSeek V4.1 Flash' }] });
+  assert.equal(modelOption([]), null);
+  assert.deepEqual(toolOf({ kind: 'other', title: 'bash', rawInput: { command: 'echo hi' } }), { name: 'Bash', input: { command: 'echo hi' } });
+  assert.equal(toolOf({ kind: 'other', title: 'read', rawInput: { path: '/a' } }).input.file_path, '/a');
+  assert.equal(resultText({ status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'hi\n' } }] }), 'hi');
+});
+
+test('toolStep merges updates and writes a tool_use only when the input changes', () => {
+  const a = toolStep(undefined, { toolCallId: 't1', kind: 'execute', status: 'pending' });
+  assert.ok(a.use && !a.done);
+  const b = toolStep(a.call, { toolCallId: 't1', status: 'in_progress' });
+  assert.equal(b.use, null);
+  const c = toolStep(b.call, { toolCallId: 't1', rawInput: { command: 'ls' }, status: 'completed' });
+  assert.ok(c.use && c.done);
+});
+
+test('permissionPick: always picks allow_always, a plain allow picks allow_once', () => {
+  const options = [{ kind: 'allow_once', optionId: 'o' }, { kind: 'allow_always', optionId: 'a' }, { kind: 'reject_once', optionId: 'r' }];
+  assert.equal(permissionPick(options, { behavior: 'allow', updatedPermissions: [{}] }).optionId, 'a');
+  assert.equal(permissionPick(options, { behavior: 'allow' }).optionId, 'o');
+  assert.equal(permissionPick(options, { behavior: 'deny' }).optionId, 'r');
+});
+
+test('commandHints drops the slash and nameless entries', () => {
+  assert.deepEqual(commandHints([{ name: '/help', description: 'x' }, {}]), [{ name: 'help', description: 'x' }]);
+});
+
+test('acp bridge: the replay of a resumed chat becomes transcript lines', () => {
+  const line = (type, message) => ({ type, message });
+  const lines = replayLines([
+    { sessionUpdate: 'user_message_chunk', content: { text: 'list ' } }, { sessionUpdate: 'user_message_chunk', content: { text: 'files' } },
+    { sessionUpdate: 'agent_thought_chunk', content: { text: 'plan' } },
+    { sessionUpdate: 'tool_call', toolCallId: 't1', kind: 'execute', rawInput: { command: 'ls' }, status: 'in_progress' },
+    { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: { output: 'a.txt' } },
+    { sessionUpdate: 'agent_message_chunk', content: { text: 'One file.' } },
+    { sessionUpdate: 'session_info_update' },
+  ], line);
+  assert.deepEqual(lines.map(l => [l.type, typeof l.message.content === 'string' ? l.message.content : l.message.content[0].type]),
+    [['user', 'list files'], ['assistant', 'thinking'], ['assistant', 'tool_use'], ['user', 'tool_result'], ['assistant', 'text']]);
+  assert.equal(lines[3].message.content[0].content, 'a.txt');
+});
+
+test('an Antigravity subagent: a running Task tab until agy writes the idle message, then a notice', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const home = mkdtempSync(join(tmpdir(), 'acp-home-'));
+  const gen = id => join(home, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated');
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, HOME: home, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const ended = new Promise(res => createInterface({ input: p.stdout }).on('line', l => { if (JSON.parse(l).type === 'result') res(); }));
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'use a subagent' }] } }) + '\n');
+  await ended;
+  const file = join(dir, 's1.jsonl');
+  const lines = () => readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse);
+  const use = lines().find(l => l.message.content?.[0]?.type === 'tool_use').message.content[0];
+  assert.deepEqual([use.name, use.input.description], ['Task', 'Counter']);
+  assert.equal(lines().find(l => l.message.content?.[0]?.type === 'tool_result').message.content[0].content, 'Async agent launched: Counter');
+  // agy writes the subagent and, when it ends, the idle message to the parent.
+  mkdirSync(join(gen('s1'), 'subagents'), { recursive: true }); mkdirSync(join(gen('s1'), 'messages'), { recursive: true }); mkdirSync(join(gen('sub1'), 'messages'), { recursive: true });
+  writeFileSync(join(gen('s1'), 'subagents', 'sub1.json'), JSON.stringify({ conversationId: 'sub1', subagentDescriptor: { role: 'Counter' }, state: 'SUBAGENT_STATE_ALIVE' }));
+  writeFileSync(join(gen('sub1'), 'messages', 'm1.json'), JSON.stringify({ sender: 's1', sourceMetadata: { tool: { toolCall: { id: 'call_9' } } } }));
+  writeFileSync(join(gen('s1'), 'messages', 'm2.json'), JSON.stringify({ sender: 'system', content: "Subagent sub1 has gone idle. This was the subagent's most recent response: 42 files" }));
+  let notice;
+  for (let i = 0; i < 50 && !notice; i++) { await new Promise(r => setTimeout(r, 100)); notice = lines().find(l => typeof l.message.content === 'string' && l.message.content.startsWith('<task-notification>')); }
+  p.kill();
+  assert.ok(lines().some(l => l.message.content?.[0]?.text === 'Sub done.'), 'the text between turns is in the transcript');
+  assert.equal(notice?.message.content, '<task-notification><tool-use-id>call_9</tool-use-id><summary>Counter ended: 42 files</summary></task-notification>');
+});
+
+test('modes and thinking levels: pure maps', async () => {
+  const { modesOf, acpMode, appMode, effortOption, effortValue } = await import('./acp-bridge.mjs');
+  const m = modesOf({ modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'accept-edits' }, { id: 'plan' }] } });
+  assert.deepEqual(m, { config: null, current: 'default', ids: ['default', 'accept-edits', 'plan'] });
+  assert.equal(acpMode('acceptEdits', m), 'accept-edits');
+  assert.equal(acpMode('manual', m), 'default');
+  assert.equal(acpMode('auto', m), null, 'a mode the agent has not');
+  assert.equal(acpMode('plan', null), null);
+  assert.equal(appMode('accept-edits'), 'acceptEdits');
+  assert.equal(appMode('something'), 'default');
+  const c = modesOf({ configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'ask', options: [{ value: 'ask' }, { value: 'plan' }] }] });
+  assert.deepEqual(c, { config: 'mode', current: 'ask', ids: ['ask', 'plan'] });
+  assert.equal(modesOf({}), null);
+  const e = effortOption([{ id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] }]);
+  assert.deepEqual(e, { id: 'thought_level', current: 'high', values: ['low', 'medium', 'high'] });
+  assert.equal(effortValue('medium', e), 'medium');
+  assert.equal(effortValue('max', e), 'high');
+  assert.equal(effortValue('minimal', e), 'low');
+  assert.equal(effortValue('weird', e), null);
+  assert.equal(effortValue('low', null), null);
+  assert.equal(effortOption([]), null);
+});
+
+test('the bridge sets the mode and the thinking level of the agent, and follows a mode change of the agent', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const models = join(dir, 'models.json');
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, FAKE_ACP_MODES: '1', MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_MODELS: models, MTTY_AGY_MODE: 'plan', MTTY_AGY_EFFORT: 'low', MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  let err = '';
+  p.stderr.on('data', d => { err += d; });
+  const seen = [];
+  const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+  createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+  const init = await waitFor(m => m.subtype === 'init');
+  // The start mode and level are set before the init: the init says them.
+  assert.equal(init.permissionMode, 'plan');
+  assert.equal(init.effort, 'low');
+  assert.deepEqual(JSON.parse(readFileSync(models, 'utf8'))[0].efforts, ['low', 'medium', 'high']);
+  const ctl = (subtype, extra) => p.stdin.write(JSON.stringify({ type: 'control_request', request_id: subtype, request: { subtype, ...extra } }) + '\n');
+  ctl('set_permission_mode', { mode: 'acceptEdits' });
+  const s1 = await waitFor(m => m.subtype === 'status' && m.permissionMode === 'acceptEdits');
+  assert.equal(s1.effort, 'low');
+  ctl('set_effort', { effort: 'max' });
+  await waitFor(m => m.subtype === 'status' && m.effort === 'high');
+  // Bypass is the bridge's own: the agent mode stays.
+  ctl('set_permission_mode', { mode: 'bypassPermissions' });
+  await waitFor(m => m.subtype === 'status' && m.permissionMode === 'bypassPermissions');
+  ctl('set_permission_mode', { mode: 'manual' });
+  await waitFor(m => m.subtype === 'status' && m.permissionMode === 'default' && seen.indexOf(m) > seen.findIndex(x => x.permissionMode === 'bypassPermissions'));
+  // The agent leaves plan mode itself.
+  ctl('set_permission_mode', { mode: 'plan' });
+  await waitFor(m => m.subtype === 'status' && m.permissionMode === 'plan' && seen.indexOf(m) > 2);
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'leave plan' }] } }) + '\n');
+  await waitFor(m => m.type === 'result');
+  const last = seen.filter(m => m.subtype === 'status').at(-1);
+  p.kill();
+  assert.equal(last.permissionMode, 'default');
+  const sets = err.split('\n').filter(l => l.startsWith('SET ')).map(l => JSON.parse(l.slice(4)));
+  assert.deepEqual(sets.map(s => s.modeId ?? s.value), ['plan', 'low', 'accept-edits', 'high', 'default', 'plan']);
+});
+
+test('agyQuestions and answerText: the question form of ask_question', async () => {
+  const { agyQuestions, answerText, toolOf } = await import('./acp-bridge.mjs');
+  const call = { name: 'ask_question', title: 'Run ask_question', kind: 'other', rawInput: { questions: [{ is_multi_select: true, options: ['A', { label: 'B' }, '', 3], question: ' Pick? ' }, { question: '' }] } };
+  const qs = agyQuestions(call);
+  assert.deepEqual(qs, [{ question: 'Pick?', header: '', multiSelect: true, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] }]);
+  assert.deepEqual(toolOf(call), { name: 'AskUserQuestion', input: { questions: qs } });
+  assert.equal(agyQuestions({ name: 'ask_question', rawInput: {} }), null);
+  assert.equal(agyQuestions({ name: 'run_command', rawInput: { questions: [{ question: 'x' }] } }), null);
+  assert.equal(answerText(qs, { 'Pick?': ['A', 'B'] }), 'Pick? A, B');
+  assert.equal(answerText(qs, {}), 'Pick? (no answer)');
+});
+
+for (const how of ['form', 'typed']) {
+  test(`an Antigravity question opens the form after the turn, and a ${how} answer closes its card`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+    const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+    let err = '';
+    p.stderr.on('data', d => { err += d; });
+    const seen = [];
+    createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+    const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+    const user = text => p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n');
+    user('ask me');
+    const req = await waitFor(m => m.type === 'control_request');
+    // The form comes after the result: a result clears the open cards of mttyd.
+    assert.ok(seen.indexOf(req) > seen.findIndex(m => m.type === 'result'));
+    assert.equal(req.request.tool_name, 'AskUserQuestion');
+    assert.equal(req.request_id, 'ask-call_q');
+    assert.deepEqual(req.request.input.questions[0].options.map(o => o.label), ['(Recommended) Red', 'Green']);
+    if (how === 'form') {
+      p.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, response: { behavior: 'allow', updatedInput: { questions: req.request.input.questions, answers: { 'Which color?': 'Green' } } } } }) + '\n');
+    } else user('Which color? Blue, I type it');
+    await waitFor(m => m.type === 'result' && seen.indexOf(m) > seen.indexOf(req));
+    await new Promise(r => setTimeout(r, 100));
+    p.kill();
+    if (how === 'typed') assert.ok(seen.some(m => m.type === 'control_cancel_request' && m.request_id === 'ask-call_q'), 'the form closes');
+    assert.match(err, how === 'form' ? /ANSWER .*Which color\? Green/ : /ANSWER .*I type it/);
+    const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    const use = lines.find(l => l.message.content?.[0]?.type === 'tool_use');
+    assert.equal(use.message.content[0].name, 'AskUserQuestion');
+    assert.equal(lines.filter(l => l.message.content?.[0]?.type === 'tool_use').length, 1, 'the late done update writes nothing');
+    assert.equal(lines.filter(l => l.message.content?.[0]?.type === 'tool_result').length, 1);
+    const res = lines.find(l => l.message.content?.[0]?.type === 'tool_result');
+    assert.equal(res.message.content[0].tool_use_id, 'call_q', 'the card ends');
+    assert.equal(res.message.content[0].content, how === 'form' ? 'Which color? Green' : 'Answered in the chat');
+  });
+}
+
+test('an Antigravity plan in plan mode opens the plan card; Yes leaves plan mode and goes on', async () => {
+  const { agyPlan } = await import('./acp-bridge.mjs');
+  assert.equal(agyPlan({ rawInput: { ArtifactMetadata: { RequestFeedback: true }, Content: '# P' } }), '# P');
+  assert.equal(agyPlan({ rawInput: { ArtifactMetadata: { RequestFeedback: false }, Content: '# P' } }), null);
+  assert.equal(agyPlan({ rawInput: { Content: '# P' } }), null);
+  for (const mode of ['plan', 'manual']) {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+    const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, FAKE_ACP_MODES: '1', MTTY_AGY_MODE: mode, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+    let err = '';
+    p.stderr.on('data', d => { err += d; });
+    const seen = [];
+    createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+    const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+    await waitFor(m => m.subtype === 'init');
+    p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'make a plan' }] } }) + '\n');
+    await waitFor(m => m.type === 'result');
+    await new Promise(r => setTimeout(r, 150));
+    const req = seen.find(m => m.type === 'control_request');
+    if (mode !== 'plan') { p.kill(); assert.equal(req, undefined, 'no plan card outside plan mode'); continue; }
+    assert.equal(req.request.tool_name, 'ExitPlanMode');
+    assert.equal(req.request.input.plan, '# Plan\n\nCreate hello.txt.');
+    p.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, response: { behavior: 'allow', updatedInput: req.request.input } } }) + '\n');
+    await waitFor(m => m.type === 'result' && seen.indexOf(m) > seen.indexOf(req));
+    p.kill();
+    assert.match(err, /SET .*"modeId":"default"/);
+    assert.match(err, /APPROVED .*I approve the plan/);
+    assert.equal(seen.filter(m => m.subtype === 'status').at(-1).permissionMode, 'default');
+  }
+});

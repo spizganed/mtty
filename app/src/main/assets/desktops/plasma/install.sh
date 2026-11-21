@@ -14,5 +14,5 @@ case "$ID" in
       plasma-desktop kwin-x11 plasma-workspace breeze konsole dolphin kwrite gwenview okular plasma-systemmonitor ;;
   *) echo "No recipe for $ID in this file. Add one."; exit 1 ;;
 esac
-. /root/.config/meowtty/desktops/firefox.sh
-. /root/.config/meowtty/desktops/gpu.sh
+. /root/.config/mtty/desktops/firefox.sh
+. /root/.config/mtty/desktops/gpu.sh

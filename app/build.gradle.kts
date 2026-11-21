@@ -15,7 +15,7 @@ val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "H
 
 // The release signing key: see signingConfigs below.
 val releaseProps = Properties().apply {
-    val f = File(System.getProperty("user.home"), ".config/meowtty-release/keystore.properties")
+    val f = File(System.getProperty("user.home"), ".config/mtty-release/keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
@@ -24,11 +24,11 @@ android {
     lint { checkReleaseBuilds = false }
     // Unit tests run on the JVM: an Android call such as Os.chmod (TarExtract) does nothing there instead of throwing.
     testOptions { unitTests.isReturnDefaultValues = true }
-    namespace = "com.spizganed.meowtty"
+    namespace = "com.spizganed.mtty"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.spizganed.meowtty"
+        applicationId = "com.spizganed.mtty"
         minSdk = 28
         targetSdk = 37
         versionCode = 1
@@ -42,7 +42,7 @@ android {
         storeFile = rootProject.file("keystore/debug.keystore")
     }
 
-    // The release key lives outside git, in ~/.config/meowtty-release/keystore.properties (storeFile, storePassword,
+    // The release key lives outside git, in ~/.config/mtty-release/keystore.properties (storeFile, storePassword,
     // keyAlias, keyPassword). Without it a release build fails: an APK signed with another key cannot update the app.
     // Was: release signed with the debug key from the repo. Is: its own key; Play Protect warned about the debug key.
     signingConfigs.create("release") {
@@ -56,24 +56,24 @@ android {
 
     // Release: R8 and no debuggable flag. Compose in a debug build is too slow to judge the frame rate.
     // Two installs side by side: release is the one for real work, debug (".dev") is for tests and changes.
-    // Each has its own data, its own icon label and its own meowttyd port, so both can run at once.
+    // Each has its own data, its own icon label and its own mttyd port, so both can run at once.
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
-            resValue("string", "app_name", "MeowTTY Dev")
-            buildConfigField("int", "MEOWTTYD_PORT", "18766")
+            resValue("string", "app_name", "mtty dev")
+            buildConfigField("int", "MTTYD_PORT", "18767")
             buildConfigField("int", "SYNC_PORT", "28384")
             buildConfigField("int", "DESKTOP_SLOT", "10")
             buildConfigField("int", "TS_SOCKS_PORT", "11055")
-            buildConfigField("String", "TS_HOSTNAME", "\"meowtty-dev\"")
+            buildConfigField("String", "TS_HOSTNAME", "\"mtty-dev\"")
         }
         release {
             buildConfigField("int", "DESKTOP_SLOT", "0")
-            resValue("string", "app_name", "MeowTTY")
-            buildConfigField("int", "MEOWTTYD_PORT", "8765")
+            resValue("string", "app_name", "mtty")
+            buildConfigField("int", "MTTYD_PORT", "8767")
             buildConfigField("int", "SYNC_PORT", "18384")
             buildConfigField("int", "TS_SOCKS_PORT", "1055")
-            buildConfigField("String", "TS_HOSTNAME", "\"meowtty\"")
+            buildConfigField("String", "TS_HOSTNAME", "\"mtty\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -105,7 +105,7 @@ kotlin {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("meowtty-${variant.name}.apk")
+            output.outputFileName.set("mtty-${variant.name}.apk")
         }
     }
 }

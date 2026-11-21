@@ -1,21 +1,21 @@
 # Product design
 
-The product decisions of MeowTTY: shape, first start, network, screens, plans. Code structure: `docs/ARCHITECTURE.md`. What works today: `docs/STATUS.md`. Open work: `docs/HANDOFF.md`.
+The product decisions of mtty: shape, first start, network, screens, plans. Code structure: `docs/ARCHITECTURE.md`. What works today: `docs/STATUS.md`. Open work: `docs/HANDOFF.md`.
 
 ## Shape
 
-- One app. It needs no other app. The terminal is our own (`com.spizganed.meowtty.term`), written from public specs, with no Termux code.
+- One app. It needs no other app. The terminal is our own (`com.spizganed.mtty.term`), written from public specs, with no Termux code.
 - The userland is a normal Linux distro run by fastroot (proot is the fallback). The user picks it at first start: Ubuntu (default), Debian, Fedora or Arch (`docs/DISTROS.md`).
   - The APK ships `fastroot-launch`, `libfastroot.so`, `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
   - The engine starts the glibc loader of the distro, so glibc programs run with no glibc-runner.
   - Packages come from the official repositories. Agents install with their official install scripts.
-- `meowttyd` runs inside the userland; the UI talks to it over a loopback WebSocket.
-- The app provides the Android tools (clipboard, open a link or file, share, notifications). meowttyd asks the app over its link (`meowtty-api`).
+- `mttyd` runs inside the userland; the UI talks to it over a loopback WebSocket.
+- The app provides the Android tools (clipboard, open a link or file, share, notifications). mttyd asks the app over its link (`mtty-api`).
 - `/sdcard` shows in the userland only when Settings, Permissions, "Agents can use phone storage" is on (off by default).
 
 ## First start
 
-One screen shows the steps, with a progress bar for each download and install. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then meowttyd starts. Nothing else is installed.
+One screen shows the steps, with a progress bar for each download and install. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
 After the first connect, the empty main screen shows two cards: **Choose your agents** (Settings, Agents) and **Connect GitHub and GitLab** (Settings, Accounts).
 
 Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
@@ -24,7 +24,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
 - `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: about 10 times faster than toybox `tar` under proot.
 
-Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of meowttyd, and opens Settings, Permissions, Child process limit with the fix. Planned: ask for the battery exemption with one button; optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
+Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Permissions, Child process limit with the fix. Planned: ask for the battery exemption with one button; optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
 
 ## Network
 
@@ -33,7 +33,7 @@ Built: the phantom process killer (Android 12 and later). The app reads the sett
   - With the Tailscale app and tailscaled both on, the phone shows twice in the tailnet.
 - No port below 1024 (Android gives no app that right). Dev servers use 8080 and up; `tailscale serve` can map 443. All apps share one network, so a port another app uses is not free.
 - LAN access is a separate switch. The default is key login only.
-- No `ping` (no raw sockets), no `systemd` (meowttyd starts the services), no Docker. Every distro package is arm64: x86-only programs do not run (for example Google's `aapt2`; Android builds need the arm64 one).
+- No `ping` (no raw sockets), no `systemd` (mttyd starts the services), no Docker. Every distro package is arm64: x86-only programs do not run (for example Google's `aapt2`; Android builds need the arm64 one).
 - Syncthing runs in the userland of the release app. A native screen shows folders, devices and sync state through the REST API on the loopback port `SYNC_PORT` (18384 release, 28384 Dev).
 
 ## Harnesses
@@ -50,21 +50,21 @@ Go serves some models on its Anthropic route, so Claude Code uses them with no p
 - **Others:** image viewer, Files, History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
 - **Guides:** each has a "Copy prompt" button (a prompt for a coding agent on the user's PC that does the setup), then the manual steps. Guides: always-on ADB and Tailscale with SSH and Syncthing between PC and phone.
 
-Planned: a diff viewer for `git diff`, share into MeowTTY from other apps, a Files explorer for `/sdcard`, a tree of subagents.
+Planned: a diff viewer for `git diff`, share into mtty from other apps, a Files explorer for `/sdcard`, a tree of subagents.
 
 ## Projects and sessions
 
-- Every project lives in `~/projects`. meowttyd watches the folder, so a new folder shows in the app at once, with the git branch and the count of changed files.
-- "+" makes a folder with `git init -b main`, or clones a repo with `gh repo clone`. Trash moves a folder to `~/.local/share/meowtty/trash`. Nothing is deleted.
+- Every project lives in `~/projects`. mttyd watches the folder, so a new folder shows in the app at once, with the git branch and the count of changed files.
+- "+" makes a folder with `git init -b main`, or clones a repo with `gh repo clone`. Trash moves a folder to `~/.local/share/mtty/trash`. Nothing is deleted.
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
 - The Chats page of Glass has a row for each session (title, agent, folder, state; swipe or hold to close), the recent chats, and the New chat and New shell buttons.
-- Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `meowttyd`, same protocol). Claude Remote Control in the official app is a separate path; MeowTTY does not use its private protocol.
-- `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock and has the action "Stop MeowTTY".
+- Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `mttyd`, same protocol). Claude Remote Control in the official app is a separate path; mtty does not use its private protocol.
+- `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock and has the action "Stop mtty".
 
 ## Subagents across harnesses (idea)
 
 Goal: an agent hands work to an agent of another harness, and the app shows every running subagent. Now: the environment note says an agent can start others from the shell (`claude -p`, `pi -p`, `opencode run`, `codex exec`) and must say what it started. The app does not see such a run.
-Plan: (1) a `meowtty` command: `spawn <harness> "<task>"`, `list`, `read <id>`, `send <id> "<text>"`, over the meowttyd socket; (2) meowttyd records the parent of each child, and the Chats page shows children under it; (3) the agent note names `meowtty spawn`. Open: how a child returns its result, the child limit on a low-memory phone, cost warnings for paid models.
+Plan: (1) a `mtty` command: `spawn <harness> "<task>"`, `list`, `read <id>`, `send <id> "<text>"`, over the mttyd socket; (2) mttyd records the parent of each child, and the Chats page shows children under it; (3) the agent note names `mtty spawn`. Open: how a child returns its result, the child limit on a low-memory phone, cost warnings for paid models.
 
 ## Local models
 
@@ -78,6 +78,6 @@ A model on the phone reads slowly; the harness hints and the Local AI page say s
 ## Publish rules
 
 - No "Termux" or "Claude" in the app name or logo.
-- The app never stores credentials. Each CLI has its own sign-in flow. meowttyd puts a key that the user gives (OpenCode Go) into the config of the tool. It reads the Claude Code OAuth token only to poll the plan usage (the user allowed it), and never logs, stores or sends it. A copy between Linux systems moves agent logins only when the user picks it.
+- The app never stores credentials. Each CLI has its own sign-in flow. mttyd puts a key that the user gives (OpenCode Go) into the config of the tool. It reads the Claude Code OAuth token only to poll the plan usage (the user allowed it), and never logs, stores or sends it. A copy between Linux systems moves agent logins only when the user picks it.
 - The app runs the unmodified `claude` binary with only `--settings` (status line, hooks) and `--append-system-prompt-file`. It types into the terminal, or runs `claude -p` for chat only.
 - Licenses: the app is AGPL-3.0 with the Section 7 conditions in `NOTICE`. No commercial license. proot (GPL-2) ships in the APK with a source link.

@@ -1,7 +1,7 @@
-# meowttyd protocol: chat
+# mttyd protocol: chat
 
 This file is the reference for the chat part of `PROTOCOL.md`: the items of a `chat` message and the rules for images that the user sends.
-The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `meowttyd/agents.js`. The `subagent` request and its reply are in `PROTOCOL.md` too.
+The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `mttyd/agents.js`. The `subagent` request and its reply are in `PROTOCOL.md` too.
 
 ## Chat items
 
@@ -19,7 +19,7 @@ A `chat` message carries items. An item is one of:
 
 ## Attachments
 
-An image is part of its message, for every agent. meowttyd keeps a copy in `~/.local/share/meowtty/sent/images` and records the message (`sent/sent.json`, the last 500).
+An image is part of its message, for every agent. mttyd keeps a copy in `~/.local/share/mtty/sent/images` and records the message (`sent/sent.json`, the last 500).
 The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message with no words gets them before the first item after it.
 A queued message keeps its files. The agent gets its own input (the `attach` part of its adapter):
 - Terminal: Claude Code, Codex and OpenCode get the image path pasted alone (they show `[Image #n]`). The other agents get an `@path` word.

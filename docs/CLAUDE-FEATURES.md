@@ -1,6 +1,6 @@
-# Claude Code features in MeowTTY
+# Claude Code features in mtty
 
-What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The app is native for the daily loop and sends the rest to the terminal. A dialog the app cannot show sets `waiting` in meowttyd, and the app shows "This Needs the Terminal" with "Open the Terminal". `tests/claude-canary.mjs` in whiskerADB-meowtty runs a real Claude Code through the first four rows after each update.
+What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The app is native for the daily loop and sends the rest to the terminal. A dialog the app cannot show sets `waiting` in mttyd, and the app shows "This Needs the Terminal" with "Open the Terminal". `tests/claude-canary.mjs` in agentADB-mtty runs a real Claude Code through the first four rows after each update.
 
 ## Native in the app
 
@@ -15,12 +15,12 @@ What the chat view does for each Claude Code feature, checked against Claude Cod
 | Model, effort, permission mode | status line JSON, the screen (mode line) | Mode change sends Shift+Tab |
 | Usage screen and cache bar | status line JSON (`rate_limits`, `context_window`, `prompt_cache`) | |
 | Sign-in | the screen | Link, code field |
-| First-run screens (theme, security notes, trust) | the screen | meowttyd answers them |
+| First-run screens (theme, security notes, trust) | the screen | mttyd answers them |
 | Alerts, queue, stop | Stop hook, the screen | |
 
 ## Chat only mode
 
-The same cards, with no terminal screen (`claude -p`, stream-json; flow in `docs/ARCHITECTURE.md`). Approvals and questions come from its own protocol, not a hook. Settings, Appearance, "Chat only" is on by default. Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/compact`, `/clear` and others). For the rest it says "isn't available in this environment" (checked on 2.1.319), so `meowttyd/local-commands.js` answers them from files and its own state, or with a one-line pointer to the terminal. A local answer is not in the transcript: a reload drops it.
+The same cards, with no terminal screen (`claude -p`, stream-json; flow in `docs/ARCHITECTURE.md`). Approvals and questions come from its own protocol, not a hook. Settings, Appearance, "Chat only" is on by default. Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/compact`, `/clear` and others). For the rest it says "isn't available in this environment" (checked on 2.1.319), so `mttyd/local-commands.js` answers them from files and its own state, or with a one-line pointer to the terminal. A local answer is not in the transcript: a reload drops it.
 
 ## Terminal only
 
@@ -42,7 +42,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 
 ## Chat only for Codex
 
-`codex-bridge.mjs` (`docs/ARCHITECTURE.md`). Checked on Codex 0.166 in the Dev app, with the bridge alone and through meowttyd (`pt`).
+`codex-bridge.mjs` (`docs/ARCHITECTURE.md`). Checked on Codex 0.166 in the Dev app, with the bridge alone and through mttyd (`pt`).
 
 | Feature | State |
 |---|---|

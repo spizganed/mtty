@@ -1,5 +1,5 @@
-// meowtty-ptyhost: the PTY host of MeowTTY in C. It owns the terminals of the sessions, apart from meowttyd, so the programs
-// keep running when meowttyd stops, crashes or updates. Each session has a libghostty-vt terminal (the parser of the app):
+// mtty-ptyhost: the PTY host of mtty in C. It owns the terminals of the sessions, apart from mttyd, so the programs
+// keep running when mttyd stops, crashes or updates. Each session has a libghostty-vt terminal (the parser of the app):
 // an attach gets a snapshot of the screen and its history, `screen` reads lines, `commands` gives the OSC 133 command marks,
 // and the OSC 7501, OSC 9;4 and notification sequences of a program come out as events. Plan: docs/PTYHOST.md.
 //
@@ -7,7 +7,7 @@
 //   J  a JSON object. Client to host: {op, rid?, ...}; the host answers with the same rid.
 //   D  terminal bytes: [id length: 1 byte][id][bytes]. Client to host: input for that session. Host to client: its output.
 // Ops: hello, spawn (replace: a new program in a live session, as tmux respawn-window -k), list, attach, detach, resize, screen, commands, kill, forget, quit. Events: exit, status, progress, notify.
-// Start: meowtty-ptyhost <socket path>. A second host on the same socket exits at once.
+// Start: mtty-ptyhost <socket path>. A second host on the same socket exits at once.
 #define _GNU_SOURCE
 #include <ghostty/vt.h>
 #include <errno.h>
@@ -169,7 +169,7 @@ typedef struct Session {
   int fd;                   // the PTY master, -1 once the program ended and its output is read
   GhosttyTerminal term;
   char* file; char* cwd;
-  char* name;               // the window name of meowttyd: the harness (claude, codex, shell)
+  char* name;               // the window name of mttyd: the harness (claude, codex, shell)
   int64_t created;          // ms
   int cols, rows;
   int exited, code, sig;
@@ -644,7 +644,7 @@ static void request(int c, Jv* m) {
     for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && sessions[i] == s && s->exited) free_session(i);
     answer_id(c, m, "forgot"); return;
   } else if (!strcmp(op, "quit")) {
-    // An update of the host: meowttyd asks the old one to go only when no program runs in it (force ends them).
+    // An update of the host: mttyd asks the old one to go only when no program runs in it (force ends them).
     if (live() && !j_n(m, "force", 0)) {
       char e[64]; snprintf(e, sizeof e, "%d sessions still run", live()); answer_error(c, m, e); return;
     }
@@ -712,7 +712,7 @@ static void on_term(int sig) { (void)sig; }
 int main(int argc, char** argv) {
   char def[512];
   if (argc > 1) sock_path = argv[1];
-  else { snprintf(def, sizeof def, "%s/.config/meowtty/ptyhost.sock", getenv("HOME") ? getenv("HOME") : "/root"); sock_path = def; }
+  else { snprintf(def, sizeof def, "%s/.config/mtty/ptyhost.sock", getenv("HOME") ? getenv("HOME") : "/root"); sock_path = def; }
   if (strlen(sock_path) >= sizeof(((struct sockaddr_un*)0)->sun_path)) { fprintf(stderr, "socket path too long\n"); return 2; }
   struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX; strcpy(a.sun_path, sock_path);
   // One host for each socket: a socket that answers belongs to a running host. A dead one (a host that was killed) is removed.
@@ -725,7 +725,7 @@ int main(int argc, char** argv) {
   if (bind(listen_fd, (struct sockaddr*)&a, sizeof a) || listen(listen_fd, 16)) { perror("bind"); return 1; }
   umask(um);
   { char pp[600]; snprintf(pp, sizeof pp, "%s.pid", sock_path); FILE* f = fopen(pp, "w"); if (f) { fprintf(f, "%d", (int)getpid()); fclose(f); } }
-  // The host lives on when meowttyd and its terminal go.
+  // The host lives on when mttyd and its terminal go.
   signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
   struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_handler = on_term; sigaction(SIGCHLD, &sa, NULL);
   for (int i = 0; i < MAX_CLIENTS; i++) clients[i].fd = -1;
