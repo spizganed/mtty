@@ -9,7 +9,7 @@ set -eu
 T=$(realpath "${1:-$(dirname "$0")/../app}")
 cd "$(dirname "$0")"
 REPO=https://packages-cf.termux.dev/apt/termux-main
-PROOT_RELEASE=https://github.com/spizganed/proot/releases/download/mtty-20261103-e27b755d
+PROOT_RELEASE=https://github.com/spizganed/proot/releases/download/meowtty-20261103-e27b755d
 J=$T/src/main/jniLibs/arm64-v8a
 W=$(mktemp -d)
 curl -s $REPO/dists/stable/main/binary-aarch64/Packages.gz | gunzip > "$W/Packages"

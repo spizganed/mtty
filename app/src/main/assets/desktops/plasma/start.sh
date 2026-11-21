@@ -9,9 +9,10 @@ export KWIN_COMPOSE=N
 [ -e /etc/mtty-gpu ] || export QT_QUICK_BACKEND=software
 # The session values that startplasma-x11 sets. Without XDG_MENU_PREFIX the start menu finds no menu file and shows no apps.
 export XDG_MENU_PREFIX=plasma- XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=x11 KDE_FULL_SESSION=true KDE_SESSION_VERSION=6
+# The colours and the theme go in before Plasma starts; the wallpaper and the pins as soon as plasmashell answers.
+sh /root/.config/mtty/desktops/plasma/theme.sh before
 exec dbus-launch --exit-with-session sh -c '
-  # After Plasma is up: the mtty look (dark colours, the orange accent, the wallpaper with the logo).
-  ( sleep 25; sh /root/.config/mtty/desktops/plasma/theme.sh ) &
+  sh /root/.config/mtty/desktops/plasma/theme.sh after &
   if command -v startplasma-x11 >/dev/null; then exec startplasma-x11; fi
   kbuildsycoca6 --noincremental >/dev/null 2>&1
   kwin_x11 &

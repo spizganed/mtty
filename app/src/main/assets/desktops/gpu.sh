@@ -5,7 +5,7 @@
 # goes through Zink on Turnip. screen.sh turns this on when /etc/mtty-gpu exists. Delete that file to go back to the CPU.
 # Measured (Adreno 810, glmark2-es2 800x600, 6 scenes): 291 with our Xvfb, 180 through Zink, 59 on the CPU.
 MESA_TAG=mesa-27.0.0-devel-20261025-r1
-XVFB_TAG=v1
+XVFB_TAG=v6
 [ -r /dev/kgsl-3d0 ] || { echo "No Adreno GPU (/dev/kgsl-3d0): the desktop uses the CPU."; return 0; }
 . /etc/os-release
 case "$ID:${VERSION_CODENAME:-$VERSION_ID}" in
