@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -621,10 +622,10 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
 internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null, onChatOnly: (() -> Unit)? = null) {
     DropdownMenu(open, onDismiss) {
         // Only while the terminal shows: the search finds text in its history.
-        if (onSearch != null) DropdownMenuItem(text = { Text("Search the terminal") }, onClick = { onDismiss(); onSearch() })
+        if (onSearch != null) GlassMenuItem("Search the terminal", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
         // The agent goes on with the same conversation in chat only (no terminal screen).
-        if (onChatOnly != null) DropdownMenuItem(text = { Text("Continue in chat only") }, onClick = { onDismiss(); onChatOnly() })
-        DropdownMenuItem(text = { Text(closeLabel, color = MaterialTheme.colorScheme.error) }, onClick = { onDismiss(); onClose() })
+        if (onChatOnly != null) GlassMenuItem("Continue in chat only", androidx.compose.material.icons.Icons.Rounded.ChatBubbleOutline) { onDismiss(); onChatOnly() }
+        GlassMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
     }
 }
 

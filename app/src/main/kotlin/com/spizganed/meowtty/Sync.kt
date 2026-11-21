@@ -1,5 +1,10 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -208,10 +213,10 @@ fun SyncPanel(api: SyncApi) {
             },
             progress = if (f.state == "syncing") (f.completion / 100).toFloat() else null,
             menu = listOf(
-                (if (f.paused) "Resume" else "Pause") to { act { api.call("PATCH", "config/folders/${f.id}", JSONObject().put("paused", !f.paused).toString()) } },
-                "Scan now" to { act { api.call("POST", "db/scan?folder=${f.id}") } },
-                "Share with…" to { sharing = f },
-                "Remove" to { removing = "Stop syncing \"${f.label}\"? The files stay on the phone." to { act { api.call("DELETE", "config/folders/${f.id}") } } },
+                Triple(if (f.paused) "Resume" else "Pause", if (f.paused) androidx.compose.material.icons.Icons.Rounded.PlayArrow else androidx.compose.material.icons.Icons.Rounded.Pause) { act { api.call("PATCH", "config/folders/${f.id}", JSONObject().put("paused", !f.paused).toString()) } },
+                Triple("Scan now", androidx.compose.material.icons.Icons.Rounded.Refresh) { act { api.call("POST", "db/scan?folder=${f.id}") } },
+                Triple("Share with…", androidx.compose.material.icons.Icons.Rounded.Share) { sharing = f },
+                Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Stop syncing \"${f.label}\"? The files stay on the phone." to { act { api.call("DELETE", "config/folders/${f.id}") } } },
             ),
         )
     }
@@ -224,7 +229,7 @@ fun SyncPanel(api: SyncApi) {
             lines = listOf(d.id.take(7)),
             state = if (d.connected) "Connected" to StateColor.ok else ("Offline" + (d.lastSeen?.let { " · seen ${seenAgo(it)}" } ?: "")) to cs.onSurfaceVariant,
             progress = null,
-            menu = listOf("Remove" to { removing = "Remove ${d.name}? Its folders stop syncing with it." to { act { api.call("DELETE", "config/devices/${d.id}") } } }),
+            menu = listOf(Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Remove ${d.name}? Its folders stop syncing with it." to { act { api.call("DELETE", "config/devices/${d.id}") } } }),
         )
     }
     OutlinedButton({ adding = PendingDevice("", "") }, Modifier.padding(top = Space.sm)) { Text("Add computer") }
@@ -339,7 +344,7 @@ private fun SyncRow(
     lines: List<String>,
     state: Pair<String, androidx.compose.ui.graphics.Color>,
     progress: Float?,
-    menu: List<Pair<String, () -> Unit>>,
+    menu: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>,
 ) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
@@ -363,7 +368,7 @@ private fun SyncRow(
         Box {
             IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Actions for $title", tint = cs.onSurfaceVariant) }
             DropdownMenu(open, { open = false }) {
-                menu.forEach { (label, go) -> DropdownMenuItem({ Text(label) }, { open = false; go() }) }
+                menu.forEach { (label, icon, go) -> GlassMenuItem(label, icon, destructive = label == "Remove") { open = false; go() } }
             }
         }
     }

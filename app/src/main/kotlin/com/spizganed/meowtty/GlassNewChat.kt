@@ -1,5 +1,8 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -186,9 +189,9 @@ fun GlassNewChat(meowttyd: Meowttyd, launch: LaunchPrefs, busyPaths: Set<String>
                 }
                 row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
                 row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
-                row { GlassActionRow("New Project") { creating = !creating } }
-                row { GlassActionRow("Clone from GitHub") { cloning = true } }
-                row { GlassActionRow("Find Repos") { finding = true; meowttyd.foundRepos.value = null; meowttyd.send("workspace-find") } }
+                row { GlassActionRow("New Project", icon = androidx.compose.material.icons.Icons.Rounded.CreateNewFolder) { creating = !creating } }
+                row { GlassActionRow("Clone from GitHub", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload) { cloning = true } }
+                row { GlassActionRow("Find Repos", icon = androidx.compose.material.icons.Icons.Rounded.Search) { finding = true; meowttyd.foundRepos.value = null; meowttyd.send("workspace-find") } }
             }
             AnimatedVisibility(creating, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
                 Row(Modifier.padding(bottom = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

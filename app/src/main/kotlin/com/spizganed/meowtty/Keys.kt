@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.offset
@@ -309,7 +310,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
             row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
             row { GlassActionRow("Add to the row", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
         }
-        GlassGroup { row { GlassActionRow("Back to the default keys", destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
+        GlassGroup { row { GlassActionRow("Back to the default keys", icon = androidx.compose.material.icons.Icons.Rounded.RestartAlt, destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
     }
 }
 

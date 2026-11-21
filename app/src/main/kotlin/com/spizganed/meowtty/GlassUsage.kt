@@ -2,7 +2,20 @@ package com.spizganed.meowtty
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -107,7 +121,7 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
         var drag by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-        GlassGroup(footer = "Hold a limit and drag it to move it. The first limit shows on the usage button.") {
+        GlassGroup(footer = (if (bars.any { it.pace != null }) "The thin mark on a limit is where an even rate is now. " else "") + "Hold a limit and drag it to move it. The first limit shows on the usage button.") {
             bars.forEachIndexed { i, b ->
                 row {
                     val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
@@ -140,14 +154,31 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
                             .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(usageIcon(b.key), null, Modifier.size(24.dp), tint = if (high) fill else p.secondary)
+                            Spacer(Modifier.width(GlassTokens.gap))
                             Column(Modifier.weight(1f)) {
-                                Text(glassTitle(b.label) + if (i == 0) " · on the button" else "", style = GlassTokens.body, color = p.label)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(glassTitle(b.label), style = GlassTokens.body, color = p.label)
+                                    if (i == 0) { Spacer(Modifier.width(8.dp)); OnButtonPill() }
+                                }
                                 Text(b.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
                             }
-                            Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill)
+                            Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.title2, color = fill)
                         }
                         Spacer(Modifier.height(8.dp))
-                        GlassBar(b.percent / 100f, color = fill)
+                        GlassBar(b.percent / 100f, color = fill, mark = b.pace?.let { it / 100f })
+                        // The pace: the used part against the part of the window that is over.
+                        b.pace?.let { pace ->
+                            val ahead = b.percent - pace
+                            Text(
+                                when {
+                                    ahead > 5 -> "${ahead.toInt()} % ahead of an even rate"
+                                    ahead < -5 -> "${(-ahead).toInt()} % under an even rate"
+                                    else -> "On an even rate"
+                                } + " · ${pace.toInt()} % of the time is over",
+                                Modifier.padding(top = 4.dp), style = GlassTokens.footnote, color = if (ahead > 5) p.label else p.secondary,
+                            )
+                        }
                     }
                 }
             }
@@ -155,18 +186,42 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
         // A local model (llama-server): its speed and its RAM, while it runs.
         val stats = usage?.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
         if (stats?.running == true) GlassGroup(header = "Local model") {
-            row { GlassRow("Speed", detail = "tokens/s", value = "read ${"%.0f".format(stats.promptTps)} · write ${"%.1f".format(stats.genTps)}") }
-            row { GlassRow("RAM", value = "${stats.rssMb} MB") }
+            row { GlassRow("Speed", icon = Icons.Rounded.Speed, detail = "tokens/s", value = "read ${"%.0f".format(stats.promptTps)} · write ${"%.1f".format(stats.genTps)}") }
+            row { GlassRow("RAM", icon = Icons.Rounded.Memory, value = "${stats.rssMb} MB") }
         }
         usage?.cost?.let { cost ->
             GlassGroup(header = "This chat") {
                 row {
                     GlassRow(
-                        "Cost", detail = usage.tokens?.let { "${tokens(it)} tokens" },
+                        "Cost", icon = Icons.Rounded.Payments, detail = usage.tokens?.let { "${tokens(it)} tokens" },
                         value = if (cost >= 0.01 || cost == 0.0) "$${"%.2f".format(cost)}" else "$${"%.4f".format(cost)}",
                     )
                 }
             }
         }
+    }
+}
+
+/** The icon of a usage bar, by its key. */
+internal fun usageIcon(key: String): ImageVector = when {
+    key == "5h" -> Icons.Rounded.Schedule
+    key == "7d" -> Icons.Rounded.CalendarMonth
+    key.startsWith("w:") -> Icons.Rounded.Event
+    key == "context" -> Icons.Rounded.DataUsage
+    key == "cache" -> Icons.Rounded.Bolt
+    else -> Icons.Rounded.Memory
+}
+
+/** A small capsule: this bar shows on the usage button of the chat. */
+@Composable
+private fun OnButtonPill() {
+    val p = glassPaletteOf()
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(p.separator).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.PushPin, null, Modifier.size(12.dp), tint = p.secondary)
+        Spacer(Modifier.width(4.dp))
+        Text("On the button", style = GlassTokens.caption1, color = p.secondary)
     }
 }

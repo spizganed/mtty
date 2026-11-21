@@ -1,5 +1,7 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Close
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +96,7 @@ private fun GlassGitAccounts(meowttyd: Meowttyd, accounts: List<Account>, onToke
                 !a.installed -> row { GlassRow("Not available until gh and glab are installed", enabled = false) }
                 a.user != null -> {
                     row { GlassRow("Signed in", value = a.user) }
-                    row { GlassActionRow("Sign out", destructive = true) { meowttyd.accountSetup.logout(a.id) } }
+                    row { GlassActionRow("Sign out", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Logout, destructive = true) { meowttyd.accountSetup.logout(a.id) } }
                 }
                 a.state == "waiting" -> {
                     if (a.code == null) row { GlassRow("Asking ${a.name} for a code", trailing = { WorkingSpinner() }) }
@@ -111,7 +113,7 @@ private fun GlassGitAccounts(meowttyd: Meowttyd, accounts: List<Account>, onToke
                         }
                         row { GlassRow("Waiting for you", trailing = { WorkingSpinner() }) }
                     }
-                    row { GlassActionRow("Cancel") { meowttyd.accountSetup.cancel(a.id) } }
+                    row { GlassActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { meowttyd.accountSetup.cancel(a.id) } }
                 }
                 a.state == "working" -> row { GlassRow("Signing in", trailing = { WorkingSpinner() }) }
                 else -> {

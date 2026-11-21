@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.ContentCopy
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.HapticFeedbackConstants
@@ -128,10 +129,10 @@ private fun GlassFileViewer(f: FileView, canEdit: Boolean, onExport: () -> Unit,
     var source by remember(f.path) { mutableStateOf(!markdown) }
     GlassPage(f.path.substringAfterLast('/'), copy = false, subtitle = shortPath(f.path) + if (f.binary) "" else " · ${lineCount(f)}", scroll = false) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassButton("Copy path") { copy("Path", f.path) }
-            if (!f.binary) GlassButton("Copy all") { copy("File", f.text) }
-            if (canEdit) GlassButton("Export", onClick = onExport)
-            if (canEdit) GlassButton("Delete", onClick = onDelete)
+            GlassButton("Copy path", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy) { copy("Path", f.path) }
+            if (!f.binary) GlassButton("Copy all", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy) { copy("File", f.text) }
+            if (canEdit) GlassButton("Export", icon = androidx.compose.material.icons.Icons.Rounded.Download, onClick = onExport)
+            if (canEdit) GlassButton("Delete", icon = androidx.compose.material.icons.Icons.Rounded.Delete, onClick = onDelete)
         }
         Spacer(Modifier.height(GlassTokens.gap))
         if (markdown && !f.binary) { GlassSegmented(listOf("Rendered", "Source"), if (source) "Source" else "Rendered") { source = it == "Source" }; Spacer(Modifier.height(GlassTokens.gap)) }

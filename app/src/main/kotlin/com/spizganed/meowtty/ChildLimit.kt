@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.ContentCopy
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -102,6 +103,6 @@ private fun CommandRow(command: String) {
     Row(Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap), verticalAlignment = Alignment.CenterVertically) {
         Text(command, Modifier.weight(1f), style = GlassTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
         Spacer(Modifier.width(GlassTokens.gap))
-        GlassButton("Copy") { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", command)) }
+        GlassButton("Copy", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", command)) }
     }
 }

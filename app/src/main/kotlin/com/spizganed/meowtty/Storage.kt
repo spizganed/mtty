@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -129,7 +130,7 @@ private fun GlassOverview(scan: StorageDir?, disk: android.os.StatFs, onPath: (S
             }
         }
         row {
-            if (done) GlassActionRow("Scan again", onClick = onScan)
+            if (done) GlassActionRow("Scan again", icon = androidx.compose.material.icons.Icons.Rounded.Refresh, onClick = onScan)
             else GlassRow("Measuring", trailing = { GlassSpinner() })
         }
     }
@@ -148,7 +149,7 @@ private fun GlassCleanup(caches: Caches?, onAsk: (String, List<String>) -> Unit,
                 trailing = if (c?.done == false || c == null) ({ GlassSpinner() }) else null,
             )
         }
-        if (c?.done == true) row { GlassActionRow("Scan again", onClick = onScan) }
+        if (c?.done == true) row { GlassActionRow("Scan again", icon = androidx.compose.material.icons.Icons.Rounded.Refresh, onClick = onScan) }
     }
     if (c != null && c.done && c.items.isNotEmpty()) {
         GlassButton("Delete all", Modifier.fillMaxWidth(), prominent = true) { onAsk("Delete all ${c.items.size} caches (${bytesText(total)})?", c.items.map { it.path }) }

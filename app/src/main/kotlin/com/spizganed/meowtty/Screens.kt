@@ -1,5 +1,8 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
@@ -30,6 +33,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -172,7 +176,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
         row { GlassToggleRow("Chat bubbles", checked = bubblesOn) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
         if (bubblesOn && !allowed) row { GlassActionRow("Allow bubbles in Android") { openSystem(true) } }
     }
-    GlassGroup { row { GlassRow("Android notification settings", chevron = true) { openSystem(false) } } }
+    GlassGroup { row { GlassRow("Android notification settings", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, chevron = true) { openSystem(false) } } }
 }
 
 /** How a new Claude Code session starts: chat only, or the chat with the terminal. */
@@ -365,7 +369,7 @@ fun SettingsScreen(
                         }
                     }
                     GlassGroup(header = "Keys row", footer = "The keys under the terminal.") {
-                        row { GlassRow("Edit the keys row", chevron = true, onClick = onKeys) }
+                        row { GlassRow("Edit the keys row", icon = androidx.compose.material.icons.Icons.Rounded.Keyboard, chevron = true, onClick = onKeys) }
                         row { Box(Modifier.padding(GlassTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
                     }
                 }
@@ -377,7 +381,7 @@ fun SettingsScreen(
                     KeepAliveItems(childRow = false)
                     val off = childLimitOff(androidx.compose.ui.platform.LocalContext.current)
                     if (Build.VERSION.SDK_INT >= 31) {
-                        GlassGroup { row { GlassRow("Child process limit", value = if (off) "Off" else "On", chevron = true) { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) } } }
+                        GlassGroup { row { GlassRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, value = if (off) "Off" else "On", chevron = true) { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) } } }
                     }
                 }
                 SettingsPage.ChildLimit -> ChildLimitPanel()
@@ -466,10 +470,10 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(Space.xl))
             GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
-                row { GlassRow("Source", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY") } }
-                row { GlassRow("Ko-fi", chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
-                row { GlassRow("Changelog", chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY/releases") } }
-                row { GlassRow("GNU AGPL v3.0 only", detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
+                row { GlassRow("Source", icon = androidx.compose.material.icons.Icons.Rounded.Code, chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY") } }
+                row { GlassRow("Ko-fi", icon = androidx.compose.material.icons.Icons.Rounded.Favorite, chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
+                row { GlassRow("Changelog", icon = androidx.compose.material.icons.Icons.Rounded.NewReleases, chevron = true) { links.openUri("https://github.com/spizganed/MeowTTY/releases") } }
+                row { GlassRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
             }
         }
     }
@@ -555,7 +559,7 @@ private fun LocalAiSettings(
                     leading = { if (hasBrandIcon(brand)) BrandIcon(brand!!, glassPaletteOf().secondary, 22.dp) else Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = glassPaletteOf().secondary) },
                     trailing = {
                         when (m.state) {
-                            "ready" -> GlassButton("Remove") { removing = id }
+                            "ready" -> GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { removing = id }
                             "installing" -> GlassSpinner()
                             else -> GlassButton(if (m.state == "failed") "Try again" else "Install") { onInstall(id) }
                         }
@@ -638,7 +642,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
     GlassGroup(footer = "One key for many models, free ones too (openrouter.ai).") {
         row { GlassRow("Key", value = if (hasKey) "Set" else "None") }
         row { GlassActionRow(if (hasKey) "Change the key" else "Add a key") { asking = true } }
-        if (hasKey) row { GlassActionRow("Remove the key", destructive = true) { onKey("") } }
+        if (hasKey) row { GlassActionRow("Remove the key", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { onKey("") } }
     }
     if (asking) {
         var key by remember { mutableStateOf("") }

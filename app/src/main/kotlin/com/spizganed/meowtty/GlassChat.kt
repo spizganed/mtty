@@ -1,5 +1,11 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.input.pointer.pointerInput
@@ -432,6 +438,8 @@ fun GlassChat(
                 chats = if (onSwitch != null && chats.size > 1) chats else emptyList(), current = name, onPick = { modelOpen = false; switchTo(it) },
                 onClose = { modelOpen = false; meowttyd.kill(name); onClosed() },
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
+                session = session, onUsage = { modelOpen = false; usageOpen = true },
+                onTerminal = if (canOpenTerminal(session)) ({ modelOpen = false; onTerminal() }) else null,
             ) { modelOpen = false }
         }
         traceEnd()
@@ -938,12 +946,70 @@ private fun GlassForm(prompt: Prompt, meowttyd: Meowttyd) {
 }
 
 /**
+ * The head of the chat sheet: the agent mark, the title and the folder; up to 3 usage tiles in the order of the Usage page
+ * (a tap opens it); then the quick actions.
+ */
+@Composable
+private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?, onTerminal: (() -> Unit)?) {
+    val p = glassPalette()
+    val now by rememberNow(usage?.cache != null)
+    val tiles = usage?.let { u -> UsageOrder.sort(usageBars(u, now).filter { it.key != "memory" && (it.key != "context" || u.context != null) }, rememberUsageOrder()).take(3) }.orEmpty()
+    GlassGroup {
+        row {
+            Column(Modifier.padding(GlassTokens.margin)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 36.dp); Spacer(Modifier.width(GlassTokens.gap)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title.ifBlank { s.name }, style = GlassTokens.headline, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(agentLabel(s.window), s.path.substringAfterLast('/').ifEmpty { "root" }, if (s.headless) "Chat only" else null).joinToString(" · "),
+                            style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (tiles.isNotEmpty()) {
+                    Spacer(Modifier.height(GlassTokens.margin))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tiles.forEach { b ->
+                            val high = b.warm == null && b.percent >= 90f
+                            val ink = if (high) MaterialTheme.colorScheme.error else p.label
+                            Column(
+                                Modifier.weight(1f).clip(RoundedCornerShape(GlassTokens.gap)).background(p.separator)
+                                    .let { m -> if (onUsage != null) m.clickable(role = Role.Button, onClickLabel = "Open usage", onClick = onUsage) else m }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(usageIcon(b.key), null, Modifier.size(14.dp), tint = p.secondary)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(glassTitle(b.label), style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = ink, maxLines = 1)
+                                Spacer(Modifier.height(4.dp))
+                                GlassBar(b.percent / 100f, color = ink)
+                            }
+                        }
+                    }
+                }
+                if (onUsage != null || onTerminal != null) {
+                    Spacer(Modifier.height(GlassTokens.gap))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        onUsage?.let { GlassButton("Usage", Modifier.weight(1f), icon = Icons.Rounded.DataUsage, onClick = it) }
+                        onTerminal?.let { GlassButton("Terminal", Modifier.weight(1f), icon = Icons.Rounded.Terminal, onClick = it) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * The model, the effort and the permission mode of the chat in a sheet, as grouped lists (Apple). Hidden models stay out, a long list gets a search field, effort shows only where the harness has it.
  */
 @Composable
 private fun GlassModels(
     meowttyd: Meowttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
-    chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onAccounts: (() -> Unit)? = null, onDone: () -> Unit,
+    chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
+    session: Session? = null, onUsage: (() -> Unit)? = null, onTerminal: (() -> Unit)? = null, onDone: () -> Unit,
 ) {
     val p = glassPalette()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -952,6 +1018,7 @@ private fun GlassModels(
     val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
+        session?.let { ChatSheetHead(it, usage, onUsage, onTerminal) }
         // The open chats come first: a tap goes to that chat. Empty in a bubble and with one chat.
         if (chats.isNotEmpty()) {
             Text("Open Chats", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
@@ -986,7 +1053,7 @@ private fun GlassModels(
         if (claude) LaunchedEffect(Unit) { meowttyd.accountSetup.refreshClaude() }
         GlassGroup(header = "This chat", footer = footer) {
             row {
-                GlassExpandRow("Model", choices.firstOrNull { selected(it, usage.modelId) }?.name ?: usage.model, part == "model", { toggle("model") }) {
+                GlassExpandRow("Model", choices.firstOrNull { selected(it, usage.modelId) }?.name ?: usage.model, part == "model", { toggle("model") }, Icons.Rounded.Psychology) {
                     // A long list (pi lists every OpenRouter model) gets a search field. The model in use stays in the list.
                     if (choices.size > 10) GlassTheme {
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), label = { Text("Search models") }, singleLine = true)
@@ -1000,7 +1067,7 @@ private fun GlassModels(
                 }
             }
             if (hasEffort) row {
-                GlassExpandRow(if (pi) "Thinking" else "Effort", effort, part == "effort", { toggle("effort") }) {
+                GlassExpandRow(if (pi) "Thinking" else "Effort", effort, part == "effort", { toggle("effort") }, Icons.Rounded.Speed) {
                     Box(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) {
                         GlassSegmented(levels, effort, copy = false) { meowttyd.send("effort", "level" to it) }
                     }
@@ -1008,7 +1075,7 @@ private fun GlassModels(
             }
             // Claude Code with more than one account: the same chat goes on under another account (meowttyd switchAccount).
             if (claude && accounts.size > 1) row {
-                GlassExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }) {
+                GlassExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }, Icons.Rounded.Person) {
                     accounts.forEach { a ->
                         val on = a.harness == window
                         GlassRow(a.name, detail = if (a.signedIn) null else "Not signed in yet", copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
@@ -1018,7 +1085,7 @@ private fun GlassModels(
                 }
             }
             if (mode != null) row {
-                GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }) {
+                GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }, Icons.Rounded.Shield) {
                     PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
                         GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (id != mode) { meowttyd.send("mode", "mode" to id); onDone() }
@@ -1029,10 +1096,10 @@ private fun GlassModels(
         }
         // OpenCode lists the models of the accounts that are connected: its chats get a way to the accounts page.
         if (window == "opencode" && onAccounts != null) GlassGroup(footer = "OpenCode lists the models of the connected accounts.") {
-            row { GlassRow("Accounts and Models", chevron = true, onClick = onAccounts) }
+            row { GlassRow("Accounts and Models", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
         }
         // The same action as the long press in Chats (Apple: a context menu item also exists in the main interface).
-        GlassGroup(footer = "Ends the agent. The chat stays in History.") { row { GlassActionRow("Close Chat", destructive = true, onClick = onClose) } }
+        GlassGroup(footer = "Ends the agent. The chat stays in History.") { row { GlassActionRow("Close Chat", icon = androidx.compose.material.icons.Icons.Rounded.Close, destructive = true, onClick = onClose) } }
     }
 }
 

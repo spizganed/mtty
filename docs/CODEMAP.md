@@ -6,13 +6,13 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 
 - **A chat row** (message, tool capsule, table, image): `GlassChat.kt`, `GlassChatRows`, `GlassChatItem`, `GlassToolCapsule`; Markdown and images in `Chat.kt` (`Markdown`, `ImageViewer`).
 - **Prompt card, waiting card, background shells, voice**: `GlassChat.kt`, `PermissionCard` (`promptLayout`), `GlassShells` (`backgroundShells`), the mic in the composer.
-- **Usage screen**: `GlassUsage.kt`; `Chat.kt` has `usageBars` and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
+- **Usage screen**: `GlassUsage.kt` (also `usageIcon`); `Chat.kt` has `usageBars` (with the pace of a limit) and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
 - **Usage that meowttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
 - **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Terminal bar**: `GlassTerminal.kt`, `GlassTerminalBar`.
 - **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
 - **New chat screen**: `GlassNewChat.kt` (`AgentChoice`); rules (effort, model source) with tests in `NewSessionRules.kt`.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, one `...Settings` function for each page.
-- **Chat options sheet** (model, effort, mode, account): `GlassChat.kt`, `GlassModels`. **Login card, launch prefs**: `Picker.kt`.
+- **Chat options sheet** (head with usage tiles and quick actions, model, effort, mode, account): `GlassChat.kt`, `ChatSheetHead` and `GlassModels`. **Login card, launch prefs**: `Picker.kt`.
 - **A new message between meowttyd and the app**: `server.js`, the `handlers` object in `serve` (app to meowttyd), the `send({ t: ... })` calls (meowttyd to app) and the `when` in `Meowttyd.kt`. Document it in `PROTOCOL.md`, `PROTOCOL-SETTINGS.md` or `PROTOCOL-CHAT.md`.
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 

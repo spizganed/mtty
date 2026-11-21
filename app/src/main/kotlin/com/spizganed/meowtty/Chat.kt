@@ -818,20 +818,47 @@ private fun CodeBlock(code: String, lang: String) {
     }
 }
 
-/** One bar of the usage sheet. [warm] is set for the prompt cache only. */
-internal data class UsageBar(val key: String, val label: String, val percent: Float, val detail: String, val value: String? = null, val warm: Boolean? = null)
+/**
+ * One bar of the usage sheet. [warm] is set for the prompt cache only. [pace] is the part of the limit window that is over, in
+ * percent: at an even rate the bar is at this mark. Null when the window length is not known.
+ */
+internal data class UsageBar(
+    val key: String, val label: String, val percent: Float, val detail: String, val value: String? = null, val warm: Boolean? = null, val pace: Float? = null,
+)
+
+/** The length of the limit windows of Claude Code and Codex, in seconds. */
+private const val FIVE_HOURS = 5 * 3600L
+private const val SEVEN_DAYS = 7 * 86400L
+
+/** The part of a [length] window that is over at [now], in percent. */
+private fun paceOf(resetsAt: Long, length: Long, now: Long) = (100f * (length - (resetsAt - now)) / length).coerceIn(0f, 100f)
+
+/** The clock time of a reset: "at 14:05" today or tomorrow, "Mon 14:05" later. */
+private fun resetClock(at: Long, now: Long): String {
+    val t = java.time.Instant.ofEpochSecond(at).atZone(java.time.ZoneId.systemDefault())
+    val clock = "%02d:%02d".format(t.hour, t.minute)
+    return if (at - now < 86400) "at $clock" else t.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US) + " " + clock
+}
+
+private fun limitBar(key: String, label: String, l: Limit, length: Long?, now: Long) =
+    UsageBar(key, label, l.percent, "resets in ${left(l.resetsAt)} · ${resetClock(l.resetsAt, now)}", pace = length?.let { paceOf(l.resetsAt, it, now) })
 
 internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): List<UsageBar> = buildList {
-    u.fiveHour?.let { add(UsageBar("5h", "5 hours", it.percent, "resets in ${left(it.resetsAt)}")) }
-    u.sevenDay?.let { add(UsageBar("7d", "7 days", it.percent, "resets in ${left(it.resetsAt)}")) }
-    u.windows.forEach { add(UsageBar("w:${it.label}", it.label, it.limit.percent, "resets in ${left(it.limit.resetsAt)}")) }
+    u.fiveHour?.let { add(limitBar("5h", "5 hours", it, FIVE_HOURS, now)) }
+    u.sevenDay?.let { add(limitBar("7d", "7 days", it, SEVEN_DAYS, now)) }
+    u.windows.forEach { add(limitBar("w:${it.label}", it.label, it.limit, null, now)) }
     // No usage yet: the ring shows 0 of 0. A usage with no context (OpenCode) has no context bar.
-    if (u.context != null || u.model == null) add(UsageBar("context", "Context", u.context?.percent ?: 0f, "${tokens(u.context?.used ?: 0)} of ${tokens(u.context?.size ?: 0)}"))
+    if (u.context != null || u.model == null) {
+        val c = u.context
+        val free = c?.let { (it.size - it.used).coerceAtLeast(0) }
+        add(UsageBar("context", "Context", c?.percent ?: 0f, "${tokens(c?.used ?: 0)} of ${tokens(c?.size ?: 0)}" + (free?.takeIf { c.size > 0 }?.let { " · ${tokens(it)} free" } ?: "")))
+    }
     u.cache?.let { c ->
         val remaining = (c.expiresAt - now).coerceAtLeast(0)
         val warm = remaining > 0
+        val hits = c.hitRatio?.let { " · ${(it * 100).toInt()} % read from cache" }.orEmpty()
         val detail = when {
-            warm -> "cheap rate until it ends"
+            warm -> "cheap rate until it ends$hits"
             else -> c.coldTokens?.let { "next message caches ${tokens(it)} again" } ?: "next message caches again"
         }
         add(UsageBar("cache", if (warm) "Cache warm" else "Cache cold", (100f * remaining / (if (c.ttl == "1h") 3600f else 300f)).coerceAtMost(100f), detail, "%d:%02d".format(remaining / 60, remaining % 60), warm))

@@ -1,5 +1,8 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.MaterialTheme
 
 import androidx.compose.foundation.rememberScrollState
@@ -65,8 +68,8 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
                             trailing = {
                                 when {
                                     a.busy != null -> GlassSpinner()
-                                    a.installed -> { InstalledMark(); GlassButton("Remove") { removing = a } }
-                                    else -> GlassButton("Install") { meowttyd.agentSetup.install(a.id) }
+                                    a.installed -> { InstalledMark(); GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { removing = a } }
+                                    else -> GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download) { meowttyd.agentSetup.install(a.id) }
                                 }
                             },
                         )
@@ -81,11 +84,11 @@ fun GlassTools(meowttyd: Meowttyd, onDesktop: () -> Unit) {
                     val fits = distro?.let { it in m.distros } ?: false
                     row {
                         GlassRow(
-                            m.label, detail = when { busy == m.id -> line; fits -> m.line; else -> "Needs ${m.distros.joinToString(" or ") { it.label }}." },
+                            m.label, icon = moduleIcon(m), detail = when { busy == m.id -> line; fits -> m.line; else -> "Needs ${m.distros.joinToString(" or ") { it.label }}." },
                             trailing = {
                                 when {
                                     busy == m.id -> GlassSpinner()
-                                    fits -> { if (m.id in done) InstalledMark(); GlassButton(if (m.id in done) "Update" else "Install", enabled = busy == null) { install(m) } }
+                                    fits -> { if (m.id in done) InstalledMark(); GlassButton(if (m.id in done) "Update" else "Install", icon = if (m.id in done) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download, enabled = busy == null) { install(m) } }
                                 }
                             },
                         )

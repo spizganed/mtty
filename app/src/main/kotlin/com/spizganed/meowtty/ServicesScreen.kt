@@ -1,5 +1,13 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -288,7 +296,7 @@ private fun GlassServiceRow(
     val on = state == SvcState.Running || state == SvcState.Starting
     Box {
         GlassRow(
-            s.label, copy = false,
+            s.label, copy = false, icon = if (s.port != null) androidx.compose.material.icons.Icons.Rounded.Dns else androidx.compose.material.icons.Icons.Rounded.Terminal,
             detail = listOfNotNull(s.error ?: reason ?: (stateText(state) + (s.port?.let { " · 127.0.0.1:$it" } ?: "")), if (s.autostart) "Starts with the app" else null,
                 if (s.command.contains("0.0.0.0")) "Listens on all addresses" else null).joinToString(" · "),
             destructive = s.error != null,
@@ -296,18 +304,18 @@ private fun GlassServiceRow(
         ) { menu = true }
         DropdownMenu(menu, { menu = false }) {
             // Apple, Menus: title-style capitals, an ellipsis when more input follows, a checkmark for an attribute that is on.
-            if (s.port != null) DropdownMenuItem({ Text("Open in Browser") }, { menu = false; onOpen() })
-            DropdownMenuItem({ Text("Logs") }, { menu = false; onLogs() })
-            if (s.feature) DropdownMenuItem({ Text("Set Up…") }, { menu = false; onEdit() })
+            if (s.port != null) GlassMenuItem("Open in Browser", androidx.compose.material.icons.Icons.Rounded.OpenInBrowser) { menu = false; onOpen() }
+            GlassMenuItem("Logs", androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Article) { menu = false; onLogs() }
+            if (s.feature) GlassMenuItem("Set Up…", androidx.compose.material.icons.Icons.Rounded.Tune) { menu = false; onEdit() }
             else {
-                DropdownMenuItem({ Text("Rename…") }, { menu = false; onRename() })
-                DropdownMenuItem({ Text("Edit…") }, { menu = false; onEdit() })
+                GlassMenuItem("Rename…", androidx.compose.material.icons.Icons.Rounded.DriveFileRenameOutline) { menu = false; onRename() }
+                GlassMenuItem("Edit…", androidx.compose.material.icons.Icons.Rounded.Edit) { menu = false; onEdit() }
             }
-            DropdownMenuItem(
-                { Text("Start with the App") }, { onAutostart(!s.autostart) },
-                trailingIcon = { if (s.autostart) Icon(androidx.compose.material.icons.Icons.Rounded.Check, "On") },
-            )
-            if (!s.feature) DropdownMenuItem({ Text("Remove…", color = MaterialTheme.colorScheme.error) }, { menu = false; onRemove() })
+            GlassMenuItem(
+                "Start with the App", androidx.compose.material.icons.Icons.Rounded.RocketLaunch,
+                trailing = { if (s.autostart) Icon(androidx.compose.material.icons.Icons.Rounded.Check, "On") },
+            ) { onAutostart(!s.autostart) }
+            if (!s.feature) GlassMenuItem("Remove…", androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { menu = false; onRemove() }
         }
     }
 }

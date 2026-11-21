@@ -1,5 +1,7 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -110,7 +112,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                                 now -> Icon(Icons.Rounded.CheckCircle, "In use", tint = glassPaletteOf().label)
                                 installing == d && running -> WorkingSpinner()
                                 installed -> GlassButton("Use", enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
-                                else -> GlassButton("Install", enabled = !running) { ask = DistroAsk.Install(d) }
+                                else -> GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download, enabled = !running) { ask = DistroAsk.Install(d) }
                             }
                         },
                     )
@@ -130,7 +132,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                 }
             }
             // Apple: a hidden action (the hold) also lives in the main interface.
-            if (installed && !now) row { GlassActionRow("Remove ${d.label}", destructive = true, enabled = !running && !copyBusy) { ask = DistroAsk.Remove(d) } }
+            if (installed && !now) row { GlassActionRow("Remove ${d.label}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, enabled = !running && !copyBusy) { ask = DistroAsk.Remove(d) } }
         }
     }
     val others = installedSet.filter { it != inUse }
@@ -147,7 +149,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             val sec = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
             GlassGroup {
                 row { GlassRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, copyFiles), trailing = { WorkingSpinner() }) }
-                row { GlassActionRow("Cancel") { userland.cancelCopy() } }
+                row { GlassActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { userland.cancelCopy() } }
             }
         }
         copyLine?.let { GlassNote(it) }

@@ -250,16 +250,33 @@ fun GlassRow(
 }
 
 /**
+ * One item of a popup menu: an [icon] at the start, then the [label]. [destructive] makes both red (Delete, Remove, Close).
+ * [trailing] shows a mark at the end (a check for an attribute that is on).
+ */
+@Composable
+fun GlassMenuItem(
+    label: String, icon: ImageVector, destructive: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) {
+    val tint = if (destructive) MaterialTheme.colorScheme.error else glassPaletteOf().secondary
+    androidx.compose.material3.DropdownMenuItem(
+        text = { Text(label, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
+        onClick = onClick,
+        leadingIcon = { Icon(icon, null, tint = tint) },
+        trailingIcon = trailing,
+    )
+}
+
+/**
  * A row that opens in place (Apple: an inline picker in a list). Closed, it shows the [title] and the current [value]; a tap opens
  * its [content] under it, and the chevron turns down. The caller keeps one row open at a time, so a sheet stays short.
  */
 @Composable
-fun GlassExpandRow(title: String, value: String?, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+fun GlassExpandRow(title: String, value: String?, open: Boolean, onToggle: () -> Unit, icon: ImageVector? = null, content: @Composable () -> Unit) {
     val p = glassPaletteOf()
     val turn by animateFloatAsState(if (open) 90f else 0f, GlassMotion.settle(), label = "chevron")
     Column(Modifier.semantics { stateDescription = if (open) "Open" else "Closed" }) {
         GlassRow(
-            title, value = value, copy = false, onClick = onToggle,
+            title, value = value, icon = icon, copy = false, onClick = onToggle,
             trailing = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = p.secondary) },
         )
         androidx.compose.animation.AnimatedVisibility(
@@ -347,22 +364,21 @@ private const val GLASS_SPIN_MS = 800
 
 /** A row that is one action, its label in the label color or red (Apple: a button in a list). */
 @Composable
-fun GlassActionRow(label: String, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun GlassActionRow(label: String, icon: ImageVector? = null, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = glassPaletteOf()
-    Box(
+    val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
+    Row(
         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = GlassTokens.margin), contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            glassTitle(label), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold),
-            color = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label },
-        )
+        icon?.let { Icon(it, null, Modifier.size(24.dp), tint = ink); Spacer(Modifier.width(GlassTokens.gap)) }
+        Text(glassTitle(label), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = ink)
     }
 }
 
 /** A capsule button. [prominent]: the one main action of a page, in the accent. Else a grey capsule. A press dims it. */
 @Composable
-fun GlassButton(label: String, modifier: Modifier = Modifier, prominent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -372,15 +388,29 @@ fun GlassButton(label: String, modifier: Modifier = Modifier, prominent: Boolean
         modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(bg)
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.margin),
         contentAlignment = Alignment.Center,
-    ) { Text(glassTitle(label), style = GlassTokens.headline, color = if (prominent) p.onAccent else if (enabled) p.label else p.secondary, maxLines = 1) }
+    ) {
+        val ink = if (prominent) p.onAccent else if (enabled) p.label else p.secondary
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            icon?.let { Icon(it, null, Modifier.size(20.dp), tint = ink); Spacer(Modifier.width(6.dp)) }
+            Text(glassTitle(label), style = GlassTokens.headline, color = ink, maxLines = 1)
+        }
+    }
 }
 
 /** A thin bar for a part of a whole (a disk, a folder against the biggest). */
 @Composable
-fun GlassBar(fraction: Float, modifier: Modifier = Modifier, color: Color = glassPaletteOf().label) {
+fun GlassBar(fraction: Float, modifier: Modifier = Modifier, color: Color = glassPaletteOf().label, mark: Float? = null) {
     val p = glassPaletteOf()
-    Box(modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(p.separator)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(color))
+    // [mark]: a thin upright line at that part of the bar (the usage page: where an even rate is now).
+    Box(modifier.fillMaxWidth().height(if (mark != null) 14.dp else 6.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(p.separator)) {
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(color))
+        }
+        mark?.let {
+            Box(Modifier.fillMaxWidth(it.coerceIn(0.01f, 1f)).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(p.secondary))
+            }
+        }
     }
 }
 

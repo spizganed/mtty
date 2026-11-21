@@ -1,5 +1,11 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -171,7 +177,7 @@ private fun GlassAgents(meowttyd: Meowttyd, agents: List<Agent>, system: SystemU
                         onClick = if (a.installed && a.busy == null) ({ onOpen(a) }) else null,
                         trailing = when {
                             a.busy != null -> ({ WorkingSpinner() })
-                            !a.installed -> ({ GlassButton("Install") { meowttyd.agentSetup.install(a.id) } })
+                            !a.installed -> ({ GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download) { meowttyd.agentSetup.install(a.id) } })
                             else -> ({ InstalledMark() })
                         },
                     )
@@ -190,7 +196,7 @@ private fun GlassAgentPage(meowttyd: Meowttyd, a: Agent, launch: LaunchPrefs, ve
         row { GlassRow("Version", value = if (a.installed) version else "Not installed") }
         row {
             if (a.busy != null) GlassRow(if (a.busy == "install") "Installing" else "Removing", trailing = { WorkingSpinner() })
-            else GlassActionRow(if (a.installed) "Update" else "Install") { meowttyd.agentSetup.install(a.id) }
+            else GlassActionRow(if (a.installed) "Update" else "Install", icon = if (a.installed) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download) { meowttyd.agentSetup.install(a.id) }
         }
     }
     androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
@@ -200,12 +206,12 @@ private fun GlassAgentPage(meowttyd: Meowttyd, a: Agent, launch: LaunchPrefs, ve
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }
     GlassGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {
-        if (onAccounts != null) row { GlassRow("Accounts and keys", chevron = true, onClick = onAccounts) }
-        row { GlassRow("Models in the list", chevron = true, onClick = onModels) }
+        if (onAccounts != null) row { GlassRow("Accounts and keys", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
+        row { GlassRow("Models in the list", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) }
         if (d != null) {
-            row { GlassRow("Default model", value = d.model + (d.effort?.let { " · $it" } ?: "")) }
-            row { GlassActionRow("Remove the default") { launch.setAgentDefault(a.id, null) } }
+            row { GlassRow("Default model", icon = androidx.compose.material.icons.Icons.Rounded.Psychology, value = d.model + (d.effort?.let { " · $it" } ?: "")) }
+            row { GlassActionRow("Remove the default", icon = androidx.compose.material.icons.Icons.Rounded.Close) { launch.setAgentDefault(a.id, null) } }
         }
     }
-    GlassGroup { row { GlassActionRow("Remove ${a.name}", destructive = true, onClick = onRemove) } }
+    GlassGroup { row { GlassActionRow("Remove ${a.name}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, onClick = onRemove) } }
 }

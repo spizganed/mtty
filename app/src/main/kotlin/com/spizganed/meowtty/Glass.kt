@@ -1,5 +1,7 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -614,8 +616,8 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
             val noAgent = agents.isNotEmpty() && agents.none { it.installed }
             if (sessions.isEmpty() && noAgent && query.isBlank()) item(key = "first-start") {
                 GlassGroup(header = "Get started", footer = "Install an agent first. Then tap + to start a chat.") {
-                    row { GlassRow("Choose Your Agents", detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
-                    row { GlassRow("Connect GitHub and GitLab", detail = "For git push and pull requests", chevron = true) { onSettings("accounts") } }
+                    row { GlassRow("Choose Your Agents", icon = androidx.compose.material.icons.Icons.Rounded.SmartToy, detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
+                    row { GlassRow("Connect GitHub and GitLab", icon = androidx.compose.material.icons.Icons.Rounded.Link, detail = "For git push and pull requests", chevron = true) { onSettings("accounts") } }
                 }
             }
             else if (shown.isEmpty()) item {
@@ -644,7 +646,11 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
                         // Only while the row moves: at rest no red shows at the rounded corners.
                         if (swipe.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
                             Box(Modifier.fillMaxSize().clip(groupShape(i, shown.size)).background(MaterialTheme.colorScheme.error), contentAlignment = Alignment.CenterEnd) {
-                                Text("Close", Modifier.padding(end = GlassTokens.margin), style = GlassTokens.headline, color = MaterialTheme.colorScheme.onError)
+                                Row(Modifier.padding(end = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(androidx.compose.material.icons.Icons.Rounded.Close, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onError)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Close", style = GlassTokens.headline, color = MaterialTheme.colorScheme.onError)
+                                }
                             }
                         }
                     },
@@ -658,9 +664,7 @@ fun GlassChatList(meowttyd: Meowttyd, searching: Boolean, onSettings: (String) -
                 }
                 // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
                 androidx.compose.material3.DropdownMenu(menuOf == s.name, { menuOf = null }) {
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Close Chat", color = MaterialTheme.colorScheme.error) }, onClick = { menuOf = null; meowttyd.kill(s.name) },
-                    )
+                    GlassMenuItem("Close Chat", androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { menuOf = null; meowttyd.kill(s.name) }
                 }
                 }
             }

@@ -1,5 +1,11 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -406,7 +412,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             if (installed) GlassButton("Open the desktop", Modifier.fillMaxWidth(), prominent = true, enabled = busy.isEmpty()) { start(k) }
             else GlassButton("Install ${k.label}", Modifier.fillMaxWidth(), prominent = true, enabled = busy.isEmpty()) { install(k) }
             Spacer(Modifier.height(GlassTokens.margin))
-            if (running) GlassGroup { row { GlassActionRow("Stop the desktop", destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } }
+            if (running) GlassGroup { row { GlassActionRow("Stop the desktop", icon = androidx.compose.material.icons.Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } }
             if (busy.isNotEmpty() && lines.isEmpty()) GlassNote(busy)
             error?.let { GlassNote(it, error = true) }
             androidx.compose.animation.AnimatedVisibility(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
@@ -790,6 +796,9 @@ private fun holdKeysym(k: KeyDef): Int? {
     }
 }
 
+/** The icon of a module row: [MODULES] has 2 entries. */
+internal fun moduleIcon(m: ModuleDef) = if (m.id == "android-builds") androidx.compose.material.icons.Icons.Rounded.Android else androidx.compose.material.icons.Icons.Rounded.TouchApp
+
 /** The Developer tools page of Settings: the optional modules of [MODULES], each with its install button. */
 @Composable
 fun ToolsSettings() {
@@ -813,11 +822,12 @@ fun ToolsSettings() {
                 row {
                     GlassRow(
                         m.label,
+                        icon = moduleIcon(m),
                         detail = when { busy == m.id -> line; !fits -> "Needs ${m.distros.joinToString(" or ") { it.label }}."; else -> "${m.line} About ${m.sizeMb} MB." },
                         trailing = {
                             when {
                                 busy == m.id -> WorkingSpinner()
-                                fits -> { if (m.id in done) InstalledMark(); GlassButton(if (m.id in done) "Update" else "Install", enabled = busy == null) { install(m) } }
+                                fits -> { if (m.id in done) InstalledMark(); GlassButton(if (m.id in done) "Update" else "Install", icon = if (m.id in done) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download, enabled = busy == null) { install(m) } }
                             }
                         },
                     )
@@ -827,7 +837,7 @@ fun ToolsSettings() {
         error?.let { GlassNote(it, error = true) }
         // The output of the install, live and after a failure.
         androidx.compose.animation.AnimatedVisibility(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = GlassTokens.margin)) }
-        GlassGroup { row { GlassRow("Install log", chevron = true) { log = userland.moduleLog() } } }
+        GlassGroup { row { GlassRow("Install log", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Article, chevron = true) { log = userland.moduleLog() } } }
     }
     log?.let { text ->
         AlertDialog(
