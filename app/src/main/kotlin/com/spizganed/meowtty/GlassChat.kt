@@ -1,5 +1,6 @@
 package com.spizganed.meowtty
 
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Person
@@ -143,6 +144,23 @@ fun GlassChat(
     // The draft, the files, the scroll place and the open subagent live in the session state: a re-host keeps them.
     var subagentOpen by state::subagentOpen
     fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, sessions.indexOf(target) < here) }
+    // A move to another agent (the chat sheet): the new chat starts with this chat as its first message. When it shows in the
+    // list, the screen goes to it.
+    var movedFrom by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(sessions, movedFrom) {
+        val old = movedFrom ?: return@LaunchedEffect
+        sessions.firstOrNull { it.name !in old && it.window != "shell" }?.let { movedFrom = null; switchTo(it) }
+    }
+    val moveContext = androidx.compose.ui.platform.LocalContext.current
+    val moveLaunch = remember { LaunchPrefs(moveContext.getSharedPreferences("meowtty", android.content.Context.MODE_PRIVATE)) }
+    fun moveTo(harness: String, items: List<ChatItem>) {
+        val s = session ?: return
+        movedFrom = sessions.map { it.name }.toSet()
+        meowttyd.send(
+            "new", "cwd" to s.path, "harness" to harness, "text" to handoffPrompt(agentLabel(s.window), items),
+            *(if (moveLaunch.headlessFor(harness)) arrayOf("headless" to true) else emptyArray()),
+        )
+    }
     val working by meowttyd.working.collectAsState()
     val list = state.glassScroll.list
     val haze = LocalGlassHaze.current
@@ -439,6 +457,7 @@ fun GlassChat(
                 onClose = { modelOpen = false; meowttyd.kill(name); onClosed() },
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
                 session = session, onUsage = { modelOpen = false; usageOpen = true },
+                agents = meowttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, items) },
                 onTerminal = if (canOpenTerminal(session)) ({ modelOpen = false; onTerminal() }) else null,
             ) { modelOpen = false }
         }
@@ -1017,7 +1036,8 @@ private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?, onT
 private fun GlassModels(
     meowttyd: Meowttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
     chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
-    session: Session? = null, onUsage: (() -> Unit)? = null, onTerminal: (() -> Unit)? = null, onDone: () -> Unit,
+    session: Session? = null, onUsage: (() -> Unit)? = null, onTerminal: (() -> Unit)? = null,
+    agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, onDone: () -> Unit,
 ) {
     val p = glassPalette()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1102,6 +1122,20 @@ private fun GlassModels(
                 }
             }
         }
+        // Go on with another installed agent: the new chat gets this chat as its first message (Handoff.kt).
+        val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
+        if (onMove != null && others.isNotEmpty()) {
+            LaunchedEffect(Unit) { meowttyd.agentSetup.refreshAgents() }
+            GlassGroup(footer = "A new chat starts in this folder with the messages of this one. This chat stays open.".takeIf { part == "move" }) {
+                row {
+                    GlassExpandRow("Continue With Another Agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
+                        others.forEach { a ->
+                            GlassRow(a.name, copy = false, leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { onMove(a.id) }
+                        }
+                    }
+                }
+            }
+        } else if (onMove != null) LaunchedEffect(Unit) { meowttyd.agentSetup.refreshAgents() }
         // OpenCode lists the models of the accounts that are connected: its chats get a way to the accounts page.
         if (window == "opencode" && onAccounts != null) GlassGroup(footer = "OpenCode lists the models of the connected accounts.") {
             row { GlassRow("Accounts and Models", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }

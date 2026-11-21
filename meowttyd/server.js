@@ -2000,6 +2000,15 @@ async function sendMessage(s, m, cid, reply) {
   done(isClaude(win) && busy);
 }
 
+// Waits until the agent of [session] is ready for a message (at most [ms]). False: it never got ready.
+async function readySoon(session, ms = 90_000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) {
+    const s = (await sessionsNow().catch(() => [])).find(x => x.name === session);
+    if (s?.ready && !s.busy && !s.login) return true;
+  }
+  return false;
+}
+
 // Sends the next queued message of a session that stopped working.
 async function drainQueue(session) {
   const q = queues.get(session);
@@ -5123,7 +5132,13 @@ function serve(key) {
 
     const handlers = {
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
-      new: async m => reply({ t: 'created', session: await newSession(m) }),
+      // [text]: a first message (a chat moved from another agent). It goes in when the window is ready.
+      new: async m => {
+        const s = await newSession(m);
+        reply({ t: 'created', session: s });
+        const text = typeof m.text === 'string' ? m.text.slice(0, 200_000) : '';
+        if (text.trim() && await readySoon(s)) await sendMessage(s, { text }, undefined, reply).catch(e => reply({ t: 'error', session: s, message: e.message }));
+      },
       // A chat view follows a session with no terminal: the status, the chat and the usage, but no tmux client. So it never
       // resizes the window. The first status comes at once, not after the next tick: the chat waits for it.
       follow: async m => follow(m),

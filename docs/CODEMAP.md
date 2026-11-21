@@ -30,7 +30,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance, fonts, brand marks, code colors.
 - Settings pages in their own files: `Agents.kt` (install and remove agents), `Accounts.kt` (GitHub and GitLab), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Keys.kt` (the keys row), `Guides.kt`.
 - `Files.kt`, `FilesOps.kt`: the Files screen and its file operations. `LogTerminal.kt`: a read-only terminal for the output of a job. `TermFind.kt`: search in the terminal.
-- `Subagent.kt`: the subagent mark of a tool call. `Crashes.kt`: crash reports and the dialog at the next start. `Links.kt`: `openLink` and `openSystemPage`. `LowMemory.kt`: a notice when Android ended the app for low memory. `Perf.kt`: redraw counts (Dev build).
+- `Subagent.kt`: the subagent mark of a tool call. `Crashes.kt`: crash reports and the dialog at the next start. `Links.kt`: `openLink` and `openSystemPage`. `Handoff.kt`: the first message of a chat moved to another agent. `LowMemory.kt`: a notice when Android ended the app for low memory. `Perf.kt`: redraw counts (Dev build).
 - Glass, the only style (`MeowTheme` wraps every screen in `GlassTheme`): `Glass.kt` (tokens, `glass()`, `GlassTabBar`, `GlassShell`, `GlassFailedRun`), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassNewChat.kt`, `GlassHistory.kt`, `GlassTools.kt`, `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit), `GlassStorage.kt`.
 
 ## meowttyd (`meowttyd/`)
