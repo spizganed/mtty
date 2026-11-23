@@ -2006,9 +2006,12 @@ async function switchAccount(session, to) {
   }
   const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-');
   const from = id && join(CONFIG_DIR(win), 'projects', slug, `${id}.jsonl`);
-  if (!from || !existsSync(from)) throw new Error('This chat has no saved messages yet');
+  // A chat with no saved message yet starts fresh under the other account: nothing to copy, nothing to resume.
+  // Was: the switch refused ("This chat has no saved messages yet"), so an empty chat could not change its account.
+  const saved = !!from && existsSync(from);
+  if (!saved) id = undefined;
   const dest = join(CONFIG_DIR(to), 'projects', slug);
-  if (realpathOr(join(CONFIG_DIR(win), 'projects', slug)) !== realpathOr(dest)) {
+  if (saved && realpathOr(join(CONFIG_DIR(win), 'projects', slug)) !== realpathOr(dest)) {
     mkdirSync(dest, { recursive: true });
     copyFileSync(from, join(dest, `${id}.jsonl`));
     const extra = join(CONFIG_DIR(win), 'projects', slug, id); // subagent chats and big tool results
@@ -2019,7 +2022,8 @@ async function switchAccount(session, to) {
   if (effort && !EFFORTS.includes(effort)) effort = undefined;
   // `claude -p` cannot sign in: a chat only window goes to the terminal of an account with no login.
   const headless = !!hl && claudeSignedIn(to);
-  const sessionId = headless ? id : undefined;
+  // A fresh chat gets its own id, as a new chat-only window does (newSessionNow).
+  const sessionId = headless ? id || randomUUID() : undefined;
   const command = withShell(to, harnessCommand(to, { mode, bypass: mode === 'bypassPermissions', model, effort, resume: id, cwd, headless, sessionId }));
   const env = fresh(session, to, undefined, sessionId, mode, model, effort);
   try {
