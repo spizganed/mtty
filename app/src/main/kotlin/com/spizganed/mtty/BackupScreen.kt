@@ -142,7 +142,7 @@ internal fun BackupSettings() {
             val warn = try {
                 r.openOutputStream(file)!!.use { out -> Backup.export(context, out, secret, withModels) { BackupJob.progress("Writing the backup · ${mb(it)}") } }
             } catch (e: Exception) {
-                runCatching { DocumentsContract.deleteDocument(r, file) } // no half file stays in the folder
+                Logs.tryLog("Backup", "delete of the half file") { DocumentsContract.deleteDocument(r, file) } // no half file stays in the folder
                 throw e
             }
             val now = System.currentTimeMillis()

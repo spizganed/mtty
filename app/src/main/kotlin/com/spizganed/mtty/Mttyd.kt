@@ -443,7 +443,7 @@ class Mttyd(private val url: String) {
         val req = m.optInt("req", -1)
         // Only the main link answers. A bubble link stays silent, as in [run].
         val handler = onApi ?: return
-        val answer = runCatching { handler(m.optString("cmd"), m.optString("text")) }.getOrNull()
+        val answer = Logs.tryLog("Mttyd", "mtty-api ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("text")) }
             ?: JSONObject().put("ok", false).put("error", "The call failed")
         ws?.send(answer.put("t", "api").put("req", req).toString())
     }
@@ -453,7 +453,7 @@ class Mttyd(private val url: String) {
         val req = m.optInt("req", -1)
         // Only the main link knows the services. A bubble link stays silent, as in [run].
         val handler = onServices ?: return
-        val answer = runCatching { handler(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200)) }.getOrNull()
+        val answer = Logs.tryLog("Mttyd", "mtty-svc ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200)) }
             ?: JSONObject().put("ok", false).put("error", "The services command failed")
         ws?.send(answer.put("t", "svc").put("req", req).toString())
     }

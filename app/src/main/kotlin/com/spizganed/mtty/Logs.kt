@@ -51,6 +51,13 @@ internal object Logs {
     }
 
     fun e(part: String, text: String, t: Throwable? = null) = write('E', part, text, t)
+
+    /**
+     * Runs [block] and gives its value. A failure gives null and writes a warning line: "[what] failed". Use it for a step that
+     * can fail with no harm to the caller. A probe (a port check, a parse with a fallback) and a `close()` need no log line.
+     */
+    inline fun <T> tryLog(part: String, what: String, block: () -> T): T? =
+        runCatching(block).onFailure { w(part, "$what failed", it) }.getOrNull()
     fun w(part: String, text: String, t: Throwable? = null) = write('W', part, text, t)
     fun i(part: String, text: String) = write('I', part, text, null)
 

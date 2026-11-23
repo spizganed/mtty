@@ -59,7 +59,7 @@ class LinkService : Service() {
         // Without it Android drops multicast packets: Syncthing could not find devices on the Wi-Fi, and .local names fail.
         if (multicast == null) multicast = getSystemService(android.net.wifi.WifiManager::class.java)?.createMulticastLock("mtty")?.apply {
             setReferenceCounted(false)
-            runCatching { acquire() }
+            Logs.tryLog("Link", "multicast lock") { acquire() }
         }
         // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup).
         if (nightly == null) nightly = Thread {

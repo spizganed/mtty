@@ -853,7 +853,7 @@ class Userland(private val context: Context) {
         withContext(Dispatchers.IO) {
             mttyd?.let { ownStops += it }
             mttyd = null
-            runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+            Logs.tryLog("Userland", "pkill of mttyd") { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
             var waited = 0
             while (portOpen() && waited < 40) { Thread.sleep(250); waited++ }
         }
@@ -868,8 +868,8 @@ class Userland(private val context: Context) {
      * It runs at each mttyd start and when the phone changes its zone (App). glibc reads /etc/localtime again, so running
      * programs follow too. The base install has tzdata, so a new system has the zone files from the first start.
      */
-    private fun syncTimeZone(root: File, id: String = java.util.TimeZone.getDefault().id) = runCatching {
-        if (!File(root, "usr/share/zoneinfo/$id").isFile) return@runCatching
+    private fun syncTimeZone(root: File, id: String = java.util.TimeZone.getDefault().id) = Logs.tryLog("Userland", "time zone $id") {
+        if (!File(root, "usr/share/zoneinfo/$id").isFile) return@tryLog
         val link = File(root, "etc/localtime")
         val target = "/usr/share/zoneinfo/$id"
         if (runCatching { android.system.Os.readlink(link.path) }.getOrNull() != target) {
@@ -884,10 +884,10 @@ class Userland(private val context: Context) {
 
     private suspend fun startMttydOnce(): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
-        runCatching { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
+        Logs.tryLog("Userland", "chmod 1777 of /tmp") { android.system.Os.chmod(File(root(d), "tmp").path, 1023) }
         // A system from an older install or a restore can still have "/" at 0700. Set it again at each start.
-        runCatching { fixRootMode(root(d)) }
-        runCatching { Migration.moveOldNames(root(d)) }
+        Logs.tryLog("Userland", "mode of /") { fixRootMode(root(d)) }
+        Logs.tryLog("Userland", "move of old names") { Migration.moveOldNames(root(d)) }
         syncTimeZone(root(d))
         val tokenFile = File(root(d), "root/.config/mtty/token")
         val versionFile = File(files, "mttyd.version")
@@ -910,7 +910,7 @@ class Userland(private val context: Context) {
             val changed = versionFile.takeIf { it.exists() }?.readText() != version
             if (changed) {
                 mttyd?.let { ownStops += it }
-                runCatching { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+                Logs.tryLog("Userland", "pkill of mttyd") { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
                 // A new node that binds before the old one let go of the port stops with "address in use", and the app
                 // stays unconnected. Wait for the port itself, not for a fixed time.
                 var waited = 0
@@ -963,7 +963,7 @@ class Userland(private val context: Context) {
     fun stopAll() {
         mttyd?.let { ownStops += it }
         mttyd = null
-        for (pattern in listOf("node server.js", "libfastroot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        for (pattern in listOf("node server.js", "libfastroot.so")) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
     }
 
@@ -1192,7 +1192,7 @@ class Userland(private val context: Context) {
     /** The desktops that fit the Linux system in use: the built-in ones and the user's own folders. */
     fun desktopDefs(): List<DesktopDef> {
         val d = installed.value ?: return emptyList()
-        runCatching { seedDesktops(d) }
+        Logs.tryLog("Desktop", "seed of the desktop folders") { seedDesktops(d) }
         fun text(dir: File, name: String) = File(dir, name).takeIf { it.isFile }?.readText()?.trim()
         return desktopsDir(d).listFiles().orEmpty().filter { it.isDirectory && File(it, "start.sh").isFile }
             .filter { dir -> text(dir, "distros")?.split(Regex("\\s+"))?.contains(d.name.lowercase()) ?: true }
@@ -1305,17 +1305,17 @@ class Userland(private val context: Context) {
         xbufLink?.let { runCatching { it.close() } }
         desktopBuffer?.close()
         desktopBuffer = null
-        val buffer = if (XBuffer.loaded && android.os.Build.VERSION.SDK_INT >= 29) runCatching {
+        val buffer = if (XBuffer.loaded && android.os.Build.VERSION.SDK_INT >= 29) Logs.tryLog("Desktop", "screen buffer ${w}x$h") {
             android.hardware.HardwareBuffer.create(w, h, android.hardware.HardwareBuffer.RGBX_8888, 1,
                 android.hardware.HardwareBuffer.USAGE_CPU_READ_OFTEN or android.hardware.HardwareBuffer.USAGE_CPU_WRITE_OFTEN or
                     android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
-        }.getOrNull() else null
+        } else null
         val name = "mtty-xbuf-${context.packageName}"
         val sent = java.util.concurrent.atomic.AtomicBoolean(false)
         if (buffer != null) {
             val server = android.net.LocalServerSocket(name).also { xbufServer = it }
             Thread({
-                runCatching {
+                Logs.tryLog("Desktop", "screen buffer hand-over") {
                     val link = server.accept()
                     xbufLink = link
                     android.os.ParcelFileDescriptor.dup(link.fileDescriptor).use { sent.set(XBuffer.send(buffer, it.fd)) }
@@ -1346,7 +1346,7 @@ class Userland(private val context: Context) {
         if (buffer != null) pb.environment()["MTTY_XBUF"] = name
         // A failed start frees the screen buffer and the socket of the buffer.
         fun fail(): Boolean { runCatching { xbufServer?.close() }; buffer?.close(); return false }
-        val p = runCatching { pb.start() }.getOrNull() ?: return fail()
+        val p = runCatching { pb.start() }.getOrElse { Logs.e("Desktop", "The native X server did not start", it); null } ?: return fail()
         // Ready: the socket exists, and the buffer went to the server (else the screen file exists).
         for (i in 0 until 40) {
             if (!p.isAlive) { Logs.w("Desktop", "The native X server stopped: /tmp/mtty-xserver.log"); return fail() }

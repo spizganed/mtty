@@ -13,6 +13,13 @@ The folder is outside the Linux system, so the logs stay when the system is brok
 
 mttyd also keeps `~/.config/mtty/errors.log` in the Linux system. Settings, Errors and logs counts its lines of the last 24 hours.
 
+## Errors in the code
+
+- A step that can fail with no harm to the caller uses `Logs.tryLog(part, what) { ... }`. It gives the value, or null and a `W` line "<what> failed" with the stack.
+- A step whose failure the user must know about shows a message (a toast, a line on its page, an error text) and writes an `E` line.
+- A bare `runCatching` with no log line is only for a probe (a port check, a date parse with a fallback, an Android API that an old version lacks) and for `close()` or a kill during cleanup.
+- A change of a config file reads it first and stops when the read fails (`Services.read`): a write over a file that was not read loses its other entries.
+
 ## Line format
 
 ```text

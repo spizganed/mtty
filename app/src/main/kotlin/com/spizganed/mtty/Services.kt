@@ -227,8 +227,8 @@ class Services(private val context: Context, private val userland: Userland) {
     /** Reads the file and starts the services that ask for it. The features of the app join the list. */
     @Synchronized
     fun reload() {
-        val f = file()
-        val raw = runCatching { f.readText() }.getOrDefault("")
+        // A file that cannot be read keeps the list as it is: an empty list would stop every service.
+        val raw = read() ?: return
         val text = moveFeatures(raw)
         if (text != raw) write(text)
         val parsed = ServicesToml.parse(text).filter { it.id !in FEATURES } + features()
@@ -318,7 +318,11 @@ class Services(private val context: Context, private val userland: Userland) {
         setReason(id, null)
         val startedAt = System.currentTimeMillis()
         setState(id, SvcState.Starting)
-        val p = runCatching { userland.serviceProcess(s) }.getOrNull()
+        val p = runCatching { userland.serviceProcess(s) }.getOrElse {
+            Logs.e("Services", "$id did not start", it)
+            append(id, "— did not start: ${it.message ?: it} —")
+            null
+        }
         if (p == null) { setState(id, SvcState.Failed); notifyState(); return }
         procs[id] = p
         setState(id, SvcState.Running)
@@ -383,8 +387,8 @@ class Services(private val context: Context, private val userland: Userland) {
         setReason(id, null)
         val p = procs[id]
         if (p != null) ended += p
-        runCatching { userland.killService(id) }
-        runCatching { p?.destroyForcibly() }
+        Logs.tryLog("Services", "kill of $id") { userland.killService(id) }
+        Logs.tryLog("Services", "destroy of the process of $id") { p?.destroyForcibly() }
         val gone = userland.awaitServiceGone(id, GONE_MS)
         if (p != null && procs[id] === p) procs.remove(id)
         if (gone) setState(id, SvcState.Stopped)
@@ -479,7 +483,7 @@ class Services(private val context: Context, private val userland: Userland) {
     // The file stays small: the app keeps the last part only.
     private fun append(id: String, line: String) {
         val f = logFile(id)
-        runCatching {
+        Logs.tryLog("Services", "log write of $id") {
             if (f.length() > 512 * 1024) {
                 val keep = f.readLines().takeLast(1000)
                 f.writeText(keep.joinToString("\n") + "\n")
@@ -494,7 +498,7 @@ class Services(private val context: Context, private val userland: Userland) {
             refreshFeatures()
             return
         }
-        val text = runCatching { file().readText() }.getOrDefault("")
+        val text = read() ?: return
         if (list.value.none { it.id == s.id }) { write(ServicesToml.add(text, s)); reload(); return }
         var t = text
         t = ServicesToml.set(t, s.id, "label", ServicesToml.quote(s.label))
@@ -509,23 +513,33 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     fun add(s: SvcEntry) {
-        val text = runCatching { file().readText() }.getOrDefault("")
+        val text = read() ?: return
         write(ServicesToml.add(text, s))
         reload()
     }
 
     fun rename(id: String, label: String) {
-        val text = runCatching { file().readText() }.getOrDefault("")
+        val text = read() ?: return
         write(ServicesToml.set(text, id, "label", ServicesToml.quote(label)))
         reload()
     }
 
     fun remove(id: String) {
         stop(id)
-        val text = runCatching { file().readText() }.getOrDefault("")
+        val text = read() ?: return
         write(ServicesToml.remove(text, id))
         logFile(id).delete()
         reload()
+    }
+
+    /**
+     * The text of services.toml: empty when the file does not exist, null when it cannot be read. A change must not write
+     * over a file that it could not read, or the other entries are lost.
+     */
+    private fun read(): String? {
+        val f = file()
+        if (!f.exists()) return ""
+        return Logs.tryLog("Services", "read of ${f.path}") { f.readText() }
     }
 
     private fun write(text: String) {

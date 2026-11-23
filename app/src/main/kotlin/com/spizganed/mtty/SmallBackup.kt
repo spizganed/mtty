@@ -146,7 +146,7 @@ object SmallBackup {
             while (it.moveToNext()) if (it.getString(1).startsWith(PREFIX)) found += it.getString(0) to it.getString(1)
         }
         found.sortedByDescending { it.second }.drop(KEEP).forEach { (id, _) ->
-            runCatching { DocumentsContract.deleteDocument(r, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
+            Logs.tryLog("Backup", "delete of an old small backup") { DocumentsContract.deleteDocument(r, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
         }
     }
 }

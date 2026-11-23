@@ -208,12 +208,12 @@ class KeysPrefs(private val prefs: SharedPreferences) {
         prefs.edit().putInt(PER_ROW, KeysLayout.perRow).putInt(KEY_H, KeysLayout.height).apply()
     }
 
-    private fun load(): List<KeyDef> = runCatching {
-        val a = JSONArray(prefs.getString(KEYS, null) ?: return@runCatching null)
+    private fun load(): List<KeyDef> = Logs.tryLog("Keys", "read of the saved keys row") {
+        val a = JSONArray(prefs.getString(KEYS, null) ?: return@tryLog null)
         (0 until a.length()).map { i ->
             a.getJSONObject(i).let { o -> KeyDef(o.getString("label"), o.optString("send"), o.optString("latch").ifEmpty { null }, o.optString("combo").ifEmpty { null }) }
         }
-    }.getOrNull()?.distinct()?.takeIf { it.isNotEmpty() } ?: DEFAULT_KEYS
+    }?.distinct()?.takeIf { it.isNotEmpty() } ?: DEFAULT_KEYS
 
     fun set(all: List<KeyDef>) {
         // Each key once: the editor grid tells the tiles apart by the key.

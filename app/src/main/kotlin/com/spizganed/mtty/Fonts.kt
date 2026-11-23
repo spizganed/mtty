@@ -89,13 +89,13 @@ object Fonts {
         if (f == TermFont.System) return FontFaces(Typeface.MONOSPACE, Typeface.create(Typeface.MONOSPACE, Typeface.BOLD))
         if (!has(context, f)) return null
         f.asset?.let { path ->
-            return runCatching { FontFaces(assetWeight(context, path, 400), assetWeight(context, path, 700)) }.getOrNull()
+            return Logs.tryLog("Fonts", "load of ${f.name}") { FontFaces(assetWeight(context, path, 400), assetWeight(context, path, 700)) }
         }
-        return runCatching {
+        return Logs.tryLog("Fonts", "load of ${f.name}") {
             val regular = file(context, f, f.regular)
             if (f.bold != null) FontFaces(Typeface.createFromFile(regular), Typeface.createFromFile(file(context, f, f.bold)))
             else FontFaces(weight(regular, 400), weight(regular, 700))
-        }.getOrNull()
+        }
     }
 
     private fun assetWeight(context: Context, path: String, w: Int): Typeface =

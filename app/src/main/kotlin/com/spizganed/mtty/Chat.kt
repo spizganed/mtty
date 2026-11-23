@@ -798,10 +798,10 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/mtty")
     }
-    val saved = runCatching {
+    val saved = Logs.tryLog("Chat", "save of an image to Pictures/mtty") {
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
         context.contentResolver.openOutputStream(uri)!!.use { bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }.isSuccess
+    } == true
     Toast.makeText(context, if (saved) "Saved to Pictures/mtty" else "Could not save the image", Toast.LENGTH_SHORT).show()
 }
 
