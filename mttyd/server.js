@@ -43,6 +43,7 @@ import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFoll
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
+import { lastContext, estimate as estimateTokens } from './chatsize.js';
 
 // The output of mttyd goes to files/logs/mttyd.log of the app (docs/LOGS.md). Each line gets the time, the level and the part,
 // as the other logs of the app: "<UTC time> <I|W|E> mttyd: <text>". A stack keeps its own lines.
@@ -1511,6 +1512,24 @@ function queueTitles(list) {
 // A file store is read line by line (search.js); Hermes and OpenCode are searched in their databases. It stops after
 // SEARCH_MAX hits or SEARCH_BUDGET ms, so a phone with many chats still answers fast; [more] says it stopped early.
 const SEARCH_MAX = 40, SEARCH_BUDGET = 6000, SEARCH_FILE_MAX = 32 * 1024 * 1024;
+/**
+ * The tokens of the saved chat [id]: { tokens, exact, window }. exact: the agent wrote the context of its last turn; else an
+ * estimate from the file size. A chat of a database (OpenCode, Hermes) or a chat that is not found gives tokens null.
+ */
+function chatSize(harness, id) {
+  const h = chatFiles().find(f => f.id === id && (f.harness === harness || (isClaude(f.harness) && isClaude(harness))));
+  if (!h || h.file === HERMES_DB) return { tokens: null };
+  let file = h.file;
+  if (h.harness === 'antigravity' && file === AGY_INDEX) file = join(AGY_BRAIN, h.id, '.system_generated', 'logs', 'transcript.jsonl');
+  try {
+    const size = statSync(file).size, n = Math.min(size, 512 * 1024);
+    const fd = openSync(file, 'r'), buf = Buffer.alloc(n);
+    try { readSync(fd, buf, 0, n, size - n); } finally { closeSync(fd); }
+    const last = lastContext(buf.toString('utf8'));
+    return last ? { tokens: last.tokens, exact: true, window: last.window } : { tokens: estimateTokens(size), exact: false };
+  } catch { return { tokens: null }; }
+}
+
 function searchChats(q) {
   const start = Date.now(), hits = [];
   const known = new Map(chatHistory(1000).map(h => [`${h.harness}:${h.id}`, h]));
@@ -5360,6 +5379,8 @@ function serve(key) {
         const n = Math.min(Math.max(Number(m.days) || 14, 1), USAGE_DAYS);
         reply({ t: 'usage-history', days: lastDays(await scanUsage(), n, dayOf(Date.now())) });
       },
+      // The size of a saved chat before a resume: the app warns about a big one.
+      'chat-size': m => reply({ t: 'chat-size', id: m.id, harness: m.harness, ...chatSize(String(m.harness || ''), String(m.id || '')) }),
       'history-search': m => { const q = String(m.q || '').trim(); if (q.length >= 2 && q.length <= 200) reply({ t: 'history-search', ...searchChats(q) }); },
       subagent: async m => {
         const s = (await sessions()).find(x => x.name === (m.session || session));

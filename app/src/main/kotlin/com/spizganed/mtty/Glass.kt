@@ -367,6 +367,9 @@ private val GLASS_TABS = listOf(
 /** The pref of Settings, Appearance: true puts the Desktop in place of Search at the end of the tab bar. */
 const val TABBAR_DESKTOP = "tabbar_desktop"
 
+/** A saved chat of this many tokens or more asks before a resume: the next message sends them all again. */
+const val BIG_CHAT_TOKENS = 100_000L
+
 /** The index of the Settings tab, for callers that open Settings. */
 val GLASS_SETTINGS_TAB = GLASS_TABS.indexOfFirst { it.id == "settings" }
 
@@ -490,6 +493,9 @@ fun GlassShell(
     var newChat by remember { mutableStateOf(false) }
     // Search History in the quick actions: History opens with its search field in focus.
     var historySearch by remember { mutableStateOf(false) }
+    // A resume that waits for the size of its chat, and a big chat that asks first.
+    var sizing by remember { mutableStateOf<HistoryEntry?>(null) }
+    var bigChat by remember { mutableStateOf<Pair<HistoryEntry, ChatSize>?>(null) }
     val shellPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     val desktopButton = rememberPref(shellPrefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     var settingsDeep by remember { mutableStateOf(false) }
@@ -525,8 +531,38 @@ fun GlassShell(
         if (e.failed != null) { failedRun = e; return@resume }
         // A chat that runs already opens its session. Was: a second copy, on the first account of a shared folder.
         sessions.firstOrNull { it.chat == e.id }?.let { open(it); return@resume }
+        // First the size of the chat: a big one asks before it resumes (bigChat). mttyd answers at once; no answer in 2 s resumes.
+        sizing = e
+        mttyd.chatSize.value = null
+        mttyd.send("chat-size", "harness" to e.harness, "id" to e.id)
+    }
+    fun resumeNow(e: HistoryEntry) {
         before = sessions.map { it.name }.toSet()
         mttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
+    }
+    val sizeAnswer by mttyd.chatSize.collectAsState()
+    LaunchedEffect(sizing, sizeAnswer) {
+        val e = sizing ?: return@LaunchedEffect
+        val s = sizeAnswer?.takeIf { it.id == e.id }
+        if (s == null) { kotlinx.coroutines.delay(2000); if (sizing == e && mttyd.chatSize.value?.id != e.id) { sizing = null; resumeNow(e) }; return@LaunchedEffect }
+        sizing = null
+        if ((s.tokens ?: 0) >= BIG_CHAT_TOKENS) bigChat = e to s else resumeNow(e)
+    }
+    bigChat?.let { (e, s) ->
+        val k = "%,d".format(s.tokens ?: 0)
+        AlertDialog(
+            onDismissRequest = { bigChat = null },
+            title = { Text("Resume a Big Chat?") },
+            text = {
+                Text(
+                    (if (s.exact) "This chat holds $k tokens" else "This chat holds about $k tokens") +
+                        (s.window?.let { w -> ", ${(s.tokens ?: 0) * 100 / w} % of the context window" } ?: "") +
+                        ". Your next message sends all of them again: on a plan it uses a large part of your limit, on an API key it costs more. A new chat is cheaper.",
+                )
+            },
+            confirmButton = { androidx.compose.material3.TextButton({ bigChat = null; resumeNow(e) }) { Text("Resume Anyway") } },
+            dismissButton = { androidx.compose.material3.TextButton({ bigChat = null }) { Text("Cancel") } },
+        )
     }
     // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
     val blurContext = androidx.compose.ui.platform.LocalContext.current

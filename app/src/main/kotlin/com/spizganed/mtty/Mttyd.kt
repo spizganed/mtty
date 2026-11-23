@@ -212,6 +212,9 @@ data class SearchHit(val entry: HistoryEntry, val snippet: String, val count: In
 /** The answer to a History search for [q]. [more]: mttyd stopped early (time or count). */
 data class ChatSearch(val q: String, val hits: List<SearchHit>, val more: Boolean)
 
+/** The size of a saved chat: [tokens] null when mttyd cannot tell. [exact]: the agent wrote it; else an estimate from the file. */
+data class ChatSize(val id: String, val harness: String, val tokens: Long?, val exact: Boolean, val window: Long?)
+
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false, val failed: String? = null)
 
 /** The label of a chat that another process runs (a `claude -p` job, an agent in another terminal). */
@@ -347,6 +350,8 @@ class Mttyd(private val url: String) {
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
     val search = MutableStateFlow<ChatSearch?>(null)
+    /** The answer to chat-size: the tokens of a saved chat before a resume. */
+    val chatSize = MutableStateFlow<ChatSize?>(null)
     val usageHistory = MutableStateFlow<List<UsageDay>?>(null)
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until mttyd answers. */
@@ -630,6 +635,7 @@ class Mttyd(private val url: String) {
                     })
                 }
             }
+            "chat-size" -> chatSize.value = ChatSize(m.optString("id"), m.optString("harness"), if (m.isNull("tokens") || !m.has("tokens")) null else m.getLong("tokens"), m.optBoolean("exact"), m.optLong("window").takeIf { it > 0 })
             "history-search" -> {
                 val list = m.getJSONArray("list")
                 search.value = ChatSearch(m.getString("q"), (0 until list.length()).map {
