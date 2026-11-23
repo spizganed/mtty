@@ -273,3 +273,10 @@ test('an Antigravity plan in plan mode opens the plan card; Yes leaves plan mode
     assert.equal(seen.filter(m => m.subtype === 'status').at(-1).permissionMode, 'default');
   }
 });
+
+test('windowsOf and grokContextUsed: the window and the context of Grok', async () => {
+  const { windowsOf, grokContextUsed } = await import('./acp-bridge.mjs');
+  assert.deepEqual(windowsOf([{ modelId: 'grok-4.7', _meta: { totalContextTokens: 256000 } }, { modelId: 'x' }]), { 'grok-4.7': 256000 });
+  assert.equal(grokContextUsed({ sessionUpdate: 'response_completed', usage: { input_tokens: 184, output_tokens: 59, cache_read_input_tokens: 18688, cache_creation_input_tokens: 0 } }), 18872);
+  assert.equal(grokContextUsed({ sessionUpdate: 'turn_completed' }), null);
+});

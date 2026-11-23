@@ -156,6 +156,24 @@ export function appMode(id) {
   return { acceptedits: 'acceptEdits', plan: 'plan', auto: 'auto' }[n] || 'default';
 }
 
+/**
+ * Pure: the context window of each model, from an ACP model list whose models carry it in _meta (Grok: totalContextTokens).
+ * An agent that sends the window with usage_update (Antigravity, DeepSeek Harness) needs none of this.
+ */
+export function windowsOf(models) {
+  return Object.fromEntries((models || []).filter(m => m?.modelId && m._meta?.totalContextTokens > 0).map(m => [m.modelId, m._meta.totalContextTokens]));
+}
+
+/**
+ * Pure: the tokens in the context after one model call of Grok (its response_completed): the prompt of that call, cached or not.
+ * Null when the update holds no usage.
+ */
+export function grokContextUsed(update) {
+  const u = update?.usage;
+  if (!u) return null;
+  return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+}
+
 /** Pure: the thinking level choice of an ACP configOptions list (the category 'thought_level'), or null. */
 export function effortOption(options) {
   const o = (options || []).find(x => x.category === 'thought_level' && x.type === 'select');
@@ -321,6 +339,7 @@ function main() {
     // session/set_model; session/set_config_option ignores them. The config choice serves only an agent with no model list.
     state.modelConfig = r?.models?.availableModels ? null : opt?.id || null;
     state.models = r?.models?.availableModels || opt?.models || state.models;
+    state.windows = { ...state.windows, ...windowsOf(r?.models?.availableModels) };
     saveModels();
     const current = r?.models?.currentModelId || opt?.current;
     if (state.model && state.model !== current) await setModel(state.model).catch(() => {});
@@ -347,11 +366,16 @@ function main() {
     try {
       const r = await call('session/prompt', { sessionId: state.session, prompt });
       flush();
-      // DeepSeek Harness reports no usage here, only usage_update (the tokens in the context and the window size).
-      const u = r?.usage || (state.ctx ? { inputTokens: state.ctx.used } : {});
-      out({ type: 'assistant', message: { role: 'assistant', content: [], usage: { input_tokens: u.inputTokens || 0, cache_read_input_tokens: u.cachedReadTokens || 0, cache_creation_input_tokens: u.cachedWriteTokens || 0, output_tokens: u.outputTokens || 0 } } });
+      // The context is what the last model call read: usage_update (Antigravity, DeepSeek Harness) or the last response_completed
+      // (Grok) give it. The usage of a turn sums every call of it, so a turn with tool calls would count the context many times.
+      // Grok puts the usage of the turn in _meta. DeepSeek Harness reports no usage here.
+      const u = r?.usage || r?._meta?.usage || {};
+      const ctx = state.ctx?.used;
+      out({ type: 'assistant', message: { role: 'assistant', content: [], usage: ctx != null
+        ? { input_tokens: ctx, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: u.outputTokens || 0 }
+        : { input_tokens: u.inputTokens || 0, cache_read_input_tokens: u.cachedReadTokens || 0, cache_creation_input_tokens: u.cachedWriteTokens || u.cacheCreationTokens || 0, output_tokens: u.outputTokens || 0 } } });
       out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r?.stopReason,
-        ...(state.ctx?.size && { modelUsage: { [state.model]: { contextWindow: state.ctx.size } } }) });
+        ...((state.ctx?.size || state.windows?.[state.model]) && { modelUsage: { [state.model]: { contextWindow: state.ctx?.size || state.windows[state.model] } } }) });
       askOpen();
     } catch (e) {
       flush();
@@ -566,6 +590,14 @@ function main() {
     if (m.id !== undefined && m.method) onRequest(m.id, m.method, m.params || {});
     else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(new Error(m.error.message)) : p.res(m.result)); }
     else if (m.method === 'session/update') onUpdate(m.params?.update || {});
+    // Grok: its usage and its retries come as its own notifications, its model list with the window sizes too.
+    else if (m.method === '_x.ai/session_notification') {
+      const u = m.params?.update || {};
+      const used = u.sessionUpdate === 'response_completed' ? grokContextUsed(u) : null;
+      if (used != null) state.ctx = { used, size: state.windows?.[state.model] || state.ctx?.size || 0 };
+      if (u.sessionUpdate === 'retry_state' && u.type === 'retrying') out({ type: 'system', subtype: 'api_retry', attempt: u.attempt, max_retries: u.max_retries, retry_delay_ms: u.delay_ms || 0, error: u.reason });
+    }
+    else if (m.method === '_x.ai/models/update') state.windows = { ...state.windows, ...windowsOf(m.params?.availableModels) };
   });
 
   const backlog = [];

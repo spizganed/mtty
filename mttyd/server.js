@@ -259,6 +259,23 @@ function ocUsage(send, st, session, mdl, foot, info) {
 // or null to find the newest chat of [cwd] that began after [since] (ms). Returns { id, data } ({ id: null } for no chat yet), or
 // null when the database is older (the caller runs the CLI). Was: the CLI for the list and an export every 2 s: 20 s and more
 // after a fresh start, because each run starts an OpenCode server.
+/**
+ * OpenCode 2 keeps the text, thinking and tool calls of a reply in the table session_part, one row for each part, and leaves
+ * `content` of the message empty. The parts go back into `content` in their order, as `opencode session export` gives them.
+ * Was: the reader took `content` only, and a chat showed no reply. An older database with no such table keeps its `content`.
+ */
+function withParts(db, sessionId, messages) {
+  let rows = [];
+  try { rows = db.prepare('SELECT message_id, data FROM session_part WHERE session_id = ? ORDER BY message_id, ordinal').all(sessionId); } catch { return messages; }
+  const parts = new Map();
+  for (const r of rows) {
+    let d; try { d = JSON.parse(r.data); } catch { continue; }
+    if (!parts.has(r.message_id)) parts.set(r.message_id, []);
+    parts.get(r.message_id).push(d);
+  }
+  return messages.map(m => (parts.has(m.id) && !m.content?.length ? { ...m, content: parts.get(m.id) } : m));
+}
+
 function ocDbChat(id, cwd, since, taken = new Set()) {
   let db;
   try {
@@ -274,7 +291,7 @@ function ocDbChat(id, cwd, since, taken = new Set()) {
     const info = { id: row.id, model, cost: row.cost, tokens: { input: row.tokens_input, output: row.tokens_output, reasoning: row.tokens_reasoning, cache: { read: row.tokens_cache_read, write: row.tokens_cache_write } } };
     const messages = db.prepare('SELECT id, type, data FROM session_message WHERE session_id = ? ORDER BY seq').all(row.id)
       .map(r => { try { return { ...JSON.parse(r.data), id: r.id, type: r.type }; } catch { return null; } }).filter(Boolean);
-    return { id: row.id, data: { info, messages } };
+    return { id: row.id, data: { info, messages: withParts(db, row.id, messages) } };
   } catch { return null; } finally { try { db?.close(); } catch {} }
 }
 
@@ -3056,7 +3073,12 @@ let goCache = { at: goSaved.at || 0, list: goSaved.list?.length ? goSaved.list :
 // `route`: 'anthropic' (the model speaks the Anthropic format) or 'chat' (OpenAI chat completions, through the proxy). `usable`: Claude Code can use the model.
 // Models on other routes (OpenAI Responses, Google) stay unusable.
 async function goModels() {
-  if (goCache.list && Date.now() - goCache.at < 3600_000) return goCache.list;
+  // The OpenCode bridge cannot ask OpenCode for the window of a free model (its API lists only connected providers): the
+  // catalog gives it, under the model id of a chat ("opencode/<id>", "opencode-go/<id>"), so the context ring shows.
+  const seed = list => { seedWindows((list || []).map(m => [`${m.provider}/${m.id}`, m.context])); return list; };
+  // A list saved before the free models kept their window (no `context` field) is read again.
+  const fresh = goCache.list && Date.now() - goCache.at < 3600_000 && goCache.list.every(m => m.provider !== 'opencode' || 'context' in m);
+  if (fresh) return seed(goCache.list);
   try {
     const r = await fetch('https://models.dev/api.json', { signal: AbortSignal.timeout(8000) });
     const api = await r.json();
@@ -3072,7 +3094,7 @@ async function goModels() {
       all.set(id, { id, name: m.name, group: isFree(m) ? 'Free' : 'Go plan', note: note(m), usable: !!route, route, context: m.limit?.context || null, provider: 'opencode-go' });
     }
     for (const [id, m] of Object.entries(api.opencode?.models || {})) {
-      if (isFree(m) && !all.has(id)) all.set(id, { id, name: m.name, group: 'Free', note: note(m), usable: false, provider: 'opencode' });
+      if (isFree(m) && !all.has(id)) all.set(id, { id, name: m.name, group: 'Free', note: note(m), usable: false, provider: 'opencode', context: m.limit?.context || null });
     }
     const list = [...all.values()].sort((a, b) => (a.group === b.group ? 0 : a.group === 'Go plan' ? -1 : 1) || b.usable - a.usable);
     if (list.length) {
@@ -3080,7 +3102,7 @@ async function goModels() {
       try { mkdirSync(dirname(GO_CACHE_FILE), { recursive: true }); writeFileSync(GO_CACHE_FILE, JSON.stringify(goCache)); } catch {}
     }
   } catch {}
-  return goCache.list || GO_MODELS;
+  return seed(goCache.list) || GO_MODELS;
 }
 
 // A Go window waits for the catalog once, when it is empty, so its env gets the right context window.
@@ -4328,6 +4350,13 @@ function rememberLimits(harness, fiveHour, sevenDay, at) {
 // end of a turn: until then this file gives it, so the context ring shows from the first reply. Was: no context in a long first turn.
 const WINDOWS_FILE = join(STATUS, '..', 'context-windows.json');
 let knownWindows = null;
+/** Adds known windows ([id, size] pairs) that the file does not have yet. A window from a turn end stays the truth. */
+function seedWindows(pairs) {
+  knownWindows ??= readJson(WINDOWS_FILE);
+  let changed = false;
+  for (const [id, size] of pairs) if (size > 0 && !knownWindows[id]) { knownWindows[id] = { contextWindow: size }; changed = true; }
+  if (changed) try { writeFileSync(WINDOWS_FILE, JSON.stringify(knownWindows)); } catch {}
+}
 function modelWindows(modelUsage) {
   knownWindows ??= readJson(WINDOWS_FILE);
   let changed = false;
@@ -4337,6 +4366,8 @@ function modelWindows(modelUsage) {
   if (changed) try { writeFileSync(WINDOWS_FILE, JSON.stringify(knownWindows)); } catch {}
   return { ...knownWindows, ...modelUsage };
 }
+// Load the catalog once at start: the windows of the OpenCode models are known before the first chat.
+setTimeout(() => goModels().catch(() => {}), 5000).unref();
 function accountLimits(harness, except) {
   const kept = readJson(LIMITS_FILE)[harness];
   let best = kept ? { fiveHour: kept.fiveHour, sevenDay: kept.sevenDay } : null, at = kept?.at || 0;
