@@ -134,3 +134,10 @@ test('the pi bridge: a pi that hangs at the start ends with its error text', asy
   assert.match(r.result, /^pi did not start: [\s\S]*not found[\s\S]*zen\/y/);
   await new Promise(res => b.p.on('exit', res));
 });
+
+test('signInError: a login error gets the Sign In text, another error stays', async () => {
+  const { signInError } = await import('./pi-rpc-bridge.mjs');
+  assert.equal(signInError('No API key found for anthropic', 'pi'), 'pi is not signed in. Tap Sign In.\nNo API key found for anthropic');
+  assert.equal(signInError('401 Unauthorized', 'Oh My Pi').startsWith('Oh My Pi is not signed in.'), true);
+  assert.equal(signInError('Model not found', 'pi'), 'Model not found');
+});

@@ -690,3 +690,57 @@ export function outputLog(max) {
     last() { return (this.lines().at(-1) || '').trim(); },
   };
 }
+
+/**
+ * The state of any sign-in screen (the hidden window of AGENT_LOGIN): a list to pick from, a text or key to type, a link with a
+ * code, the end, or a wait. It knows four list styles: the box of Oh My Pi ("│ ❯ item"), the radio rows of Hermes ("→ (●) item"),
+ * the prompts of OpenCode (clack, ocAuthState) and the arrow rows of pi ("→ item" under "Select ...:").
+ */
+export function loginScreenState(text) {
+  const lines = text.split('\n').map(l => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+$/, ''));
+  if (lines.some(l => /^\[exit \d+\]$/.test(l))) return { ...deviceLoginState(text), input: null };
+  const choice = (title, rows) => {
+    const options = rows.map(r => r.text);
+    return options.length >= 2 ? { kind: 'choice', title, options, selected: Math.max(0, rows.findIndex(r => r.on)) } : null;
+  };
+  // Oh My Pi: a box with a title line and a marker on the row in use.
+  const box = lines.findLastIndex(l => /^╭─ .+ ─*╮$/.test(l));
+  if (box >= 0 && lines.slice(box + 1).some(l => /^│ ❯ /.test(l))) {
+    const rows = [];
+    for (const l of lines.slice(box + 1)) {
+      if (/^╰/.test(l)) break;
+      const m = l.match(/^│ ([❯ ]) (\S.*?)\s*[│█]?\s*│?$/);
+      if (m && !/^Type to search/.test(m[2])) rows.push({ on: m[1] === '❯', text: m[2].trim() });
+    }
+    const c = choice(lines[box].replace(/^╭─ /, '').replace(/ ─*╮$/, ''), rows);
+    if (c) return c;
+  }
+  // Hermes: radio rows under a title line that ends in ":".
+  const radio = lines.map((l, i) => ({ i, m: l.match(/^\s*(→)?\s*\(([○●])\)\s+(\S.*)$/) })).filter(x => x.m);
+  if (radio.length >= 2) {
+    const title = lines.slice(0, radio[0].i).findLast(l => /:\s*$/.test(l))?.trim().replace(/:$/, '') || 'Choose';
+    const c = choice(title, radio.map(x => ({ on: !!x.m[1], text: x.m[3].replace(/\s+←.*$/, '').trim() })));
+    if (c) return c;
+  }
+  const oc = ocAuthState(text);
+  if (oc.kind === 'choice' || oc.kind === 'text') return oc;
+  // pi: arrow rows under the last "Select ...:" line, up to the key help or the rule line.
+  const sel = lines.findLastIndex(l => /^\s*Select [^:]*:\s*$/.test(l));
+  if (sel >= 0) {
+    const rows = [];
+    for (const l of lines.slice(sel + 1)) {
+      if (/^\s*(↑↓|\(\d+\/\d+\)|─{5,})/.test(l)) break;
+      const m = l.match(/^\s(→| ) (\S.*)$/);
+      if (m && m[2] !== '>') rows.push({ on: m[1] === '→', text: m[2].trim() });
+    }
+    const c = choice(lines[sel].trim().replace(/:$/, ''), rows);
+    if (c) return c;
+  }
+  // A link, also inside a box: the box lines lose their frame first.
+  const link = deviceLoginState(lines.map(l => l.replace(/^│ ?/, '').replace(/\s*[│█]$/, '')).join('\n'));
+  if (link.kind === 'link') return link;
+  const ask = lines.findLast(l => /^\s*(enter|paste|type)\b.*\b(api key|key|token)\b/i.test(l));
+  if (ask) return { kind: 'text', title: ask.trim().replace(/[:>]\s*$/, ''), secret: true };
+  if (/logged in to|login successful|successfully (logged|signed) in|signed in as|credentials saved/i.test(text)) return { kind: 'done', text: 'Signed in' };
+  return { kind: 'wait' };
+}

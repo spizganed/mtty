@@ -8,10 +8,14 @@ import org.json.JSONObject
 data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false)
 
 /**
- * A step of an agent sign-in: [kind] is wait, link, done, error or none. [code] is null when the agent shows only a link.
- * [input] "code": the agent waits for a code that the page shows (Antigravity).
+ * A step of an agent sign-in: [kind] is wait, choice, text, link, done, error or none. A choice has [title], [options] and
+ * [selected]; a text has [title] and [secret] (a key). [code] is null when the agent shows only a link. [input] "code": the agent
+ * waits for a code that the page shows.
  */
-data class AgentLogin(val id: String, val kind: String, val url: String?, val code: String?, val text: String?, val input: String? = null)
+data class AgentLogin(
+    val id: String, val kind: String, val url: String?, val code: String?, val text: String?, val input: String? = null,
+    val title: String? = null, val options: List<String> = emptyList(), val selected: Int = 0, val secret: Boolean = false,
+)
 
 /** One limit of a model group of Antigravity: [pct] is what remains; [note] is the reset time or "Quota available". */
 data class AgyLimit(val label: String, val pct: Double?, val note: String)
@@ -39,10 +43,16 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     /** The step of the agent sign-in that runs now (null before the first answer). */
     val login = MutableStateFlow<AgentLogin?>(null)
 
-    fun startLogin(id: String) { login.value = null; mttyd.send("agent-login-start", "id" to id) }
+    /** [target] and [action]: the service of OpenCode, and "login" or "logout". */
+    fun startLogin(id: String, target: String? = null, action: String? = null) {
+        login.value = null
+        mttyd.send("agent-login-start", "id" to id, *listOfNotNull(target?.let { "target" to it }, action?.let { "action" to it }).toTypedArray())
+    }
+    fun chooseLogin(index: Int) = mttyd.send("agent-login-choose", "index" to index)
     fun refreshLogin(id: String) = mttyd.send("agent-login-state", "id" to id)
     fun cancelLogin() = mttyd.send("agent-login-cancel")
-    fun sendLoginCode(code: String) = mttyd.send("agent-login-text", "text" to code)
+    /** Types a key, an answer or the code of a page into the sign-in window. */
+    fun sendLoginText(text: String) = mttyd.send("agent-login-text", "text" to text)
 
     /** Asks mttyd to read the quotas of Antigravity. It takes up to a minute: [agyLoading] is true until the answer. */
     fun checkAgyUsage() { agyLoading.value = true; mttyd.send("agy-usage") }
@@ -62,7 +72,10 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                 m.getBoolean("running"), m.optString("line"), m.text("error"), m.optInt("step"), m.optInt("steps"),
                 m.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
             )
-            "agent-login" -> login.value = AgentLogin(m.getString("id"), m.getString("kind"), m.text("url"), m.text("code"), m.text("text"), m.text("input"))
+            "agent-login" -> login.value = AgentLogin(
+                m.getString("id"), m.getString("kind"), m.text("url"), m.text("code"), m.text("text"), m.text("input"),
+                m.text("title"), m.optJSONArray("options")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), m.optInt("selected"), m.optBoolean("secret"),
+            )
             "agy-usage" -> {
                 agyLoading.value = false
                 agyUsage.value = AgyUsage(

@@ -20,7 +20,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, jsonLine, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { outputLog, deviceLoginState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -829,19 +829,8 @@ function loginUrl(text) {
   return url;
 }
 
-// OpenCode accounts: `opencode auth login [target]` runs in a hidden window, and its prompts (made with clack) become cards in the app.
-// A window whose name starts with "_" is not a session: sessions() skips it.
-const OC_AUTH = '_ocauth';
+// OpenCode accounts: the sign-in runs on the agent sign-in page (AGENT_LOGIN.opencode). The list of accounts reads `opencode auth list`.
 const OC_PATH = 'export PATH="$HOME/.opencode/bin:$PATH"';
-
-/** Starts `opencode auth <action> [target]` in the hidden window. */
-async function ocAuthStart(action, target) {
-  if (!['login', 'logout'].includes(action)) throw new Error('bad action');
-  if (target && !/^[\w .+\-/:()]{1,80}$/.test(target)) throw new Error('bad target');
-  await tmux('kill-session', '-t', OC_AUTH).catch(() => {});
-  const cmd = `${OC_PATH}; opencode auth ${action}${target ? ` "${target}"` : ''}; echo "[exit $?]"; sleep 60`;
-  await tmux('new-session', '-d', '-s', OC_AUTH, '-n', 'ocauth', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c', cmd);
-}
 
 // Agent sign-in: the login command of the agent runs in a hidden window, and the app shows its link and code as a page
 // (AgentSignIn.kt). Codex, Grok and Cursor have a device-code login. Antigravity has no login command: agy itself runs, mttyd
@@ -852,7 +841,16 @@ const AGENT_LOGIN = {
   grok: 'grok login --device-auth',
   cursor: 'NO_OPEN_BROWSER=1 cursor-agent login',
   antigravity: `cd "${join(CONF, 'agy-usage')}" && sh "${join(CONF, 'agy.sh')}"`,
+  // Hermes: its own wizard picks the provider and runs the right login for it (OAuth, device code or key).
+  hermes: 'hermes model',
+  // pi and Oh My Pi: their screen runs, and mttyd types /login (LOGIN_TYPE).
+  pi: `cd "${join(CONF, 'agy-usage')}" && sh "${OMP_SH}"`,
+  pimono: `cd "${join(CONF, 'agy-usage')}" && sh "${PIMONO_SH}"`,
+  // OpenCode: `opencode auth login [service]`, or logout. The accounts page gives the service.
+  opencode: 'opencode auth',
 };
+// The command that a screen app needs before its login shows, once its prompt is there.
+const LOGIN_TYPE = { pi: '/login', pimono: '/login' };
 const LOGIN_WIN = '_login';
 // A CLI that opens a browser calls $BROWSER with the link. This script saves the link instead, whole: a screen can cut a long link
 // short (Claude Code), and the link of the browser often has a localhost callback, so the sign-in ends with no code to paste.
@@ -860,21 +858,39 @@ const LOGIN_URL = join(CONF, 'login-url');
 const SAVE_URL = join(CONF, 'save-login-url.sh');
 let loginId = null; // the agent (or Claude Code account) of the sign-in window
 /** The login command of an agent, or of a Claude Code account (its harness: claude, claude_<id>). */
-function loginCommand(id) {
+function loginCommand(id, target, action) {
   if (claudeAccountList().some(a => a.harness === id)) return `CLAUDE_CONFIG_DIR="${CONFIG_DIR(id)}" claude auth login`;
+  if (id === 'opencode') {
+    if (!['login', 'logout'].includes(action || 'login')) throw new Error('bad action');
+    if (target && !/^[\w .+\-/:()]{1,80}$/.test(target)) throw new Error('bad target');
+    return `${OC_PATH}; opencode auth ${action || 'login'}${target ? ` "${target}"` : ''}`;
+  }
   return AGENT_LOGIN[id];
 }
-async function agentLoginStart(id) {
-  const cmd = loginCommand(id);
+let loginSawLink = false; // a screen app (pi, Oh My Pi) shows no end of its own: back at its prompt after a link means done
+async function agentLoginStart(id, target, action) {
+  const cmd = loginCommand(id, target, action);
   if (!cmd) throw new Error(`no sign-in page for ${id}`);
   await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {});
   loginId = id;
+  loginSawLink = false;
   rmSync(LOGIN_URL, { force: true });
+  mkdirSync(join(CONF, 'agy-usage'), { recursive: true }); // an empty folder for agy, pi and Oh My Pi
   writeFileSync(SAVE_URL, `#!/bin/sh\nprintf '%s\\n' "$1" > "${LOGIN_URL}"\n`, { mode: 0o755 });
-  if (id === 'antigravity') mkdirSync(join(CONF, 'agy-usage'), { recursive: true }); // an empty folder: agy asks once to trust it
   // The marker line tells the parser that the command ended, and with which code. The window stays a minute for the last read.
-  await tmux('new-session', '-d', '-s', LOGIN_WIN, '-n', 'login', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c',
+  // 70 rows: a long list (Hermes has 45 providers) shows whole, so each row can be picked.
+  await tmux('new-session', '-d', '-s', LOGIN_WIN, '-n', 'login', '-x', '110', '-y', '70', '-c', HOME, 'sh', '-c',
     `export PATH="$HOME/.local/bin:$PATH" BROWSER="${SAVE_URL}"; ${cmd}; echo "[exit $?]"; sleep 60`);
+  const type = LOGIN_TYPE[id];
+  if (type) {
+    for (let i = 0; i < 50; i++) {
+      const t = await tmux('capture-pane', '-p', '-t', LOGIN_WIN).catch(() => '');
+      if (/\/ commands|Type to search|Tip:|ctrl\+c/i.test(t)) break;
+      await new Promise(r => setTimeout(r, 500));
+    }
+    await tmux('send-keys', '-t', LOGIN_WIN, '-l', type);
+    await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');
+  }
 }
 async function agentLoginRead() {
   let text = '';
@@ -884,11 +900,14 @@ async function agentLoginRead() {
     if (/trust the contents|Select login method/i.test(text)) { await tmux('send-keys', '-t', LOGIN_WIN, 'Enter'); return { kind: 'wait' }; }
     if (/for shortcuts/i.test(text)) { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); return { kind: 'done', text: 'Signed in' }; }
   }
-  const state = deviceLoginState(text);
+  let state = loginScreenState(text);
+  if (state.kind === 'link') loginSawLink = true;
+  else if (state.kind === 'wait' && loginSawLink && LOGIN_TYPE[loginId]) state = { kind: 'done', text: 'Signed in' };
   // The link that the CLI gave the browser beats the one on the screen.
   let saved = '';
   try { saved = readFileSync(LOGIN_URL, 'utf8').trim(); } catch {}
-  if (saved.startsWith('https://') && (state.kind === 'link' || state.kind === 'wait')) {
+  if (saved.startsWith('https://') && (state.kind === 'link' || (state.kind === 'wait' && !loginSawLink))) {
+    loginSawLink = true;
     return { kind: 'link', url: saved, code: state.code || null, input: /paste (the authorization )?code/i.test(text) ? 'code' : null };
   }
   return state;
@@ -923,16 +942,6 @@ async function agyUsage() {
     await tmux('kill-session', '-t', AGY_USAGE).catch(() => {});
     agyUsageBusy = false;
   }
-}
-
-/**
- * The state of the hidden window as one card: a choice, a text box (secret for a key), a link with a code, a result.
- * The joined capture (-J) gives a long link whole.
- */
-async function ocAuthRead() {
-  let text = '';
-  try { text = await tmux('capture-pane', '-p', '-J', '-t', OC_AUTH); } catch { return { kind: 'none' }; }
-  return ocAuthState(text);
 }
 
 /**
@@ -3114,7 +3123,8 @@ async function agentList() {
   return Promise.all(Object.entries(AGENTS).map(async ([id, a]) => {
     const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
     const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
-    return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), login: !!AGENT_LOGIN[id], installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
+    // OpenCode signs in on its accounts page, one service at a time: its agent page gets no Sign In group.
+    return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), login: !!AGENT_LOGIN[id] && id !== 'opencode', installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
   }));
 }
 const tellAgents = async () => { const list = await agentList(); for (const c of clients) c({ t: 'agents', list }); };
@@ -5515,31 +5525,6 @@ function serve(key) {
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
       'agy-usage': async () => reply({ t: 'agy-usage', ...(await agyUsage()) }),
-      'oc-auth-start': async m => { await ocAuthStart(m.action || 'login', m.target || ''); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'ocauth-state', ...(await ocAuthRead()) }); },
-      'oc-auth-state': async () => {
-        const st = await ocAuthRead();
-        if (st.kind === 'done') ocModelCache = { at: 0, ids: null };
-        reply({ t: 'ocauth-state', ...st });
-      },
-      'oc-auth-choose': async m => {
-        const st = await ocAuthRead();
-        if (st.kind !== 'choice' || !(m.index >= 0 && m.index < st.options.length)) throw new Error('no such option');
-        const moves = m.index - st.selected;
-        for (let i = 0; i < Math.abs(moves); i++) await tmux('send-keys', '-t', OC_AUTH, moves > 0 ? 'Down' : 'Up');
-        await tmux('send-keys', '-t', OC_AUTH, 'Enter');
-      },
-      'oc-auth-text': async m => {
-        await tmux('send-keys', '-t', OC_AUTH, '-l', String(m.text ?? '').slice(0, 4000));
-        await tmux('send-keys', '-t', OC_AUTH, 'Enter');
-      },
-      'oc-auth-cancel': async () => { await tmux('kill-session', '-t', OC_AUTH).catch(() => {}); },
-      'agent-login-start': async m => { await agentLoginStart(m.id); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }); },
-      'agent-login-state': async m => reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }),
-      'agent-login-cancel': async () => { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); },
-      'agent-login-text': async m => {
-        await tmux('send-keys', '-t', LOGIN_WIN, '-l', String(m.text ?? '').trim().slice(0, 2000));
-        await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');
-      },
       'oc-auth-list': async () => {
         let out = '';
         try { out = await run('sh', ['-c', `${OC_PATH}; opencode auth list 2>&1`], { timeout: 20000 }); } catch (e) { out = String(e.message || ''); }

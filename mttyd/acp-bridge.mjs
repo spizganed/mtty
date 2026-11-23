@@ -587,10 +587,9 @@ function main() {
     .catch(e => {
       const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /grok/.test(cmd) ? 'Grok' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity';
       const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
-      // The next step of each agent, in a terminal session of it (Settings, Chat: Chat only off).
-      const off = `Turn off Chat only in Settings, Chat, then start a ${name} session`;
-      const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: 'Cursor is not signed in. Tap Sign In.', Grok: 'Grok is not signed in. Tap Sign In.',
-        Antigravity: `Antigravity is not signed in. ${off} and sign in there.`,
+      // The next step of each agent: the Sign In button under this error opens its sign-in page (AgentSignIn).
+      const step = { Hermes: 'Hermes is not signed in. Tap Sign In.', Cursor: 'Cursor is not signed in. Tap Sign In.', Grok: 'Grok is not signed in. Tap Sign In.',
+        Antigravity: 'Antigravity is not signed in. Tap Sign In.',
         DeepSeek: 'DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.' }[name];
       out({ type: 'result', subtype: 'error', is_error: true, result: signin ? step : `${name} did not start: ${e.message}` });
       setTimeout(() => process.exit(1), 300);

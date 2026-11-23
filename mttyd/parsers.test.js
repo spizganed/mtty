@@ -399,3 +399,19 @@ test('outputLog: a progress bar that redraws with \\r stays one line; \\r\\n is 
   assert.deepEqual(o.lines(), ['Downloading', '############ 90%', 'Done']);
   assert.equal(o.last(), 'Done');
 });
+
+test('loginScreenState: the lists of pi, Oh My Pi, Hermes; a link in a box; a key prompt', async () => {
+  const { loginScreenState: l } = await import('./parsers.js');
+  assert.deepEqual(l(' Select authentication method:\n → Sign in with an account\n   Sign in with an API key\n ↑↓ navigate  enter select'),
+    { kind: 'choice', title: 'Select authentication method', options: ['Sign in with an account', 'Sign in with an API key'], selected: 0 });
+  const omp = l('╭─ Select provider to login ───╮\n│ ❯ ChatGPT Plus/Pro (Codex Subscription)      █ │\n│   Anthropic (Claude Pro/Max)                 │ │\n│ Type to search                                 │\n╰──╯');
+  assert.deepEqual(omp.options, ['ChatGPT Plus/Pro (Codex Subscription)', 'Anthropic (Claude Pro/Max)']);
+  const hermes = l('Select provider:\n  ↑↓ navigate\n   (○) Nous Portal (Everything)\n → (●) OpenRouter (Pay-per-use)  ← currently active\n   (○) Fireworks AI');
+  assert.equal(hermes.selected, 1);
+  assert.equal(hermes.options[1], 'OpenRouter (Pay-per-use)');
+  const box = l('╭─ Login to ChatGPT ─╮\n│ https://auth.openai.com/oauth/authorize?client_id=app │\n│ e&redirect_uri=x │\n│ Ctrl+click to open │\n│ Paste the authorization code (or full redirect URL), then press ⏎: │\n╰─╯');
+  assert.deepEqual([box.kind, box.url, box.input], ['link', 'https://auth.openai.com/oauth/authorize?client_id=appe&redirect_uri=x', 'code']);
+  assert.deepEqual(l(' Enter API key for Anthropic:\n > '), { kind: 'text', title: 'Enter API key for Anthropic', secret: true });
+  assert.equal(l('Login successful.').kind, 'done');
+  assert.equal(l('loading').kind, 'wait');
+});

@@ -63,6 +63,16 @@ export function uiQuestions(req) {
   return null;
 }
 
+/**
+ * Pure: an error of pi as the chat shows it. An error about a missing or refused login becomes "<name> is not signed in. Tap Sign
+ * In." with the error after it: the app gives that text a Sign In button (needsSignIn). Other errors stay as they are.
+ */
+export function signInError(text, name = process.env.MTTY_PI_SCRIPT?.endsWith('omp.sh') ? 'Oh My Pi' : 'pi') {
+  const t = String(text ?? '');
+  return /no api key|api key (is )?(missing|not (set|found)|required)|not (logged|signed) in|unauthori[sz]ed|\b401\b|no credentials|invalid (api )?key|authenticat/i.test(t)
+    ? `${name} is not signed in. Tap Sign In.\n${t}` : t;
+}
+
 /** Pure: the extension_ui_response for the answer of the app to the dialog [req] (AskUserQuestion: answers question -> text). */
 export function uiAnswer(req, response) {
   const q = uiQuestions(req)?.[0];
@@ -113,7 +123,7 @@ export function streamOf(ev, st) {
       st.busy = false;
       const err = st.error;
       st.error = null;
-      out.push({ type: 'result', subtype: err ? 'error' : 'success', is_error: !!err, result: err || '', total_cost_usd: st.cost, usage: {},
+      out.push({ type: 'result', subtype: err ? 'error' : 'success', is_error: !!err, result: err ? signInError(err) : '', total_cost_usd: st.cost, usage: {},
         ...(ev.aborted && { stop_reason: 'cancelled' }), ...(st.contextWindow && st.model && { modelUsage: { [st.model]: { contextWindow: st.contextWindow } } }) });
       break;
     }
@@ -153,7 +163,7 @@ async function main() {
   pi.stderr.on('data', d => { process.stderr.write(d); errTail = (errTail + d).slice(-2000); });
   const reason = () => errTail.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').filter(Boolean).slice(-6).join('\n');
   let ready = false;
-  const fail = text => { out({ type: 'result', subtype: 'error', is_error: true, result: text }); setTimeout(() => process.exit(1), 300); };
+  const fail = text => { out({ type: 'result', subtype: 'error', is_error: true, result: signInError(text) }); setTimeout(() => process.exit(1), 300); };
   pi.on('exit', code => { if (!ready) fail(`pi stopped: ${reason() || `exit code ${code}`}`); else process.exit(code ?? 1); });
 
   const st = { busy: false, started: false, cost: 0, contextWindow: null, model: null, error: null, session: null, level: null };
@@ -226,7 +236,7 @@ async function main() {
       // A prompt that an extension handled starts no run: the turn ends here.
       if (r?.disposition === 'handled' && !running) out({ type: 'result', subtype: 'success', is_error: false, result: '' });
     } catch (e) {
-      out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e) });
+      out({ type: 'result', subtype: 'error', is_error: true, result: signInError(e.message || e) });
     }
   };
 

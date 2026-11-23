@@ -9,10 +9,11 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | --- | --- | --- |
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
-| `agent-login-start` | `id` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity) or of a Claude Code account (its harness: `claude`, `claude_<id>`) in a hidden window, then sends `agent-login`. |
+| `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (its harness: `claude`, `claude_<id>`) in a hidden window, then sends `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
+| `agent-login-choose` | `index` | Picks a row of the list on the screen (arrow keys, then Enter). |
 | `agent-login-state` | `id` | Sends `agent-login`. |
 | `agent-login-cancel` | | Ends the sign-in window. |
-| `agent-login-text` | `text` | Types a code into the sign-in window and presses Enter (Antigravity: the code of the Google page). |
+| `agent-login-text` | `text` | Types a text into the sign-in window and presses Enter: a key, or the code of a page. |
 | `account-login` | `id` | GitHub only: starts the browser code flow. Other ids give an error. |
 | `account-token` | `id`, `token` | Signs in with a token for a host. |
 | `account-logout` | `id` | Signs out of one host. |
@@ -23,12 +24,7 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `pi-key` | `provider`, `key` | Saves the key of a provider, then sends `pi-providers`. |
 | `openrouter-key` | `key` | Saves the OpenRouter key and sends `models`. |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
-| `oc-auth-start` | `action` (default `login`), `target` | Starts an OpenCode sign-in window, then sends `ocauth-state`. |
 | `agy-usage` | | Opens `agy` in a hidden window, runs `/usage`, reads the panel (up to 70 s) and answers `agy-usage`. |
-| `oc-auth-state` | | Sends `ocauth-state`. |
-| `oc-auth-choose` | `index` | Picks an option in the sign-in window. |
-| `oc-auth-text` | `text` | Types text in the sign-in window. |
-| `oc-auth-cancel` | | Ends the sign-in window. |
 | `local-stats` | | Sends one `local-stats` for each ready model. |
 | `local-remove` | `model` | Removes a model file. A model from Hugging Face also leaves the list: `local-gone`. Else `local`. |
 | `hf-search` | `q` | A search text, or a link to a repo or a file. Answers `hf-results`, `hf-files` or `hf-error`. |
@@ -48,8 +44,7 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | --- | --- |
 | `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
-| `ocauth-state` | `kind`, `title`, `options`, `selected`, `secret`, `url`, `code`, `hint`, `text` |
-| `agent-login` | `id`, `kind` (`wait`, `link`, `done`, `error`, `none`), `url`, `code` (null when the agent shows only a link), `input` (`code`: the window waits for a code from the page), `text` (done or error) |
+| `agent-login` | `id`, `kind` (`wait`, `choice`, `text`, `link`, `done`, `error`, `none`), `title`, `options` and `selected` (a choice), `secret` (a text that is a key), `url`, `code` (null when the agent shows only a link), `input` (`code`: the window waits for a code from the page), `text` (done or error) |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
 | `local-stats` | `model`, `running`, `promptTps`, `genTps`, `busy`, `rssMb` |
 | `local-gone` | `model`: a custom model that was removed |

@@ -1,54 +1,31 @@
 package com.spizganed.mtty
 
-import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import android.content.ClipboardManager
 import android.content.SharedPreferences
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -254,62 +231,17 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
 }
 
 /**
- * The Claude Code sign-in as a card: open the link or copy it, then paste the code that the page shows.
- * The code field appears when Claude Code waits for it.
+ * The Claude Code sign-in of a chat: its terminal shows the login menu of Claude Code, and mttyd reads it ([Login]). The rows are
+ * the ones of the shared sign-in page (signInLinkRows): a code to copy, "Open the Sign-in Page", and the field for the code or key.
  */
 @Composable
 fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
-    val view = LocalView.current
-    val ctx = view.context
-    var code by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.xs).clip(Corners.large)
-            .background(MaterialTheme.colorScheme.surface).padding(Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.sm),
-    ) {
-        Text(login.title ?: "Sign in to Claude", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        Text(
-            login.hint ?: "Open the page, sign in, then paste the code it shows.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+    GlassGroup(header = login.title ?: "Sign In to Claude", footer = login.hint ?: "Open the page and sign in. If the page then shows a code, paste it here.") {
+        signInLinkRows(
+            login.shown, login.url,
+            field = when { login.key -> "API key"; login.code -> "Code from the page"; else -> null }, secret = login.key, onSend = onCode,
         )
-        // A one-time code that the page asks for: big, and one tap copies it.
-        login.shown?.let { shown ->
-            Row(
-                Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.background).clickable {
-                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Code", shown))
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                    android.widget.Toast.makeText(ctx, "Code copied", android.widget.Toast.LENGTH_SHORT).show()
-                }.padding(Space.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(shown, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.code, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-                Text("Tap to copy", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
-            }
-        }
-        login.url?.let { url ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                Button({ openLink(ctx, url) }, contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) { Text("Open page", fontSize = TextSize.small) }
-                TextButton({
-                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", url))
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                    android.widget.Toast.makeText(ctx, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
-                }) { Text("Copy link") }
-                if (login.back) {
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onBack) { Text("Back") }
-                }
-            }
-        }
-        if (login.code || login.key) {
-            OutlinedTextField(
-                code, { code = it }, Modifier.fillMaxWidth(), label = { Text(if (login.key) "API key" else "Code") }, singleLine = true,
-                visualTransformation = if (login.key) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                trailingIcon = {
-                    TextButton({ if (code.isNotBlank()) { onCode(code.trim()); code = "" } }) { Text(if (login.key) "Save" else "Send") }
-                },
-            )
-        }
-        if (login.back && login.url == null) TextButton(onBack) { Text("Back") }
+        if (login.back) row { GlassActionRow("Back", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack) }
     }
 }
 
