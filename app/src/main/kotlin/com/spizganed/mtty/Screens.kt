@@ -1,6 +1,7 @@
 package com.spizganed.mtty
 
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.NewReleases
@@ -173,11 +174,19 @@ private fun NotificationSettings(launch: LaunchPrefs) {
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
-    GlassGroup(footer = if (bubblesOn && !allowed) "Android blocks bubbles for mtty." else "An alert opens as a floating chat over other apps.") {
-        row { GlassToggleRow("Chat bubbles", checked = bubblesOn) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
-        if (bubblesOn && !allowed) row { GlassActionRow("Allow bubbles in Android") { openSystem(true) } }
+    var notify by remember { mutableStateOf(nm.areNotificationsEnabled()) }
+    LaunchedEffect(Unit) { while (true) { notify = nm.areNotificationsEnabled(); kotlinx.coroutines.delay(1000) } }
+    val I = androidx.compose.material.icons.Icons.Rounded
+    GlassGroup(header = "Alerts", footer = "An alert shows when an agent finishes or asks you something, also with the screen off.") {
+        row {
+            GlassRow("Notifications", icon = I.Notifications, value = if (notify) "Allowed" else "Blocked", destructive = !notify,
+                detail = if (notify) null else "Allow them, or you miss the end of a long job.", chevron = true) { openSystem(false) }
+        }
     }
-    GlassGroup { row { GlassRow("Android notification settings", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, chevron = true) { openSystem(false) } } }
+    GlassGroup(header = "Bubbles", footer = if (bubblesOn && !allowed) "Android blocks bubbles for mtty. Allow them, or turn chat bubbles off." else "Tap an alert to open the chat as a floating window over other apps.") {
+        row { GlassToggleRow("Chat bubbles", "An alert can open as a floating chat.", bubblesOn, icon = I.ChatBubble) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
+        if (bubblesOn && !allowed) row { GlassActionRow("Allow Bubbles in Android", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.OpenInNew) { openSystem(true) } }
+    }
 }
 
 /** How a new Claude Code session starts: chat only, or the chat with the terminal. */

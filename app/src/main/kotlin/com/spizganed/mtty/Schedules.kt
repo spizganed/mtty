@@ -9,12 +9,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,6 +80,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
     var editing by remember { mutableStateOf<Schedule?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
     val installed = agents.filter { it.installed }
+    editing?.let { e -> Column { ScheduleEditor(e, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } }; return }
     Column {
         GlassGroup(footer = "A scheduled chat runs only while mtty runs. A run that was missed runs once when the app is back.") {
             row {
@@ -86,6 +90,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
             }
         }
         if (installed.isEmpty()) GlassNote("Install an agent first (Settings, Agents).")
+        else if (list?.isEmpty() == true) GlassNote("No scheduled chats yet. A scheduled chat sends a prompt to an agent at the time you pick: for example a check of your repos each morning, or a summary every 3 hours.")
         if (!list.isNullOrEmpty()) GlassGroup(header = "Scheduled") {
             list!!.forEach { s ->
                 row {
@@ -106,49 +111,78 @@ fun SchedulesSettings(mttyd: Mttyd) {
             }
         }
     }
-    editing?.let { s -> ScheduleEditor(s, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } }
 }
 
+/**
+ * The editor of one scheduled chat: a full page in Settings, not a dialog (the rule: full screens for flows). Back closes it
+ * with no change. The time comes from the pickers of Android, not from typed text.
+ */
 @Composable
 private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedule) -> Unit, onClose: () -> Unit) {
+    androidx.activity.compose.BackHandler { onClose() }
     var s by remember { mutableStateOf(start) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val repeats = listOf("once" to "Once", "daily" to "Daily", "weekdays" to "Weekdays", "hours" to "Hours")
+    val onceAt = runCatching { java.time.LocalDateTime.parse(s.at) }.getOrNull()
     val timeOk = when (s.repeat) {
         "hours" -> (s.every ?: 0) in 1..168
-        "once" -> runCatching { java.time.LocalDateTime.parse(s.at) }.isSuccess
+        "once" -> onceAt?.isAfter(java.time.LocalDateTime.now()) == true
         else -> Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(s.at)
     }
     val ok = s.prompt.isNotBlank() && s.cwd.startsWith("/") && timeOk
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(if (start.id.isEmpty()) "New Scheduled Chat" else "Edit Scheduled Chat") },
-        text = {
-            GlassTheme {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(s.name, { s = s.copy(name = it) }, Modifier.fillMaxWidth(), label = { Text("Name (optional)") }, singleLine = true)
-                    Box {
-                        var pick by remember { mutableStateOf(false) }
-                        GlassButton("Agent: ${agents.firstOrNull { it.id == s.harness }?.name ?: agentLabel(s.harness)}", Modifier.fillMaxWidth()) { pick = true }
-                        DropdownMenu(pick, { pick = false }) {
-                            agents.forEach { a -> androidx.compose.material3.DropdownMenuItem({ Text(a.name) }, { s = s.copy(harness = a.id); pick = false }) }
-                        }
-                    }
-                    OutlinedTextField(s.cwd, { s = s.copy(cwd = it.trim()) }, Modifier.fillMaxWidth(), label = { Text("Folder") }, singleLine = true)
-                    OutlinedTextField(s.prompt, { s = s.copy(prompt = it) }, Modifier.fillMaxWidth(), label = { Text("Prompt") }, minLines = 3)
-                    GlassSegmented(repeats.map { it.second }, repeats.first { it.first == s.repeat }.second, copy = false) { label ->
-                        val r = repeats.first { it.second == label }.first
-                        s = s.copy(repeat = r, at = if (r == "once") java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0).toString().take(16) else if (s.repeat == "once" || s.at.isBlank()) "08:00" else s.at, every = if (r == "hours") s.every ?: 3 else null)
-                    }
-                    when (s.repeat) {
-                        "hours" -> OutlinedTextField((s.every ?: "").toString(), { v -> s = s.copy(every = v.filter(Char::isDigit).take(3).toIntOrNull()) }, Modifier.fillMaxWidth(), label = { Text("Every how many hours (1 to 168)") }, singleLine = true)
-                        "once" -> OutlinedTextField(s.at, { s = s.copy(at = it.trim()) }, Modifier.fillMaxWidth(), label = { Text("Date and time (2026-11-22T10:00)") }, singleLine = true)
-                        else -> OutlinedTextField(s.at, { s = s.copy(at = it.trim()) }, Modifier.fillMaxWidth(), label = { Text("Time (HH:MM)") }, singleLine = true)
-                    }
-                    if (!timeOk) Text("Check the time.", Modifier.padding(start = 4.dp), style = GlassTokens.footnote, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+    fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) = android.app.TimePickerDialog(context, { _, hh, mm -> set(hh, mm) }, h, m, true).show()
+    val field = Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm)
+    GlassGroup(header = "Chat", footer = "The prompt goes to a new chat of the agent, in the folder.") {
+        row { OutlinedTextField(s.name, { s = s.copy(name = it) }, field, placeholder = { Text("Name (optional)") }, singleLine = true) }
+        row {
+            Box {
+                var pick by remember { mutableStateOf(false) }
+                GlassRow("Agent", icon = Icons.Rounded.SmartToy, value = agents.firstOrNull { it.id == s.harness }?.name ?: agentLabel(s.harness), chevron = true) { pick = true }
+                DropdownMenu(pick, { pick = false }) {
+                    agents.forEach { a -> GlassMenuItem(a.name, Icons.Rounded.SmartToy, trailing = if (a.id == s.harness) ({ androidx.compose.material3.Icon(Icons.Rounded.Check, null) }) else null) { s = s.copy(harness = a.id); pick = false } }
                 }
             }
-        },
-        confirmButton = { TextButton({ onSave(s) }, enabled = ok) { Text("Save") } },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
-    )
+        }
+        row { OutlinedTextField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder, for example /root/projects") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
+        row { OutlinedTextField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
+    }
+    GlassGroup(header = "When", footer = "It runs only while mtty runs. A missed run runs once when the app is back.") {
+        row {
+            GlassChoiceRow("Repeat", Icons.Rounded.Repeat, repeats.map { it.second }, repeats.first { it.first == s.repeat }.second) { label ->
+                val r = repeats.first { it.second == label }.first
+                s = s.copy(repeat = r, at = if (r == "once") java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0).toString().take(16) else if (s.repeat == "once" || s.at.isBlank()) "08:00" else s.at, every = if (r == "hours") s.every ?: 3 else null)
+            }
+        }
+        when (s.repeat) {
+            "hours" -> row {
+                val n = s.every ?: 3
+                GlassRow("Every", icon = Icons.Rounded.Schedule, value = "$n hours", trailing = {
+                    GlassStepper(canDown = n > 1, canUp = n < 168, onDown = { s = s.copy(every = n - 1) }, onUp = { s = s.copy(every = n + 1) })
+                })
+            }
+            "once" -> {
+                val at = onceAt ?: java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)
+                row {
+                    GlassRow("Date", icon = Icons.Rounded.Event, value = at.toLocalDate().toString(), chevron = true) {
+                        android.app.DatePickerDialog(context, { _, y, mo, d -> s = s.copy(at = at.withYear(y).withMonth(mo + 1).withDayOfMonth(d).toString().take(16)) }, at.year, at.monthValue - 1, at.dayOfMonth).show()
+                    }
+                }
+                row { GlassRow("Time", icon = Icons.Rounded.Schedule, value = "%02d:%02d".format(at.hour, at.minute), chevron = true) { pickTime(at.hour, at.minute) { hh, mm -> s = s.copy(at = at.withHour(hh).withMinute(mm).toString().take(16)) } } }
+            }
+            else -> row {
+                val (h, m) = s.at.split(':').mapNotNull { it.toIntOrNull() }.let { (it.getOrNull(0) ?: 8) to (it.getOrNull(1) ?: 0) }
+                GlassRow("Time", icon = Icons.Rounded.Schedule, value = "%02d:%02d".format(h, m), chevron = true) { pickTime(h, m) { hh, mm -> s = s.copy(at = "%02d:%02d".format(hh, mm)) } }
+            }
+        }
+    }
+    val why = when {
+        s.prompt.isBlank() -> "Type a prompt."
+        !s.cwd.startsWith("/") -> "The folder starts with /."
+        !timeOk -> if (s.repeat == "once") "Pick a time in the future." else "Check the time."
+        else -> null
+    }
+    why?.let { GlassNote(it) }
+    GlassButton("Save", Modifier.fillMaxWidth(), icon = Icons.Rounded.Check, prominent = true, enabled = ok) { onSave(s) }
+    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = Space.sm))
+    GlassButton("Cancel", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) { onClose() }
 }
