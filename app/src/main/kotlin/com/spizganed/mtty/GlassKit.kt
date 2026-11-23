@@ -451,6 +451,8 @@ fun GlassNote(text: String, error: Boolean = false) {
  * An alert of Apple: a centered title and message on a rounded panel, then the buttons under a separator, side by side (two) or
  * stacked. The buttons come as the slots of a Material alert ([confirm], [dismiss]); the separators and the order are Apple's
  * (Cancel at the leading side).
+ * [text] scrolls in a box of at most 360 dp. A scroll inside [text] needs its own height limit first
+ * (`Modifier.heightIn(max = ...).verticalScroll(...)`): with no limit it gets an endless height, and Compose stops the app.
  */
 @Composable
 fun GlassAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
