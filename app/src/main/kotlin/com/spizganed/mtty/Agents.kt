@@ -79,10 +79,10 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
 
 /** What the sign-in of an agent needs, for an agent that has no accounts page of its own. */
 private fun signInHint(id: String) = when (id) {
-    "codex" -> "Sign in from a shell session: run codex login. Or set an OpenAI API key in the environment."
+    "codex" -> "Sign In above opens the ChatGPT sign-in page. Or set an OpenAI API key in the environment."
     "antigravity" -> "Use Sign in above, or a Google Gemini key in Oh My Pi accounts."
-    "cursor" -> "Sign in from a Cursor terminal chat: run cursor-agent login and open the link."
-    "grok" -> "Sign in from a Grok terminal chat: it opens a browser login. Or put XAI_API_KEY in ~/.config/mtty/omp.env."
+    "cursor" -> "Sign In above opens the Cursor sign-in page."
+    "grok" -> "Sign In above opens the sign-in page of xAI. Or put XAI_API_KEY in ~/.config/mtty/omp.env."
     "deepseek" -> "Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
     else -> "This agent has no account page. Sign in from a shell session."
 }
@@ -204,6 +204,7 @@ private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version:
     a.error?.let { GlassNote(it, error = true) }
     if (!a.installed) return
     if (a.id == "antigravity") GlassGroup(header = "Sign in and usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(mttyd, launch) } } }
+    if (a.login) AgentSignIn(mttyd, a.id, a.name)
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }
     GlassGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {

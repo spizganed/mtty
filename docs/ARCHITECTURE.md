@@ -180,3 +180,8 @@ Each agent window is its own instance. Nothing of one window reaches another.
 - **The harness is not changed.** mttyd types into the real CLI. A new Claude Code or Codex needs only a parser fix (`docs/HARNESSES.md`).
 - **The mttyd overlay.** To test a change with no APK build, edit `~/.config/mtty/mttyd`, then stop node. The app restarts it within 10 s.
 - **Two apps side by side.** The Dev app (`com.spizganed.mtty.dev`) is for tests. The release app (`com.spizganed.mtty`) is for real work and runs Syncthing. Each has its own Linux system and port.
+
+### Agent sign-in
+
+Codex, Grok and Cursor sign in with a device code. mttyd runs the login command of the agent (`AGENT_LOGIN` in `server.js`) in the hidden tmux window `_login`. `deviceLoginState` (`parsers.js`) reads the link and the code from its screen, and the end from the line `[exit <code>]`. The app asks for the step each second (`agent-login-state`) and shows it as a group of rows (`AgentSignIn.kt`): the code, "Open the Sign-in Page" (it copies the code first), a wait row and Cancel. The page of the agent in Settings shows it, and so does the chat: the bridges answer a missing sign-in with "<agent> is not signed in. Tap Sign In.", and that error gets a Sign In button that opens the same rows in a sheet.
+Why: a device code needs no terminal and no callback port, and the user stays in the app. The login screens of the CLIs differ, so mttyd reads only the parts that all of them print: one https link and one code with a dash.

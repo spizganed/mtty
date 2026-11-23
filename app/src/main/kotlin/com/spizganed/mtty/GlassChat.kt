@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Shield
@@ -233,7 +234,7 @@ fun GlassChat(
             transitionSpec = { GlassMotion.switch(order.indexOf(targetState.name) >= order.indexOf(initialState.name), reducedMotion) },
             contentKey = { it.name }, label = "chatSwitch",
         ) { shown ->
-            GlassChatRows(mttyd, shown, attached, live, working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true, topBar, bottomBar)
+            GlassChatRows(mttyd, shown, attached, live, working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true, topBar, bottomBar, sessions.firstOrNull { it.name == shown.name }?.window)
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         androidx.compose.animation.AnimatedVisibility(
@@ -480,9 +481,16 @@ fun GlassChat(
 @Composable
 private fun GlassChatRows(
     mttyd: Mttyd, state: SessionScreenState, attached: String?, live: List<ChatItem>, working: Working?, busy: Boolean,
-    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp,
+    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
 ) {
     val name = state.name
+    // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
+    val agents by mttyd.agentSetup.agents.collectAsState()
+    val signInAgent = agents.firstOrNull { it.id == window && it.login }
+    var signingIn by remember { mutableStateOf(false) }
+    signInAgent?.let { a ->
+        GlassSheet(signingIn, onDismiss = { signingIn = false }) { _ -> AgentSignIn(mttyd, a.id, a.name, header = "Sign In to ${a.name}") }
+    }
     val p = glassPalette()
     var kept by remember { mutableStateOf(live) }
     if (attached == name) SideEffect { kept = live }
@@ -590,6 +598,11 @@ private fun GlassChatRows(
                     if (run != null) lastRun[0] = run
                     androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
                         if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, mttyd, popped = popped)
+                    }
+                } else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
+                        GlassChatItem(item, p, mttyd, popped = popped)
+                        GlassButton("Sign In", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
                     }
                 } else GlassChatItem(item, p, mttyd, popped = popped, reaction = reactions[item.key])
                 }

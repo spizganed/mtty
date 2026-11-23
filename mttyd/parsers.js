@@ -125,6 +125,25 @@ export function opencodeNews(text) {
   return { question: lines[i].replace(/\s+esc\s*$/, '').trim(), detail: detail.join('\n'), options: ['Close'], selected: 0, escape: true };
 }
 
+/**
+ * The state of a device-code sign-in (AGENT_LOGIN in server.js) from its screen: the link and the code, the end, or a wait.
+ * The command ends with the line "[exit <code>]". The code is the first group of letters and digits with a dash ("ABCD-1234"),
+ * so a word with a dash in the text ("device-code") is no code: it needs a digit or only capitals.
+ */
+export function deviceLoginState(text) {
+  const lines = text.split('\n').map(l => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+$/, ''));
+  const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));
+  if (exit) {
+    const ok = exit === '[exit 0]';
+    const why = lines.filter(l => l.trim() && !/^\[exit/.test(l)).slice(-2).join(' ').trim();
+    return { kind: ok ? 'done' : 'error', text: ok ? 'Signed in' : (why || 'The sign-in did not finish') };
+  }
+  const url = lines.map(l => l.match(/https:\/\/[^\s"'<>)]+/)?.[0]).find(Boolean);
+  if (!url) return { kind: 'wait' };
+  const code = text.match(/\b(?=[A-Z0-9-]*\d|[A-Z-]+\b)[A-Z0-9]{3,}(?:-[A-Z0-9]{3,})+\b/)?.[0] || null;
+  return { kind: 'link', url: url.replace(/[.,;]+$/, ''), code };
+}
+
 export function ocAuthState(text) {
   const lines = text.split('\n').map(l => l.replace(/\s+$/, ''));
   const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));

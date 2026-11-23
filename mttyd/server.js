@@ -20,7 +20,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, jsonLine, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { deviceLoginState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -843,6 +843,29 @@ async function ocAuthStart(action, target) {
   await tmux('new-session', '-d', '-s', OC_AUTH, '-n', 'ocauth', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c', cmd);
 }
 
+// Agent sign-in with a device code: the login command of the agent runs in a hidden window, and the app shows its link and code
+// as a page (AgentSignIn.kt). Antigravity signs in inside its own screen, Claude Code and OpenCode have their own flows, Hermes and
+// DeepSeek take a key.
+const AGENT_LOGIN = {
+  codex: 'codex login --device-auth',
+  grok: 'grok login --device-auth',
+  cursor: 'NO_OPEN_BROWSER=1 cursor-agent login',
+};
+const LOGIN_WIN = '_login';
+async function agentLoginStart(id) {
+  const cmd = AGENT_LOGIN[id];
+  if (!cmd) throw new Error(`no sign-in page for ${id}`);
+  await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {});
+  // The marker line tells the parser that the command ended, and with which code. The window stays a minute for the last read.
+  await tmux('new-session', '-d', '-s', LOGIN_WIN, '-n', 'login', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c',
+    `export PATH="$HOME/.local/bin:$PATH"; ${cmd}; echo "[exit $?]"; sleep 60`);
+}
+async function agentLoginRead() {
+  let text = '';
+  try { text = await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN); } catch { return { kind: 'none' }; }
+  return deviceLoginState(text);
+}
+
 // Antigravity usage: agy shows its quotas only in the /usage panel. A hidden window runs agy, sends /usage and reads the panel.
 const AGY_USAGE = '_agyusage';
 let agyUsageBusy = false;
@@ -1486,6 +1509,8 @@ function chatHistory(limit = 60) {
 const titleTried = new Set();
 let titleBusy = false;
 function queueTitles(list) {
+  // The file no-model-titles in CONF turns the titles off: a test system that must call no paid or plan model sets it.
+  if (existsSync(join(CONF, 'no-model-titles'))) return;
   const todo = list.filter(h => TITLE_KINDS.has(h.harness) && !savedTitles()[h.id] && !titleTried.has(h.id) && needsTitle(h.title)).slice(0, 5);
   if (!todo.length || titleBusy) return;
   const account = claudeAccountList().find(a => a.signedIn);
@@ -3023,17 +3048,18 @@ const AGENTS = {
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },
   cursor: {
-    name: 'Cursor', about: "Cursor's coding agent (cursor-agent). Chat or terminal. Needs a Cursor account: sign in with cursor-agent login in the terminal.",
+    name: 'Cursor', about: "Cursor's coding agent (cursor-agent). Chat or terminal. Needs a Cursor account: sign in on this page.",
     check: 'test -x "$HOME/.local/bin/cursor-agent"',
     install: fromUrl('https://cursor.com/install', 'cursor'),
     remove: 'rm -rf "$HOME/.local/share/cursor-agent" "$HOME/.local/bin/cursor-agent" "$HOME/.local/bin/agent"',
   },
   grok: {
-    name: 'Grok', about: "xAI's coding agent (Grok Build). Chat or terminal. Sign in once with grok in the terminal (a browser login), or put XAI_API_KEY in ~/.config/mtty/omp.env.",
-    check: `test -d "${NPM_ROOT}/@xai-official/grok"`,
-    // npm brings the arm64 binary of the platform as an optional dependency.
-    install: `${NODE_SETUP}\nnpm install -g @xai-official/grok`,
-    remove: `${NPM} uninstall -g @xai-official/grok`,
+    name: 'Grok', about: "xAI's coding agent (Grok Build). Chat or terminal. Sign in on this page, or put XAI_API_KEY in ~/.config/mtty/omp.env.",
+    check: 'test -x "$HOME/.local/bin/grok"',
+    // npm brings the arm64 binary of the platform as an optional dependency. Its postinstall puts the program in ~/.grok/bin, where
+    // grok also updates itself, and npm made no link in ~/.local/bin here: the link goes to ~/.grok/bin/grok, so an update keeps it.
+    install: `${NODE_SETUP}\nnpm install -g @xai-official/grok\nln -sf "$HOME/.grok/bin/grok" "$HOME/.local/bin/grok"\ntest -x "$HOME/.local/bin/grok"`,
+    remove: `${NPM} uninstall -g @xai-official/grok; rm -f "$HOME/.local/bin/grok"`,
   },
   deepseek: {
     name: 'DeepSeek', about: 'DeepSeek Harness (dsh), the agent of DeepSeek. Chat only. Put a DeepSeek key in ~/.dsh/.env (DEEPSEEK_API_KEY), or another provider in ~/.dsh/cordis.patch.yml.',
@@ -3058,7 +3084,7 @@ async function agentList() {
   return Promise.all(Object.entries(AGENTS).map(async ([id, a]) => {
     const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
     const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
-    return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
+    return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), login: !!AGENT_LOGIN[id], installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
   }));
 }
 const tellAgents = async () => { const list = await agentList(); for (const c of clients) c({ t: 'agents', list }); };
@@ -5474,6 +5500,9 @@ function serve(key) {
         await tmux('send-keys', '-t', OC_AUTH, 'Enter');
       },
       'oc-auth-cancel': async () => { await tmux('kill-session', '-t', OC_AUTH).catch(() => {}); },
+      'agent-login-start': async m => { await agentLoginStart(m.id); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }); },
+      'agent-login-state': async m => reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }),
+      'agent-login-cancel': async () => { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); },
       'oc-auth-list': async () => {
         let out = '';
         try { out = await run('sh', ['-c', `${OC_PATH}; opencode auth list 2>&1`], { timeout: 20000 }); } catch (e) { out = String(e.message || ''); }

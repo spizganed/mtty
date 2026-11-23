@@ -9,6 +9,9 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | --- | --- | --- |
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
+| `agent-login-start` | `id` | Starts the device-code sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor) in a hidden window, then sends `agent-login`. |
+| `agent-login-state` | `id` | Sends `agent-login`. |
+| `agent-login-cancel` | | Ends the sign-in window. |
 | `account-login` | `id` | GitHub only: starts the browser code flow. Other ids give an error. |
 | `account-token` | `id`, `token` | Signs in with a token for a host. |
 | `account-logout` | `id` | Signs out of one host. |
@@ -45,6 +48,7 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
 | `ocauth-state` | `kind`, `title`, `options`, `selected`, `secret`, `url`, `code`, `hint`, `text` |
+| `agent-login` | `id`, `kind` (`wait`, `link`, `done`, `error`, `none`), `url`, `code` (null when the agent shows only a link), `text` (done or error) |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
 | `local-stats` | `model`, `running`, `promptTps`, `genTps`, `busy`, `rssMb` |
 | `local-gone` | `model`: a custom model that was removed |

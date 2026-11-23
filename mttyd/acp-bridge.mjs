@@ -589,7 +589,7 @@ function main() {
       const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
       // The next step of each agent, in a terminal session of it (Settings, Chat: Chat only off).
       const off = `Turn off Chat only in Settings, Chat, then start a ${name} session`;
-      const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: `Cursor is not signed in. ${off} and run cursor-agent login.`, Grok: `Grok is not signed in. ${off} and sign in there (a browser login), or put XAI_API_KEY in ~/.config/mtty/omp.env.`,
+      const step = { Hermes: `Hermes has no provider yet. ${off} and run hermes model.`, Cursor: 'Cursor is not signed in. Tap Sign In.', Grok: 'Grok is not signed in. Tap Sign In.',
         Antigravity: `Antigravity is not signed in. ${off} and sign in there.`,
         DeepSeek: 'DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.' }[name];
       out({ type: 'result', subtype: 'error', is_error: true, result: signin ? step : `${name} did not start: ${e.message}` });

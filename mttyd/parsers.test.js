@@ -370,3 +370,16 @@ test('Codex subagents: spawn_agent is a Task card; its output names the child th
   assert.equal(codexDone([ev('task_started'), ev('turn_aborted')]), true);
   assert.equal(codexDone([]), false);
 });
+
+test('deviceLoginState: the link and code of Codex, Grok and Cursor, the end and an error', async () => {
+  const { deviceLoginState: l } = await import('./parsers.js');
+  const codex = l('Follow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   https://auth.openai.com/codex/device\n\n2. Enter this one-time code (expires in 15 minutes)\n   Z0Y7-SBW7S');
+  assert.deepEqual(codex, { kind: 'link', url: 'https://auth.openai.com/codex/device', code: 'Z0Y7-SBW7S' });
+  assert.equal(l('Open https://accounts.x.ai/oauth2/device?user_code=F9PZ-Q85K to sign in (device-code).').code, 'F9PZ-Q85K');
+  const cursor = l('Open the link: https://cursor.com/loginDeepControl?challenge=TMroUePSNLHpqq71xx4VF2PaOywFc98c-jpTu6lfmVw&uuid=c7c5');
+  assert.equal(cursor.kind, 'link');
+  assert.equal(cursor.code, null);
+  assert.deepEqual(l('Starting'), { kind: 'wait' });
+  assert.deepEqual(l('Logged in\n[exit 0]'), { kind: 'done', text: 'Signed in' });
+  assert.equal(l('Error: the code expired\n[exit 1]').kind, 'error');
+});

@@ -295,7 +295,7 @@ function main() {
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
         .catch(e => {
       const signin = /auth|sign|login|log in|unauthor/i.test(String(e.message));
-      out({ type: 'result', subtype: 'error', is_error: true, result: signin ? 'Codex is not signed in. Turn off chat only in Settings, Chat, start a Codex session and sign in there.' : `Codex did not start: ${e.message}` });
+      out({ type: 'result', subtype: 'error', is_error: true, result: signin ? 'Codex is not signed in. Tap Sign In.' : `Codex did not start: ${e.message}` });
       setTimeout(() => process.exit(1), 300); // the last line leaves the pipe first
     });
 }
