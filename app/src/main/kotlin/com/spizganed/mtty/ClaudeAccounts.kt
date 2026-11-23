@@ -38,7 +38,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
         accounts.forEach { a ->
             row {
                 GlassRow(
-                    a.name, copy = false, detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
+                    a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
                     trailing = if (a.id != "main") ({ androidx.compose.material3.TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) } }) else null,
                 )
             }

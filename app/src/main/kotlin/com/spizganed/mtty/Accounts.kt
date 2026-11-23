@@ -95,7 +95,7 @@ private fun GlassGitAccounts(mttyd: Mttyd, accounts: List<Account>, onToken: (Ac
             when {
                 !a.installed -> row { GlassRow("Not available until gh and glab are installed", enabled = false) }
                 a.user != null -> {
-                    row { GlassRow("Signed in", value = a.user) }
+                    row { GlassRow("Signed in", value = a.user, leading = brandMark(a.name)) }
                     row { GlassActionRow("Sign out", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Logout, destructive = true) { mttyd.accountSetup.logout(a.id) } }
                 }
                 a.state == "waiting" -> {

@@ -108,16 +108,16 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
         val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
         GlassGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {
             when {
-                list == null -> row { GlassRow("Looking", trailing = { WorkingSpinner() }) }
+                list == null -> row { GlassRow("Looking for services", trailing = { WorkingSpinner() }) }
                 none -> row { GlassRow("Nothing is connected yet", enabled = false) }
                 else -> list.forEach { line ->
                     val cols = line.split(Regex("\\s{2,}"))
-                    row { GlassRow(cols.first(), copy = false, detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { TextButton({ start(cols.first(), out = true) }) { Text("Sign out") } }) }
+                    row { GlassRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { TextButton({ start(cols.first(), out = true) }) { Text("Sign out") } }) }
                 }
             }
         }
         GlassGroup(header = "Connect") {
-            SERVICES.forEach { sv -> row { GlassRow(sv.name, detail = sv.about, chevron = true) { start(sv.name) } } }
+            SERVICES.forEach { sv -> row { GlassRow(sv.name, leading = brandMark(sv.name), detail = sv.about, chevron = true) { start(sv.name) } } }
         }
         GlassGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
             row {

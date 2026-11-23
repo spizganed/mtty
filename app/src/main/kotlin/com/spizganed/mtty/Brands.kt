@@ -191,3 +191,16 @@ fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
     }
     return bmp
 }
+
+/** The brand key for the display name of a service ("Anthropic (API key)", "GitHub Copilot", "Google Gemini"), or null. */
+internal fun brandOfName(name: String): String? {
+    val n = name.lowercase()
+    return listOf(
+        "opencode" to "opencode", "openrouter" to "openrouter", "deepseek" to "deepseek", "anthropic" to "claude", "claude" to "claude",
+        "openai" to "openai", "chatgpt" to "openai", "gemini" to "gemini", "google" to "gemini", "copilot" to "github", "github" to "github",
+        "mistral" to "mistral", "qwen" to "qwen", "kimi" to "kimi", "xai" to "xai", "grok" to "xai", "nvidia" to "nvidia", "cohere" to "cohere",
+    ).firstOrNull { it.first in n }?.second?.takeIf { hasBrandIcon(it) }
+}
+
+/** The mark of the service [name] for the leading slot of a row (24 dp), or null when the app has no mark for it. */
+internal fun brandMark(name: String): (@Composable () -> Unit)? = brandOfName(name)?.let { b -> { BrandIcon(b, glassPaletteOf().label, 24.dp) } }

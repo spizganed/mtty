@@ -352,13 +352,33 @@ fun SettingsScreen(
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()
-                    if ("claude" in installedAgents || agents.isEmpty()) { SectionTitle("Claude Code"); ClaudeAccountsPanel(mttyd, claudeAccounts) }
-                    if ("opencode" in installedAgents) { SectionTitle("OpenCode"); OpenCodeAccounts(mttyd) }
-                    SectionTitle("OpenRouter")
-                    OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
-                    if ("pi" in installedAgents || "pimono" in installedAgents) { SectionTitle("Pi providers"); PiProvidersSettings(pi, onPiInstall, onPiKey) }
+                    // A hub, as the chat sheet: one row for each agent or service with its mark and its state; a tap opens its page.
+                    val ink = glassPaletteOf().label
+                    fun mark(b: String): (@Composable () -> Unit)? = if (hasBrandIcon(b)) ({ BrandIcon(b, ink, 24.dp) }) else null
+                    val claudeRow = "claude" in installedAgents || agents.isEmpty()
+                    val piRow = "pi" in installedAgents || "pimono" in installedAgents
+                    if (claudeRow || "opencode" in installedAgents || piRow) GlassGroup(header = "Agents", footer = "Each agent keeps its own logins and keys.") {
+                        if (claudeRow) row {
+                            val on = claudeAccounts.count { it.signedIn }
+                            GlassRow("Claude Code", copy = false, leading = mark("claude"), chevron = true,
+                                detail = if (claudeAccounts.isEmpty()) "No account yet" else "$on of ${claudeAccounts.size} accounts signed in") { openFrom(SettingsPage.AllAccounts, SettingsPage.Claude) }
+                        }
+                        if ("opencode" in installedAgents) row {
+                            GlassRow("OpenCode", copy = false, leading = mark("opencode"), chevron = true, detail = "Connected services and keys") { openFrom(SettingsPage.AllAccounts, SettingsPage.OpenCode) }
+                        }
+                        if (piRow) row {
+                            GlassRow("Pi Providers", leading = mark("pimono"), chevron = true, detail = "API keys for pi and Oh My Pi") { openFrom(SettingsPage.AllAccounts, SettingsPage.Pi) }
+                        }
+                    }
                     val git = accounts.filter { it.installed }
-                    if (git.isNotEmpty()) { SectionTitle("GitHub and GitLab"); AccountsPanel(mttyd, git) }
+                    if (git.isNotEmpty()) GlassGroup(header = "Code Hosting", footer = "Agents use these logins to clone, push and open pull requests.") {
+                        row {
+                            val users = git.filter { it.user != null }.joinToString(" · ") { "${it.name}: ${it.user}" }
+                            GlassRow("GitHub and GitLab", leading = mark("github"), chevron = true, detail = users.ifEmpty { "Not signed in" }) { openFrom(SettingsPage.AllAccounts, SettingsPage.Accounts) }
+                        }
+                    }
+                    SectionTitle("Model Providers")
+                    OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
                 }
                 SettingsPage.Agents -> AgentsPanel(mttyd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
@@ -432,7 +452,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Local -> LocalAiSettings(mttyd, local, onLocalInstall, localStats, onPollLocalStats)
                 SettingsPage.Providers -> {
-                    SectionTitle("OpenRouter")
+                    SectionTitle("Model Providers")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
 
                     SectionTitle("Pi providers")
@@ -515,7 +535,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
             else -> pi.list.forEach { p ->
                 row {
                     GlassRow(
-                        p.name, copy = false, detail = if (p.hasKey) "Key set" else "No key", onLongClick = if (p.hasKey) ({ onKey(p.id, "") }) else null,
+                        p.name, copy = false, leading = brandMark(p.name), detail = if (p.hasKey) "Key set" else "No key", onLongClick = if (p.hasKey) ({ onKey(p.id, "") }) else null,
                         trailing = { if (p.hasKey) TextButton({ onKey(p.id, "") }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
                         chevron = true,
                     ) { keyFor = p }
@@ -663,8 +683,11 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var asking by remember { mutableStateOf(false) }
     GlassGroup(footer = "One key for many models, free ones too (openrouter.ai).") {
-        row { GlassRow("Key", value = if (hasKey) "Set" else "None") }
-        row { GlassActionRow(if (hasKey) "Change the key" else "Add a key") { asking = true } }
+        row {
+            val ink = glassPaletteOf().label
+            GlassRow("OpenRouter", copy = false, value = if (hasKey) "Key set" else "No key", leading = if (hasBrandIcon("openrouter")) ({ BrandIcon("openrouter", ink, 24.dp) }) else null)
+        }
+        row { GlassActionRow(if (hasKey) "Change the Key" else "Add a Key", icon = androidx.compose.material.icons.Icons.Rounded.Key) { asking = true } }
         if (hasKey) row { GlassActionRow("Remove the key", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { onKey("") } }
     }
     if (asking) {
