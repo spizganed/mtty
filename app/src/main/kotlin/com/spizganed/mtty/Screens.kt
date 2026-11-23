@@ -184,14 +184,14 @@ private fun NotificationSettings(launch: LaunchPrefs) {
 @Composable
 private fun InterfaceSettings(launch: LaunchPrefs) {
     val on by launch.chatOnly.collectAsState()
-    GlassToggleRow("Chat only", "Claude Code runs without its terminal screen. On a subscription, Anthropic counts this use faster against the 5-hour limit.", on) { launch.setChatOnly(it) }
+    GlassToggleRow("Chat only", "Claude Code runs without its terminal screen. On a subscription, Anthropic counts this use faster against the 5-hour limit.", on, icon = androidx.compose.material.icons.Icons.Rounded.Forum) { launch.setChatOnly(it) }
 }
 
 /** The voice option: a microphone button in the message box, in the app and in the bubble. */
 @Composable
 private fun VoiceSettings(launch: LaunchPrefs) {
     val on by launch.voice.collectAsState()
-    GlassToggleRow("Voice input", "A microphone button in the message box.", on) { launch.setVoice(it) }
+    GlassToggleRow("Voice input", "A microphone button in the message box.", on, icon = androidx.compose.material.icons.Icons.Rounded.Mic) { launch.setVoice(it) }
 }
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
@@ -338,8 +338,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Appearance -> {
-                    AppearancePanel()
-                    GlassGroup(header = "Chat") { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
+                    AppearancePanel { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
                 }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
@@ -380,10 +379,11 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    GlassGroup(header = "Keys row", footer = "The keys under the terminal.") {
+                    GlassGroup(header = "Keys row", footer = "The keys under the terminal. Tap the row to change them.") {
                         row { GlassRow("Edit the keys row", icon = androidx.compose.material.icons.Icons.Rounded.Keyboard, chevron = true, onClick = onKeys) }
                         row { Box(Modifier.padding(GlassTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
                     }
+                    GlassGroup(header = "Font", footer = "The font of the terminal.") { row { Box(Modifier.padding(GlassTokens.gap)) { TermFontList() } } }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)

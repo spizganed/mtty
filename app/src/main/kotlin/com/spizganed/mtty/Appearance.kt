@@ -1,5 +1,19 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.ExpandLess
+
+import androidx.compose.material.icons.rounded.EmojiEmotions
+
+import androidx.compose.material.icons.rounded.Reorder
+
+import androidx.compose.material.icons.rounded.FontDownload
+
+import androidx.compose.material.icons.rounded.FormatSize
+
+import androidx.compose.material.icons.rounded.BlurOn
+
+import androidx.compose.material.icons.rounded.Contrast
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,7 +67,7 @@ private const val FONT_SAMPLE = "~/projects \u276F git status  0O 1lI {}"
  * downloads it first; the font becomes the terminal font when the download ends.
  */
 @Composable
-private fun TermFontList() {
+internal fun TermFontList() {
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var failed by remember { mutableStateOf<String?>(null) }
@@ -99,7 +113,7 @@ private fun TermFontList() {
             }
         }
         failed?.let { Text(it, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
-        androidx.compose.material3.TextButton({ all = !all }) { Text(if (all) "Show fewer" else "Change font") }
+        GlassButton(if (all) "Show Fewer" else "Change Font", Modifier.padding(top = Space.sm), icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
         if (all) Text(
             "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
             Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
@@ -108,42 +122,32 @@ private fun TermFontList() {
 }
 
 /**
- * Settings, Appearance: each choice is a segmented control in its own group, with a short footer that says what it does.
- * Was: a style switch (Glass or Material), an accent color and a chat style for Material. Is: Glass only, with its fixed accent.
+ * Settings, Appearance: the look (theme, blur) and the chat (text, font, tool steps, quick reactions, chat only, voice).
+ * The terminal font is on the Terminal page.
  */
 @Composable
-fun AppearancePanel() {
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     var blur by remember { mutableStateOf(prefs.getBoolean("glass_blur", true)) }
-    GlassGroup(header = "Glass") {
-        row { GlassToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
-    }
-    GlassGroup(header = "Theme") {
+    GlassGroup(header = "Look") {
         row {
-            Box(Modifier.padding(GlassTokens.gap)) {
-                val modes = ThemeMode.entries
-                GlassSegmented(modes.map { it.label }, AppTheme.mode.label) { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
-            }
+            val modes = ThemeMode.entries
+            GlassChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label, detail = "System follows the dark mode of the phone.") { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
         }
+        row { GlassToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
     }
     GlassGroup(header = "Chat", footer = "Compact tool steps show a run of tool calls as one line. A tap opens it.") {
+        row { GlassChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
+        row { GlassChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
+        row { GlassChoiceRow("Tool steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
         row {
-            Column(Modifier.padding(GlassTokens.gap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(glassTitle("Chat text"), Modifier.padding(start = 4.dp), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
-                GlassSegmented(ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) }
-                Text(glassTitle("Chat font"), Modifier.padding(start = 4.dp, top = 4.dp), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
-                GlassSegmented(ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) }
-                Text(glassTitle("Tool steps"), Modifier.padding(start = 4.dp, top = 4.dp), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
-                GlassSegmented(ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) }
-            }
-        }
-        row {
-            val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
+            val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
-            GlassToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new Claude Code chat.", react) { react = it; userland.quickReactions = it }
+            GlassToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new Claude Code chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
         }
+        chatRows()
     }
-    GlassGroup(header = "Terminal font") { row { Box(Modifier.padding(GlassTokens.gap)) { TermFontList() } } }
 }
 
 /**

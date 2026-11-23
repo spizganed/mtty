@@ -288,6 +288,26 @@ fun GlassExpandRow(title: String, value: String?, open: Boolean, onToggle: () ->
 }
 
 /**
+ * A row for a choice of 2 to 4 values: an [icon] and a [title] (and an optional [detail]) above a segmented control.
+ * One look for every choice in Settings; the value in use is the selected segment.
+ */
+@Composable
+fun GlassChoiceRow(title: String, icon: ImageVector?, options: List<String>, selected: String?, detail: String? = null, onPick: (String) -> Unit) {
+    val p = glassPaletteOf()
+    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+        Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            icon?.let { Icon(it, null, Modifier.size(24.dp), tint = p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
+            Column(Modifier.weight(1f)) {
+                Text(glassTitle(title), style = GlassTokens.body, color = p.label)
+                detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        GlassSegmented(options, selected, onPick = onPick)
+    }
+}
+
+/**
  * A row with a switch (Apple: a switch only in a list row). The whole row toggles, and a screen reader hears one switch with the
  * title. [busy] shows the activity indicator and blocks the switch; [enabled] false only blocks it. [icon] goes at the start.
  */
