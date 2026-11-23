@@ -135,19 +135,11 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(VOICE, on).apply()
     }
 
-    /** New Claude Code sessions start chat only (no terminal screen). Off: chat and terminal. */
-    val chatOnly = MutableStateFlow(prefs.getBoolean(CHAT_ONLY, true))
-
     /** The capabilities of an agent from mttyd (agents.js). The screens that own a link set it. Null result: an old mttyd. */
     var agentCaps: (String) -> Caps? = { null }
 
-    /** A resumed or new chat of this harness starts chat only when the setting is on. An agent with no terminal always does. */
-    fun headlessFor(harness: String) = startsChatOnly(harness, chatOnly.value, agentCaps(harness))
-
-    fun setChatOnly(on: Boolean) {
-        chatOnly.value = on
-        prefs.edit().putBoolean(CHAT_ONLY, on).apply()
-    }
+    /** A new or resumed chat of this harness starts chat only when the agent has a chat. The Terminal button switches it. */
+    fun headlessFor(harness: String) = startsChatOnly(harness, agentCaps(harness))
 
     /** An alert opens as a floating bubble. Off by default. */
     val bubbles = MutableStateFlow(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT))
@@ -219,7 +211,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         private const val SHELL = "launch.shell"
         /** The voice input switch (Settings, Appearance). The Glass chat reads it from the prefs. */
         const val VOICE = "voice"
-        private const val CHAT_ONLY = "launch.chatOnly"
         private const val LAST_PROJECT = "last.project"
         private const val LAST_HARNESS = "last.harness"
         private const val LAST_MODEL = "last.model"
@@ -246,10 +237,10 @@ fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
 }
 
 /**
- * True: a new or resumed chat of [harness] starts chat only. With [caps] from mttyd: an agent that has a chat and no terminal always does,
- * an agent that has both follows the setting [chatOnly]. Without caps (an old mttyd, or a Claude Code account): the old list of names.
+ * True: a new or resumed chat of [harness] starts chat only. With [caps] from mttyd: every agent that has a chat does.
+ * Without caps (an old mttyd, or a Claude Code account): the list of names.
  */
-internal fun startsChatOnly(harness: String, chatOnly: Boolean, caps: Caps?): Boolean {
-    if (caps != null) return caps.has("chat") && (!caps.has("terminal") || chatOnly)
-    return harness == "deepseek" || chatOnly && (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor" || harness == "grok")
+internal fun startsChatOnly(harness: String, caps: Caps?): Boolean {
+    if (caps != null) return caps.has("chat")
+    return harness == "deepseek" || (harness.startsWith("claude") || harness == "codex" || harness == "opencode" || harness == "antigravity" || harness == "hermes" || harness == "cursor" || harness == "grok")
 }

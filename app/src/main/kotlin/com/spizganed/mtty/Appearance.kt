@@ -124,7 +124,7 @@ internal fun TermFontList() {
 }
 
 /**
- * Settings, Appearance: the look (theme, blur) and the chat (text, font, tool steps, quick reactions, chat only, voice).
+ * Settings, Appearance: the look (theme, blur) and the chat (text, font, tool steps, quick reactions, voice).
  * The terminal font is on the Terminal page.
  */
 @Composable

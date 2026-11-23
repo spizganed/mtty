@@ -230,31 +230,6 @@ const ocState = sessionStores.store();
 // carried over. The terminal reader of Codex, OpenCode and Hermes follows it. Was: one store for each agent.
 const chatIds = sessionStores.store();
 
-function ocUsage(send, st, session, mdl, foot, info) {
-  const c = ocChosen.get(session);
-  const reported = mdl?.id ? JSON.stringify([mdl.providerID, mdl.id, mdl.variant]) : '';
-  if (c) {
-    c.base ??= reported;
-    if (reported !== c.base) ocChosen.delete(session); // a new message used another model
-  }
-  const own = ocChosen.get(session);
-  const id = own?.modelId || (mdl?.id ? `${mdl.providerID}/${mdl.id}` : foot?.modelId || null);
-  const name = own?.model || (id && ocModelNames.get(id)) || (id && id.split('/').slice(1).join('/')) || foot?.model;
-  if (!name) return;
-  const t = info?.tokens;
-  const usage = {
-    // The cost is what OpenCode reports for the chat: 0 on a plan (OpenCode Go), dollars on a pay-as-you-go provider.
-    cost: typeof info?.cost === 'number' ? info.cost : null,
-    tokens: t ? (t.input || 0) + (t.output || 0) + (t.reasoning || 0) + (t.cache?.read || 0) + (t.cache?.write || 0) : null,
-    fiveHour: null, sevenDay: null, context: null, modelId: id, model: name,
-    effort: own ? own.effort : (mdl?.variant && mdl.variant !== 'default' ? mdl.variant : (mdl?.id ? null : foot?.effort || null)),
-  };
-  // Each connection (the app, a bubble) keeps its own last sent usage: the chat state of a session is shared, the connections are not.
-  const sig = JSON.stringify(usage);
-  const sent = st.sent ??= new WeakMap();
-  if (sig !== sent.get(send)) { sent.set(send, sig); send({ t: 'usage', usage }); }
-}
-
 // The chat of an OpenCode window from the database of OpenCode 2.x, in the shape of `opencode session export`. [id]: the chat,
 // or null to find the newest chat of [cwd] that began after [since] (ms). Returns { id, data } ({ id: null } for no chat yet), or
 // null when the database is older (the caller runs the CLI). Was: the CLI for the list and an export every 2 s: 20 s and more
@@ -298,67 +273,36 @@ function ocDbChat(id, cwd, since, taken = new Set()) {
 // `current` tells if the reader still shows this window: a slow read that ends after a switch must send nothing.
 // [id]: the chat of a chat-only window (its bridge names it). Chat only takes the usage and the live text from the stream:
 // this read then sends neither (`opencodeItems` with `done`).
-async function opencodeRead(send, session, cwd, current = () => true, id = null) {
+// Chat-only OpenCode: the chat [id] from the database of OpenCode 2.x, else from `opencode session export` (an older OpenCode).
+async function opencodeRead(send, session, cwd, current, id) {
   const key = `${session}.opencode`;
   // A new window with the name of a closed one has its own chat: its start time is part of the state key.
   const stKey = `${key}.${createdAt.get(session) || 0}`;
   let st = ocState.get(stKey);
   if (!st) {
     for (const k of ocState.keys()) if (k.startsWith(`${key}.`)) ocState.delete(k);
-    st = { gate: createLinkGate(), sessionId: null, chat: new WeakMap() };
+    st = { gate: createLinkGate(), chat: new WeakMap() };
     ocState.set(stKey, st);
   }
   // Each link reads on its own time: the result goes only to the link that read it.
   if (!st.gate.enter(send, st.db === false ? 2000 : 700)) return; // the database is cheap to read; the CLI is not
-  try {
-    if (id) st.sessionId = id;
-    else if (!st.sessionId && chatIds.has(session)) st.sessionId = chatIds.get(session);
-    const fromDb = ocDbChat(st.sessionId, cwd, startOf(session), otherChats(session));
-    st.db = !!fromDb;
-    if (fromDb) {
-      // The send of a changed chat only: the database read is cheap, the app draws again on each message.
-      const items = fromDb.id ? opencodeItems(fromDb.data, { done: !!id }).slice(-MAX_HISTORY) : [];
-      if (fromDb.id) { st.sessionId = fromDb.id; if (!id) chatIds.set(session, fromDb.id); }
-      if (!current()) return;
-      const sig = JSON.stringify(items);
-      if (st.chat.get(send) !== sig) { st.chat.set(send, sig); send({ t: 'chat', reset: true, items, available: true }); }
-      if (id) return;
-      if (fromDb.id) ocUsage(send, st, session, fromDb.data.info.model, undefined, fromDb.data.info);
-      else ocUsage(send, st, session, null, ocFooterModel(await screen(session), ocModelNames));
-      return;
-    }
-    if (!st.sessionId) {
-      // Only a chat that began after this window did: an older chat of the folder is not this window's.
-      try {
-        const out = await run('opencode', ['session', 'list', '--format', 'json'], { cwd, env: ocEnv() });
-        const since = startOf(session);
-        const taken = otherChats(session);
-        st.sessionId = JSON.parse(out).filter(x => x.created >= since && (!cwd || x.directory === cwd) && !taken.has(x.id))
-          .sort((x, y) => x.created - y.created)[0]?.id || null;
-      } catch { st.sessionId = null; } // Was: the first id of a plain list: an older chat of the folder.
-    }
-    // The export runs every 2 s: send the chat to this link only when it changed.
-    const sendChat = items => {
-      if (!current()) return;
-      const sig = JSON.stringify(items);
-      if (st.chat.get(send) === sig) return;
-      st.chat.set(send, sig);
-      send({ t: 'chat', reset: true, items, available: true });
-    };
-    if (!st.sessionId) {
-      sendChat([]);
-      const foot = ocFooterModel(await screen(session), ocModelNames);
-      if (current()) ocUsage(send, st, session, null, foot);
-      return;
-    }
-    const out = await run('opencode', ['session', 'export', st.sessionId], { cwd, env: ocEnv() });
-    const data = JSON.parse(out);
+  // The send of a changed chat only: the app draws again on each message.
+  const sendChat = items => {
     if (!current()) return;
-    sendChat(opencodeItems(data, { done: !!id }).slice(-MAX_HISTORY));
-    if (!id) ocUsage(send, st, session, data.info?.model, undefined, data.info);
+    const sig = JSON.stringify(items);
+    if (st.chat.get(send) === sig) return;
+    st.chat.set(send, sig);
+    send({ t: 'chat', reset: true, items, available: true });
+  };
+  try {
+    if (!id) return sendChat([]);
+    const fromDb = ocDbChat(id, cwd, startOf(session), otherChats(session));
+    st.db = !!fromDb;
+    if (fromDb) return sendChat(fromDb.id ? opencodeItems(fromDb.data, { done: true }).slice(-MAX_HISTORY) : []);
+    const data = JSON.parse(await run('opencode', ['session', 'export', id], { cwd, env: ocEnv() }));
+    sendChat(opencodeItems(data, { done: true }).slice(-MAX_HISTORY));
   } catch (e) {
     if (st.error !== e.message) { st.error = e.message; logError(`opencode chat read failed for ${session}`, e); }
-    st.sessionId = null;
   } finally {
     st.gate.leave(send);
   }
@@ -637,7 +581,7 @@ function freshStatus(session, harness, restore) {
     mkdirSync(`${f}.pi`, { recursive: true });
     copyFileSync(join(piHistory(harness), restore), join(`${f}.pi`, restore));
   }
-  for (const m of [piUsage, piCost, piLiveText, piLivePending, piThinkText, piThinkPending]) m.delete(`${f}.pisock`);
+  piUsage.delete(`${f}.pisock`);
   for (const x of ['headless', 'stream', 'in', 'err', 'external']) rmSync(`${f}.${x}`, { force: true });
   dropHeadless(f);
   return `MTTY_STATUS=${f}`;
@@ -2801,25 +2745,7 @@ function piItems(line) {
 // The pi bridge extension (pi-bridge.ts) connects to a unix socket of the window and sends the agent events.
 // mttyd keeps the newest usage of each window here; the reader sends it to the app.
 const piUsage = new Map(); // socket path -> usage message
-const piCost = new Map(); // socket path -> { file, cost, tokens } of the chat file that the window follows
-/** Adds the cost and the tokens of one assistant message of the pi chat file. A new file starts a new count. */
-function piAddCost(sock, file, line) {
-  let c = piCost.get(sock);
-  if (!c || c.file !== file) { c = { file, cost: 0, tokens: 0 }; piCost.set(sock, c); }
-  if (!line.includes('"usage"')) return;
-  try {
-    const m = JSON.parse(line).message;
-    const u = m?.role === 'assistant' ? m.usage : null;
-    if (!u) return;
-    c.cost += typeof u.cost === 'number' ? u.cost : (u.cost?.total || 0);
-    c.tokens += u.totalTokens || (u.input || 0) + (u.output || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0);
-  } catch {}
-}
 const piConns = new Map(); // socket path -> the connection of the pi extension, to send it requests
-const piLiveText = new Map(); // socket path -> partial reply text
-const piLivePending = new Map(); // socket path -> partial reply waiting to be sent
-const piThinkText = new Map(); // socket path -> partial thinking text
-const piThinkPending = new Map(); // socket path -> partial thinking waiting to be sent
 const piSockets = new Set();
 // pi terminal: the turns that ended (agent_end with no retry) for each socket, and the last text reply.
 const piTurns = new Map();
@@ -2854,25 +2780,6 @@ function piBridge(path) {
             model: m.model?.name || m.model?.id || null, modelId: m.model?.id || null, effort: level || piUsage.get(path)?.effort || null,
           });
         }
-        if (m.t === 'agent_start') { piLiveText.set(path, ''); piThinkText.set(path, ''); }
-        if (m.t === 'delta' && m.kind === 'thinking' && typeof m.delta === 'string') {
-          const cur = (piThinkText.get(path) || '') + m.delta;
-          piThinkText.set(path, cur);
-          piThinkPending.set(path, cur);
-          const session = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '').split('.')[0];
-          toSession(session, { t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: cur }] });
-        } else if (m.t === 'delta' && typeof m.delta === 'string') {
-          const cur = (piLiveText.get(path) || '') + m.delta;
-          piLiveText.set(path, cur);
-          piLivePending.set(path, cur);
-          const base = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '');
-          const session = base.split('.')[0];
-          const mid = piUsage.get(path)?.modelId;
-          const st = mid ? localStatsCache.get(mid) : null;
-          const speed = st && st.running ? st.genTps : null;
-          toSession(session, { t: 'chat', items: [{ id: 'live', kind: 'text', text: cur, speed }] });
-        }
-        if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); piThinkText.delete(path); piThinkPending.delete(path); }
         // A run that ended with no retry to follow is a turn end: the done alert of watchSessions, with the last text reply.
         if (m.t === 'agent_end' && !m.event?.willRetry) piTurns.set(path, { n: (piTurns.get(path)?.n || 0) + 1, reply: piReply(m.event?.messages) });
       }
@@ -4442,22 +4349,7 @@ function reader(out, images) {
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
   let hlStartError; // the last turn error sent for a headless window (count and text)
   let turnError = null; // its chat item: a reset sends it again
-  let statusTranscript; // transcript_path from the status JSON: the file exists only after the first message. Undefined: no status file.
-  const live = new Map(); // session -> { at, sig }: the spinner last sent from the screen
-  let hmId, hmLast = 0, hmStamp = 0; // Hermes terminal: the session id on screen (undefined: none sent), its last row, the database time
-  let agyReader = null; // Antigravity terminal: the reader of its transcript (it pairs results with calls, so one for each read from the start)
-  // The spinner of a terminal window comes from the screen. Its text comes only from the transcript, as in a chat-only window.
-  async function liveClaude(session) {
-    const st = live.get(session) ?? { at: 0, sig: 'null' };
-    live.set(session, st);
-    if (Date.now() - st.at < 600) return;
-    st.at = Date.now();
-    // The spinner and the status live at the foot of the visible screen: the scrollback can hold an old one.
-    const shown = await screen(session);
-    const busy = screenState(shown, 'claude').busy;
-    const status = busy ? spinnerStatus(shown) : null; // the word of the spinner, the time of the turn and the tokens that came down
-    for (const msg of liveStep(st, { busy, status })) send(msg);
-  }
+  let hmId, hmLast = 0, hmStamp = 0; // Hermes: the session id shown (undefined: none sent), its last row, the database time
   // The usage message is sent again only when it changed.
   const sendUsage = usage => {
     const sig = JSON.stringify(usage);
@@ -4470,33 +4362,10 @@ function reader(out, images) {
     if (key !== '-') { key = '-'; tail.file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
   }
   // One function for each kind of window. They share the state above: the key, the file followed and the last usage sent.
-  // Codex: the rollout of the chat. Chat only names its thread [id] (app-server writes the same rollout as the terminal), and
-  // takes its usage from the stream.
-  function readCodex(session, cwd, id) {
-    if (id) return follow(session, codexResumeFile(id), codexItems);
-    const want = codexWindowRollout(session, cwd);
-    if (want) {
-      const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
-      if (shown.dropChosen) cxChosen.delete(session);
-      if (shown.usage) cxLast.set(session, shown.usage);
-      sendUsage(shown.usage);
-    }
-    return follow(session, want, codexItems);
-  }
-  // pi: the session file in both modes. The terminal gets the live text and the usage from the socket of its extension; chat only
-  // gets them from the stream of the bridge (headlessState).
-  function readPi(session, sf) {
-    if (!headless) {
-      piBridge(`${sf}.pisock`);
-      sendUsage(piShownUsage(piUsage.get(`${sf}.pisock`), piCost.get(`${sf}.pisock`)));
-      const pending = piLivePending.get(`${sf}.pisock`);
-      const thinking = piThinkPending.get(`${sf}.pisock`);
-      if (thinking != null) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: thinking }] });
-      if (pending != null) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: pending }] });
-    }
-    const piFile = newestPiSession(`${sf}.pi`);
-    return follow(session, piFile, line => { piAddCost(`${sf}.pisock`, piFile, line); return piItems(line); });
-  }
+  // Codex chat only: the rollout of its thread [id] (app-server writes the same rollout as the terminal). The usage comes from the stream.
+  const readCodex = (session, id) => follow(session, codexResumeFile(id), codexItems);
+  // pi chat only: the session file. The live text and the usage come from the stream of the bridge (headlessState).
+  const readPi = (session, sf) => follow(session, newestPiSession(`${sf}.pi`), piItems);
   // Chat only: the state comes from the stream of the process, with no screen and no status line: the usage, the working
   // line, the turn error and the live text. [hasChat]: the chat has begun in its store.
   function headlessState(harness, st, hasChat, storeErrors) {
@@ -4548,19 +4417,28 @@ function reader(out, images) {
     const more = notesTail.read(noteItems);
     if (more.length) { notes.push(...more); out({ t: 'chat', items: more }); }
   }
-  // Claude Code in a terminal window: the status line JSON gives usage and the transcript path, the screen gives the live text.
-  function readClaude(session, harness, cwd, sf) {
+  // A terminal window shows only its terminal: the app gets no chat view of it, only the usage of the terminal bar.
+  // Claude Code: the status line JSON. Codex: the rollout of the window. pi: the socket of its extension.
+  function readTerminal(session, harness, cwd, sf, src) {
+    if (tail.file !== null) { tail.switchTo(null); send({ t: 'chat', reset: true, items: [], available: false }); }
+    if (src === 'claude') return claudeStatusUsage_(harness, sf);
+    if (src === 'codex') {
+      const want = codexWindowRollout(session, cwd);
+      if (!want) return;
+      const shown = codexShownUsage(codexUsage(want), cxChosen.get(session), codexOwnModels());
+      if (shown.dropChosen) cxChosen.delete(session);
+      if (shown.usage) cxLast.set(session, shown.usage);
+      return sendUsage(shown.usage);
+    }
+    if (src === 'pi') { piBridge(`${sf}.pisock`); sendUsage(piUsage.get(`${sf}.pisock`)); }
+  }
+  // Claude Code in a terminal window: the status line JSON gives the usage.
+  function claudeStatusUsage_(harness, sf) {
     let status = null;
-    let hasStatus = false;
     try {
       const m = statSync(sf).mtimeMs;
-      hasStatus = true;
       if (m !== statusMtime) { statusMtime = m; status = readJson(sf); }
     } catch {}
-    // A status write without the path (a turn that just started) keeps the chat of the window on screen.
-    if (status?.transcript_path) statusTranscript = status.transcript_path;
-    // A new window has an empty status file: it has no transcript yet. The newest transcript of the folder is an old chat.
-    else if (hasStatus && statusTranscript === undefined) statusTranscript = null;
     // Before its first request a window reports no plan limits (its first status line has the model only, or is empty):
     // the limits of an earlier chat of the account show, and the default model.
     if (status) usageSrcAt = status.rate_limits ? statusSampleAt(status) : 0; // seeded limits are older than a poll
@@ -4572,29 +4450,17 @@ function reader(out, images) {
       const seed = claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness, sf), Date.now() / 1000);
       if (seed) send({ t: 'usage', usage: withModelWindows(harness, seed) });
     }
-
-    liveClaude(session);
-    return follow(session, statusTranscript !== undefined
-      ? (statusTranscript && existsSync(statusTranscript) ? statusTranscript : null)
-      : (tail.file && existsSync(tail.file) ? tail.file : newestTranscript(cwd, CONFIG_DIR(harness))), line => chatItems(line, images), true);
   }
 
-  // Hermes: the chat comes from ~/.hermes/state.db, the store of both modes. Chat only names its session [id]. A terminal
-  // follows the session that it resumed, else the first session of its folder that started after it and that no other
-  // window follows. Was: the newest session of the folder, so two Hermes terminals in one folder showed the same chat.
-  function readHermes(session, cwd, id) {
+  // Hermes chat only: the chat comes from ~/.hermes/state.db; the bridge names its session [id].
+  function readHermes(id) {
     let stamp = 0;
     for (const f of [HERMES_DB, `${HERMES_DB}-wal`]) { try { stamp = Math.max(stamp, statSync(f).mtimeMs); } catch {} }
-    if (hmId !== undefined && stamp === hmStamp && (!id || id === hmId)) return;
+    if (hmId !== undefined && stamp === hmStamp && id === hmId) return;
     hmStamp = stamp;
     let db;
     try {
       db = new DatabaseSync(HERMES_DB, { readOnly: true });
-      if (!id) {
-        id = chatIds.get(session) || hermesTerminalSession(startOf(session) / 1000 + 5, cwd, db, otherChats(session));
-        if (id) id = hermesFollow(db, id, cwd, otherChats(session));
-        if (id) chatIds.set(session, id);
-      }
       if (id !== hmId) {
         hmId = id; hmLast = 0;
         const r = id ? hermesItems(db, id) : { items: [], last: 0 };
@@ -4605,20 +4471,7 @@ function reader(out, images) {
         hmLast = r.last;
         if (r.items.length) send({ t: 'chat', items: r.items });
       }
-      const model = id && db.prepare('SELECT model FROM sessions WHERE id = ?').get(id)?.model;
-      if (model && !headless) sendUsage({ fiveHour: null, sevenDay: null, context: null, model, modelId: model, effort: null, cache: null });
     } catch {} finally { try { db?.close(); } catch {} }
-  }
-
-  // Antigravity terminal: agy writes each conversation to brain/<id>/.system_generated/logs/transcript.jsonl. The window follows
-  // the conversation that it resumed, else the one of its folder that started after it (agyTerminalConversation).
-  function readAgy(session, cwd) {
-    let id = chatIds.get(session);
-    if (!id) { id = agyTerminalConversation(startOf(session), cwd, otherChats(session)); if (id) chatIds.set(session, id); }
-    const file = id && /^[\w-]{1,80}$/.test(id) ? join(AGY_BRAIN, id, '.system_generated', 'logs', 'transcript.jsonl') : null;
-    const want = file && existsSync(file) ? file : null;
-    if (want && want !== tail.file) agyReader = agyTranscript(); // follow reads this file from its start
-    return follow(session, want, line => (agyReader ? agyReader.feed(line) : []));
   }
 
   let headless = false; // the window that this reader shows runs chat only
@@ -4634,29 +4487,26 @@ function reader(out, images) {
     // Was: Antigravity and Cursor terminals took the Claude Code reader: an empty chat, and their screen read as Claude Code.
     const src = partOf(kindOf(harness), 'conversation', modeOf(hl));
     if (isUnsupported(src)) return clearChat();
-    // The key is the window. A switch between chat only and the terminal keeps it, and it keeps the conversation id: the
-    // reader goes on in the same store, so the chat stays and nothing comes twice.
-    const k = windowKey(session, harness);
+    // The key is the window and its mode. A terminal window gets no chat, so a switch to chat only sends the whole chat again.
+    const k = `${windowKey(session, harness)}.${hl ? 'chat' : 'terminal'}`;
     if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; usageSrcAt = 0; hlStartError = undefined; turnError = null; hmId = undefined;
-      live.clear(); // the new session sends its own spinner, even when the word is the same
-      for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
+      key = k; tail.file = undefined; statusMtime = 0; sentUsage = undefined; usageSrcAt = 0; hlStartError = undefined; turnError = null; hmId = undefined;
+      for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) st.chat?.delete(send);
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
     }
+    if (!hl) { readNotes(null); return readTerminal(session, harness, cwd, sf, src); }
     // Chat only: the conversation id that the bridge names (its init), else the one that the window started with.
-    const st = hl && headlessSync(hl).parser.state;
-    const id = hl ? st.sessionId || readJson(`${sf}.headless`).sessionId || null : null;
+    const st = headlessSync(hl).parser.state;
+    const id = st.sessionId || readJson(`${sf}.headless`).sessionId || null;
     const native = ['codex', 'opencode', 'hermes', 'pi'].includes(src);
-    if (hl) headlessState(harness, st, native ? !!st.sessionId : !!(id && existsSync(bridgeTranscript(harness, cwd, id))), src === 'claude' || src === 'codex' || src === 'pi');
-    readNotes(hl && native && id ? bridgeTranscript(harness, cwd, id) : null);
+    headlessState(harness, st, native ? !!st.sessionId : !!(id && existsSync(bridgeTranscript(harness, cwd, id))), src === 'claude' || src === 'codex' || src === 'pi');
+    readNotes(native && id ? bridgeTranscript(harness, cwd, id) : null);
     if (src === 'opencode') return opencodeRead(send, session, cwd, () => key === k, id);
-    if (src === 'codex') return readCodex(session, cwd, id);
-    if (src === 'hermes') return readHermes(session, cwd, id);
-    if (src === 'agy') return readAgy(session, cwd);
+    if (src === 'codex') return readCodex(session, id);
+    if (src === 'hermes') return readHermes(id);
     if (src === 'pi') return readPi(session, sf);
-    // 'bridge': the transcript that the bridge writes. Chat-only Claude Code: its own transcript, at the same place for both modes.
-    if (src === 'bridge' || (hl && src === 'claude')) return follow(session, id && existsSync(bridgeTranscript(harness, cwd, id)) ? bridgeTranscript(harness, cwd, id) : null, line => chatItems(line, images), true);
-    if (src === 'claude') return readClaude(session, harness, cwd, sf);
+    // 'bridge': the transcript that the bridge writes. Claude Code: its own transcript, at the same place for both modes.
+    if (src === 'bridge' || src === 'claude') return follow(session, id && existsSync(bridgeTranscript(harness, cwd, id)) ? bridgeTranscript(harness, cwd, id) : null, line => chatItems(line, images), true);
     return clearChat();
   }
   // After a new attach: the app dropped its chat, so the next read sends everything again.

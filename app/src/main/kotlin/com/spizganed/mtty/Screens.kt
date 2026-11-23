@@ -196,13 +196,6 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     }
 }
 
-/** How a new Claude Code session starts: chat only, or the chat with the terminal. */
-@Composable
-private fun InterfaceSettings(launch: LaunchPrefs) {
-    val on by launch.chatOnly.collectAsState()
-    GlassToggleRow("Chat only", "Claude Code runs without its terminal screen. On a subscription, Anthropic counts this use faster against the 5-hour limit.", on, icon = androidx.compose.material.icons.Icons.Rounded.Forum) { launch.setChatOnly(it) }
-}
-
 /** The voice option: a microphone button in the message box, in the app and in the bubble. */
 @Composable
 private fun VoiceSettings(launch: LaunchPrefs) {
@@ -374,7 +367,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Appearance -> {
-                    AppearancePanel { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
+                    AppearancePanel { row { VoiceSettings(launch) } }
                 }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
@@ -443,7 +436,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
-                SettingsPage.Chat -> GlassGroup { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
+                SettingsPage.Chat -> GlassGroup { row { VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
                     // The same items as the setup guide.
