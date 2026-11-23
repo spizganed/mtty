@@ -63,7 +63,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -380,8 +379,8 @@ val GlassTabBarHeight: Dp = 80.dp
 /**
  * The floating tab bar (Apple, HIG Tab bars): it floats above the content at the bottom, moves between top-level sections, shows a
  * label and a symbol for every tab, and never hides a tab. One lens marks the selected tab. It follows [position] (the page and the
- * part of the next page in view), so it slides with the finger while the pages swipe. The last item of the same capsule is
- * Search, or the Desktop when [desktopButton] is on (Settings, Appearance).
+ * part of the next page in view), so it slides with the finger while the pages swipe. When [desktopButton] is on (Settings,
+ * Appearance), the last item of the same capsule opens the Desktop.
  */
 @Composable
 fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> Unit, desktopButton: Boolean, onButton: () -> Unit, modifier: Modifier = Modifier) {
@@ -395,8 +394,8 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(4.dp)) {
-            // The last item (Search or Desktop) has the width and the look of a tab: a symbol and a label.
-            val w = maxWidth / (tabs.size + 1)
+            // The Desktop item has the width and the look of a tab: a symbol and a label.
+            val w = maxWidth / (tabs.size + if (desktopButton) 1 else 0)
             Box(
                 Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
                     .offset { IntOffset((w.toPx() * position()).roundToInt(), 0) }
@@ -416,13 +415,13 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
                         Text(t.label, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Column(
+                if (desktopButton) Column(
                     Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50)).combinedClickable(role = Role.Button, onClick = onButton)
-                        .semantics(mergeDescendants = true) { contentDescription = if (desktopButton) "Open the desktop" else "Search chats" },
+                        .semantics(mergeDescendants = true) { contentDescription = "Open the desktop" },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(if (desktopButton) Icons.Rounded.DesktopWindows else Icons.Rounded.Search, null, Modifier.size(24.dp), tint = p.label)
-                    Text(if (desktopButton) "Desktop" else "Search", style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Rounded.DesktopWindows, null, Modifier.size(24.dp), tint = p.label)
+                    Text("Desktop", style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -431,21 +430,18 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
 }
 
 /**
- * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button. [focus] puts the
- * cursor in it once.
+ * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button.
  */
 @Composable
-internal fun GlassSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search", focus: Boolean = false) {
+internal fun GlassSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search") {
     val p = glassPaletteOf()
-    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(focus) { if (focus) runCatching { requester.requestFocus() } }
     Row(modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) Text(placeholder, style = GlassTokens.body, color = p.secondary)
             androidx.compose.foundation.text.BasicTextField(
-                query, onQuery, Modifier.fillMaxWidth().androidxFocus(requester).semantics { contentDescription = placeholder }, singleLine = true,
+                query, onQuery, Modifier.fillMaxWidth().semantics { contentDescription = placeholder }, singleLine = true,
                 textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
             )
         }
@@ -494,8 +490,6 @@ fun GlassShell(
     val sessions by mttyd.sessions.collectAsState()
     // The open chat lives in the caller: it stays open while the terminal screen covers Glass.
     var newChat by remember { mutableStateOf(false) }
-    // Search History in the quick actions: History opens with its search field in focus.
-    var historySearch by remember { mutableStateOf(false) }
     // A resume that waits for the size of its chat, and a big chat that asks first.
     var sizing by remember { mutableStateOf<HistoryEntry?>(null) }
     var bigChat by remember { mutableStateOf<Pair<HistoryEntry, ChatSize>?>(null) }
@@ -594,7 +588,7 @@ fun GlassShell(
                     ) { i ->
                         when (GLASS_TABS[i].id) {
                             "chats" -> GlassChatList(mttyd, onSettings = onSettings, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); mttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onSwipe = { rowSwipe = it })
-                            "history" -> GlassHistory(mttyd, onResume = resume, focusSearch = historySearch) { historySearch = false }
+                            "history" -> GlassHistory(mttyd, onResume = resume)
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
                             "tools" -> GlassTools(mttyd, onDesktop = onDesktop, onSync = onSync)
                             else -> {
@@ -610,12 +604,9 @@ fun GlassShell(
                     ) {
                         GlassTabBar(
                             GLASS_TABS, position = { pager.currentPage + pager.currentPageOffsetFraction }, onSelect = { go(it) },
-                            // The last item of the bar: Search (History with its field in focus), or the Desktop (Settings, Appearance).
+                            // The Desktop item of the bar (Settings, Appearance).
                             desktopButton = desktopButton,
-                            onButton = {
-                                if (desktopButton) { DesktopLaunch.request.value = true; onDesktop() }
-                                else { historySearch = true; go(GLASS_TABS.indexOfFirst { it.id == "history" }) }
-                            },
+                            onButton = { DesktopLaunch.request.value = true; onDesktop() },
                         )
                     }
                 }
@@ -785,7 +776,6 @@ internal fun GlassGroupRow(
     }
 }
 
-private fun Modifier.androidxFocus(r: androidx.compose.ui.focus.FocusRequester) = this.then(Modifier.focusRequester(r))
 
 /**
  * A segmented control (Apple, HIG Segmented controls): a few exclusive choices in one capsule. One thumb marks the choice and slides to a

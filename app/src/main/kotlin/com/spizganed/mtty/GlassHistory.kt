@@ -32,7 +32,7 @@ import dev.chrisbanes.haze.hazeSource
 private const val ACTIVE = "\u0000active"
 
 @Composable
-fun GlassHistory(mttyd: Mttyd, onResume: (HistoryEntry) -> Unit, focusSearch: Boolean = false, onFocused: () -> Unit = {}) {
+fun GlassHistory(mttyd: Mttyd, onResume: (HistoryEntry) -> Unit) {
     val p = glassPalette()
     val list by mttyd.history.collectAsState()
     val haze = LocalGlassHaze.current
@@ -42,7 +42,6 @@ fun GlassHistory(mttyd: Mttyd, onResume: (HistoryEntry) -> Unit, focusSearch: Bo
     val q = query.trim()
     val search by mttyd.search.collectAsState()
     LaunchedEffect(q) { if (q.length >= 2) { kotlinx.coroutines.delay(Motion.SEARCH_DEBOUNCE_MS); mttyd.send("history-search", "q" to q) } }
-    LaunchedEffect(focusSearch) { if (focusSearch) onFocused() }
     val matches = remember(list, q) { list.orEmpty().filter { q.isEmpty() || listOf(it.title, it.cwd, it.harness, agentLabel(it.harness)).any { f -> f.contains(q, ignoreCase = true) } } }
     val inText = remember(search, q, matches) {
         search?.takeIf { it.q == q && q.length >= 2 }?.hits.orEmpty().filter { h -> matches.none { it.id == h.entry.id && it.harness == h.entry.harness } }
@@ -52,7 +51,7 @@ fun GlassHistory(mttyd: Mttyd, onResume: (HistoryEntry) -> Unit, focusSearch: Bo
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, bottom = GlassTabBarHeight + 48.dp),
         ) {
-            item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp), placeholder = "Search chats and messages", focus = focusSearch) }
+            item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp), placeholder = "Search chats and messages") }
             if (list == null) item { GlassNote("Loading") }
             else if (list.orEmpty().isEmpty()) item { GlassNote("No earlier chat yet.") }
             else if (matches.isEmpty() && inText.isEmpty()) item { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
