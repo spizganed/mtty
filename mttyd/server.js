@@ -845,8 +845,9 @@ const AGENT_LOGIN = {
   // Hermes: its own wizard picks the provider and runs the right login for it (OAuth, device code or key).
   hermes: 'hermes model',
   // pi and Oh My Pi: their screen runs, and mttyd types /login (LOGIN_TYPE).
-  pi: `cd "${join(CONF, 'agy-usage')}" && sh "${OMP_SH}"`,
-  pimono: `cd "${join(CONF, 'agy-usage')}" && sh "${PIMONO_SH}"`,
+  // A function: OMP_SH and PIMONO_SH are set further down in this file, so the text is made when the sign-in starts.
+  pi: () => `cd "${join(CONF, 'agy-usage')}" && sh "${OMP_SH}"`,
+  pimono: () => `cd "${join(CONF, 'agy-usage')}" && sh "${PIMONO_SH}"`,
   // OpenCode: `opencode auth login [service]`, or logout. The accounts page gives the service.
   opencode: 'opencode auth',
 };
@@ -866,7 +867,8 @@ function loginCommand(id, target, action) {
     if (target && !/^[\w .+\-/:()]{1,80}$/.test(target)) throw new Error('bad target');
     return `${OC_PATH}; opencode auth ${action || 'login'}${target ? ` "${target}"` : ''}`;
   }
-  return AGENT_LOGIN[id];
+  const c = AGENT_LOGIN[id];
+  return typeof c === 'function' ? c() : c;
 }
 let loginSawLink = false; // a screen app (pi, Oh My Pi) shows no end of its own: back at its prompt after a link means done
 async function agentLoginStart(id, target, action) {
