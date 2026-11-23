@@ -489,7 +489,7 @@ private fun GlassChatRows(
     val signInAgent = agents.firstOrNull { it.id == window && it.login }
     var signingIn by remember { mutableStateOf(false) }
     signInAgent?.let { a ->
-        GlassSheet(signingIn, onDismiss = { signingIn = false }) { _ -> AgentSignIn(mttyd, a.id, a.name, header = "Sign In to ${a.name}") }
+        GlassSheet(signingIn, onDismiss = { signingIn = false }) { _ -> AgentSignIn(mttyd, a.id, a.name, header = "Sign In to ${a.name}", autoStart = true) }
     }
     val p = glassPalette()
     var kept by remember { mutableStateOf(live) }

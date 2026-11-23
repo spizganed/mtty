@@ -30,10 +30,10 @@ import kotlinx.coroutines.delay
  * The sign-in of an agent with a device code (Codex, Grok, Cursor), as a group of rows. mttyd runs the login command of the
  * agent in a hidden window (`agent-login-start`) and reads its link and code from the screen. The page asks for the step each
  * second until the command ends. "Open the Sign-in Page" copies the code first, so the user only pastes it on the page.
- * Settings (the page of the agent) and the chat (a sign-in error) show it.
+ * Settings (the page of the agent, the Claude Code accounts) and the chat (a sign-in error) show it.
  */
 @Composable
-fun AgentSignIn(mttyd: Mttyd, id: String, name: String, header: String? = "Account", onDone: () -> Unit = {}) {
+fun AgentSignIn(mttyd: Mttyd, id: String, name: String, header: String? = "Account", autoStart: Boolean = false, onDone: () -> Unit = {}) {
     val context = LocalContext.current
     val p = glassPaletteOf()
     var running by rememberSaveable(id) { mutableStateOf(false) }
@@ -57,9 +57,11 @@ fun AgentSignIn(mttyd: Mttyd, id: String, name: String, header: String? = "Accou
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Code", code))
     }
     fun start() { running = true; mttyd.agentSetup.startLogin(id) }
+    // [autoStart]: the user tapped Sign In already (a Claude account, the chat): no second tap.
+    LaunchedEffect(id) { if (autoStart && !running) start() }
 
     val footer = when {
-        step?.kind == "link" && step.input == "code" -> "Open the page and sign in with your Google account. Then copy the code that the page shows, and paste it here."
+        step?.kind == "link" && step.input == "code" -> "Open the page and sign in with your $name account. If the page then shows a code, copy it and paste it here."
         step?.kind == "link" && step.code != null -> "Open the page and sign in with your $name account. The code is copied: paste it when the page asks."
         step?.kind == "link" -> "Open the page and sign in with your $name account. Then come back here."
         step?.kind == "done" -> "$name is signed in on this phone."
@@ -84,7 +86,7 @@ fun AgentSignIn(mttyd: Mttyd, id: String, name: String, header: String? = "Accou
                     // The page shows a code after the sign-in: the agent waits for it.
                     OutlinedTextField(
                         typed, { typed = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm),
-                        placeholder = { Text("Paste the code from the page") }, singleLine = true,
+                        placeholder = { Text("Code from the page, if it shows one") }, singleLine = true,
                         trailingIcon = { TextButton({ mttyd.agentSetup.sendLoginCode(typed); typed = "" }, enabled = typed.isNotBlank()) { Text("Send") } },
                     )
                 }

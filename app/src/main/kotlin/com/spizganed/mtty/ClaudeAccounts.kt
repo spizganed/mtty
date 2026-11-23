@@ -34,12 +34,17 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var name by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
-    GlassGroup(footer = "More Claude subscriptions. Pick one in New chat. An account signs in at its first chat.") {
+    var signing by remember { mutableStateOf<ClaudeAccount?>(null) }
+    GlassGroup(footer = "More Claude subscriptions. Pick one in New chat. Sign In opens the Claude sign-in page in your browser.") {
         accounts.forEach { a ->
             row {
                 GlassRow(
                     a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
-                    trailing = if (a.id != "main") ({ androidx.compose.material3.TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) } }) else null,
+                    trailing = when {
+                        !a.signedIn -> ({ GlassButton("Sign In") { signing = a } })
+                        a.id != "main" -> ({ androidx.compose.material3.TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) } })
+                        else -> null
+                    },
                 )
             }
         }
@@ -50,6 +55,11 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
                 GlassButton("Add", enabled = name.isNotBlank()) { mttyd.accountSetup.addClaude(name.trim()); name = "" }
             }
         }
+    }
+
+    // The sign-in of one account: the same page as the other agents (AgentSignIn), keyed by the harness of the account.
+    signing?.let { a ->
+        AgentSignIn(mttyd, a.harness, "Claude", header = "Sign In: ${a.name}", autoStart = true, onDone = { mttyd.accountSetup.refreshClaude(); signing = null })
     }
 
     removing?.let { a ->

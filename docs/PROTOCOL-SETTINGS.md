@@ -9,7 +9,7 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | --- | --- | --- |
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
-| `agent-login-start` | `id` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity) in a hidden window, then sends `agent-login`. |
+| `agent-login-start` | `id` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity) or of a Claude Code account (its harness: `claude`, `claude_<id>`) in a hidden window, then sends `agent-login`. |
 | `agent-login-state` | `id` | Sends `agent-login`. |
 | `agent-login-cancel` | | Ends the sign-in window. |
 | `agent-login-text` | `text` | Types a code into the sign-in window and presses Enter (Antigravity: the code of the Google page). |

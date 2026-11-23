@@ -854,16 +854,27 @@ const AGENT_LOGIN = {
   antigravity: `cd "${join(CONF, 'agy-usage')}" && sh "${join(CONF, 'agy.sh')}"`,
 };
 const LOGIN_WIN = '_login';
-let loginId = null; // the agent of the sign-in window
+// A CLI that opens a browser calls $BROWSER with the link. This script saves the link instead, whole: a screen can cut a long link
+// short (Claude Code), and the link of the browser often has a localhost callback, so the sign-in ends with no code to paste.
+const LOGIN_URL = join(CONF, 'login-url');
+const SAVE_URL = join(CONF, 'save-login-url.sh');
+let loginId = null; // the agent (or Claude Code account) of the sign-in window
+/** The login command of an agent, or of a Claude Code account (its harness: claude, claude_<id>). */
+function loginCommand(id) {
+  if (claudeAccountList().some(a => a.harness === id)) return `CLAUDE_CONFIG_DIR="${CONFIG_DIR(id)}" claude auth login`;
+  return AGENT_LOGIN[id];
+}
 async function agentLoginStart(id) {
-  const cmd = AGENT_LOGIN[id];
+  const cmd = loginCommand(id);
   if (!cmd) throw new Error(`no sign-in page for ${id}`);
   await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {});
   loginId = id;
+  rmSync(LOGIN_URL, { force: true });
+  writeFileSync(SAVE_URL, `#!/bin/sh\nprintf '%s\\n' "$1" > "${LOGIN_URL}"\n`, { mode: 0o755 });
   if (id === 'antigravity') mkdirSync(join(CONF, 'agy-usage'), { recursive: true }); // an empty folder: agy asks once to trust it
   // The marker line tells the parser that the command ended, and with which code. The window stays a minute for the last read.
   await tmux('new-session', '-d', '-s', LOGIN_WIN, '-n', 'login', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c',
-    `export PATH="$HOME/.local/bin:$PATH"; ${cmd}; echo "[exit $?]"; sleep 60`);
+    `export PATH="$HOME/.local/bin:$PATH" BROWSER="${SAVE_URL}"; ${cmd}; echo "[exit $?]"; sleep 60`);
 }
 async function agentLoginRead() {
   let text = '';
@@ -873,7 +884,14 @@ async function agentLoginRead() {
     if (/trust the contents|Select login method/i.test(text)) { await tmux('send-keys', '-t', LOGIN_WIN, 'Enter'); return { kind: 'wait' }; }
     if (/for shortcuts/i.test(text)) { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); return { kind: 'done', text: 'Signed in' }; }
   }
-  return deviceLoginState(text);
+  const state = deviceLoginState(text);
+  // The link that the CLI gave the browser beats the one on the screen.
+  let saved = '';
+  try { saved = readFileSync(LOGIN_URL, 'utf8').trim(); } catch {}
+  if (saved.startsWith('https://') && (state.kind === 'link' || state.kind === 'wait')) {
+    return { kind: 'link', url: saved, code: state.code || null, input: /paste (the authorization )?code/i.test(text) ? 'code' : null };
+  }
+  return state;
 }
 
 // Antigravity usage: agy shows its quotas only in the /usage panel. A hidden window runs agy, sends /usage and reads the panel.
