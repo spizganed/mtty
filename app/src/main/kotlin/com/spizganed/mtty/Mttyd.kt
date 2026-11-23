@@ -108,8 +108,8 @@ sealed interface ChatItem {
     ) : ChatItem
     data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null, override val key: String = id) : ChatItem
 
-    /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it. */
-    data class Thinking(override val id: String, val text: String, val ts: Long? = null) : ChatItem
+    /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it ([mergeThinking]). */
+    data class Thinking(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
 
     /** A turn that failed: the error text of the provider, for example a model that is no longer served. */
     data class Failure(override val id: String, val text: String, val ts: Long? = null) : ChatItem
@@ -257,6 +257,26 @@ private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim().ifBlank
 /** The time that a chat, usage or working message of a session switch waits for the answer of mttyd to the attach. */
 private const val SETTLE_MS = 1500L
 private var liveSeq = 0
+
+/**
+ * Puts a thinking item into the chat. The final item takes the place and the row key of the live one ("live-think").
+ * Was: it got a new key at the end of the list. The list then faded the old row out at its old place, over the rows that
+ * moved in (a ghost bubble over the step pills), and the thinking jumped below the tool calls that came after it.
+ */
+internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking): List<ChatItem> {
+    val liveIdx = items.indexOfFirst { it is ChatItem.Thinking && it.id == "live-think" }
+    val same = items.indexOfLast { it is ChatItem.Thinking && it.id == think.id }
+    return when {
+        // A new live part, or a part that streams on: the live row keeps its key.
+        think.id == "live-think" ->
+            if (liveIdx >= 0) items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) }
+            else items + think.copy(key = "think-${liveSeq++}")
+        // mttyd sent a final item again: it replaces itself, and the live row goes.
+        same >= 0 -> items.toMutableList().apply { set(same, think.copy(key = items[same].key)) }.filterNot { it is ChatItem.Thinking && it.id == "live-think" }
+        liveIdx >= 0 -> items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) }
+        else -> items + think
+    }
+}
 
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
@@ -761,19 +781,18 @@ class Mttyd(private val url: String) {
             // The final reply takes the row key of the live bubble. Each live bubble has its own key.
             val live = items.firstOrNull { it is ChatItem.Reply && it.id == "live" } as ChatItem.Reply?
             val reply = ChatItem.Reply(id, o.getString("text"), ts, speed, live?.key ?: if (id == "live") "live-${liveSeq++}" else id)
-            // The final reply replaces the live bubble.
-            val base = if (id == "live") items else items.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
-            val idx = base.indexOfLast { it is ChatItem.Reply && it.id == id }
-            if (idx >= 0) base.toMutableList().apply { set(idx, reply) } else base + reply
+            // The final reply takes the place of the live bubble: a tool call that came after the live text stays below it.
+            // Was: the final reply went to the end of the list, below that tool call.
+            val same = items.indexOfLast { it is ChatItem.Reply && it.id == id }
+            val liveIdx = items.indexOfFirst { it is ChatItem.Reply && it.id == "live" }
+            val placed = when {
+                same >= 0 -> items.toMutableList().apply { set(same, reply) }
+                liveIdx >= 0 -> items.toMutableList().apply { set(liveIdx, reply) }
+                else -> items + reply
+            }
+            if (id == "live") placed else placed.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
         }
-        "thinking" -> {
-            val id = o.getString("id")
-            val think = ChatItem.Thinking(id, o.getString("text"), o.optLong("ts").takeIf { it > 0 })
-            // The final thinking replaces the live one.
-            val base = if (id == "live-think") items else items.filterNot { it is ChatItem.Thinking && it.id == "live-think" }
-            val idx = base.indexOfLast { it is ChatItem.Thinking && it.id == id }
-            if (idx >= 0) base.toMutableList().apply { set(idx, think) } else base + think
-        }
+        "thinking" -> mergeThinking(items, ChatItem.Thinking(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }))
         "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null })
         "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
         "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 })

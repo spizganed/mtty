@@ -1,0 +1,31 @@
+package com.spizganed.mtty
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ThinkingMergeTest {
+    private val tool = ChatItem.Tool("t1", "Bash", emptyMap())
+
+    @Test fun finalThinking_takesThePlaceAndKeyOfTheLiveOne() {
+        var items: List<ChatItem> = listOf(ChatItem.User("u", "hi"))
+        items = mergeThinking(items, ChatItem.Thinking("live-think", "I look"))
+        val liveKey = items.last().key
+        items = mergeThinking(items, ChatItem.Thinking("live-think", "I look at the file"))
+        items = items + tool // a tool call comes while the thinking is still live
+        items = mergeThinking(items, ChatItem.Thinking("th-1", "I look at the file."))
+        assertEquals(listOf("u", "th-1", "t1"), items.map { it.id })
+        assertEquals(liveKey, items[1].key)
+    }
+
+    @Test fun finalThinkingSentAgain_replacesItself() {
+        var items: List<ChatItem> = listOf(ChatItem.Thinking("th-1", "a"), tool)
+        items = mergeThinking(items, ChatItem.Thinking("th-1", "a, b"))
+        assertEquals(listOf("th-1", "t1"), items.map { it.id })
+        assertEquals("a, b", (items[0] as ChatItem.Thinking).text)
+    }
+
+    @Test fun finalThinkingWithNoLiveOne_goesToTheEnd() {
+        val items = mergeThinking(listOf(tool), ChatItem.Thinking("th-2", "next"))
+        assertEquals(listOf("t1", "th-2"), items.map { it.id })
+    }
+}
