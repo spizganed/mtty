@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Favorite
@@ -455,8 +456,16 @@ fun SettingsScreen(
                         val long = m.list.size > 8
                         val shownAll = !long || harness in open
                         val on = m.list.count { it.id !in hidden[harness].orEmpty() }
-                        GlassGroup(header = harnessLabel(harness), footer = listOf(m.info, "Models with a checkmark show in the model sheet.").filter { it.isNotBlank() }.joinToString(" ")) {
-                            if (long) row { GlassRow(if (shownAll) "Hide the list" else "Show all ${m.list.size} models", value = "$on on") { open = if (harness in open) open - harness else open + harness } }
+                        GlassGroup(header = if (long) null else harnessLabel(harness), footer = listOf(m.info, "Models with a checkmark show in the model sheet.").filter { it.isNotBlank() }.joinToString(" ")) {
+                            // The head row of a long list: the mark of the agent, how many models are on, and a tap that opens or closes the list.
+                            if (long) row {
+                                val ink = glassPaletteOf().label
+                                GlassRow(
+                                    harnessLabel(harness), copy = false, detail = if (shownAll) "Tap to hide the list" else "Tap to show all ${m.list.size} models", value = "$on on",
+                                    leading = brandOfHarness(harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, ink, 24.dp) } },
+                                    trailing = { Icon(if (shownAll) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(22.dp), tint = glassPaletteOf().secondary) },
+                                ) { open = if (harness in open) open - harness else open + harness }
+                            }
                             if (shownAll) m.list.forEach { model ->
                                 row {
                                     val picked = model.id !in hidden[harness].orEmpty()
