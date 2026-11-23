@@ -633,7 +633,7 @@ class Userland(private val context: Context) {
             .plus(fakeProc.map { (guest, host) -> "$guest=$host" })
             .plus(extra.map { it.substringAfter(':') + "=" + File(it.substringBefore(':')).canonicalPath }).joinToString(";") // "host:guest"; the host path is canonical: the kernel shows canonical paths and fastroot compares strings
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
-            "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
+            "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_LOG=${Logs.file(context, "fastroot.log").canonicalPath}", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
             "$nld/libfastroot-launch.so", "$r/$ld", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
     }
@@ -892,7 +892,7 @@ class Userland(private val context: Context) {
         val tokenFile = File(root(d), "root/.config/mtty/token")
         val versionFile = File(files, "mttyd.version")
         // The daemon keeps one version file and one log here. Others are from its older name: they go.
-        files.listFiles()?.filter { it.isFile && (it.name.endsWith(".version") || it.name.endsWith(".log")) && it.name !in setOf("mttyd.version", "mttyd.log") }?.forEach { it.delete() }
+        files.listFiles()?.filter { it.isFile && (it.name.endsWith(".version") || it.name.endsWith(".log")) && it.name != "mttyd.version" }?.forEach { it.delete() }
         try {
             val tarBytes = context.assets.open("mttyd.tar").use { it.readBytes() }
             // A folder ~/.config/mtty/mttyd in the userland overrides the packed files, so mttyd changes with no
@@ -930,11 +930,11 @@ class Userland(private val context: Context) {
                 versionFile.writeText(version) // only after a good unpack: a failed one tries again at the next start
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
                 mttyd = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "cd /opt/mtty/mttyd && exec node server.js")))
-                    .redirectErrorStream(true).redirectOutput(File(files, "mttyd.log")).start()
-                    .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "mttyd.log").appendText("mttyd ended with code $c\n") }; if (c == 137 && !ownStops.remove(pr)) phantomKill(context) }.start() }
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(Logs.file(context, "mttyd.log"))).start()
+                    .also { pr -> Thread { val c = pr.waitFor(); Logs.w("Mttyd", "mttyd ended with code $c"); if (c == 137 && !ownStops.remove(pr)) phantomKill(context) }.start() }
             }
         } catch (e: Exception) {
-            File(files, "mttyd.log").writeText("mttyd did not start: $e\n")
+            Logs.e("Mttyd", "mttyd did not start", e)
             return@withContext null
         }
         // The token file is there before the new node listens: the port is the sign that mttyd is ready.
@@ -1348,7 +1348,7 @@ class Userland(private val context: Context) {
         val p = runCatching { pb.start() }.getOrNull() ?: return fail()
         // Ready: the socket exists, and the buffer went to the server (else the screen file exists).
         for (i in 0 until 40) {
-            if (!p.isAlive) { android.util.Log.w("Desktop", "The native X server stopped: /tmp/mtty-xserver.log"); return fail() }
+            if (!p.isAlive) { Logs.w("Desktop", "The native X server stopped: /tmp/mtty-xserver.log"); return fail() }
             if (File(root, "tmp/.X11-unix/X$DESKTOP_DISPLAY").exists() && (if (buffer != null) sent.get() else File(fb, "Xvfb_screen0").exists())) {
                 desktopBuffer = buffer
                 return true

@@ -96,6 +96,7 @@ class App : Application() {
         super.onCreate()
         // First: a crash from here on leaves a report (Crashes).
         Crashes.install(this)
+        Logs.init(this)
         // The Linux system follows the zone of this phone, also when the user changes it or travels.
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { val id = i.getStringExtra("time-zone"); scope.launch(kotlinx.coroutines.Dispatchers.IO) { userland.syncTimeZoneNow(id) } }
@@ -300,7 +301,7 @@ object Notify {
             runCatching {
                 bubble(context, b, s.name, text, s.window, suppress = true, path = s.path)
                 nm.notify(BACKGROUND, s.name.hashCode(), b.build())
-            }.onFailure { android.util.Log.e("Notify", "background bubble failed", it) }
+            }.onFailure { Logs.e("Notify", "background bubble failed", it) }
         }
     }
 
@@ -376,7 +377,7 @@ object Notify {
         b.addAction(reply)
         // A bubble that fails must not lose the alert: the plain notification still goes out.
         if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("mtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, BUBBLES_DEFAULT)) {
-            runCatching { bubble(context, b, a.session, body, harness, path = path) }.onFailure { android.util.Log.e("Notify", "bubble failed", it) }
+            runCatching { bubble(context, b, a.session, body, harness, path = path) }.onFailure { Logs.e("Notify", "bubble failed", it) }
         }
         // The app was in the background: the session floats already as a background bubble. Update that one in place.
         // A second notification (another tag) for the same conversation shows a second bubble.

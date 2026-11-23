@@ -44,6 +44,16 @@ import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 
+// The output of mttyd goes to files/logs/mttyd.log of the app (docs/LOGS.md). Each line gets the time, the level and the part,
+// as the other logs of the app: "<UTC time> <I|W|E> mttyd: <text>". A stack keeps its own lines.
+for (const [name, level] of [['log', 'I'], ['info', 'I'], ['warn', 'W'], ['error', 'E']]) {
+  const write = console[name].bind(console);
+  console[name] = (...args) => write(`${new Date().toISOString()} ${level} mttyd:`, ...args);
+}
+// node prints an ExperimentalWarning for node:sqlite at each start: noise in the log. Other warnings stay, as W lines.
+process.removeAllListeners('warning');
+process.on('warning', w => { if (w.name !== 'ExperimentalWarning') console.warn(w.stack || String(w)); });
+
 // The key that makes a view the latest tmux client (see the start of the tmux server). An unused function key code.
 const LATEST_KEY = '\x1b[9001~';
 
@@ -185,9 +195,11 @@ function writeAgentNotes() {
 }
 /** One line in ~/.config/mtty/errors.log (Settings shows the count of the last day). */
 function logError(what, e) {
-  try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} ${what}: ${String(e?.message || e).split('\n')[0].slice(0, 300)}\n`); } catch {}
+  const text = `${what}: ${String(e?.message || e).split('\n')[0].slice(0, 300)}`;
+  console.error(text);
+  try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} ${text}\n`); } catch {}
 }
-process.on('uncaughtException', e => { logError('uncaught exception', e); console.error(e); process.exit(1); });
+process.on('uncaughtException', e => { logError('uncaught exception', e); console.error(e.stack || e); process.exit(1); });
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
@@ -319,7 +331,7 @@ async function opencodeRead(send, session, cwd, current = () => true, id = null)
     sendChat(opencodeItems(data, { done: !!id }).slice(-MAX_HISTORY));
     if (!id) ocUsage(send, st, session, data.info?.model, undefined, data.info);
   } catch (e) {
-    if (st.error !== e.message) { st.error = e.message; try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} opencode chat read failed for ${session}: ${e.message}\n`); } catch {} }
+    if (st.error !== e.message) { st.error = e.message; logError(`opencode chat read failed for ${session}`, e); }
     st.sessionId = null;
   } finally {
     st.gate.leave(send);
@@ -388,7 +400,7 @@ function ensureNpmPrefix() {
     moves.push(`${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/mtty/codex"`);
   if (!moves.length) return;
   run('sh', ['-c', moves.join('\n')], { timeout: 600000 }).then(() => tellAgents()).catch(e => {
-    try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} npm move failed: ${e.message || e}\n`); } catch {}
+    logError('npm move failed', e);
   });
 }
 
@@ -452,7 +464,7 @@ function ensureTools() {
     if [ -d "$dir/.git" ] && due agentadb; then (cd "$dir" && timeout 30 git pull -q --ff-only) && done_ agentadb || true; fi
     true`;
   run('sh', ['-c', script]).catch(e => {
-    try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} tools install failed: ${e.message || e}\n`); } catch {}
+    logError('tools install failed', e);
   });
 }
 

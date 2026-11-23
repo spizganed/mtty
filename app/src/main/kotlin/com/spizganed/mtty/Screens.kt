@@ -262,6 +262,15 @@ fun SettingsScreen(
         title = { Text("Errors of mttyd") },
         text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, fontSize = TextSize.caption, fontFamily = FontFamily.Monospace) },
         confirmButton = { TextButton({ showErrors = false }) { Text("Close") } },
+        // All logs of the app, mttyd and fastroot in one text file, keys and tokens removed (Logs.share): for a bug report.
+        dismissButton = {
+            TextButton({
+                showErrors = false
+                val app = errorsContext.applicationContext as App
+                val d = app.userland.installed.value
+                Logs.share(errorsContext, d?.label, d?.let { File(app.userland.root(it), "root/.config/mtty/errors.log") })
+            }) { Text("Share Logs") }
+        },
     )
     fun pageOf(start: String?) = when (start) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == start } }
     var page by rememberSaveable { mutableStateOf(pageOf(startPage)) }

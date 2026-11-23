@@ -1,0 +1,46 @@
+# Logs
+
+The app, mttyd and fastroot write their logs to one folder of the app: `files/logs` (`/data/data/<package>/files/logs`).
+The folder is outside the Linux system, so the logs stay when the system is broken.
+
+## Files
+
+| File | Who writes it | What it holds |
+|---|---|---|
+| `app.log` | the app (`Logs.kt`: `Logs.e`, `Logs.w`, `Logs.i`) | errors of the app, uncaught exceptions (with `Crashes.kt`), mttyd start and end |
+| `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `Userland.startMttydOnce`) | everything mttyd prints, and each `logError` |
+| `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `tools/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
+
+mttyd also keeps `~/.config/mtty/errors.log` in the Linux system. Settings, Errors counts its lines of the last 24 hours.
+
+## Line format
+
+```text
+<UTC time, ISO 8601> <E|W|I> <part>: <text>
+2026-11-23T10:15:02.114Z E Mttyd: mttyd did not start: java.io.IOException: ...
+2026-11-23T10:15:03.502Z E mttyd: npm move failed: ENOENT ...
+2026-11-23T10:15:04.020Z E fastroot: python3 4711 ENOSYS for syscall 104
+```
+
+- `E` is an error, `W` a warning, `I` a fact. A stack follows its line, each frame indented by 4 spaces.
+- mttyd puts the time, the level and `mttyd:` in front of each `console` call (top of `server.js`).
+- fastroot adds the program name and the process id. It writes at most 20 lines for each process, so a program in a loop cannot fill the disk.
+
+## Size
+
+A file over 1 MB becomes `<name>.1` at the next write (`app.log`) or at the next app start (all three). One old copy stays.
+
+## Share logs
+
+Settings, Errors, **Share Logs** writes one text file and opens the share sheet. The file holds:
+- the app version, the Android version, the phone model and the Linux system;
+- the last 200 KB of each log file, its `.1` copy, `errors.log` and the 3 newest crash reports.
+
+`Logs.redact` removes API keys, GitHub, GitLab, Slack, Google and Tailscale tokens, bearer tokens, and the values of `token`, `password`, `secret` and `api_key` fields.
+The rules are in `Logs.kt`; `LogsTest` checks them. Nothing leaves the phone unless the user shares the file.
+
+## Rules for code
+
+- An error that the user must know about shows a message and writes `Logs.e`. An error that the code handles writes `Logs.w`.
+- Do not catch an exception and drop it without a log line, except where the code says why the case is normal.
+- Never log a key, a token or the text of a chat.

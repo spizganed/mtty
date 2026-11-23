@@ -530,7 +530,7 @@ class Mttyd(private val url: String) {
                     Thread { svc(m) }.start()
                 } else {
                     // A message with a missing field must not crash the app: log it and go on.
-                    main.post { runCatching { handle(m) }.onFailure { android.util.Log.e("Mttyd", "bad message ${m.optString("t")}", it) } }
+                    main.post { runCatching { handle(m) }.onFailure { Logs.e("Mttyd", "bad message ${m.optString("t")}", it) } }
                 }
             }
 

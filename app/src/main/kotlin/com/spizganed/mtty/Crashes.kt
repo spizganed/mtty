@@ -46,6 +46,7 @@ internal object Crashes {
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             // A failed write must not hide the crash itself.
             runCatching { write(app, thread.name, e) }
+            runCatching { Logs.e("Crash", "uncaught on ${thread.name}", e) }
             if (previous != null) previous.uncaughtException(thread, e)
             else { android.os.Process.killProcess(android.os.Process.myPid()); exitProcess(10) }
         }

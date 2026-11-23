@@ -41,7 +41,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 
 1. `App.kt` starts `LinkService`. With no distro installed, `Setup.kt` shows the install screen.
 2. `Userland.startMttyd()` hashes `assets/mttyd.tar` with the files of the overlay `~/.config/mtty/mttyd`. When the hash changed, it stops the old mttyd and waits until the port is free.
-3. It unpacks the tar to `/opt/mtty/mttyd`, copies the overlay on top and runs `node server.js` under fastroot. The log goes to `files/mttyd.log`.
+3. It unpacks the tar to `/opt/mtty/mttyd`, copies the overlay on top and runs `node server.js` under fastroot. The log goes to `files/logs/mttyd.log` (`docs/LOGS.md`).
 4. It waits up to 15 s for the port and the token file. Then `Mttyd.kt` connects. A dropped link connects again after 2 s. Before mttyd starts, the app sets `/` to 0755 and `/etc/localtime` to the zone of the phone; a `TIMEZONE_CHANGED` broadcast sets the zone again (`App`).
 5. mttyd installs `mtty-svc` and `mtty-module`, sets the tmux options, opens the port, sets the npm prefix and git defaults, and installs missing agent tools (`ensureTools`).
 6. When mttyd ends by a SIGKILL that the app did not send, and the child process limit of Android 12 or later is on, `Userland.phantomKill` records it and posts a notice. `onResume` then opens Settings, Permissions, Child process limit (`ChildLimit.kt`).
@@ -173,7 +173,7 @@ Each agent window is its own instance. Nothing of one window reaches another.
 
 - **No root, no kernel module.** fastroot runs a normal Linux system as an app. The app has no Termux code.
 - **fastroot is the only engine.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites instead (15 to 90 times faster on file work).
-  Every system of the app is glibc, which fastroot needs. Extra binds go in `FR_BINDS`. If mttyd dies at start, the app shows the error and `files/mttyd.log`.
+  Every system of the app is glibc, which fastroot needs. Extra binds go in `FR_BINDS`. If mttyd dies at start, the app shows the error and `files/logs/mttyd.log`.
 - **mttyd inside the Linux system.** The agents and their files are there, so one small server reads them in place and the app only draws. A second client (`pt`) uses the same protocol.
 - **A PTY host for every session.** It lives on when the app closes or mttyd restarts (`docs/PTYHOST.md`).
 - **Transcript plus screen.** The transcript gives the chat items; the screen gives the spinner, prompts and login cards.
