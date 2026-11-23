@@ -24,7 +24,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - Feature clients (each owns its flows, sends and decode; `Mttyd.handle` offers a message to each): `StorageClient.kt`, `HuggingFaceClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `LocalAiClient.kt`, `FilesClient.kt`.
 - `Userland.kt`: install, start and stop of the Linux system. `Setup.kt`, `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, distro page, unpack and check. `ChildLimit.kt`: the phantom process killer (detect, record a kill, the fix page).
 - `Desktop.kt`, `DesktopFb.kt`, `DesktopGl.kt`, `DesktopAudio.kt`: the desktop (`docs/DESKTOP.md`).
-- `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: `services.toml`. `Sync.kt`, `Backup.kt`, `SmallBackup.kt`, `Storage.kt`: Syncthing client, backup, storage page. `LinkService.kt` checks every 30 min if the nightly small backup is due.
+- `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: `services.toml`. `Sync.kt`, `Backup.kt`, `BackupScreen.kt`, `SmallBackup.kt`, `Storage.kt`: Syncthing client, backup and its page, storage page. `LinkService.kt` checks every 30 min if the nightly small backup is due.
 - `SessionScreen.kt`: parts of a session screen that the app and the bubble share. `Session.kt`, `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core. `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons.
 - `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`, `Voice.kt`: `mtty-api`, `mtty-run`, widget, voice input.
 - `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance, fonts, brand marks, code colors.

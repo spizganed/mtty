@@ -20,16 +20,18 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Backup and restore of everything in the app, in one file: each Linux system (programs, projects, agent chats,
- * logins, keys), the fonts and the app settings. The file holds secrets, so it is always encrypted with a passphrase.
- * A fresh install restores it and needs no download.
+ * logins, keys), the fonts and the app settings. A fresh install restores it and needs no download.
+ * The file holds the logins, so the user picks: encrypted with a passphrase, or plain (anyone with the file can read it).
  *
- * File: MAGIC, salt, PBKDF2 iterations, then chunks of AES-256-GCM. Inside: gzip of a tar.
+ * Encrypted file: MAGIC, salt, PBKDF2 iterations, then chunks of AES-256-GCM. Inside: gzip of a tar.
+ * Plain file: [MAGIC_PLAIN], then the gzip of the same tar.
  * MEOWBAK2 (now): a tar of the app data folder (filesDir), without caches and temp files.
  * MEOWBAK1 (older versions): a tar of the home folder of one Linux system. A restore still reads it.
  */
 object Backup {
     private const val MAGIC = "MEOWBAK2"
     private const val MAGIC_HOME = "MEOWBAK1"
+    private const val MAGIC_PLAIN = "MTTYPLN1"
     /** The app settings, in the data folder while a backup or a restore runs. */
     private const val ALL_PREFS = "app-prefs.json"
     private const val ITERATIONS = 200_000
@@ -44,11 +46,12 @@ object Backup {
     private fun home(context: Context, distro: Distro) = File(Userland(context).root(distro), "root")
 
     /**
-     * Writes everything of the app to [out]. [withModels]: also the Local AI models (1 to 5 GB each).
+     * Writes everything of the app to [out]. [passphrase] null writes a plain file. [withModels]: also the Local AI models
+     * (1 to 5 GB each). [progress] gets the bytes written; it can throw to stop the backup.
      * Returns null, or a warning when tar could not read some files (the backup holds all the others).
      */
-    fun export(context: Context, out: OutputStream, passphrase: CharArray, withModels: Boolean, progress: (Long) -> Unit): String? {
-        if (passphrase.size < MIN_PASS) throw IOException("Type a passphrase of $MIN_PASS characters or more first.")
+    fun export(context: Context, out: OutputStream, passphrase: CharArray?, withModels: Boolean, progress: (Long) -> Unit): String? {
+        if (passphrase != null && passphrase.size < MIN_PASS) throw IOException("Type a passphrase of $MIN_PASS characters or more first.")
         val dir = context.filesDir
         val prefsFile = File(dir, ALL_PREFS)
         prefsFile.writeText(prefsToJson(context.getSharedPreferences("mtty", Context.MODE_PRIVATE), all = true).toString())
@@ -69,7 +72,8 @@ object Backup {
             if (!withModels) skip += "*.gguf"
             val err = File(context.cacheDir, "backup-tar.err")
             // The key comes first: tar starts only when the encryption can take its output. Was: tar ran on after a key error.
-            val enc = Encrypt(Counting(out, progress), passphrase)
+            val enc = if (passphrase != null) Encrypt(Counting(out, progress), passphrase)
+                else Counting(out, progress).also { it.write(MAGIC_PLAIN.toByteArray()) }
             val tar = ProcessBuilder(listOf("/system/bin/tar", "-c", "-C", dir.path) + skip.map { "--exclude=$it" } + ".")
                 .redirectError(err).start()
             try {
@@ -104,10 +108,21 @@ object Backup {
         return typed.toCharArray()
     }
 
+    /** True when [head] (the first 8 bytes of a file) starts a plain full backup: it needs no passphrase. */
+    fun isPlain(head: ByteArray) = head.size >= MAGIC_PLAIN.length && String(head, 0, MAGIC_PLAIN.length, Charsets.ISO_8859_1) == MAGIC_PLAIN
+
+    /** [passphrase] is ignored for a plain file. */
     fun import(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? {
-        val dec = Decrypt(Counting.reader(input, progress), passphrase)
-        dec.open()
-        val full = dec.magic == MAGIC
+        val counted = java.io.PushbackInputStream(Counting.reader(input, progress), MAGIC_PLAIN.length)
+        val head = ByteArray(MAGIC_PLAIN.length)
+        var got = 0
+        while (got < head.size) { val r = counted.read(head, got, head.size - got); if (r < 0) break; got += r }
+        val plain = got == head.size && isPlain(head)
+        val dec: InputStream = if (plain) counted else {
+            counted.unread(head, 0, got)
+            Decrypt(counted, passphrase).also { it.open() }
+        }
+        val full = plain || (dec as Decrypt).magic == MAGIC
         if (!full && distro == null) throw IOException("This backup is from an older version: install a Linux system first, then restore it.")
         beforeWrite()
         val dir = if (full) context.filesDir else home(context, distro!!)

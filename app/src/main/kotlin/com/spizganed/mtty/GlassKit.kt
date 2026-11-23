@@ -287,24 +287,28 @@ fun GlassExpandRow(title: String, value: String?, open: Boolean, onToggle: () ->
     }
 }
 
-/** A row with a switch (Apple: a switch only in a list row). The whole row toggles. [busy] shows the activity indicator. */
+/**
+ * A row with a switch (Apple: a switch only in a list row). The whole row toggles, and a screen reader hears one switch with the
+ * title. [busy] shows the activity indicator and blocks the switch; [enabled] false only blocks it. [icon] goes at the start.
+ */
 @Composable
-fun GlassToggleRow(title: String, detail: String? = null, checked: Boolean, busy: Boolean = false, onChange: (Boolean) -> Unit) {
+fun GlassToggleRow(title: String, detail: String? = null, checked: Boolean, busy: Boolean = false, icon: ImageVector? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val p = glassPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     val src = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
-            .toggleable(checked, src, null, enabled = !busy, role = Role.Switch) { Haptic.toggle(view, it); onChange(it) }
+            .toggleable(checked, src, null, enabled = !busy && enabled, role = Role.Switch) { Haptic.toggle(view, it); onChange(it) }
             .padding(horizontal = GlassTokens.margin, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        icon?.let { Icon(it, null, Modifier.size(24.dp), tint = p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
         Column(Modifier.weight(1f)) {
-            Text(glassTitle(title), style = GlassTokens.body, color = p.label)
+            Text(glassTitle(title), style = GlassTokens.body, color = if (enabled) p.label else p.secondary)
             detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
         }
         if (busy) { GlassSpinner(); Spacer(Modifier.width(8.dp)) }
-        GlassSwitch(checked, enabled = !busy, interaction = src)
+        GlassSwitch(checked, enabled = !busy && enabled, interaction = src)
     }
 }
 
