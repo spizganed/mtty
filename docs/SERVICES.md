@@ -38,7 +38,7 @@ How a service starts and stops:
 - Start, stop and restart of one service run one after the other (one queue for each), so a quick off and on cannot start a second copy.
 - The app finds every process of a service by `MTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGKILL to all and waits up to 5 s. Start first ends any copy that still runs, also one of an earlier app process, so a restart never leaves an orphan copy.
 - Syncthing and Tailscale are app features, not entries of `services.toml`. They use the same start and stop (ids `syncthing`, `tailscale`, `features()` in `Services.kt`), and the Servers screen lists them. "Start with the app" is an app choice (`sync`, `ts`). An entry in `services.toml` that runs one of them leaves the file at the next start; its autostart carries over.
-- Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct. tailscaled runs with `--no-logs-no-support`. A watchdog in its command restarts it when `tailscale status` gives no answer (`docs/PROOT-NETLINK.md`).
+- Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct. tailscaled runs with `--no-logs-no-support`. A watchdog in its command restarts it when `tailscale status` gives no answer (a guard: tailscaled hung in netlink under proot).
 
 ## The CLI
 

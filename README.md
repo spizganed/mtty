@@ -27,7 +27,6 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 - **The Linux system** is a real ARM64 distribution in the app folder: `apt`, `git`, `node`, compilers. Nothing is faked.
 - **[fastroot](tools/fastroot/README.md)** makes the programs see that folder as `/`. It needs no root and no unlocked phone.
   It patches the system calls instead of tracing them, so file work is many times faster than proot (`find` 86x, git 4 to 8x).
-  proot is only the fallback.
 - **mttyd** runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app.
 - **The app** draws the chat, the terminal (our own, libghostty-vt core) and the settings.
 
@@ -56,7 +55,6 @@ You need JDK 21 and the Android SDK.
 
 ```sh
 git submodule update --init            # tools/fastroot and term
-sh tools/fetch-proot.sh                # proot (the fallback)
 sh tools/fetch-xvfb.sh                 # the X server of the desktop
 bash tools/libghostty/build.sh android # the terminal core (about 7 min)
 make -C tools/fastroot install-app     # fastroot
@@ -78,12 +76,9 @@ mtty is free. You can support it on [Ko-fi](https://ko-fi.com/spizganed).
 
 mtty ships these programs. Each keeps its own license.
 
-- **[PRoot](https://proot-me.github.io/)** (GPL-2.0) runs the Linux system when fastroot cannot. mtty would not exist without it. The app ships a build of [our fork](https://github.com/spizganed/proot) of [termux/proot](https://github.com/termux/proot) with one netlink fix; each release names its source commit.
 - **[libghostty-vt](https://github.com/ghostty-org/ghostty)** (MIT), the VT core of the terminal.
 - **[Xvfb](https://gitlab.freedesktop.org/xorg/xserver)** (MIT/X11), the X server of the desktop, built by [mtty-xvfb](https://github.com/spizganed/mtty-xvfb).
-- **[talloc](https://talloc.samba.org/)** (LGPL-3.0), a memory library that PRoot uses.
 - **[Cascadia Mono](https://github.com/microsoft/cascadia-code)** (SIL OFL 1.1, by Microsoft), the default terminal font.
-- **[libandroid-shmem](https://github.com/termux/libandroid-shmem)** (BSD-3-Clause), shared memory for PRoot on Android.
 
 ## License
 

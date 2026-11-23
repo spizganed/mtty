@@ -59,7 +59,7 @@ object Backup {
             for (d in Distro.entries) {
                 if (!File(dir, d.name.lowercase()).isDirectory) continue
                 val r = "./${d.name.lowercase()}"
-                // storage and sdcard: the mount points of the phone storage (proot binds), not files of the system.
+                // storage and sdcard: the mount points of the phone storage (fastroot binds), not files of the system.
                 skip += listOf("$r/tmp", "$r/var/cache", "$r/var/tmp", "$r/root/.cache", "$r/root/.npm", "$r/storage", "$r/sdcard") +
                     listOf(".config/mtty/token", ".config/mtty/mttyd.port").map { "$r/root/$it" }
             }
@@ -136,7 +136,7 @@ object Backup {
     // The earlier app name too (Migration): a backup of it restores here.
     private val OTHER_APP_FILES = Regex("^/data/(?:data|user/0)/com\\.spizganed\\.(?:mtty|meowtty)(?:\\.dev)?/files/")
 
-    /** A link of proot (link2symlink) holds the absolute path of the app that made it: a restore from the other app moves it here. */
+    /** A hard link (link2symlink) of an old system holds the absolute path of the app that made it: a restore from the other app moves it here. */
     internal fun moveLink(target: String, pkg: String) = OTHER_APP_FILES.replaceFirst(target, "/data/data/$pkg/files/")
 
     /** Each pref as [type, value], so an Int comes back as an Int. */

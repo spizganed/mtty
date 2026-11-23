@@ -109,7 +109,7 @@ const LAYERS = [
   { id: 'app', name: 'Android app', note: 'Kotlin, Compose · com.spizganed.mtty', nodes: ['ui', 'link', 'userland', 'term', 'services', 'api', 'home'] },
   { wire: 'ws', label: 'WebSocket on 127.0.0.1:8767 (Dev 18767) · text frames = JSON · binary frames = terminal bytes' },
   { wire: 'launch', label: 'ProcessBuilder → libfastroot-launch.so → node server.js' },
-  { id: 'engine', name: 'Engine', note: 'no root, no ptrace on the fast path', nodes: ['fastroot', 'proot'] },
+  { id: 'engine', name: 'Engine', note: 'no root, no ptrace', nodes: ['fastroot'] },
   { wire: 'sys', label: 'the distro’s own glibc loader · files/<distro>/' },
   { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04 by default · Debian 13 · Fedora 45', nodes: ['mttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
   { wire: 'net', label: 'each agent CLI talks to its own servers with its own login' },
@@ -125,7 +125,6 @@ const NODES = {
   api: { name: 'Phone tools', files: 'ApiCommand.kt', text: 'Answers mtty-api: clipboard, toast, vibrate, battery, open a link. The app owns the phone, so mttyd passes these requests to it.' },
   home: { name: 'Home screen and service', files: 'ServicesWidget.kt · ScriptsWidget.kt · LinkService.kt', text: 'The services widget and the scripts widget for ~/.shortcuts. There is no start at boot (Play Protect). LinkService is the foreground service with a wakelock that keeps it all alive.' },
   fastroot: { name: 'fastroot', files: 'tools/fastroot (submodule) · libfastroot.so', text: 'Makes the Linux system think it is a normal computer. It patches the system call sites instead of tracing them: 15 to 90 times faster than proot on file work. On by default.' },
-  proot: { name: 'proot (fallback)', files: 'libproot.so · our fork with a netlink fix', text: 'Only runs when fastroot is off, or when mttyd dies at start under fastroot (fastrootFailed). No feature needs it, so it can go later.' },
   mttyd: { name: 'mttyd', files: 'mttyd/server.js (Node)', text: 'The one server in the Linux system. It owns the agent sessions, types into the agents, reads their transcripts and screens, and sends chat, usage and alerts to the app. The token is in ~/.config/mtty/token.' },
   ptyhost: { name: 'PTY host', files: 'tools/ptyhost/host.c · mtty-ptyhost', text: 'One session per chat: the C host owns the PTYs and the screens (libghostty-vt). A session lives on when the app closes or mttyd restarts. tmux runs only when the file ptyhost-off exists.' },
   harness: { name: 'Agent windows', files: 'claude · codex · opencode · omp · agy · hermes · shell', text: 'The real, unchanged agent CLIs. mttyd types into them (bracketed paste, then Enter). A new agent version needs no new app, only a parser fix when its transcript changes.' },
@@ -140,7 +139,7 @@ const FLOWS = [
   { id: 'start', name: 'App start', nodes: ['home', 'userland', 'fastroot', 'mttyd', 'ptyhost', 'link'], wires: ['launch', 'sys', 'ws'], steps: [
     'App.kt starts LinkService. With no distro installed, the setup screen shows first.',
     'Userland.startMttyd() hashes assets/mttyd.tar with the overlay in ~/.config/mtty/mttyd. A new hash stops the old mttyd.',
-    'It unpacks mttyd to /opt/mtty/mttyd and runs node server.js under fastroot. proot runs only as the fallback.',
+    'It unpacks mttyd to /opt/mtty/mttyd and runs node server.js under fastroot.',
     'It waits up to 15 s for the port and the token file. Then Mttyd.kt connects.',
     'mttyd opens the port, sets git defaults and installs missing tools for agents.' ] },
   { id: 'session', name: 'New session', nodes: ['ui', 'link', 'mttyd', 'ptyhost', 'harness', 'hooks'], wires: ['ws'], steps: [
@@ -180,7 +179,7 @@ const FLOWS = [
 
 const WHY = [
   { t: 'No root, no kernel module', p: 'fastroot runs a normal Linux system as an app. The app has no Termux code.' },
-  { t: 'fastroot is the engine', p: 'proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites; proot is only the fallback.' },
+  { t: 'fastroot is the only engine', p: 'proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites. The app ships no proot.' },
   { t: 'mttyd inside the Linux system', p: 'The agents and their files are there. The server reads them where they are, and the app only draws.' },
   { t: 'A PTY host for every session', p: 'A session lives on when the app closes or mttyd restarts. You can open the real terminal of any chat.' },
   { t: 'Transcript plus screen', p: 'The transcript gives exact items. The screen gives the live text, the spinner, prompts and sign-in cards.' },

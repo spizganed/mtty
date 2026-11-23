@@ -120,7 +120,7 @@ for (const k of Object.keys(process.env)) if (STRIP_ENV.test(k)) delete process.
 
 // The shell of the user's own windows: fish (default) or bash. Agents always run their commands in bash ($SHELL stays bash).
 const SHELLS = ['fish', 'bash'];
-// Root in proot is a sandbox: IS_SANDBOX=1 lets Claude Code run bypass permissions there, also from a shell window.
+// Root in fastroot is a sandbox: IS_SANDBOX=1 lets Claude Code run bypass permissions there, also from a shell window.
 // A hard link on this file system is a symlink to a hidden `.l2s.*` file with an absolute path. A rename of the folder breaks it.
 // uv does this with its cache (Hermes: "unable to read METADATA"), so uv copies files: UV_LINK_MODE=copy for mttyd and all it starts.
 process.env.UV_LINK_MODE ??= 'copy';
@@ -159,8 +159,7 @@ function noteFacts() {
   const dirs = [join(HOME, '.local', 'bin'), ...(process.env.PATH || '').split(':').filter(Boolean)];
   const tools = new Set(NOTE_TOOLS.filter(t => dirs.some(d => existsSync(join(d, t)))));
   const sdk = process.env.ANDROID_HOME || join(HOME, 'android-sdk');
-  // fastroot passes its FR_ variables to each program it starts; proot has none.
-  return { distro, engine: process.env.FR_ROOT ? 'fastroot' : 'proot', tools, androidBuilds: existsSync(join(sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager')) };
+  return { distro, tools, androidBuilds: existsSync(join(sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager')) };
 }
 const reactionsOn = () => existsSync(join(CONF, 'reactions'));
 /** The notes of the agents that read one file for all sessions. Claude Code gets its own file for each start (claudeHarnessCommand). */
@@ -359,9 +358,9 @@ const TOOLS = [
   ['/usr/share/zoneinfo/UTC', 'tzdata', 'tzdata', 'tzdata'],
   ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion', 'bash-completion'],
 ];
-// git creates objects with link(). proot turns each hard link into a symlink and hidden .l2s.* files, which break
+// git creates objects with link(). fastroot turns each hard link into a symlink and hidden .l2s.* files, which break
 // Syncthing. createObject=rename avoids link(). Set it once in the global git config; keep a value the user chose.
-// untrackedCache: proot makes each stat slow, and the cache skips the scan of folders that did not change.
+// untrackedCache: each stat is slow on the phone, and the cache skips the scan of folders that did not change.
 // git status in a repo of 20k files: 6.6 s without it, 4.5 s with it (Dev Ubuntu, 2026-11-03).
 const GIT_DEFAULTS = [['core.createObject', 'rename'], ['core.untrackedCache', 'true']];
 // One key after the other: two writes at a time collide on the lock file of ~/.gitconfig.
@@ -404,11 +403,11 @@ function ensureDesktopShell() {
   } catch {}
 }
 
-// mtty-fast <command>: runs one command on the fastest CPU core. Under proot each file call wakes the tracer, and
-// on one core that is 2 to 5 times faster (docs/PROOT-SPEED.md). Parallel work gets slower: only for one-thread jobs.
+// mtty-fast <command>: runs one command on the fastest CPU core. A one-thread job runs faster there.
+// Parallel work gets slower: only for one-thread jobs.
 const FAST = '/usr/local/bin/mtty-fast';
 const FAST_SCRIPT = `#!/bin/sh
-# Written by mttyd: runs a command on the fastest CPU core (docs/PROOT-SPEED.md of mtty).
+# Written by mttyd: runs a command on the fastest CPU core.
 best=0; core=
 for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do
   v=$(cat "$f" 2>/dev/null) || continue
@@ -502,7 +501,7 @@ const harnessCommand = (harness, opts = {}) => adapterOf(harness).command(harnes
 function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, resume, cwd, headless, sessionId } = {}) {
   const cmd = HARNESS[harness];
   claudeOnboard(harness, cwd || HOME);
-  // Claude Code refuses bypass permissions as root, and proot makes mttyd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
+  // Claude Code refuses bypass permissions as root, and fastroot makes mttyd root in the userland. IS_SANDBOX=1 tells it the root user is a sandbox.
   // Also the default mode of settings.json can be bypassPermissions: then a window with no mode flag exits at once.
   const sandbox = process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '';
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
@@ -1439,7 +1438,7 @@ function chatFiles() {
 // The chats of this machine for History, newest first.
 function chatHistory(limit = 60) {
   const unique = chatFiles();
-  // Reading the head and the tail of a chat file is slow under proot. A chat file that has not changed keeps its entry from the index.
+  // Reading the head and the tail of each chat file is slow. A chat file that has not changed keeps its entry from the index.
   const old = historyIndex(), index = {};
   const owners = claudeOwners();
   const list = [];
@@ -3174,7 +3173,7 @@ const ACP_CHAT = {
   antigravity: { dir: AGY_CHAT, models: AGY_MODELS, program: 'agy' }, hermes: { dir: HERMES_CHAT, models: HERMES_MODELS, program: 'hermes' },
   cursor: { dir: CURSOR_CHAT, models: CURSOR_MODELS, program: 'cursor-agent' },
   grok: { dir: GROK_CHAT, models: GROK_MODELS, program: 'grok', args: 'agent stdio' },
-  // bwrap and Landlock cannot run under fastroot or proot: the dsh sandbox refuses every command. Full access runs them, and
+  // bwrap and Landlock cannot run under fastroot: the dsh sandbox refuses every command. Full access runs them, and
   // dsh then asks no permission (no session/request_permission).
   deepseek: { dir: DSH_CHAT, models: DSH_MODELS, program: 'dsh', args: '--profile acp', env: 'DSH_PERMISSION_MODE=danger-full-access' },
 };

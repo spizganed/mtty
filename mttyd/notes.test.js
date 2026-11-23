@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { envNotes, withBlock } from './notes.js';
 
-const base = { distro: 'Ubuntu 26.04 LTS', engine: 'fastroot', tools: new Set(['git', 'node', 'adb']), androidBuilds: false };
+const base = { distro: 'Ubuntu 26.04 LTS', tools: new Set(['git', 'node', 'adb']), androidBuilds: false };
 
 test('the notes name the real system and tools', () => {
   const t = envNotes(base, 'claude', true);

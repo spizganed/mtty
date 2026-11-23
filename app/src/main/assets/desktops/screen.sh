@@ -40,7 +40,7 @@ W=${MTTY_W:-2400}; H=${MTTY_H:-1080}
 # The terminal of the desktop gives the same setup as a mtty window: PATH, IS_SANDBOX and the shell (mttyd writes mtty-shell).
 export PATH="/usr/games:$HOME/.opencode/bin:$HOME/.local/bin:$PATH" IS_SANDBOX=1
 [ -x /usr/local/bin/mtty-shell ] && export SHELL=/usr/local/bin/mtty-shell
-# VLC: under proot it does not find its plugins by itself, and it stops when it runs as root (the desktop runs as root).
+# VLC: in mtty it does not find its plugins by itself, and it stops when it runs as root (the desktop runs as root).
 for d in /usr/lib/*/vlc/plugins; do [ -d "$d" ] && export VLC_PLUGIN_PATH="$d"; done
 # VLC video output. "xcb_x11" drops no frames (measured 2026-11-06), but it needs SysV shared memory. Where shmget fails
 # ("Function not implemented"), it makes no picture at all: use "gl" there. We set only the values we wrote ourselves.
@@ -51,7 +51,7 @@ elif grep -q '^vout=' /root/.config/vlc/vlcrc 2>/dev/null; then :
 elif grep -q '^#vout=' /root/.config/vlc/vlcrc 2>/dev/null; then sed -i "s|^#vout=.*|vout=$VOUT|" /root/.config/vlc/vlcrc
 else printf '[core]\nvout=%s\n' "$VOUT" >> /root/.config/vlc/vlcrc; fi
 grep -q geteuid /usr/bin/vlc 2>/dev/null && sed -i 's/geteuid/getppid/' /usr/bin/vlc
-# Firefox: its sandbox does not run under proot.
+# Firefox: its sandbox needs user namespaces, which an app does not have.
 export MOZ_SHM_NO_SEALS=1 MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
 # MTTY_VNC=1 forces Xvnc (for a comparison of the two paths).
 # The sound: PulseAudio with a pipe sink. It writes raw PCM (16 bit, 48 kHz, stereo) into /tmp/mtty-audio, and the

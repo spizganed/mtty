@@ -12,7 +12,7 @@ One tap in Settings, System, Desktop installs and starts a desktop. It shows ful
 `screen.sh` and the app choose by what the guest has:
 
 1. **Native X server (default).** `spizganed/mtty-xvfb` (MIT) is X.Org Xvfb plus our DRI3, GLX and Android patches, built for Android (bionic, API 28) as one static 2 MB file. Termux:X11 has the same idea, but its code is GPL-3 and the app takes no outside code.
-   - The APK carries it as `libmtty-xvfb.so` (run `tools/fetch-xvfb.sh` before a debug build). Android lets an app start a program only from its native library folder. `Userland.startNativeX` starts it in the root folder of the Linux system before `start.sh`; `screen.sh` then starts no Xvfb (`MTTY_NATIVE_X=1`). The server runs with `-noreset`: a reset sets up the screen again and asks for the buffer again, but the app sends it once, so without `-noreset` the desktop fails after a cold start. Log: `/tmp/mtty-xserver.log`. The file `/etc/mtty-proot-x` gives the old Xvfb under proot.
+   - The APK carries it as `libmtty-xvfb.so` (run `tools/fetch-xvfb.sh` before a debug build). Android lets an app start a program only from its native library folder. `Userland.startNativeX` starts it in the root folder of the Linux system before `start.sh`; `screen.sh` then starts no Xvfb (`MTTY_NATIVE_X=1`). The server runs with `-noreset`: a reset sets up the screen again and asks for the buffer again, but the app sends it once, so without `-noreset` the desktop fails after a cold start. Log: `/tmp/mtty-xserver.log`. The file `/etc/mtty-xvfb` starts Xvfb in the Linux system in place of the native server.
    - The screen is a `HardwareBuffer` (RGBX) that the app makes and sends over the abstract socket `mtty-xbuf-<package>` (`XBuffer.kt`). The server draws into it and the app shows it with no copy. After a change report the app redraws at each display frame for 0.5 s (60 per second at most). After a restart of the app process the app has no handle, so a start of the desktop starts the server again.
    - Source patches (`patch-android.py`): lock file and socket in the guest `/tmp`, no hard links, an absolute `xkbcomp` output path (`MTTY_XKBCOMP`), no `setuid` or `setgid` (Android kills an app for them).
    - GPU: clients render with their own Mesa through DRI3 (Freedreno on the Adreno). GLX is a provider with no GL (`vfb-glx.c`): direct rendering works, indirect contexts fail. MIT-SHM works with fds only (`memfd_create`): Android kills a SysV attach.
@@ -85,7 +85,7 @@ Each desktop is a folder of plain files in `~/.config/mtty/desktops/<id>/` insid
 - A built-in folder holds a file `.default`: the app replaces the folder at each start. Delete `.default` to keep your changes.
 - A failed start shows "The desktop did not start. The log is below." with the end of `/tmp/mtty-desktop-install.log` and `/tmp/mtty-desktop.log` (`Userland.desktopLog`).
 - Before a start, the app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/mtty/wallpaper.png`. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04), and bwrap does not run under proot.
-- Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exits after about 10 s under proot.
+- Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exited after about 10 s under proot. Not tested under fastroot.
 - The client does not depend on the distro. The guest needs a desktop, an X server (native, Xvfb with python3-xlib, or Xvnc) and the bwrap stand-in where GTK needs it.
 
 ## Benchmark

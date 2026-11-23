@@ -5,8 +5,8 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 ## Shape
 
 - One app. It needs no other app. The terminal is our own (`com.spizganed.mtty.term`), written from public specs, with no Termux code.
-- The userland is a normal Linux distro run by fastroot (proot is the fallback). The user picks it at first start: Ubuntu (default), Debian, Fedora or Arch (`docs/DISTROS.md`).
-  - The APK ships `fastroot-launch`, `libfastroot.so`, `proot`, its loader, `libtalloc` and `libandroid-shmem` in the native lib folder (`lib*.so`), because Android starts programs only from there. proot is GPL-2: the repo links its source.
+- The userland is a normal Linux distro run by fastroot. The user picks it at first start: Ubuntu (default), Debian, Fedora or Arch (`docs/DISTROS.md`).
+  - The APK ships `libfastroot-launch.so` and `libfastroot.so` in the native lib folder (`lib*.so`), because Android starts programs only from there.
   - The engine starts the glibc loader of the distro, so glibc programs run with no glibc-runner.
   - Packages come from the official repositories. Agents install with their official install scripts.
 - `mttyd` runs inside the userland; the UI talks to it over a loopback WebSocket.
@@ -22,7 +22,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - A download goes to `name.part`. A restart sends `Range: bytes=N-` and appends on a 206 answer.
 - `Pgp.kt` checks a detached OpenPGP v4 RSA signature with `java.security` (no gpg). The signing keys are in assets.
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
-- `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: about 10 times faster than toybox `tar` under proot.
+- `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: no program of the Linux system runs yet.
 
 Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Permissions, Child process limit with the fix. Planned: ask for the battery exemption with one button; optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
 
@@ -80,4 +80,4 @@ A model on the phone reads slowly; the harness hints and the Local AI page say s
 - No "Termux" or "Claude" in the app name or logo.
 - The app never stores credentials. Each CLI has its own sign-in flow. mttyd puts a key that the user gives (OpenCode Go) into the config of the tool. It reads the Claude Code OAuth token only to poll the plan usage (the user allowed it), and never logs, stores or sends it. A copy between Linux systems moves agent logins only when the user picks it.
 - The app runs the unmodified `claude` binary with only `--settings` (status line, hooks) and `--append-system-prompt-file`. It types into the terminal, or runs `claude -p` for chat only.
-- Licenses: the app is AGPL-3.0 with the Section 7 conditions in `NOTICE`. No commercial license. proot (GPL-2) ships in the APK with a source link.
+- Licenses: the app is AGPL-3.0 with the Section 7 conditions in `NOTICE`. No commercial license.

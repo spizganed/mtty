@@ -33,7 +33,7 @@ One installed Linux userland, for example Debian or Ubuntu. The user picks the a
 _Avoid_: distro, userland, container
 
 **Engine**:
-The program that runs a Linux system on Android: fastroot or proot.
+The program that runs a Linux system on Android: fastroot.
 _Avoid_: runtime, emulator
 
 **Terminal core**:

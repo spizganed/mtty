@@ -1,5 +1,5 @@
 // The notes that mtty gives each agent: where it runs and how the user sees it. Pure: the facts come in, the text goes out.
-// server.js reads the facts (the distro, the engine, the tools on PATH, the modules) and writes the text where each agent reads it:
+// server.js reads the facts (the distro, the tools on PATH, the modules) and writes the text where each agent reads it:
 // Claude Code --append-system-prompt-file, AGENTS.md of pi, OpenCode, Codex and Antigravity, SOUL.md of Hermes.
 // Was: one fixed text for every agent and every system ("Debian 13", a fixed tool list). Is: built from the facts, with a block
 // for a module only when it is installed.
@@ -14,7 +14,7 @@ const WEB = {
 export const TOOLS = ['git', 'gh', 'curl', 'node', 'npm', 'tmux', 'python3', 'rg', 'jq', 'adb', 'gcc', 'make', 'java', 'tailscale', 'pp'];
 
 /**
- * facts: { distro: "Ubuntu 26.04 LTS", engine: "fastroot" | "proot", tools: Set of names from TOOLS, androidBuilds: boolean }.
+ * facts: { distro: "Ubuntu 26.04 LTS", tools: Set of names from TOOLS, androidBuilds: boolean }.
  * kind: "claude", "pi", "codex", "opencode", "hermes", "antigravity". headless: the session has a chat view and no terminal (Claude
  * Code only: its notes are written for each session; the other agents read one file for all sessions).
  */
@@ -28,7 +28,7 @@ export function envNotes(facts, kind, headless = null) {
     `You run inside mtty, an Android app. The user is on their phone and reads your replies ${view}.`,
     '',
     'Where you run',
-    `- The phone of the user (Android, ARM64), in the ${facts.distro || 'Linux'} userland under ${facts.engine === 'proot' ? 'proot' : 'fastroot'}, inside the mtty app. Not a PC, a server or a cloud sandbox.`,
+    `- The phone of the user (Android, ARM64), in the ${facts.distro || 'Linux'} userland under fastroot, inside the mtty app. Not a PC, a server or a cloud sandbox.`,
     '- You look like root, but you have no real root access. There is no systemd, no Docker and no kernel module. Programs built only for x86 do not run.',
     '- Your commands run in bash. The user\'s own terminal windows run fish.',
     `- Installed: ${installed.join(', ') || 'few tools'}.${missing.length ? ` Not installed: ${missing.join(', ')}.` : ''} Check with "command -v". "apt install" (or the package manager of the system) adds what you need.`,

@@ -78,7 +78,7 @@ class SyncApi(private val config: File) {
 
     fun obj(path: String) = JSONObject(call("GET", path))
 
-    /** The device ID of this Syncthing. system/status can hang for many seconds under proot: every answer has the ID in a header. */
+    /** The device ID of this Syncthing. system/status can hang for many seconds: every answer has the ID in a header. */
     fun myId(): String {
         val k = key() ?: error("Syncthing has no config yet.")
         val c = URL("http://127.0.0.1:$SYNC_PORT/rest/system/ping").openConnection() as HttpURLConnection

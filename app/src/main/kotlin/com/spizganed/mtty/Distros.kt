@@ -88,15 +88,6 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
 
-    var fast by remember { mutableStateOf(userland.fastrootChosen) }
-    fun setFast(on: Boolean) {
-        fast = on
-        scope.launch {
-            withContext(Dispatchers.IO) { app.services.stopAll(); app.mttyd.close(); userland.stopAll(); userland.fastrootChosen = on }
-            restartApp(context)
-        }
-    }
-    GlassGroup(footer = "Fast files runs the Linux systems on fastroot. A change restarts the app.") { row { GlassToggleRow("Fast files (fastroot)", checked = fast, onChange = ::setFast) } }
     GlassGroup(header = "Systems") {
         Distro.ordered.filter { it.listed || it in installedSet }.forEach { d ->
             val installed = d in installedSet

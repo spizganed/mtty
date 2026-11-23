@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 
 /** [home] and [conf] are folders. [fast] and [run] come from mttyd: the single-core wrapper and the command runner. */
 export function createStorage({ home: HOME, conf: CONF, fast, run }) {
-  // Storage: the size of folders, the build caches, and deletes. du is slow under proot (90 s for the home folder),
+  // Storage: the size of folders, the build caches, and deletes. du is slow on a big home folder,
   // so a scan sends each folder as soon as it has its size. The sizes stay in a file until a scan asks for fresh ones
   // ("Scan again"): the page opens on the last scan at once.
   const DU_FILE = join(HOME, '.cache', 'mtty', 'du.json');

@@ -16,7 +16,7 @@ Android app (Kotlin, Compose)                  Linux system (files/<distro>/, ru
 │ Services.kt, Sync.kt, Backup │               │  ├─ bridges: codex, opencode, acp, pi           │
 └──────────────┬───────────────┘               │  └─ CLI tools: mtty-svc, -run, -api, -screen │
                │ ProcessBuilder                └───────────────────────────────────────────────┘
-               └─ libfastroot-launch.so (or libproot.so), then "node server.js"
+               └─ libfastroot-launch.so, then "node server.js"
 ```
 
 The app draws the screens and owns the phone (services, backup, notifications, clipboard). mttyd runs inside the Linux system, starts the agents, reads their transcripts and screens, and sends the result to the app.
@@ -27,7 +27,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 - **App** (`app/`, package `com.spizganed.mtty`). `App.kt` owns the mttyd link and the userland. `LinkService.kt` is the foreground service (wakelock) that keeps the process alive.
 - **Userland** (`Userland.kt`) installs a distro into `files/<distro>/`: Ubuntu 26.04 (default, `cdimage.ubuntu.com`), Debian 13 and Fedora 45 (Docker images), Arch (LXC image server). `Pgp.kt` checks the signed sums.
   - The unpack keeps the file modes and non-root owners of the tarball (`Owners.kt`) and marks the system (`var/lib/fastroot/modes-kept`). fastroot then checks the rights of fake users (`FR_DAC=1`).
-  - Every program runs under fastroot (`libfastroot-launch.so`). proot (`libproot.so`) is only the fallback.
+  - Every program runs under fastroot (`libfastroot-launch.so`). The app ships no proot.
   - The phone storage (`/sdcard`, `/storage`) is bound only when the file `phone-storage` exists (Settings, Permissions).
 - **mttyd** (`mttyd/server.js`, Node) listens on `127.0.0.1`: port 18767 in the Dev app, 8767 in the release app (`BuildConfig.MTTYD_PORT`). The token is in `~/.config/mtty/token`.
 - **Harnesses**: Claude Code, Codex, OpenCode, pi, Oh My Pi, the ACP agents (Antigravity, Hermes, Cursor, DeepSeek Harness) and a shell. Each runs in a PTY host session. mttyd types into it and reads its transcript and screen.
@@ -151,7 +151,7 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 Each agent window is its own instance. Nothing of one window reaches another.
 - **State.** Per-session state lives in `sessionStores` maps. `forgetSession` clears them at a kill and at a new session of that name; `freshStatus` clears the status files and the pi maps of the window. The reader state (`tail`, `hmId`, `statusMtime`, `sentUsage`) belongs to one link. Usage and limits are keyed by the account (`seenLimits`, `limits.json`).
 - **Env.** mttyd drops the per-window variables (`STRIP_ENV`) from its own env. The Bash tool of Claude Code loses `MTTY_STATUS`, `MTTY_PI_SOCK` and `CLAUDE_CODE_ENTRYPOINT` (a SessionStart hook writes `unset` to `$CLAUDE_ENV_FILE`). `pi-bridge.ts` removes them from pi's env. `MTTY_SESSION` stays (scripts reach their own session).
-  No full allow-list: fastroot needs `FR_*`, `PROOT_*` and the Android variables from the app.
+  No full allow-list: fastroot needs `FR_*` and the Android variables from the app.
 - **Outside chats.** `external.js` finds a chat that another process runs: the Claude Code process files (`<config>/sessions/<pid>.json`, checked against `/proc/<pid>/stat`) and ids on command lines. A process under a window root with no agent between is mtty's own. Such a chat is "active"; its window follows the store read only and refuses a second writer until the process ends (`docs/PROTOCOL.md`, `external`).
 - **Resume.** A resume with no model and effort gets them from the agent's own store (`stores.js`).
 
@@ -172,8 +172,8 @@ Each agent window is its own instance. Nothing of one window reaches another.
 ## Why it is built this way
 
 - **No root, no kernel module.** fastroot runs a normal Linux system as an app. The app has no Termux code.
-- **fastroot is the engine, proot the fallback.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites instead (15 to 90 times faster on file work).
-  Settings, Linux systems, "Fast files (fastroot)" writes `files/fastroot-off` when off. Extra binds go in `FR_BINDS`. If mttyd dies at start under fastroot, `fastrootFailed` makes proot run until the app restarts. No feature needs proot.
+- **fastroot is the only engine.** proot stops at each system call with ptrace, which is slow on many files. fastroot patches the call sites instead (15 to 90 times faster on file work).
+  Every system of the app is glibc, which fastroot needs. Extra binds go in `FR_BINDS`. If mttyd dies at start, the app shows the error and `files/mttyd.log`.
 - **mttyd inside the Linux system.** The agents and their files are there, so one small server reads them in place and the app only draws. A second client (`pt`) uses the same protocol.
 - **A PTY host for every session.** It lives on when the app closes or mttyd restarts (`docs/PTYHOST.md`).
 - **Transcript plus screen.** The transcript gives the chat items; the screen gives the spinner, prompts and login cards.

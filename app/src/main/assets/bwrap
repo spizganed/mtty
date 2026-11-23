@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stand-in for bubblewrap under proot: skip the sandbox options, apply --setenv, run the command.
+# Stand-in for bubblewrap under fastroot (no user namespaces for an app): skip the sandbox options, apply --setenv, run the command.
 while [ $# -gt 0 ]; do
   case "$1" in
     --setenv) export "$2=$3"; shift 3 ;;

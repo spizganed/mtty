@@ -79,7 +79,7 @@ data class Step(val name: String, val state: State = State.Waiting, val progress
 }
 
 /**
- * The Linux userland under proot: install (download, check, unpack, set up, packages, Claude Code) and mttyd.
+ * The Linux userland under fastroot: install (download, check, unpack, set up, packages, Claude Code) and mttyd.
  * The distro lives in files/<distro>; its /root is the user's home. Each finished step leaves a mark file, so a
  * new start after a failure goes on from the failed step.
  */
@@ -109,7 +109,7 @@ class Userland(private val context: Context) {
         prefs.edit().putString("distro", d.name).commit()
     }
 
-    /** Deletes [d], which must not be in use. proot keeps folders without write access: rm of Android removes them. */
+    /** Deletes [d], which must not be in use. chmod first: a system can hold folders without write access. */
     /** Returns null when [d] is gone, or the error: a folder that rm could not delete keeps the system installed. */
     suspend fun remove(d: Distro): String? = withContext(Dispatchers.IO) {
         if (d == installed.value) return@withContext "${d.label} is in use. Use another system first."
@@ -125,7 +125,7 @@ class Userland(private val context: Context) {
     /**
      * Copies a part of the home of [from] into the home of [to]: everything (the whole setup, but not ~/.cache),
      * the projects, or the agent logins and git settings. Programs installed with the package manager are not copied.
-     * The copy runs in [from], so proot gives its hard links (link2symlink) as files; the target is bound in.
+     * The copy runs in [from]; the target is bound in.
      * Existing files in [to] are replaced. Returns an error text, or null.
      */
     @Volatile private var copyProcess: Process? = null
@@ -134,7 +134,7 @@ class Userland(private val context: Context) {
     /** Stops a running [copyHome]. The files that tar wrote stay. */
     fun cancelCopy() { copyProcess?.let { copyCancelled = true; killTree(it) } }
 
-    /** Stops [p] and the programs under it: proot starts them as its children, and they do not end with it. */
+    /** Stops [p] and the programs under it: they do not end with it. */
     fun killTree(p: Process) {
         val pid = runCatching { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) }.getOrNull()
         fun children(parent: Int): List<Int> = runCatching {
@@ -152,7 +152,7 @@ class Userland(private val context: Context) {
      * so the caller can stop it. Returns the exit code, or -1 when the process did not start.
      */
     fun runIn(d: Distro, command: String, started: (Process) -> Unit = {}, onLine: (String) -> Unit): Int = runCatching {
-        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", command))).redirectErrorStream(true).start()
+        val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", command))).redirectErrorStream(true).start()
         started(p)
         p.inputStream.bufferedReader().forEachLine { onLine(it) }
         p.waitFor()
@@ -182,13 +182,13 @@ class Userland(private val context: Context) {
               fi
             done
             echo "Copying: ${'$'}*"
-            # tar, not cp: proot shows a hard link as a link to a path of this system, which the target cannot follow.
-            # --hard-dereference stores each hard link as a file, symlinks stay links, and the .l2s helper files of proot stay out.
+            # --hard-dereference stores each hard link as a file, symlinks stay links. fastroot keeps a hard link as a symlink
+            # to a hidden .l2s.* file (tools/fastroot/docs/GAPS.md): those helper files stay out.
             if [ ${'$'}# -gt 0 ]; then
               # tar exits 1 when a file changed while it read it (an agent writes): the copy is still good. 2 and more fail.
               { r=0; tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" || r=${'$'}?; [ ${'$'}r -le 1 ]; } | tar -xpf - -C /mnt/mtty-to
             fi
-            # proot can keep a hard link as a symlink to a hidden .l2s.* file with an absolute path. The tar above leaves the
+            # Such a system can keep a hard link as a symlink to a hidden .l2s.* file with an absolute path. The tar above leaves the
             # .l2s files out, so such a link breaks in the target: store the content of the file in its place.
             if [ ${'$'}# -gt 0 ]; then
               find "${'$'}@" -type l -lname '*/.l2s.*' -print0 2>/dev/null | tar --null -T - -chf - | tar -xpf - -C /mnt/mtty-to || true
@@ -209,7 +209,7 @@ class Userland(private val context: Context) {
             echo Done
         """.trimIndent()
         runCatching {
-            val p = prootEnv(ProcessBuilder(proot(from, "/bin/bash", "-c", "set -e -o pipefail\n$script", binds = listOf("${root(to).path}/root:/mnt/mtty-to", "${root(to).path}/usr/local/bin:/mnt/mtty-to-bin"))))
+            val p = nativeEnv(ProcessBuilder(linuxCmd(from, "/bin/bash", "-c", "set -e -o pipefail\n$script", extra = listOf("${root(to).path}/root:/mnt/mtty-to", "${root(to).path}/usr/local/bin:/mnt/mtty-to-bin"))))
                 .redirectErrorStream(true).start()
             copyCancelled = false
             copyProcess = p
@@ -283,7 +283,7 @@ class Userland(private val context: Context) {
             val file = File(root(d), "tmp/mtty-module-install.log").apply { parentFile?.mkdirs(); writeText("") }
             log.value = emptyList()
             val script = File(root(d), "tmp/mtty-module.sh").apply { writeText(moduleScript(m)) }
-            val p = prootEnv(ProcessBuilder(proot(d, "/bin/sh", "/tmp/mtty-module.sh"))).redirectErrorStream(true).start()
+            val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/sh", "/tmp/mtty-module.sh"))).redirectErrorStream(true).start()
             var last = ""
             p.inputStream.bufferedReader().forEachLine { line ->
                 file.appendText(line + "\n")
@@ -477,11 +477,8 @@ class Userland(private val context: Context) {
 
     // Unpack and run --------------------------------------------------------------------------------------------
 
-    private fun prootEnv(pb: ProcessBuilder) = pb.apply {
-        environment()["LD_LIBRARY_PATH"] = nld
-        environment()["PROOT_LOADER"] = "$nld/libproot-loader.so"
-        environment()["PROOT_TMP_DIR"] = context.cacheDir.path
-    }
+    /** The native library folder in the library path: the programs of the APK (the X server) find their libraries there. */
+    private fun nativeEnv(pb: ProcessBuilder) = pb.apply { environment()["LD_LIBRARY_PATH"] = nld }
 
     /** Reads the tarball of [d] as it grows. It ends when the download is done; it fails when the download stops. */
     private inner class TailStream(private val d: Distro) : java.io.InputStream() {
@@ -523,7 +520,7 @@ class Userland(private val context: Context) {
     /** The tarball has no entry for "/" itself, so it keeps the 0700 of the host folder. A fake user needs x on "/": set 0755. */
     private fun fixRootMode(root: File) { android.system.Os.chmod(root.path, 493) }
 
-    /** Unpacks the tarball with [TarExtract], not with proot: that is about 10 times faster (PLAN "Proot test"). */
+    /** Unpacks the tarball with [TarExtract], with plain file calls of the app: no program of the system runs yet. */
     private fun unpack(d: Distro, i: Int) {
         val root = root(d)
         if (root.exists()) {
@@ -532,7 +529,7 @@ class Userland(private val context: Context) {
             root.deleteRecursively()
         }
         root.mkdirs()
-        // Arch: no kernel and no firmware, proot does not use them.
+        // Arch: no kernel and no firmware, the system does not use them.
         val skip = if (d == Distro.Arch) listOf("boot", "usr/lib/firmware", "usr/lib/modules") else emptyList()
         var shown = 0L
         TailStream(d).use { tail ->
@@ -556,7 +553,7 @@ class Userland(private val context: Context) {
 
     /**
      * Android does not let an app read /proc/stat, loadavg, uptime and version. A program then breaks: node os.cpus() is empty,
-     * and npm runs 0 install scripts at a time ("Exit handler never called"). So a bind puts a fake file there, as proot-distro does.
+     * and npm runs 0 install scripts at a time ("Exit handler never called"). So a bind puts a fake file there.
      * The files are written once for each start of the app. Map: the path in the guest to the file in the app folder.
      */
     private val fakeProc: Map<String, String> by lazy {
@@ -576,26 +573,11 @@ class Userland(private val context: Context) {
         text.entries.associate { (name, body) -> File(dir, name).writeText(body); "/proc/$name" to File(dir, name).path }
     }
 
-    /** The proot command line for [d]: the options of proot-distro. --kill-on-exit also stops gpg-agent. */
-    private fun prootCmd(d: Distro, vararg cmd: String, binds: List<String> = emptyList()) = listOf(
-        "$nld/libproot.so", "--kill-on-exit", "--link2symlink", "--sysvipc", "-L", "-0", "-r", root(d).path, "-w", "/root",
-        "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", "/proc/self/fd:/dev/fd",
-        "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
-        "-b", "${files.path}/shm:/dev/shm",
-    ) + (if (phoneStorage) listOf("-b", "/storage", "-b", "/storage/emulated/0:/sdcard") else emptyList()) + fakeProc.flatMap { (guest, host) -> listOf("-b", "$host:$guest") } + binds.flatMap { listOf("-b", it) } + listOf(
-        "/usr/bin/env", "-i", "HOME=/root", "MTTY_PORT=${BuildConfig.MTTYD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
-        "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-    ) + cmd
-
     private val env = listOf(
         "HOME=/root", "MTTY_PORT=${BuildConfig.MTTYD_PORT}", "TERM=xterm-256color", "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive",
         "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     )
 
-    /**
-     * fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md): no ptrace, 15 to 90 times faster than proot on many files. It is on unless the
-     * file `fastroot-off` is in the files folder (the user turned it off), the APK has `libfastroot.so`, and [d] is a glibc system with its loader.
-     */
     /**
      * "Agents can use phone storage": the shared Android storage (/sdcard, /storage) is in the Linux system only when the file `phone-storage`
      * is in the files folder. Off by default: a wrong agent command could delete the photos and files of the user. Android also checks
@@ -626,22 +608,16 @@ class Userland(private val context: Context) {
         return errorLines().filter { runCatching { java.time.Instant.parse(it.substringBefore(' ')).toEpochMilli() >= from }.getOrDefault(false) }
     }
 
-    /** The user choice (on by default; the file `fastroot-off` means off). The Linux systems page sets it; sessions start again after a change. */
-    var fastrootChosen: Boolean
-        get() = !File(files, "fastroot-off").exists()
-        set(v) { val f = File(files, "fastroot-off"); if (v) f.delete() else f.createNewFile() }
-
     /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. */
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
 
-    /** Set when mttyd died at start under fastroot: proot runs everything until the app restarts. */
-    @Volatile private var fastrootFailed = false
-
-    private fun fastroot(d: Distro) = fastrootChosen && !fastrootFailed && File(nld, "libfastroot.so").exists() && File(nld, "libfastroot-launch.so").exists() &&
-        loader(d) != null
-
-    private fun fastrootCmd(d: Distro, cmd: Array<out String>, extra: List<String> = emptyList()): List<String> {
+    /**
+     * The command line that runs [cmd] in [d] under fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md).
+     * [extra] are "host:guest" folders. Every system of [Distro] is glibc, so it has a loader.
+     */
+    private fun linuxCmd(d: Distro, vararg cmd: String, extra: List<String> = emptyList()): List<String> {
+        val ld = loader(d) ?: error("${d.label} has no glibc loader: the system is broken. Install it again.")
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
@@ -655,11 +631,11 @@ class Userland(private val context: Context) {
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
             .plus(if (phoneStorage) listOf("/sdcard=/storage/emulated/0", "/storage=/storage") else emptyList())
             .plus(fakeProc.map { (guest, host) -> "$guest=$host" })
-            .plus(extra.map { it.substringAfter(':') + "=" + File(it.substringBefore(':')).canonicalPath }).joinToString(";") // "host:guest" like proot -b; the host path is canonical: the kernel shows canonical paths and fastroot compares strings
+            .plus(extra.map { it.substringAfter(':') + "=" + File(it.substringBefore(':')).canonicalPath }).joinToString(";") // "host:guest"; the host path is canonical: the kernel shows canonical paths and fastroot compares strings
         return listOf("/system/bin/env", "-u", "LD_LIBRARY_PATH", "FR_ROOT=$r", "FR_SHIM=$shim", "FR_LIBPATH=$lib", "FR_BINDS=$binds",
             "FR_LAUNCH=$nld/libfastroot-launch.so", "FR_EXE=/usr/bin/env", "FR_DAC=${if (Owners.modesFile(root(d)).exists()) 1 else 0}",
             "/system/bin/sh", "-c", "cd \"\$FR_ROOT/root\" && exec \"\$@\"", "sh",
-            "$nld/libfastroot-launch.so", "$r/${loader(d)}", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
+            "$nld/libfastroot-launch.so", "$r/$ld", "--library-path", lib, "--preload", shim, "$r/usr/bin/env", "-i") + env + cmd
     }
 
     /** True when [d] came from an old unpack, which made each file without an x bit 0600. */
@@ -739,14 +715,10 @@ class Userland(private val context: Context) {
         return n
     }
 
-    /** The command line that runs [cmd] in [d]: fastroot when it is on, else proot. [binds] are "host:guest" folders. */
-    private fun proot(d: Distro, vararg cmd: String, binds: List<String> = emptyList()): List<String> =
-        if (fastroot(d)) fastrootCmd(d, cmd, binds) else prootCmd(d, *cmd, binds = binds)
-
     /** Runs [script] with bash inside [d]. The last output line is the step detail. */
     private fun shell(i: Int, d: Distro, script: String) {
         val sh = "/bin/bash"
-        val p = prootEnv(ProcessBuilder(proot(d, sh, "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+        val p = nativeEnv(ProcessBuilder(linuxCmd(d, sh, "-c", "set -e\n$script"))).redirectErrorStream(true).start()
         val tail = ArrayDeque<String>()
         p.inputStream.bufferedReader().forEachLine { line ->
             val l = line.substringAfterLast('\r').trim()
@@ -957,7 +929,7 @@ class Userland(private val context: Context) {
                 if (rc != 0) error("The unpack of mttyd failed (tar code $rc). Free some space.")
                 versionFile.writeText(version) // only after a good unpack: a failed one tries again at the next start
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
-                mttyd = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "cd /opt/mtty/mttyd && exec node server.js")))
+                mttyd = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "cd /opt/mtty/mttyd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(File(files, "mttyd.log")).start()
                     .also { pr -> Thread { val c = pr.waitFor(); runCatching { File(files, "mttyd.log").appendText("mttyd ended with code $c\n") }; if (c == 137 && !ownStops.remove(pr)) phantomKill(context) }.start() }
             }
@@ -970,18 +942,11 @@ class Userland(private val context: Context) {
             if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
             Thread.sleep(500)
         }
-        // fastroot is the engine. If node died under it, proot runs the system until the app restarts.
-        if (mttyd?.isAlive == false && fastroot(d)) {
-            fastrootFailed = true
-            runCatching { File(files, "mttyd.log").appendText("fastroot failed: mttyd uses proot now\n") }
-            return@withContext startMttydOnce()
-        }
         null
     }
 
     /**
-     * Stops mttyd and its tmux sessions. proot does not stop on SIGTERM, so stop node, the first process:
-     * --kill-on-exit then stops the rest. pkill reaches only the app's own processes.
+     * Stops mttyd and its tmux sessions: SIGTERM to node. pkill reaches only the app's own processes.
      */
     fun stopMttyd() {
         val p = mttyd ?: return
@@ -998,7 +963,7 @@ class Userland(private val context: Context) {
     fun stopAll() {
         mttyd?.let { ownStops += it }
         mttyd = null
-        for (pattern in listOf("node server.js", "libproot.so", "libfastroot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        for (pattern in listOf("node server.js", "libfastroot.so")) runCatching { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
     }
 
@@ -1026,7 +991,7 @@ class Userland(private val context: Context) {
             install -m 755 syncthing /usr/local/bin/syncthing
             rm -f st.tgz syncthing
         """.trimIndent()
-        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+        val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
         val tail = ArrayDeque<String>()
         p.inputStream.bufferedReader().forEachLine { line ->
             val l = line.substringAfterLast('\r').trim()
@@ -1061,7 +1026,7 @@ class Userland(private val context: Context) {
             install -m 755 "${'$'}D/tailscale" "${'$'}D/tailscaled" /usr/local/bin/
             rm -rf ts.tgz "${'$'}D"
         """.trimIndent()
-        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
+        val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
         val tail = ArrayDeque<String>()
         p.inputStream.bufferedReader().forEachLine { line ->
             val l = line.substringAfterLast('\r').trim()
@@ -1078,13 +1043,13 @@ class Userland(private val context: Context) {
      */
     /** The command of the Tailscale service: Services runs it, so it has one start, one stop and one log. */
     // --no-logs-no-support: no upload of logs to Tailscale (it fails in the app anyway). The local log stays on the page.
-    // The watchdog: tailscaled can hang for ever in a netlink read (docs/PROOT-NETLINK.md: proot keeps its fake netlink sockets per
-    // thread, and Go moves to another thread). When `tailscale status` gives no answer 2 times in a row, the watchdog ends
+    // The watchdog: tailscaled hung for ever in a netlink read under proot. fastroot fakes netlink in its own way
+    // (translate.c), so the watchdog is only a guard now. When `tailscale status` gives no answer 2 times in a row, the watchdog ends
     // tailscaled. The shell then exits, and Services starts the service again (restart = true).
     val tailscaledCommand get() = "mkdir -p $tsDir; tailscaled --tun=userspace-networking --no-logs-no-support --state=$tsDir/tailscaled.state " +
         "--socket=$tsDir/tailscaled.sock --socks5-server=127.0.0.1:$TS_SOCKS & d=\$!; " +
         "( n=0; while sleep 20; do if timeout 10 $tsCli status --json 2>/dev/null | grep -q BackendState; then n=0; else n=\$((n+1)); fi; " +
-        "if [ \$n -ge 2 ]; then echo 'mtty: tailscaled does not answer (proot netlink hang). It starts again.'; kill -9 \$d; exit; fi; done ) & w=\$!; " +
+        "if [ \$n -ge 2 ]; then echo 'mtty: tailscaled does not answer. It starts again.'; kill -9 \$d; exit; fi; done ) & w=\$!; " +
         "trap 'kill \$w \$d 2>/dev/null' TERM INT; wait \$d; s=\$?; kill \$w 2>/dev/null; exit \$s"
 
     /** Ends a sign-in that waits: the Tailscale service stopped. */
@@ -1098,7 +1063,7 @@ class Userland(private val context: Context) {
     suspend fun tailscaleSsh(on: Boolean): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext "The Linux system is not installed."
         runCatching {
-            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli set --ssh=$on 2>&1"))).redirectErrorStream(true).start()
+            val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "$tsCli set --ssh=$on 2>&1"))).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText().trim()
             if (p.waitFor() != 0) text.ifEmpty { "tailscale set failed" } else null
         }.getOrElse { it.message }
@@ -1107,7 +1072,7 @@ class Userland(private val context: Context) {
     suspend fun tailscaleStatus(): TsStatus? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext null
         runCatching {
-            val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null; echo; echo '#prefs'; $tsCli debug prefs 2>/dev/null"))).redirectErrorStream(true).start()
+            val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null; echo; echo '#prefs'; $tsCli debug prefs 2>/dev/null"))).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText()
             p.waitFor()
             val (status, prefs) = text.split("#prefs").let { it[0] to it.getOrElse(1) { "" } }
@@ -1121,7 +1086,7 @@ class Userland(private val context: Context) {
     /** Runs `tailscale up`. [onUrl] gets the sign-in link; the call returns when the sign-in ends. Returns an error text, or null. */
     suspend fun tailscaleLogin(onUrl: (String) -> Unit): String? = withContext(Dispatchers.IO) {
         val d = installed.value ?: return@withContext "The Linux system is not installed."
-        val p = prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", "$tsCli up --hostname=${BuildConfig.TS_HOSTNAME} --accept-dns=false 2>&1")))
+        val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "$tsCli up --hostname=${BuildConfig.TS_HOSTNAME} --accept-dns=false 2>&1")))
             .redirectErrorStream(true).start()
         loginProcess = p
         val tail = ArrayDeque<String>()
@@ -1139,14 +1104,14 @@ class Userland(private val context: Context) {
         val xml = File(root(d), "root/.config/syncthing/config.xml").takeIf { it.exists() }?.readText() ?: return@withContext null
         val key = Regex("<apikey>([^<]+)</apikey>").find(xml)?.groupValues?.get(1) ?: return@withContext null
         runCatching {
-            // system/status can hang for many seconds under proot. Every answer carries the ID in a header.
+            // system/status can hang for many seconds. Every answer carries the ID in a header.
             val c = URL("http://127.0.0.1:$SYNC_PORT/rest/system/ping").openConnection() as HttpURLConnection
             c.setRequestProperty("X-API-Key", key); c.connectTimeout = 1500; c.readTimeout = 2500
             c.getHeaderField("X-Syncthing-Id")?.takeIf { it.isNotBlank() }
         }.getOrNull()
     }
 
-    // Background services (services.toml): the same proot start that Syncthing uses --------------------------
+    // Background services (services.toml): the same fastroot start that Syncthing uses --------------------------
 
     /**
      * Starts [s] in the Linux system. Its environment is clean plus the entry's own variables, and MTTY_SVC
@@ -1156,13 +1121,13 @@ class Userland(private val context: Context) {
         val d = installed.value ?: return null
         val env = (s.env + mapOf("MTTY_SVC" to s.id)).entries.joinToString(" ") { "${it.key}=${sh(it.value)}" }
         val script = "cd ${sh(s.cwd.ifBlank { "/root" })} 2>/dev/null || cd /root; $env exec /bin/bash -c ${sh(s.command)}"
-        return prootEnv(ProcessBuilder(proot(d, "/bin/bash", "-c", script))).redirectErrorStream(true).start()
+        return nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", script))).redirectErrorStream(true).start()
     }
 
     /**
-     * Every process of the service [id]: proot (its command line holds the id) and each process inside it (they have
+     * Every process of the service [id]: the first process (its command line holds the id) and each process under it (they have
      * MTTY_SVC=<id> in their environment, see [serviceProcess]). An orphan of an earlier stop counts too: SIGKILL on
-     * proot does not end the program inside it, which then lives on with parent 1. The app reads only its own processes.
+     * the shell does not end the program under it, which then lives on with parent 1. The app reads only its own processes.
      */
     fun servicePids(id: String): Set<Int> {
         val marker = "MTTY_SVC='$id'"
@@ -1273,7 +1238,7 @@ class Userland(private val context: Context) {
         val d = installed.value ?: return@withContext "No Linux system is installed."
         runCatching {
             val log = File(root(d), "tmp/mtty-desktop-install.log").apply { parentFile?.mkdirs(); writeText("") }
-            val p = prootEnv(ProcessBuilder(proot(d, "/bin/sh", "/root/.config/mtty/desktops/${k.id}/install.sh"))).redirectErrorStream(true).start()
+            val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/sh", "/root/.config/mtty/desktops/${k.id}/install.sh"))).redirectErrorStream(true).start()
             var last = ""
             p.inputStream.bufferedReader().forEachLine { line ->
                 log.appendText(line + "\n")
@@ -1294,7 +1259,7 @@ class Userland(private val context: Context) {
             killService("desktop")
             for (i in 0 until 20) { if (!desktopRunning()) break; Thread.sleep(250) }
         }
-        // GTK (Arch, Ubuntu 26.04) starts bwrap to load icons, and bwrap does not run under proot: a stand-in runs the loader with no sandbox.
+        // GTK (Arch, Ubuntu 26.04) starts bwrap to load icons, and bwrap does not run under fastroot: a stand-in runs the loader with no sandbox.
         File(root(d), "usr/local/bin").mkdirs()
         File(root(d), "usr/local/bin/bwrap").apply { writeBytes(context.assets.open("bwrap").readBytes()); setExecutable(true, false) }
         File(root(d), "root/.local/share/mtty").mkdirs()
@@ -1308,7 +1273,7 @@ class Userland(private val context: Context) {
         val full = maxOf(m.widthPixels, m.heightPixels)
         val w = if (cap != null && cap < full) cap else full
         val h = (minOf(m.widthPixels, m.heightPixels).toLong() * w / full).toInt()
-        // The native X server when the APK has it; else screen.sh starts Xvfb under proot.
+        // The native X server when the APK has it; else screen.sh starts Xvfb in the Linux system.
         val native = startNativeX(d, w and 1.inv(), h and 1.inv())
         val cmd = "${if (native) "MTTY_NATIVE_X=1 " else ""}MTTY_DISPLAY=$DESKTOP_DISPLAY MTTY_FB_PORT=$DESKTOP_FB_PORT MTTY_VNC_PORT=$DESKTOP_PORT MTTY_W=${w and 1.inv()} MTTY_H=${h and 1.inv()} sh /root/.config/mtty/desktops/${k.id}/start.sh > /tmp/mtty-desktop.log 2>&1"
         // The native X server is not a child of this process: a failed start ends it (killService) so it does not stay as an orphan.
@@ -1321,15 +1286,15 @@ class Userland(private val context: Context) {
 
     /**
      * Starts the native X server of the APK (`libmtty-xvfb.so`, built by spizganed/mtty-xvfb) on display :$DESKTOP_DISPLAY (:2 in the release app), outside
-     * proot (docs/DESKTOP.md, "A native X server"). It runs in the root folder of [d]: its socket and its screen file are
-     * in the /tmp of the Linux system, where the clients under proot find them. It has MTTY_SVC=desktop, so a stop of
+     * fastroot (docs/DESKTOP.md, "A native X server"). It runs in the root folder of [d]: its socket and its screen file are
+     * in the /tmp of the Linux system, where the clients under fastroot find them. It has MTTY_SVC=desktop, so a stop of
      * the desktop service ends it too. False when the APK has no server or it does not start in 10 s.
      */
     private fun startNativeX(d: Distro, w: Int, h: Int): Boolean {
         val bin = File(nld, "libmtty-xvfb.so")
         val root = root(d)
-        // /etc/mtty-proot-x in the Linux system: the old way, Xvfb under proot (screen.sh).
-        if (!bin.exists() || File(root, "etc/mtty-proot-x").exists()) return false
+        // /etc/mtty-xvfb in the Linux system: Xvfb in the Linux system (screen.sh) in place of the native server.
+        if (!bin.exists() || File(root, "etc/mtty-xvfb").exists()) return false
         File(root, "tmp/.X11-unix").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
         File(root, "tmp/.X11-unix/X$DESKTOP_DISPLAY").delete()
         val fb = File(root, "tmp/mtty-fb").apply { deleteRecursively(); mkdirs() }
@@ -1357,18 +1322,18 @@ class Userland(private val context: Context) {
                 runCatching { server.close() }
             }, "xbuf").apply { isDaemon = true }.start()
         }
-        // The server runs xkbcomp for the keymap. xkbcomp is in the Linux system: run it through proot. The server
+        // The server runs xkbcomp for the keymap. xkbcomp is in the Linux system: run it through fastroot. The server
         // gives paths of this side (the root folder of the system in front): they lose that part.
         val xkbcomp = File(files, "xkbcomp.sh")
         xkbcomp.writeText(
             "R=${sh(root.path)}\n" +
                 "for a; do shift; case \$a in \"-R\$R\"*) a=\"-R\${a#-R\$R}\" ;; \"\$R\"*) a=\"\${a#\$R}\" ;; esac; set -- \"\$@\" \"\$a\"; done\n" +
-                "exec ${proot(d, "/usr/bin/xkbcomp").joinToString(" ") { sh(it) }} \"\$@\"\n",
+                "exec ${linuxCmd(d, "/usr/bin/xkbcomp").joinToString(" ") { sh(it) }} \"\$@\"\n",
         )
         // -noreset: without it, the server resets when its last client closes and sets up the screen again. The
         // setup asks for the buffer again, but the app sends it once. At a cold start a short client (dbus-launch)
         // can close before fb.py connects: the reset found no buffer and the server stopped after 5 s (Task V).
-        val pb = prootEnv(ProcessBuilder(
+        val pb = nativeEnv(ProcessBuilder(
             bin.path, ":$DESKTOP_DISPLAY", "-nolock", "-noreset", "-screen", "0", "${w}x${h}x24", *(if (buffer != null) emptyArray() else arrayOf("-fbdir", fb.path)),
             "-dpi", "144", "-nolisten", "tcp",
             "+extension", "DAMAGE", "+extension", "XFIXES", "+extension", "XTEST",
@@ -1418,7 +1383,7 @@ class Userland(private val context: Context) {
     internal fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     private companion object {
-        /** Arch Linux ARM mirrors that answered in the test (PLAN "Proot test"). */
+        /** Arch Linux ARM mirrors that answered in a test. */
         val ARCH_MIRRORS = listOf("de4", "dk", "fr", "gr", "hu", "tw2", "ca.us", "fl.us")
     }
 }
