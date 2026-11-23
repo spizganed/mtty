@@ -141,7 +141,14 @@ const SHELL_ENV = (process.getuid?.() === 0 ? 'IS_SANDBOX=1 ' : '') + 'UV_LINK_M
 const SHELL_PATH = SHELL_ENV + 'PATH="/usr/games:$HOME/.local/share/mtty/lfm3/node/bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"';
 
 // A harness is a tmux window name and the command it runs. harness.json in CONF overrides these.
-const PI_DIR = join(CONF, 'pi-agent'); // agent dir of the pi harness: its model config
+const PI_DIR = join(CONF, 'pi-agent'); // agent dir of pi: its settings, and the keys (auth.json) of pi and Oh My Pi
+// Agent dir of Oh My Pi. pi and Oh My Pi run side by side: each writes its own settings into its own folder.
+// The files of mtty (AGENTS.md, models.json, auth.json) go into both folders (toPiDirs).
+const OMP_DIR = join(CONF, 'omp-agent');
+/** Writes one file of mtty into the agent folders of pi and Oh My Pi. */
+function toPiDirs(name, text, mode) {
+  for (const d of [PI_DIR, OMP_DIR]) { mkdirSync(d, { recursive: true }); writeFileSync(join(d, name), text, mode ? { mode } : undefined); }
+}
 
 const HARNESS = {
   claude: 'claude',
@@ -177,7 +184,7 @@ const reactionsOn = () => existsSync(join(CONF, 'reactions'));
 function writeAgentNotes() {
   try {
     const f = noteFacts();
-    writeFileSync(join(PI_DIR, 'AGENTS.md'), envNotes(f, 'pi')); // pi reads AGENTS.md in its agent folder for every session
+    toPiDirs('AGENTS.md', envNotes(f, 'pi')); // pi and Oh My Pi read AGENTS.md in their agent folder for every session
     mkdirSync(join(HOME, '.config', 'opencode'), { recursive: true });
     writeFileSync(join(HOME, '.config', 'opencode', 'AGENTS.md'), envNotes(f, 'opencode'));
     mkdirSync(join(HOME, '.codex'), { recursive: true });
@@ -2934,7 +2941,10 @@ async function goModels() {
 // A Go window waits for the catalog once, when it is empty, so its env gets the right context window.
 
 // OpenCode 2 installs from the dev branch of the project (it adds an `opencode2` shim). opencode.ai/install is the v1 branch.
-const OPENCODE_INSTALL = 'curl -fsSL https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install | bash';
+// An install script runs from a file, with no stdin. Was: `curl ... | bash`. A program in the script that read stdin then ate the
+// rest of the script: bash reached the end, exited 0, and the install stopped halfway with no error (Hermes, 2026-11-23).
+const fromUrl = (url, name, run = 'bash', args = '') => `curl -fsSL ${url} -o /tmp/mtty-${name}-install.sh && ${run} /tmp/mtty-${name}-install.sh${args ? ' ' + args : ''} </dev/null`;
+const OPENCODE_INSTALL = fromUrl('https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install', 'opencode');
 // The OpenCode harness: OpenCode with its terminal screen (the mini view; version 1 has no `mini` command and starts the full screen). The script installs it on the first start (official script),
 // loads the Go key from the key file, and sets the model through a config file. Free models need no key.
 const OPENCODE_ENV = join(CONF, 'opencode.env');
@@ -2970,23 +2980,22 @@ const NPM = `PATH="${NODE_DIR}/node/bin:$PATH" npm`;
 const PI_OLD_PKG = '@mariozechner/pi-coding-agent';
 const PI_PKG = '@earendil-works/pi-coding-agent';
 // Oh My Pi (omp) replaced pi. One binary, from the install script of omp (it checks the SHA-256).
-const OMP_INSTALL = 'curl -fsSL https://omp.sh/install | sh -s -- --binary';
+const OMP_INSTALL = fromUrl('https://omp.sh/install', 'omp', 'sh', '--binary');
 const AGENTS = {
   claude: {
     name: 'Claude Code', about: "Anthropic's coding agent. Needs a Claude plan or an API key.",
     check: 'test -x "$HOME/.local/bin/claude" || command -v claude',
-    install: 'curl -fsSL https://claude.ai/install.sh | bash',
+    install: fromUrl('https://claude.ai/install.sh', 'claude'),
     remove: 'rm -rf "$HOME/.local/bin/claude" "$HOME/.local/share/claude"',
   },
   pi: {
-    name: 'Oh My Pi', about: 'Pi with tools built in: LSP, subagents, web search. Installing it removes pi: pick one.',
+    name: 'Oh My Pi', about: 'Pi with tools built in: LSP, subagents, web search. It shares its keys with pi.',
     remove: 'rm -f "$HOME/.local/bin/omp"',
   },
   pimono: {
-    name: 'pi', about: 'The small agent of Mario Zechner that Oh My Pi forks. Installing it removes Oh My Pi: pick one.',
+    name: 'pi', about: 'The small agent of Mario Zechner that Oh My Pi forks. It shares its keys with Oh My Pi.',
     check: 'test -x "$HOME/.local/bin/pi"',
-    // pi replaces Oh My Pi: both use one agent folder and fight over it.
-    install: `rm -f "$HOME/.local/bin/omp"\n${NODE_SETUP}\nnpm install -g ${PI_PKG}`,
+    install: `${NODE_SETUP}\nnpm install -g ${PI_PKG}`,
     remove: `${NPM} uninstall -g ${PI_PKG}`,
   },
   opencode: {
@@ -3007,14 +3016,16 @@ const AGENTS = {
     // A failed earlier install leaves a broken venv ("unable to read METADATA"), uv cache and pnpm store: drop them, so the install builds new ones.
     // No cua-driver: it is a desktop tool (Computer Use) and needs libX11.
     install: 'rm -rf "$HOME"/.hermes/installs/*/environments "$HOME"/.hermes/cache/pnpm/store "$HOME"/.hermes/cache/uv\n' +
-      'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive --skip-computer-use',
+      fromUrl('https://hermes-agent.nousresearch.com/install.sh', 'hermes', 'bash', '--non-interactive --skip-computer-use') +
+      // The installer can still end early: a missing hermes command is an error, not a quiet success.
+      '\ntest -x "$HOME/.local/bin/hermes" || { echo "The Hermes installer ended, but the hermes command is missing."; exit 1; }',
     // The program goes. Its settings and memory in ~/.hermes stay.
     remove: 'rm -rf "$HOME/.hermes/hermes-agent" "$HOME/.local/bin/hermes"',
   },
   cursor: {
     name: 'Cursor', about: "Cursor's coding agent (cursor-agent). Chat or terminal. Needs a Cursor account: sign in with cursor-agent login in the terminal.",
     check: 'test -x "$HOME/.local/bin/cursor-agent"',
-    install: 'curl -fsSL https://cursor.com/install | bash',
+    install: fromUrl('https://cursor.com/install', 'cursor'),
     remove: 'rm -rf "$HOME/.local/share/cursor-agent" "$HOME/.local/bin/cursor-agent" "$HOME/.local/bin/agent"',
   },
   grok: {
@@ -3034,7 +3045,7 @@ const AGENTS = {
   antigravity: {
     name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Chat or terminal. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
     check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
-    install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    install: fromUrl('https://antigravity.google/cli/install.sh', 'antigravity'),
     remove: 'rm -f "$HOME/.local/bin/agy"',
   },
 };
@@ -3221,7 +3232,8 @@ function acpHeadlessCommand(harness, model, mode, resume, effort, replay) {
     partOf(harness, 'conversation', 'chat') !== 'bridge' && 'MTTY_AGY_NOTES_ONLY=1'].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/mtty/omp.env" ] && . "$HOME/.config/mtty/omp.env"; set +a; } && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+  // omp.env holds the keys of the Oh My Pi accounts, opencode.env the OpenCode Go key (DeepSeek Harness on Go models).
+  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; for e in omp opencode; do [ -f "$HOME/.config/mtty/$e.env" ] && . "$HOME/.config/mtty/$e.env"; done; set +a; } && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // The Hermes terminal. A model id of the ACP list is "<provider>:<model>" (claude-subscription-...:claude-sonnet-5-5[1m]):
@@ -3485,16 +3497,10 @@ if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
   cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
   cmake --build "$D/llama.cpp/build" --target llama-app -j 4
 fi
-# Oh My Pi replaces pi (they share one agent folder): the user picks one. Local AI uses the one that is there.
-# "pi install" (the Oh My Pi install) removes pi; a model install adds Oh My Pi only when neither is there.
-if [ $ONLYPI = 1 ] && { [ -e "$HOME/.local/bin/pi" ] || [ -d "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent" ]; }; then
-  echo "Removing pi: Oh My Pi replaces it."
-  PATH="$D/node/bin:$PATH" npm uninstall -g @earendil-works/pi-coding-agent >/dev/null 2>&1 || true
-  rm -f "$HOME/.local/bin/pi"
-fi
+# "pi install" installs Oh My Pi. A model install adds Oh My Pi only when neither Oh My Pi nor pi is there: Local AI uses the one that is there.
 if [ ! -x "$HOME/.local/bin/omp" ] && { [ $ONLYPI = 1 ] || [ ! -x "$HOME/.local/bin/pi" ]; }; then
   echo "Installing Oh My Pi."
-  curl -fsSL https://omp.sh/install | sh -s -- --binary >"$D/omp.log" 2>&1 || {
+  curl -fsSL https://omp.sh/install -o /tmp/mtty-omp-install.sh && sh /tmp/mtty-omp-install.sh --binary </dev/null >"$D/omp.log" 2>&1 || {
     echo "Oh My Pi install failed: $(tail -2 "$D/omp.log" | tr '\\n' ' ')"
     exit 1
   }
@@ -3558,7 +3564,7 @@ const OMP_SCRIPT = `#!/bin/sh
 C="${CONF}"
 [ -f "$C/opencode.env" ] && { set -a; . "$C/opencode.env"; set +a; }
 [ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
-export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="$C/pi-agent"
+export OMP_SKIP_SETUP=1 PI_CODING_AGENT_DIR="$C/omp-agent"
 exec "$HOME/.local/bin/omp" "$@"
 `;
 const PIMONO_SCRIPT = `#!/bin/sh
@@ -3581,7 +3587,7 @@ function writeOmpEnv() {
 }
 
 // The window command of the local harness for one model.
-// Local AI runs on Oh My Pi, or on pi when the user picked pi (one of the two is installed).
+// Local AI runs on Oh My Pi when it is installed, else on pi.
 // It runs at start, before piInstalled and pimonoInstalled exist: it checks the files itself.
 const localSh = () => (!existsSync(join(HOME, '.local', 'bin', 'omp')) && existsSync(join(HOME, '.local', 'bin', 'pi')) ? PIMONO_SH : OMP_SH);
 function localCommand(model = 'lfm3') {
@@ -3593,6 +3599,9 @@ function localCommand(model = 'lfm3') {
 // The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
 function setupLocal() {
   mkdirSync(PI_DIR, { recursive: true });
+  // The keys live in the folder of pi first: Oh My Pi gets a copy (it also gets them as variables, writeOmpEnv).
+  const auth = join(PI_DIR, 'auth.json');
+  if (existsSync(auth)) toPiDirs('auth.json', readFileSync(auth, 'utf8'), 0o600);
   writeFileSync(join(CONF, 'local-lfm.sh'), localScript());
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
   writeFileSync(OMP_SH, OMP_SCRIPT);
@@ -3600,7 +3609,7 @@ function setupLocal() {
   writeFileSync(join(CONF, 'agy.sh'), AGY_SCRIPT);
   writeOmpEnv();
   writeAgentNotes();
-  writeFileSync(join(PI_DIR, 'models.json'), JSON.stringify({
+  toPiDirs('models.json', JSON.stringify({
     $schema: 'https://pi.dev/schemas/models.schema.json',
     providers: Object.fromEntries(LOCAL_ENTRIES.map(([id, m]) => [`local-${id}`, {
       baseUrl: `http://127.0.0.1:${m.port}/v1`,
@@ -3881,13 +3890,12 @@ function savePiKey(provider, key) {
   mkdirSync(PI_DIR, { recursive: true });
   const keys = readJson(piAuthPath());
   if (key) keys[provider] = { type: 'api_key', key }; else delete keys[provider];
-  writeFileSync(piAuthPath(), JSON.stringify(keys, null, 2) + '\n', { mode: 0o600 });
+  toPiDirs('auth.json', JSON.stringify(keys, null, 2) + '\n', 0o600);
   writeOmpEnv();
 }
 
 function installPi() {
-  // Oh My Pi and pi can both be there (an old install): the job then only removes pi.
-  if (piInstall || (piInstalled() && !pimonoInstalled())) return;
+  if (piInstall || piInstalled()) return;
   piInstall = { line: 'Starting' };
   runInstall('pi', piInstall, tellPi, () => { piInstall = null; tellPi(); });
 }
