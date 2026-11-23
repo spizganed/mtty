@@ -395,8 +395,8 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(4.dp)) {
-            val button = 52.dp
-            val w = (maxWidth - button) / tabs.size
+            // The last item (Search or Desktop) has the width and the look of a tab: a symbol and a label.
+            val w = maxWidth / (tabs.size + 1)
             Box(
                 Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
                     .offset { IntOffset((w.toPx() * position()).roundToInt(), 0) }
@@ -416,11 +416,14 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
                         Text(t.label, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Box(
-                    Modifier.size(button, 56.dp).clip(RoundedCornerShape(50)).combinedClickable(role = Role.Button, onClick = onButton)
-                        .semantics { contentDescription = if (desktopButton) "Open the desktop" else "Search chats" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(if (desktopButton) Icons.Rounded.DesktopWindows else Icons.Rounded.Search, null, Modifier.size(24.dp), tint = p.label) }
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50)).combinedClickable(role = Role.Button, onClick = onButton)
+                        .semantics(mergeDescendants = true) { contentDescription = if (desktopButton) "Open the desktop" else "Search chats" },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(if (desktopButton) Icons.Rounded.DesktopWindows else Icons.Rounded.Search, null, Modifier.size(24.dp), tint = p.label)
+                    Text(if (desktopButton) "Desktop" else "Search", style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

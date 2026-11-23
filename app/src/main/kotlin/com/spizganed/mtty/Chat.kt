@@ -129,6 +129,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -728,6 +729,7 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
         val fit = minOf(box.width.toFloat() / bitmap.width, box.height.toFloat() / bitmap.height)
         val mx = ((bitmap.width * fit * s - box.width) / 2).coerceAtLeast(0f)
         val my = ((bitmap.height * fit * s - box.height) / 2).coerceAtLeast(0f)
+        if (o.x.isNaN() || o.y.isNaN()) return Offset.Zero
         return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
     }
     // Animates to a scale; [at] (from the box center) stays under the finger.
@@ -757,9 +759,12 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
                         // One finger on a 1x image: leave the drag to the pager.
-                        if (fingers > 1 || scale > 1f) {
+                        // The event that lifts the last finger has no pressed pointer: its centroid is Unspecified (NaN). A NaN offset
+                        // drew the image nowhere, so the viewer went black after a zoom.
+                        val centroid = event.calculateCentroid()
+                        if (fingers > 0 && centroid.isSpecified && (fingers > 1 || scale > 1f)) {
                             val s = (scale * event.calculateZoom()).coerceIn(1f, ZOOM_MAX)
-                            val at = event.calculateCentroid() - Offset(box.width / 2f, box.height / 2f)
+                            val at = centroid - Offset(box.width / 2f, box.height / 2f)
                             offset = clamp(at - (at - offset) * (s / scale) + event.calculatePan(), s)
                             scale = s
                             event.changes.forEach { if (it.positionChanged()) it.consume() }

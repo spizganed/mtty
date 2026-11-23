@@ -1,5 +1,8 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.ContentCopy
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -78,9 +81,9 @@ internal fun ChildLimitPanel() {
         else -> "Android 12 does not let apps read this setting. Use the adb commands below."
     }
     GlassGroup(footer = "Android stops the child processes of apps when all apps together have more than 32. The sessions and jobs then end.") {
-        row { GlassRow("Child process limit", detail = state, value = when { sdk < 31 -> null; off -> "Off"; ChildLimit.readable -> "On"; else -> "Unknown" }) }
+        row { GlassRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = state, value = when { sdk < 31 -> null; off -> "Off"; ChildLimit.readable -> "On"; else -> "Unknown" }) }
         if (last > 0L) row {
-            GlassRow("Last stop by Android", value = android.text.format.DateFormat.getDateFormat(context).format(last) + " " + android.text.format.DateFormat.getTimeFormat(context).format(last))
+            GlassRow("Last stop by Android", icon = androidx.compose.material.icons.Icons.Rounded.History, value = android.text.format.DateFormat.getDateFormat(context).format(last) + " " + android.text.format.DateFormat.getTimeFormat(context).format(last))
         }
     }
     if (sdk < 31 || off) return
@@ -88,7 +91,7 @@ internal fun ChildLimitPanel() {
         header = "On the phone",
         footer = "No Developer options? Open Settings, About phone, and tap Build number 7 times.",
     ) {
-        row { GlassRow("Disable child process restrictions", detail = "Switch it on in Developer options.", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } }
+        row { GlassRow("Disable child process restrictions", icon = androidx.compose.material.icons.Icons.Rounded.DeveloperMode, detail = "Switch it on in Developer options.", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } }
     }
     GlassGroup(header = if (sdk >= 34) "Or from a PC with adb" else "From a PC with adb", footer = "The change stays after a restart of the phone.") {
         ChildLimit.commands.forEach { cmd -> row { CommandRow(cmd) } }

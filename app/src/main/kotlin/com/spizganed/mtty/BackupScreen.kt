@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
@@ -111,9 +115,8 @@ internal fun BackupSettings() {
     val job by BackupJob.state.collectAsState()
 
     var encrypt by remember { mutableStateOf(prefs.getBoolean("backupEncrypt", true)) }
-    var pass by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
-    var showPass by remember { mutableStateOf(false) }
+    // The passphrase dialog: it opens when an encrypted backup starts. The passphrase is never stored.
+    var asking by remember { mutableStateOf(false) }
     var withModels by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf(prefs.getString("backupDir", null)?.let(Uri::parse)) }
     var backUpAfterPick by remember { mutableStateOf(false) }
@@ -126,14 +129,10 @@ internal fun BackupSettings() {
     var restorePass by remember { mutableStateOf("") }
     var restoreError by remember { mutableStateOf<String?>(null) }
 
-    // The passphrase without the spaces at its ends: a phone keyboard adds one after a word (Backup.passphraseFor).
-    val typed = pass.trim()
-    val passOk = !encrypt || (typed.length >= Backup.MIN_PASS && typed == again.trim())
     val folderName = folder?.let { runCatching { DocumentsContract.getTreeDocumentId(it).substringAfter(':').ifEmpty { "Phone storage" } }.getOrNull() }
     val canWrite = folder?.let { f -> context.contentResolver.persistedUriPermissions.any { it.uri == f && it.isWritePermission } } == true
 
-    fun backUp(tree: Uri) {
-        val secret = if (encrypt) typed.toCharArray() else null
+    fun backUp(tree: Uri, secret: CharArray?) {
         BackupJob.start(app, "Writing the backup", canCancel = true) {
             val r = context.contentResolver
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -160,7 +159,7 @@ internal fun BackupSettings() {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, rw) }.onFailure { Logs.w("Backup", "no lasting access to the folder", it) }
         prefs.edit().putString("backupDir", uri.toString()).apply()
         folder = uri
-        if (after) backUp(uri)
+        if (after) { if (encrypt) asking = true else backUp(uri, null) }
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -175,98 +174,65 @@ internal fun BackupSettings() {
         restoreUri = uri
     }
 
-    // Full backup ----------------------------------------------------------------------------------------------------
-    GlassGroup(
-        header = "Full Backup",
-        footer = "One file with everything of the app: the Linux systems, projects, chats, logins and settings. " +
-            if (encrypt) "Keep the passphrase: nobody can recover it." else "Without a passphrase, anyone who gets the file can read your logins and keys.",
-    ) {
+    fun start() {
+        val f = folder
+        when {
+            !canWrite || f == null -> { backUpAfterPick = true; pickFolder.launch(null) }
+            encrypt -> asking = true
+            else -> backUp(f, null)
+        }
+    }
+    val p = glassPaletteOf()
+
+    // The status card: the last backup and the one main action. A running job shows its progress here.
+    GlassGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, logins and settings. A new phone restores it with no download.") {
+        row {
+            Column(Modifier.fillMaxWidth().padding(GlassTokens.margin), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Icon(if (job.busy) Icons.Rounded.Sync else if (job.failed) Icons.Rounded.ErrorOutline else Icons.Rounded.SettingsBackupRestore, null,
+                    Modifier.size(44.dp), tint = if (job.failed) androidx.compose.material3.MaterialTheme.colorScheme.error else p.secondary)
+                Text(
+                    when { job.busy -> job.text ?: "Working"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
+                    style = GlassTokens.title2, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Text(
+                    when { distro == null -> "Install a Linux system first."; canWrite -> "To $folderName"; else -> "Pick a folder for the backup file." },
+                    style = GlassTokens.footnote, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(Space.sm))
+                if (job.busy) {
+                    GlassSpinner()
+                    if (job.canCancel) GlassButton("Cancel", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) { BackupJob.cancel() }
+                } else GlassButton("Back Up Now", Modifier.fillMaxWidth(), icon = Icons.Rounded.Save, prominent = true, enabled = distro != null) { start() }
+            }
+        }
+    }
+    // The result of the last job, under the card.
+    if (!job.busy) job.text?.let { GlassNote(it, error = job.failed) }
+    if (job.restored) GlassButton("Start the App Again", Modifier.fillMaxWidth(), icon = Icons.Rounded.RestartAlt, prominent = true) { restartApp(context) }
+
+    GlassGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
         row { GlassRow("Folder", icon = Icons.Rounded.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
         row {
-            GlassToggleRow("Passphrase", "Encrypts the file. Recommended: it holds your logins.", encrypt, icon = Icons.Rounded.Lock, enabled = !job.busy) {
+            GlassToggleRow("Encrypt", "With a passphrase. Recommended: the file holds your logins.", encrypt, icon = Icons.Rounded.Lock, enabled = !job.busy) {
                 encrypt = it; prefs.edit().putBoolean("backupEncrypt", it).apply()
             }
         }
-        if (encrypt) row {
-            Column(Modifier.padding(GlassTokens.gap), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                val eye: @Composable () -> Unit = {
-                    IconButton({ showPass = !showPass }) { Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide the passphrase" else "Show the passphrase") }
-                }
-                val look = if (showPass) VisualTransformation.None else PasswordVisualTransformation()
-                val short = pass.isNotEmpty() && typed.length < Backup.MIN_PASS
-                OutlinedTextField(
-                    pass, { pass = it }, Modifier.fillMaxWidth(), enabled = !job.busy, placeholder = { Text("Passphrase") }, singleLine = true,
-                    trailingIcon = eye, visualTransformation = look, isError = short,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-                    supportingText = if (short) { { Text("Use at least ${Backup.MIN_PASS} characters.") } } else null,
-                )
-                val differs = again.isNotEmpty() && again.trim() != typed
-                OutlinedTextField(
-                    again, { again = it }, Modifier.fillMaxWidth(), enabled = !job.busy, placeholder = { Text("Passphrase again") }, singleLine = true,
-                    visualTransformation = look, isError = differs,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(),
-                    supportingText = if (differs) { { Text("The two passphrases differ.") } } else null,
-                )
-            }
-        }
-        row { GlassToggleRow("Local AI Models", "1 to 5 GB for each model.", withModels, icon = Icons.Rounded.Memory, enabled = !job.busy) { withModels = it } }
-        if (lastFull > 0) row {
-            GlassRow("Last Backup", icon = Icons.Rounded.History, detail = prefs.getString("lastFullBackupName", null), value = backupTime(lastFull))
-        }
+        row { GlassToggleRow("Local AI models", "1 to 5 GB for each model.", withModels, icon = Icons.Rounded.Memory, enabled = !job.busy) { withModels = it } }
     }
-    // Why the button cannot work, in one line under it.
-    val why = when {
-        job.busy -> null
-        distro == null -> "Install a Linux system first."
-        !passOk -> "Type the passphrase twice, or turn the passphrase off."
-        else -> null
-    }
-    GlassButton(
-        if (canWrite) "Back Up Everything" else "Pick a Folder and Back Up", Modifier.fillMaxWidth(), icon = Icons.Rounded.Save, prominent = true,
-        enabled = !job.busy && distro != null && passOk,
-    ) { val f = folder; if (canWrite && f != null) backUp(f) else { backUpAfterPick = true; pickFolder.launch(null) } }
-    why?.let { Text(it, Modifier.padding(horizontal = GlassTokens.margin, vertical = Space.sm), style = GlassTokens.footnote, color = glassPaletteOf().secondary) }
 
-    // The job: progress, then its result --------------------------------------------------------------------------------
-    job.text?.let { text ->
-        Spacer(Modifier.height(GlassTokens.gap))
-        if (job.busy) GlassGroup {
-            row { GlassRow(text, trailing = { GlassSpinner() }) }
-            if (job.canCancel) row { GlassActionRow("Cancel", icon = Icons.Rounded.Close, destructive = true) { BackupJob.cancel() } }
-        } else GlassNote(text, error = job.failed)
-    }
-    if (job.restored) GlassButton("Start the App Again", Modifier.fillMaxWidth(), icon = Icons.Rounded.RestartAlt, prominent = true) { restartApp(context) }
-    Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
-
-    // Small backup ---------------------------------------------------------------------------------------------------
-    GlassGroup(
-        header = "Small Backup",
-        footer = "A plain file with settings, agent files, chats and unpushed work, in the same folder. It leaves out logins, keys and tokens. " +
-            "Every night, while the phone charges, it keeps the newest ${SmallBackup.KEEP}.",
-    ) {
+    GlassGroup(header = "Nightly", footer = "A small file with settings, chats and unpushed work, in the same folder, while the phone charges. No logins and no keys. The newest ${SmallBackup.KEEP} stay.") {
         row {
-            GlassToggleRow("Every Night", checked = small == SmallBackup.Mode.Auto, icon = Icons.Rounded.NightsStay) { on ->
+            GlassToggleRow("Nightly backup", if (lastSmall > 0) "Last ${backupTime(lastSmall)}" else null, small == SmallBackup.Mode.Auto, icon = Icons.Rounded.NightsStay, enabled = canWrite) { on ->
                 small = if (on) SmallBackup.Mode.Auto else SmallBackup.Mode.Manual; SmallBackup.setMode(context, small)
             }
         }
-        if (lastSmall > 0) row { GlassRow("Last Small Backup", icon = Icons.Rounded.History, value = backupTime(lastSmall)) }
-        row {
-            GlassActionRow(if (canWrite) "Back Up Now" else "Pick a Folder Above First", icon = Icons.Rounded.Save, enabled = !job.busy && canWrite && distro != null) {
-                BackupJob.start(app, "Writing the small backup") {
-                    val err = SmallBackup.run(context)
-                    lastSmall = SmallBackup.last(context)
-                    if (err != null) error(err)
-                    "Small backup saved in $folderName."
-                }
-            }
-        }
     }
 
-    // Restore --------------------------------------------------------------------------------------------------------
-    GlassGroup(header = "Restore", footer = "A full backup or a small backup. Files with the same name are replaced. All sessions stop, and the app starts again.") {
-        row { GlassActionRow("Choose a Backup File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
+    GlassGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced, and the app starts again.") {
+        row { GlassActionRow("Restore From a File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
     }
+
+    if (asking) PassphraseDialog(onCancel = { asking = false }) { secret -> asking = false; folder?.let { backUp(it, secret) } }
 
     restoreUri?.let { uri ->
         val blocked = when {
@@ -325,3 +291,38 @@ internal fun BackupSettings() {
 }
 
 private enum class RestoreKind { Encrypted, Plain, Small, Unreadable }
+
+/** Asks for the passphrase of a new backup, twice. The text without the spaces at its ends counts (Backup.passphraseFor). */
+@Composable
+private fun PassphraseDialog(onCancel: () -> Unit, onOk: (CharArray) -> Unit) {
+    var pass by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    val typed = pass.trim()
+    val short = pass.isNotEmpty() && typed.length < Backup.MIN_PASS
+    val differs = again.isNotEmpty() && again.trim() != typed
+    val ok = typed.length >= Backup.MIN_PASS && again.trim() == typed
+    val look = if (show) VisualTransformation.None else PasswordVisualTransformation()
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Passphrase") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text("It encrypts the backup. Nobody can recover it.")
+                OutlinedTextField(
+                    pass, { pass = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase") }, singleLine = true, visualTransformation = look, isError = short,
+                    trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the passphrase" else "Show the passphrase") } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    supportingText = if (short) { { Text("At least ${Backup.MIN_PASS} characters.") } } else null,
+                )
+                OutlinedTextField(
+                    again, { again = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase again") }, singleLine = true, visualTransformation = look, isError = differs,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    supportingText = if (differs) { { Text("The two differ.") } } else null,
+                )
+            }
+        },
+        confirmButton = { TextButton({ onOk(typed.toCharArray()) }, enabled = ok) { Text("Back Up") } },
+        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+    )
+}
