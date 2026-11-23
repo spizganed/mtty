@@ -212,7 +212,8 @@ process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
 const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity', 'cursor', 'grok', 'deepseek'];
-const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
+// Local models show only when one is installed: before that, only their own page in Settings shows them.
+const harnessList = () => Object.keys(HARNESS).filter(h => h !== 'local' || readyModels().length > 0).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
 });
@@ -3932,7 +3933,13 @@ function installLocal(model) {
   runInstall(model, job, () => tellLocal(localStatus(model)), code => {
     localInstalls.delete(model);
     tellLocal(code === 0 && localReady(model) ? localMsg(model, 'ready') : localMsg(model, 'failed', job.line));
+    tellHarnesses();
   });
+}
+/** Sends the list of harnesses again: it changes when the first local model arrives or the last one goes. */
+async function tellHarnesses() {
+  const list = await sessions();
+  for (const c of clients) c({ t: 'sessions', list, harness: harnessList() });
 }
 
 // The pi harness for cloud providers: pi, its keys and its model list. The keys are in the auth.json of the pi agent dir.
@@ -5549,6 +5556,7 @@ function serve(key) {
         const custom = LOCAL_MODELS[m.model] && !BUILTIN_LOCAL.has(m.model);
         if (!localRemove(m.model)) return;
         for (const c of clients) c(custom ? { t: 'local-gone', model: m.model } : { t: 'local', ...localStatus(m.model) });
+        tellHarnesses();
       },
       'hf-search': async m => {
         // A pasted link goes straight to its files, or adds the one file it names.

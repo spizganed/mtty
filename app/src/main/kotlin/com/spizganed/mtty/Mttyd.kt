@@ -379,7 +379,8 @@ class Mttyd(private val url: String) {
 
     /** Asks mttyd for the steps of the subagent that the tool call [tool] started. The answer lands in [subagent]. */
     fun askSubagent(tool: String) = send("subagent", "tool" to tool)
-    val harness = MutableStateFlow(listOf("claude", "opencode", "local", "shell"))
+    // Until mttyd sends its list. Local models are not in it: they show only once a model is installed.
+    val harness = MutableStateFlow(listOf("claude", "opencode", "shell"))
     /** The attached session as mttyd last reported it. */
     val current = MutableStateFlow<Session?>(null)
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 64) // Room for many uploads of one pick at once.
