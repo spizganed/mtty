@@ -713,7 +713,8 @@ export function loginScreenState(text) {
       if (m && !/^Type to search/.test(m[2])) rows.push({ on: m[1] === '❯', text: m[2].trim() });
     }
     const c = choice(lines[box].replace(/^╭─ /, '').replace(/ ─*╮$/, ''), rows);
-    if (c) return c;
+    // more: the list scrolls (a scroll bar or a search line), so rows below the box exist: mttyd walks it once (agentLoginRead).
+    if (c) return { ...c, more: lines.slice(box + 1).some(l => /█|Type to search/.test(l)) };
   }
   // Hermes: radio rows under a title line that ends in ":".
   const radio = lines.map((l, i) => ({ i, m: l.match(/^\s*(→)?\s*\(([○●])\)\s+(\S.*)$/) })).filter(x => x.m);
@@ -734,7 +735,8 @@ export function loginScreenState(text) {
       if (m && m[2] !== '>') rows.push({ on: m[1] === '→', text: m[2].trim() });
     }
     const c = choice(lines[sel].trim().replace(/:$/, ''), rows);
-    if (c) return c;
+    const count = lines.slice(sel + 1).map(l => l.match(/^\s*\((\d+)\/(\d+)\)/)).find(Boolean);
+    if (c) return { ...c, more: !!count && Number(count[2]) > rows.length };
   }
   // A link, also inside a box: the box lines lose their frame first.
   const link = deviceLoginState(lines.map(l => l.replace(/^│ ?/, '').replace(/\s*[│█]$/, '')).join('\n'));

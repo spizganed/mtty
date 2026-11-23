@@ -403,9 +403,12 @@ test('outputLog: a progress bar that redraws with \\r stays one line; \\r\\n is 
 test('loginScreenState: the lists of pi, Oh My Pi, Hermes; a link in a box; a key prompt', async () => {
   const { loginScreenState: l } = await import('./parsers.js');
   assert.deepEqual(l(' Select authentication method:\n → Sign in with an account\n   Sign in with an API key\n ↑↓ navigate  enter select'),
-    { kind: 'choice', title: 'Select authentication method', options: ['Sign in with an account', 'Sign in with an API key'], selected: 0 });
+    { kind: 'choice', title: 'Select authentication method', options: ['Sign in with an account', 'Sign in with an API key'], selected: 0, more: false });
+  // A list that scrolls says so: pi counts its rows, the box of Oh My Pi has a scroll bar.
+  assert.equal(l(' Select provider to configure:\n → Radius\n   OpenRouter\n   (1/9)').more, true);
   const omp = l('╭─ Select provider to login ───╮\n│ ❯ ChatGPT Plus/Pro (Codex Subscription)      █ │\n│   Anthropic (Claude Pro/Max)                 │ │\n│ Type to search                                 │\n╰──╯');
   assert.deepEqual(omp.options, ['ChatGPT Plus/Pro (Codex Subscription)', 'Anthropic (Claude Pro/Max)']);
+  assert.equal(omp.more, true);
   const hermes = l('Select provider:\n  ↑↓ navigate\n   (○) Nous Portal (Everything)\n → (●) OpenRouter (Pay-per-use)  ← currently active\n   (○) Fireworks AI');
   assert.equal(hermes.selected, 1);
   assert.equal(hermes.options[1], 'OpenRouter (Pay-per-use)');

@@ -870,13 +870,47 @@ function loginCommand(id, target, action) {
   const c = AGENT_LOGIN[id];
   return typeof c === 'function' ? c() : c;
 }
-let loginSawLink = false; // a screen app (pi, Oh My Pi) shows no end of its own: back at its prompt after a link means done
+let loginSawLink = false;
+let loginList = null; // the whole list of a scrolling choice: { title, options }
+let loginWalk = null; // the walk of a list that runs now: other reads wait for it, so two walks never press keys at once // a screen app (pi, Oh My Pi) shows no end of its own: back at its prompt after a link means done
+/**
+ * A list that scrolls shows only some rows. Once for each list, walk it with Down to read every row, then walk back up, so the
+ * page lists all of them. The row under the cursor tells where the cursor is in the whole list.
+ */
+async function wholeList(state) {
+  if (!loginList || loginList.title !== state.title) {
+    const options = [...state.options];
+    let at = state.options[state.selected], steps = 0;
+    for (; steps < 250; steps++) {
+      await tmux('send-keys', '-t', LOGIN_WIN, 'Down');
+      await new Promise(r => setTimeout(r, 60));
+      const st = loginScreenState(await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN).catch(() => ''));
+      const now = st.kind === 'choice' ? st.options[st.selected] : null;
+      if (!now || now === at || (options.includes(now) && options.indexOf(now) < options.indexOf(at))) { steps++; break; } // the end, or a wrap to the top
+      if (!options.includes(now)) options.push(now);
+      at = now;
+    }
+    // Back to the row where the cursor was: Up until that row is under the cursor (a list can wrap, so count no steps).
+    const start = state.options[state.selected];
+    for (let i = 0; i < steps + 2; i++) {
+      const st = loginScreenState(await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN).catch(() => ''));
+      if (st.kind !== 'choice' || st.options[st.selected] === start) break;
+      await tmux('send-keys', '-t', LOGIN_WIN, 'Up');
+      await new Promise(r => setTimeout(r, 120));
+    }
+    loginList = { title: state.title, options };
+  }
+  const selected = Math.max(0, loginList.options.indexOf(state.options[state.selected]));
+  return { kind: 'choice', title: state.title, options: loginList.options, selected };
+}
 async function agentLoginStart(id, target, action) {
   const cmd = loginCommand(id, target, action);
   if (!cmd) throw new Error(`no sign-in page for ${id}`);
   await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {});
   loginId = id;
   loginSawLink = false;
+  loginList = null;
+  loginWalk = null;
   rmSync(LOGIN_URL, { force: true });
   mkdirSync(join(CONF, 'agy-usage'), { recursive: true }); // an empty folder for agy, pi and Oh My Pi
   writeFileSync(SAVE_URL, `#!/bin/sh\nprintf '%s\\n' "$1" > "${LOGIN_URL}"\n`, { mode: 0o755 });
@@ -892,7 +926,16 @@ async function agentLoginStart(id, target, action) {
       await new Promise(r => setTimeout(r, 500));
     }
     await tmux('send-keys', '-t', LOGIN_WIN, '-l', type);
-    await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');
+    // A completion popup can take the first Enter (Oh My Pi): wait, press Enter, and press it again while the command still
+    // sits in the input line.
+    for (let i = 0; i < 3; i++) {
+      await new Promise(r => setTimeout(r, 800));
+      await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');
+      await new Promise(r => setTimeout(r, 1200));
+      const t = await tmux('capture-pane', '-p', '-t', LOGIN_WIN).catch(() => '');
+      // Done when a list or a link opened; the typed line can stay in view under the list, so test the screen first.
+      if (loginScreenState(t).kind !== 'wait' || !t.split('\n').slice(-4).some(l => l.trimEnd().endsWith(type))) break;
+    }
   }
 }
 async function agentLoginRead() {
@@ -904,6 +947,11 @@ async function agentLoginRead() {
     if (/for shortcuts/i.test(text)) { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); return { kind: 'done', text: 'Signed in' }; }
   }
   let state = loginScreenState(text);
+  if (loginWalk) return { kind: 'wait' };
+  if (state.kind === 'choice' && state.more) {
+    loginWalk = wholeList(state);
+    try { state = await loginWalk; } finally { loginWalk = null; }
+  }
   if (state.kind === 'link') loginSawLink = true;
   else if (state.kind === 'wait' && loginSawLink && LOGIN_TYPE[loginId]) state = { kind: 'done', text: 'Signed in' };
   // The link that the CLI gave the browser beats the one on the screen.
