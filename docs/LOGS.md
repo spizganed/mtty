@@ -11,7 +11,7 @@ The folder is outside the Linux system, so the logs stay when the system is brok
 | `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `Userland.startMttydOnce`) | everything mttyd prints, and each `logError` |
 | `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `tools/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
 
-mttyd also keeps `~/.config/mtty/errors.log` in the Linux system. Settings, Errors counts its lines of the last 24 hours.
+mttyd also keeps `~/.config/mtty/errors.log` in the Linux system. Settings, Errors and logs counts its lines of the last 24 hours.
 
 ## Line format
 
@@ -32,7 +32,7 @@ A file over 1 MB becomes `<name>.1` at the next write (`app.log`) or at the next
 
 ## Share logs
 
-Settings, Errors, **Share Logs** writes one text file and opens the share sheet. The file holds:
+Settings, Errors and logs, **Share Logs** writes one text file and opens the share sheet. The file holds:
 - the app version, the Android version, the phone model and the Linux system;
 - the last 200 KB of each log file, its `.1` copy, `errors.log` and the 3 newest crash reports.
 
