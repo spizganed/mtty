@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Download
@@ -418,10 +419,10 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
         else if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/mtty/desktops (see README.txt there).")
         else {
             if (defs.size > 1) GlassGroup(header = "Desktop", footer = k.line) {
-                defs.forEach { def -> row { GlassRow(def.label, value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().label) }) { pick(def) } } }
+                defs.forEach { def -> row { GlassRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().label) }) { pick(def) } } }
             }
-            if (installed) GlassButton("Open the desktop", Modifier.fillMaxWidth(), prominent = true, enabled = busy.isEmpty()) { start(k) }
-            else GlassButton("Install ${k.label}", Modifier.fillMaxWidth(), prominent = true, enabled = busy.isEmpty()) { install(k) }
+            if (installed) GlassButton("Open the Desktop", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.DesktopWindows, prominent = true, enabled = busy.isEmpty()) { start(k) }
+            else GlassButton("Install ${k.label}", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.Download, prominent = true, enabled = busy.isEmpty()) { install(k) }
             Spacer(Modifier.height(GlassTokens.margin))
             if (running) GlassGroup { row { GlassActionRow("Stop the desktop", icon = androidx.compose.material.icons.Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } }
             if (busy.isNotEmpty() && lines.isEmpty()) GlassNote(busy)

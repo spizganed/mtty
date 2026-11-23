@@ -332,7 +332,7 @@ fun SettingsScreen(
                 null -> {
                     val have = agents.filter { it.installed }.size
                     GlassGroup(header = "Look and feel") {
-                        row { GlassRow("Appearance", icon = Icons.Rounded.Palette, chevron = true) { page = SettingsPage.Appearance } }
+                        row { GlassRow("Appearance", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true) { page = SettingsPage.Appearance } }
                         row { GlassRow("Terminal", icon = Icons.Rounded.Terminal, chevron = true) { page = SettingsPage.Windows } }
                         row { GlassRow("Alerts and bubbles", icon = Icons.Rounded.Notifications, chevron = true) { page = SettingsPage.Notifications } }
                     }
@@ -342,15 +342,23 @@ fun SettingsScreen(
                         row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { modelsOf = null; page = SettingsPage.Models } }
                         row { GlassRow("Scheduled chats", icon = Icons.Rounded.Schedule, chevron = true) { page = SettingsPage.Schedules } }
                     }
+                    // Each row shows the state in use, as the Usage page: the theme, the system, the last backup.
+                    val ctx = LocalContext.current
+                    val userlandNow = (ctx.applicationContext as App).userland.installed.collectAsState().value
+                    val lastBackup = remember(page) { ctx.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("lastFullBackup", 0L) }
                     GlassGroup(header = "System") {
-                        row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, chevron = true) { page = SettingsPage.Linux } }
+                        row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, value = userlandNow?.label?.substringBefore(' '), chevron = true) { page = SettingsPage.Linux } }
                         row { GlassRow("Permissions", icon = Icons.Rounded.Lock, chevron = true) { page = SettingsPage.Permissions } }
                         row { GlassRow("Servers", icon = Icons.Rounded.Dns, chevron = true, onClick = onServices) }
-                        row { GlassRow("mtty sync", detail = "Repos, folders and agent data, in sync with your PC.", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
-                        row { GlassRow("Backup and restore", icon = Icons.Rounded.Save, chevron = true) { page = SettingsPage.Backup } }
-                        row { GlassRow("Errors", icon = Icons.Rounded.Warning, value = if (errors.isEmpty()) "None" else "${errors.size}", chevron = true) { showErrors = true } }
                         row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
                         row { GlassRow("Developer tools", icon = Icons.Rounded.Build, chevron = true) { page = SettingsPage.Tools } }
+                    }
+                    GlassGroup(header = "Your data") {
+                        row { GlassRow("mtty sync", detail = "Repos, folders and agent data, in sync with your PC.", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
+                        row { GlassRow("Backup and restore", icon = Icons.Rounded.Save, value = if (lastBackup > 0) backupTime(lastBackup) else "Never", chevron = true) { page = SettingsPage.Backup } }
+                    }
+                    GlassGroup(header = "Troubleshooting", footer = "Share Logs in Errors makes one file for a bug report. Keys and tokens are removed.") {
+                        row { GlassRow("Errors and logs", icon = Icons.Rounded.Warning, value = if (errors.isEmpty()) "None" else "${errors.size}", chevron = true) { showErrors = true } }
                         row { RestartMttydRow() }
                     }
                     GlassGroup(header = "Help") {

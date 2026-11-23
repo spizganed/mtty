@@ -198,6 +198,7 @@ internal fun brandOfName(name: String): String? {
     return listOf(
         "opencode" to "opencode", "openrouter" to "openrouter", "deepseek" to "deepseek", "anthropic" to "claude", "claude" to "claude",
         "openai" to "openai", "chatgpt" to "openai", "gemini" to "gemini", "google" to "gemini", "copilot" to "github", "github" to "github",
+        "ubuntu" to "ubuntu", "debian" to "debian", "fedora" to "fedora", "arch" to "arch", "kde" to "kde", "plasma" to "kde", "xfce" to "xfce",
         "mistral" to "mistral", "qwen" to "qwen", "kimi" to "kimi", "xai" to "xai", "grok" to "xai", "nvidia" to "nvidia", "cohere" to "cohere",
     ).firstOrNull { it.first in n }?.second?.takeIf { hasBrandIcon(it) }
 }

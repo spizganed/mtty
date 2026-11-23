@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,7 +102,7 @@ internal fun MttySyncSettings() {
                     on -> "Not running"
                     else -> "Off"
                 },
-                checked = on, busy = starting || distro == null,
+                checked = on, busy = starting || distro == null, icon = androidx.compose.material.icons.Icons.Rounded.Sync,
             ) { turn(it) }
         }
     }
