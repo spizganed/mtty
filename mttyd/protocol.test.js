@@ -36,7 +36,10 @@ function read() {
   const handled = new Set([...app.matchAll(/^\s+"([a-z][a-z0-9-]*)"(?:, "[a-z0-9-]+")* ->/gm)].map(m => m[1]));
   const from = server.indexOf('const handlers = {');
   const handlers = [...new Set([...server.slice(from, from + 60000).matchAll(/^ {6}'?([a-z][a-z0-9-]*)'?: /gm)].map(m => m[1]))];
-  return { sent, handled, handlers, doc };
+  // Every send of the app, in all its Kotlin files: mttyd.send("type", ...).
+  const appAll = readdirSync(appDir).filter(f => f.endsWith('.kt')).map(f => readFileSync(join(appDir, f), 'utf8')).join('\n');
+  const asked = [...new Set([...appAll.matchAll(/\bsend\("([a-z][a-z0-9-]*)"/g)].map(m => m[1]))];
+  return { sent, handled, handlers, doc, asked };
 }
 
 test('every message that mttyd sends to the app is handled in Mttyd.kt or a feature client', { skip: !inRepo }, () => {
@@ -59,4 +62,11 @@ test('every message to the app is in docs/PROTOCOL.md, except the known gaps', {
   assert.deepEqual(missing, [], `Document in docs/PROTOCOL.md: ${missing.join(', ')}`);
   const closed = UNDOCUMENTED_SENT.filter(t => doc.includes(t));
   assert.deepEqual(closed, [], `Now documented: remove from UNDOCUMENTED_SENT: ${closed.join(', ')}`);
+});
+
+test('every message that the app sends has a handler in mttyd', { skip: !inRepo }, () => {
+  // Was: a cut of old handlers took the new agent-login handlers with it, and the app sent messages that mttyd did not know.
+  const { handlers, asked } = read();
+  const missing = asked.filter(t => !handlers.includes(t));
+  assert.deepEqual(missing, [], `mttyd has no handler for: ${missing.join(', ')}`);
 });

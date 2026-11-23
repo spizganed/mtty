@@ -5534,6 +5534,20 @@ function serve(key) {
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
       'agy-usage': async () => reply({ t: 'agy-usage', ...(await agyUsage()) }),
+      'agent-login-start': async m => { await agentLoginStart(m.id, m.target, m.action); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }); },
+      'agent-login-state': async m => reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }),
+      'agent-login-choose': async m => {
+        const st = await agentLoginRead();
+        if (st.kind !== 'choice' || !(m.index >= 0 && m.index < st.options.length)) throw new Error('no such option');
+        const moves = m.index - st.selected;
+        for (let i = 0; i < Math.abs(moves); i++) await tmux('send-keys', '-t', LOGIN_WIN, moves > 0 ? 'Down' : 'Up');
+        await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');
+      },
+      'agent-login-text': async m => {
+        await tmux('send-keys', '-t', LOGIN_WIN, '-l', String(m.text ?? '').trim().slice(0, 2000));
+        await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');
+      },
+      'agent-login-cancel': async () => { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); },
       'oc-auth-list': async () => {
         let out = '';
         try { out = await run('sh', ['-c', `${OC_PATH}; opencode auth list 2>&1`], { timeout: 20000 }); } catch (e) { out = String(e.message || ''); }
