@@ -409,6 +409,8 @@ private fun Main(
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
+    // The tab that opened a Settings page: Back from that page goes there.
+    var settingsReturn by remember { mutableStateOf<Int?>(null) }
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by mttyd.agentSetup.agents.collectAsState()
     launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
@@ -444,7 +446,7 @@ private fun Main(
                 if (next != null) mttyd.attach(next) else mttyd.wanted.value = null
             }
             override fun openPath(opened: Event.Opened) { filesTarget = opened; screen = Screen.Files }
-            override fun openSettings(page: String) { settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
+            override fun openSettings(page: String) { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
         }
     }
     SessionGoneEffect(mttyd, wanted, host::onGone)
@@ -547,6 +549,7 @@ private fun Main(
             listScroll = settingsScroll,
             onDepth = onDepth,
             onStartUsed = { settingsStart = null },
+            onExternalBack = { settingsReturn?.let { glassTab = it }; settingsReturn = null },
         )
     }
     val reducedMotion = Motion.reduced()
@@ -584,9 +587,9 @@ private fun Main(
                     mttyd.attach(name); terminalWanted = true
                     if (s?.headless == true) terminalFor = name else screen = Screen.Main
                 },
-                onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
-                onSync = { settingsStart = "MttySync"; glassTab = GLASS_SETTINGS_TAB },
-                onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
+                onDesktop = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
+                onSync = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "MttySync"; glassTab = GLASS_SETTINGS_TAB },
+                onSettings = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar,
                 storage = { active, back -> FilesScreen(mttyd, start = null, active = active, onBack = back) },
             ) { onDepth -> settingsScreen(onDepth) }

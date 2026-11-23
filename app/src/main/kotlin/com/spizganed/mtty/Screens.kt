@@ -262,6 +262,8 @@ fun SettingsScreen(
     listScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
     onDepth: (Boolean) -> Unit = {},
     onStartUsed: () -> Unit = {},
+    /** Back from a page that another tab opened ([startPage]): the caller goes back to that tab. */
+    onExternalBack: () -> Unit = {},
 ) {
     val errorsContext = androidx.compose.ui.platform.LocalContext.current
     val errors = remember { (errorsContext.applicationContext as App).userland.recentErrors() }
@@ -288,13 +290,23 @@ fun SettingsScreen(
     // skipped the second (T-33).
     var from by rememberSaveable { mutableStateOf(emptyList<SettingsPage>()) }
     // Glass keeps Settings open as a tab: a later start page (Desktop from Tools) opens over it.
-    LaunchedEffect(startPage) { if (startPage != null) { pageOf(startPage)?.let { page = it; from = emptyList() }; onStartUsed() } }
+    // A page that another tab opened: Back goes to that tab, not to the Settings list.
+    var external by rememberSaveable { mutableStateOf(false) }
+    // The scroll place of each page on the stack: Back shows the page where the user left it. A page that Back leaves forgets it,
+    // so the next open starts at its top.
+    val pageScrolls = remember { androidx.compose.runtime.mutableStateMapOf<SettingsPage, androidx.compose.foundation.ScrollState>() }
+    LaunchedEffect(startPage) { if (startPage != null) { pageOf(startPage)?.let { page = it; from = emptyList(); external = true; pageScrolls.clear() }; onStartUsed() } }
     var forward by remember { mutableStateOf(true) }
     // The agent whose page shows (SettingsPage.Agent).
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
     // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
     var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
-    fun back() { forward = false; page = from.lastOrNull(); from = from.dropLast(1) }
+    fun back() {
+        forward = false
+        page?.let { pageScrolls.remove(it) }
+        if (from.isEmpty() && external) { external = false; page = null; onExternalBack(); return }
+        page = from.lastOrNull(); from = from.dropLast(1)
+    }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = from + parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
     LaunchedEffect(page) { onDepth(page != null) } // Glass hides its tab bar while a page shows
@@ -315,7 +327,7 @@ fun SettingsScreen(
     ) { shown ->
     Box(Modifier.backPreview(pageBack, shown)) {
     ScreenFrame(if (shown == SettingsPage.Agent) agents.firstOrNull { it.id == agentId }?.name ?: "Agent" else shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings) {
-        Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else rememberScrollState()).padding(bottom = Space.xxl)) {
+        Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
                     val have = agents.filter { it.installed }.size
@@ -427,7 +439,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.ChildLimit -> ChildLimitPanel()
-                SettingsPage.Guide -> { SetupGuidePanel { page = SettingsPage.Linux }; GlassGroup { row { GlassRow("More guides", icon = Icons.Rounded.MenuBook, chevron = true, onClick = onGuides) } } }
+                SettingsPage.Guide -> { SetupGuidePanel { openFrom(SettingsPage.Guide, SettingsPage.Linux) }; GlassGroup { row { GlassRow("More guides", icon = Icons.Rounded.MenuBook, chevron = true, onClick = onGuides) } } }
                 SettingsPage.Models -> {
                     GlassGroup { row { GlassRow("Local AI", icon = Icons.Rounded.Memory, chevron = true) { openFrom(SettingsPage.Models, SettingsPage.Local) } } }
                     var open by remember { mutableStateOf(emptySet<String>()) }
