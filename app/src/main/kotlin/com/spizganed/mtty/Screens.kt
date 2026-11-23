@@ -832,6 +832,7 @@ internal fun SyncSettings(embedded: Boolean = false) {
                 }
             }
         }
+        MobileDataRow()
         if (id != null) {
             val api = remember(distro) { SyncApi(java.io.File(userland.root(distro), "root/.config/syncthing/config.xml")) }
             SyncPanel(api)

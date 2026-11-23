@@ -24,6 +24,7 @@ class App : Application() {
     val mttyd by lazy { Mttyd(MTTYD_URL) }
     val userland by lazy { Userland(this) }
     val mttySync by lazy { MttySync(this) }
+    val syncNetwork by lazy { SyncNetwork(this) }
     val services by lazy { Services(this, userland) }
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
@@ -108,6 +109,8 @@ class App : Application() {
         com.spizganed.mtty.term.TermPerf.enabled = BuildConfig.DEBUG
         Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
+        // Wi-Fi only for sync: it must know the network before the services start.
+        syncNetwork.install()
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
         mttyd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
         ScriptsWidget.update(this)

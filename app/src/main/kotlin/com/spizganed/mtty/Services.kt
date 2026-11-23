@@ -279,6 +279,9 @@ class Services(private val context: Context, private val userland: Userland) {
         lane(id).execute { stopNow(id) }
     }
 
+    /** Stops [id] for a reason that is not the user (no network): the row shows [reason]. */
+    fun pause(id: String, reason: String) { lane(id).execute { stopNow(id); setReason(id, reason) } }
+
     fun restart(id: String) {
         lane(id).execute {
             stopNow(id)
@@ -298,6 +301,11 @@ class Services(private val context: Context, private val userland: Userland) {
         val s = list.value.firstOrNull { it.id == id } ?: return
         if (s.error != null) return
         if (procs[id]?.isAlive == true) return
+        // Syncthing on mobile data waits for Wi-Fi, unless the user allows mobile data (SyncNetwork).
+        if (id == "syncthing" && (context.applicationContext as App).syncNetwork.blocked()) {
+            (context.applicationContext as App).syncNetwork.wait(id)
+            setState(id, SvcState.Stopped); setReason(id, SyncNetwork.WAIT_TEXT); notifyState(); return
+        }
         // A copy that this app process does not know (a start before an app restart, or a stop that failed) goes first.
         if (userland.serviceRunning(id)) {
             userland.killService(id)

@@ -39,6 +39,7 @@ class MttySync(private val app: App) {
     fun start(): String? {
         val root = root() ?: return "Install a Linux system first."
         if (running()) return null
+        if (app.syncNetwork.blocked()) { app.syncNetwork.wait("mtty-sync"); return SyncNetwork.WAIT_TEXT }
         runCatching { install(root) }.onFailure { return "The daemon did not unpack: ${it.message}" }
         // The name the user gave the phone (Settings, About), else maker and model.
         val name = android.provider.Settings.Global.getString(app.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }

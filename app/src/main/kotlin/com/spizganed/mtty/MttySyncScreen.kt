@@ -106,6 +106,7 @@ internal fun MttySyncSettings() {
             ) { turn(it) }
         }
     }
+    MobileDataRow()
     (startError ?: error)?.let { GlassNote(it, error = true) }
     if (!on) {
         GlassNote("On the PC: download mtty sync from github.com/spizganed/mtty-sync (Releases), start it, then pair it here.")

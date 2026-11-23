@@ -17,6 +17,7 @@ A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 **Add** offers six presets: Syncthing, Tailscale, Web server (`python3 -m http.server 8080`), Hermes gateway (`hermes gateway run`), Run a script and Custom. Syncthing and Tailscale open their setup page (install); once installed, they are rows of the list.
 
 The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line with no `=`.
+Wi-Fi only (`SyncNetwork.kt`): Syncthing and mtty sync run only on a network that is not metered, unless "Use mobile data" is on (their pages; pref `sync_mobile_data`, off by default). On a metered network the app stops them, and the Syncthing row says "Waits for Wi-Fi"; on Wi-Fi it starts the ones it stopped. A start on a metered network waits the same way. Not tested on mobile data yet.
 Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
 One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on.
 
