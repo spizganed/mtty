@@ -527,7 +527,15 @@ class Services(private val context: Context, private val userland: Userland) {
         mtime = f.lastModified()
     }
 
-    private fun setState(id: String, s: SvcState) { states.update { it + (id to s) } }
+    /** When each running service started to run, for its uptime on the screen. */
+    val since = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    private fun setState(id: String, s: SvcState) {
+        val was = states.value[id]
+        states.update { it + (id to s) }
+        if (s == SvcState.Running && was != SvcState.Running) since.update { it + (id to System.currentTimeMillis()) }
+        else if (s != SvcState.Running) since.update { it - id }
+    }
 
     private fun setReason(id: String, text: String?) {
         reasons.update { if (text == null) it - id else it + (id to text) }

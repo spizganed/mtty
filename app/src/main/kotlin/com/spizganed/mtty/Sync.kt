@@ -1,5 +1,7 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -193,51 +195,53 @@ fun SyncPanel(api: SyncApi) {
         }
     }
 
-    SectionTitle("Folders")
-    if (v.folders.isEmpty()) Text("No folders yet. A computer offers a folder; it shows above to accept.", color = cs.onSurfaceVariant, fontSize = TextSize.small)
-    v.folders.forEach { f ->
-        SyncRow(
-            icon = { Icon(Icons.Rounded.Folder, null, Modifier.size(22.dp), tint = cs.primary) },
-            title = f.label,
-            lines = listOf(
-                f.path.replace(Regex("^/root"), "~"),
-                f.devices.joinToString(", ") { names[it] ?: it.take(7) }.ifEmpty { "Not shared yet" },
-            ),
-            state = when {
-                f.paused -> "Paused" to cs.onSurfaceVariant
-                f.errors > 0 -> "${f.errors} errors" to cs.error
-                f.state == "syncing" || f.state == "sync-preparing" -> "Syncing ${f.completion.toInt()} %" to cs.primary
-                f.state == "scanning" -> "Scanning" to cs.primary
-                f.completion < 100 -> "Behind: ${f.completion.toInt()} %" to StateColor.warn
-                else -> "Up to date" to StateColor.ok
-            },
-            progress = if (f.state == "syncing") (f.completion / 100).toFloat() else null,
-            menu = listOf(
-                Triple(if (f.paused) "Resume" else "Pause", if (f.paused) androidx.compose.material.icons.Icons.Rounded.PlayArrow else androidx.compose.material.icons.Icons.Rounded.Pause) { act { api.call("PATCH", "config/folders/${f.id}", JSONObject().put("paused", !f.paused).toString()) } },
-                Triple("Scan now", androidx.compose.material.icons.Icons.Rounded.Refresh) { act { api.call("POST", "db/scan?folder=${f.id}") } },
-                Triple("Share with…", androidx.compose.material.icons.Icons.Rounded.Share) { sharing = f },
-                Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Stop syncing \"${f.label}\"? The files stay on the phone." to { act { api.call("DELETE", "config/folders/${f.id}") } } },
-            ),
-        )
+    GlassGroup(header = "Folders", footer = if (v.folders.isEmpty()) "No folder yet. A computer offers a folder; the offer shows above." else null) {
+        v.folders.forEach { f ->
+            row {
+                val state = when {
+                    f.paused -> "Paused"
+                    f.errors > 0 -> "${f.errors} errors"
+                    f.state == "syncing" || f.state == "sync-preparing" -> "Syncing ${f.completion.toInt()} %"
+                    f.state == "scanning" -> "Scanning"
+                    f.completion < 100 -> "Behind: ${f.completion.toInt()} %"
+                    else -> "Up to date"
+                }
+                SyncMenuRow(
+                    f.label, Icons.Rounded.Folder,
+                    listOf(state, f.path.replace(Regex("^/root"), "~"), f.devices.joinToString(", ") { names[it] ?: it.take(7) }.ifEmpty { "Not shared yet" }).joinToString(" · "),
+                    bad = f.errors > 0,
+                    menu = listOf(
+                        Triple(if (f.paused) "Resume" else "Pause", if (f.paused) androidx.compose.material.icons.Icons.Rounded.PlayArrow else androidx.compose.material.icons.Icons.Rounded.Pause) { act { api.call("PATCH", "config/folders/${f.id}", JSONObject().put("paused", !f.paused).toString()) } },
+                        Triple("Scan Now", androidx.compose.material.icons.Icons.Rounded.Refresh) { act { api.call("POST", "db/scan?folder=${f.id}") } },
+                        Triple("Share With…", androidx.compose.material.icons.Icons.Rounded.Share) { sharing = f },
+                        Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Stop syncing \"${f.label}\"? The files stay on the phone." to { act { api.call("DELETE", "config/folders/${f.id}") } } },
+                    ),
+                )
+            }
+        }
     }
-
-    SectionTitle("Computers")
-    v.devices.forEach { d ->
-        SyncRow(
-            icon = { Icon(Icons.Rounded.Computer, null, Modifier.size(22.dp), tint = cs.primary) },
-            title = d.name,
-            lines = listOf(d.id.take(7)),
-            state = if (d.connected) "Connected" to StateColor.ok else ("Offline" + (d.lastSeen?.let { " · seen ${seenAgo(it)}" } ?: "")) to cs.onSurfaceVariant,
-            progress = null,
-            menu = listOf(Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Remove ${d.name}? Its folders stop syncing with it." to { act { api.call("DELETE", "config/devices/${d.id}") } } }),
-        )
+    GlassGroup(header = "Computers") {
+        v.devices.forEach { d ->
+            row {
+                SyncMenuRow(
+                    d.name, Icons.Rounded.Computer,
+                    (if (d.connected) "Connected" else "Offline" + (d.lastSeen?.let { " · seen ${seenAgo(it)}" } ?: "")) + " · " + d.id.take(7),
+                    bad = false,
+                    menu = listOf(Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Remove ${d.name}? Its folders stop syncing with it." to { act { api.call("DELETE", "config/devices/${d.id}") } } }),
+                )
+            }
+        }
+        row { GlassActionRow("Add Computer", icon = androidx.compose.material.icons.Icons.Rounded.Add) { adding = PendingDevice("", "") } }
     }
-    OutlinedButton({ adding = PendingDevice("", "") }, Modifier.padding(top = Space.sm)) { Text("Add computer") }
-
-    SectionTitle("This device")
-    Text(v.me, color = cs.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption)
-    CopyText("Copy device ID", v.me)
-    Text("Add this ID on the other computer, or add its ID here.", color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+    val copyView = androidx.compose.ui.platform.LocalView.current
+    GlassGroup(header = "This Device", footer = "Add this ID on the other computer, or add its ID here. A tap copies it.") {
+        row {
+            GlassRow("Device ID", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy, detail = v.me, copy = false) {
+                copyView.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Device ID", v.me))
+                copyView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            }
+        }
+    }
 
     adding?.let { p ->
         var id by remember(p) { mutableStateOf(p.id) }
@@ -337,39 +341,17 @@ private fun OfferCard(title: String, detail: String, buttons: @Composable () -> 
 }
 
 /** One folder or computer: the icon, the name, detail lines, a state with its colour and dot, and a menu. */
+
+/** A row of the Syncthing panel: an icon, a title, one detail line, and a button that opens its actions. */
 @Composable
-private fun SyncRow(
-    icon: @Composable () -> Unit,
-    title: String,
-    lines: List<String>,
-    state: Pair<String, androidx.compose.ui.graphics.Color>,
-    progress: Float?,
-    menu: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>,
-) {
-    val cs = MaterialTheme.colorScheme
+private fun SyncMenuRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, detail: String, bad: Boolean, menu: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>) {
     var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 64.dp).clip(Corners.large).background(cs.surface)
-            .padding(start = Space.lg, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        icon()
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = cs.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(state.second))
-                Spacer(Modifier.width(6.dp))
-                Text(state.first, color = state.second, fontSize = TextSize.caption)
-            }
-            lines.forEach { Text(it, color = cs.onSurfaceVariant, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            progress?.let { LinearProgressIndicator({ it }, Modifier.fillMaxWidth().padding(top = 6.dp)) }
-        }
-        Box {
-            IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Actions for $title", tint = cs.onSurfaceVariant) }
-            DropdownMenu(open, { open = false }) {
-                menu.forEach { (label, icon, go) -> GlassMenuItem(label, icon, destructive = label == "Remove") { open = false; go() } }
-            }
+    Box {
+        GlassRow(title, icon = icon, detail = detail, copy = false, destructive = bad, trailing = {
+            IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Actions for $title", tint = glassPaletteOf().secondary) }
+        }) { open = true }
+        DropdownMenu(open, { open = false }) {
+            menu.forEach { (label, i, go) -> GlassMenuItem(label, i, destructive = label == "Remove") { open = false; go() } }
         }
     }
 }

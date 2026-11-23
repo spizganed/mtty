@@ -1119,7 +1119,8 @@ class Userland(private val context: Context) {
      */
     fun serviceProcess(s: SvcEntry): Process? {
         val d = installed.value ?: return null
-        val env = (s.env + mapOf("MTTY_SVC" to s.id)).entries.joinToString(" ") { "${it.key}=${sh(it.value)}" }
+        // PYTHONUNBUFFERED: Python writes each line at once, so the log shows it while the service runs (not when its buffer fills).
+        val env = (mapOf("PYTHONUNBUFFERED" to "1") + s.env + mapOf("MTTY_SVC" to s.id)).entries.joinToString(" ") { "${it.key}=${sh(it.value)}" }
         val script = "cd ${sh(s.cwd.ifBlank { "/root" })} 2>/dev/null || cd /root; $env exec /bin/bash -c ${sh(s.command)}"
         return nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", script))).redirectErrorStream(true).start()
     }

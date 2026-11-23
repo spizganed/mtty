@@ -1,5 +1,11 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ChatBubble
@@ -770,88 +776,73 @@ internal fun Modifier.scrollFaded(state: androidx.compose.foundation.ScrollState
 
 /** Syncthing in the app's Linux system: install, start and stop, the device ID, and a link to its web page. A stop-gap until mtty has its own sync. */
 @Composable
-internal fun SyncSettings() {
+internal fun SyncSettings(embedded: Boolean = false) {
     val context = LocalContext.current
     val app = context.applicationContext as App
     val userland = app.userland
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
     val distro = userland.installed.collectAsState().value
     val scope = rememberCoroutineScope()
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var installedNow by remember { mutableStateOf(userland.syncthingInstalled()) }
     val svcStates by app.services.states.collectAsState()
+    val svcReasons by app.services.reasons.collectAsState()
     var wanted by remember { mutableStateOf(prefs.getBoolean("sync", false)) }
-    // The switch follows the service: the Sync page and the Services screen show the same thing.
+    // The switch follows the service: the page of the service and this page show the same thing.
     LaunchedEffect(svcStates["syncthing"]) { wanted = svcStates["syncthing"] == SvcState.Running || svcStates["syncthing"] == SvcState.Starting }
     var id by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var line by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
-
-    // While the page is open, ask Syncthing for its ID every 2 s.
+    // While the page is open, ask Syncthing for its ID every 2 s: it answers when it runs.
     LaunchedEffect(wanted, installedNow) {
         while (true) {
             id = if (wanted && installedNow) userland.syncthingId() else null
             kotlinx.coroutines.delay(2000)
         }
     }
-    Spacer(Modifier.height(Space.sm))
-    if (distro == null) {
-        Text("Install the Linux system first.", color = muted, fontSize = TextSize.small)
-        return
-    }
-    Text(
-        "Keeps folders the same on this phone and your computers.",
-        color = muted, fontSize = TextSize.small,
-    )
-    Spacer(Modifier.height(Space.lg))
+    if (distro == null) { GlassNote("Install a Linux system first."); return }
     if (!installedNow) {
-        Button({
-            busy = true; failed = false; line = "Installing…"
-            scope.launch {
-                val error = userland.installSyncthing { line = it }
-                busy = false
-                failed = error != null
-                line = error ?: "Installed."
-                installedNow = userland.syncthingInstalled()
-                app.services.refreshFeatures()
+        GlassGroup(footer = "Syncthing keeps folders the same on this phone and your computers, with no cloud. About 25 MB.") {
+            row {
+                GlassActionRow("Install Syncthing", icon = androidx.compose.material.icons.Icons.Rounded.Download, enabled = !busy) {
+                    busy = true; failed = false; line = "Installing"
+                    scope.launch {
+                        val error = userland.installSyncthing { line = it }
+                        busy = false; failed = error != null
+                        line = error ?: "Installed."
+                        installedNow = userland.syncthingInstalled()
+                        app.services.refreshFeatures()
+                    }
+                }
             }
-        }, enabled = !busy) { Text("Install Syncthing") }
+        }
     } else {
-        val svcLogs by app.services.logs.collectAsState()
-        val svcReasons by app.services.reasons.collectAsState()
-        val runState = when {
-            svcStates["syncthing"] == SvcState.Failed -> svcReasons["syncthing"] ?: "Failed. See the log below."
-            id != null -> "Running"
-            wanted -> "Starting… The log below shows what it does."
-            else -> "Stopped"
+        if (!embedded) GlassGroup(footer = "Keeps folders the same on this phone and your computers.") {
+            row {
+                val runState = when {
+                    svcStates["syncthing"] == SvcState.Failed -> svcReasons["syncthing"] ?: "Failed. The log on its page says why."
+                    id != null -> "Running"
+                    wanted -> "Starting"
+                    else -> "Stopped"
+                }
+                GlassToggleRow("Run Syncthing", runState, wanted, icon = androidx.compose.material.icons.Icons.Rounded.Sync) { on ->
+                    wanted = on
+                    prefs.edit().putBoolean("sync", on).apply()
+                    if (on) app.services.start("syncthing") else app.services.stop("syncthing")
+                }
+            }
         }
-        SwitchRow("Run Syncthing", runState, wanted) { on ->
-            wanted = on
-            prefs.edit().putBoolean("sync", on).apply()
-            if (on) app.services.start("syncthing") else app.services.stop("syncthing")
-        }
-        // The output of Syncthing, live, until it answers: a start that hangs or fails shows why.
-        val stLog = svcLogs["syncthing"].orEmpty()
-        var showLog by remember { mutableStateOf(false) }
-        if (id != null && stLog.isNotEmpty()) TextButton({ showLog = !showLog }) { Text(if (showLog) "Hide the log" else "Show the log") }
-        androidx.compose.animation.AnimatedVisibility(stLog.isNotEmpty() && (id == null || showLog)) { LogBox(stLog.takeLast(80), Modifier.padding(top = Space.md)) }
         if (id != null) {
             val api = remember(distro) { SyncApi(java.io.File(userland.root(distro), "root/.config/syncthing/config.xml")) }
             SyncPanel(api)
-            TextButton({
-                openLink(context, "http://127.0.0.1:$SYNC_PORT")
-            }, Modifier.padding(top = Space.lg)) { Text("Open the Syncthing web page (advanced)") }
-        }
+            // The page of the service has Open in Browser already.
+            if (!embedded) GlassGroup(footer = "The full settings of Syncthing, in the browser.") {
+                row { GlassActionRow("Open the Web Page", icon = androidx.compose.material.icons.Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:$SYNC_PORT") } }
+            }
+        } else if (wanted) GlassNote("Connecting to Syncthing.")
+        else GlassNote("Start Syncthing to see its folders and computers.")
     }
-    line?.let {
-        Spacer(Modifier.height(Space.lg))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            if (busy) Spacer(Modifier.width(Space.md))
-            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
-        }
-    }
+    line?.let { GlassNote(it, error = failed) }
 }
 
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */
@@ -862,21 +853,19 @@ internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolea
 
 /** Tailscale in the app's Linux system: install, switch on, sign in, and the address. Programs in the Linux system use it through a proxy. */
 @Composable
-internal fun TailscaleSettings() {
+internal fun TailscaleSettings(embedded: Boolean = false) {
     val context = LocalContext.current
     val userland = remember { (context.applicationContext as App).userland }
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
     val distro = userland.installed.collectAsState().value
     val scope = rememberCoroutineScope()
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var installedNow by remember { mutableStateOf(userland.tailscaleInstalled()) }
     val app = context.applicationContext as App
     val svcStates by app.services.states.collectAsState()
-    val svcLogs by app.services.logs.collectAsState()
     val svcReasons by app.services.reasons.collectAsState()
     val tsId = "tailscale"
     val svc = svcStates[tsId]
-    // The switch follows the service: this page and the Services screen show the same thing.
+    // The switch follows the service: this page and the page of the service show the same thing.
     var wanted by remember { mutableStateOf(svc == SvcState.Running || svc == SvcState.Starting) }
     LaunchedEffect(svc) { wanted = svc == SvcState.Running || svc == SvcState.Starting }
     var autoStart by remember { mutableStateOf(prefs.getBoolean("ts", false)) }
@@ -887,7 +876,11 @@ internal fun TailscaleSettings() {
     var line by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var loginUrl by remember { mutableStateOf<String?>(null) }
-
+    val view = androidx.compose.ui.platform.LocalView.current
+    fun copy(label: String, text: String) {
+        context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+    }
     LaunchedEffect(wanted, installedNow) {
         while (true) {
             status = if (wanted && installedNow) userland.tailscaleStatus() else null
@@ -895,100 +888,92 @@ internal fun TailscaleSettings() {
             kotlinx.coroutines.delay(3000)
         }
     }
-    Spacer(Modifier.height(Space.sm))
-    if (distro == null) {
-        Text("Install the Linux system first.", color = muted, fontSize = TextSize.small)
+    val I = androidx.compose.material.icons.Icons.Rounded
+    if (distro == null) { GlassNote("Install a Linux system first."); return }
+    if (!installedNow) {
+        GlassGroup(footer = "Tailscale puts the Linux system on your tailnet: your other devices reach it, and it reaches them. About 30 MB.") {
+            row {
+                GlassActionRow("Install Tailscale", icon = I.Download, enabled = !busy) {
+                    busy = true; failed = false; line = "Installing"
+                    scope.launch {
+                        val error = userland.installTailscale { line = it }
+                        busy = false; failed = error != null
+                        line = error ?: "Installed."
+                        installedNow = userland.tailscaleInstalled()
+                        app.services.refreshFeatures()
+                    }
+                }
+            }
+        }
+        line?.let { GlassNote(it, error = failed) }
         return
     }
-    Text(
-        "Your tailnet for the Linux system (proxy socks5://127.0.0.1:$TS_SOCKS). Other apps need the Tailscale app.",
-        color = muted, fontSize = TextSize.small,
-    )
-    Spacer(Modifier.height(Space.lg))
-    if (!installedNow) {
-        Button({
-            busy = true; failed = false; line = "Installing…"
-            scope.launch {
-                val error = userland.installTailscale { line = it }
-                busy = false; failed = error != null
-                line = error ?: "Installed."
-                installedNow = userland.tailscaleInstalled()
+    val runState = when {
+        svc == SvcState.Failed -> svcReasons[tsId] ?: "Failed. The log on its page says why."
+        !wanted -> "Stopped"
+        status == null -> "Starting"
+        status?.state == "Running" -> "Connected"
+        status?.state == "NeedsLogin" -> "Needs sign-in"
+        else -> status?.state ?: ""
+    }
+    val proxyNote = "Programs in the Linux system reach the tailnet through the proxy socks5://127.0.0.1:$TS_SOCKS. Other apps need the Tailscale app."
+    // On the page of the service, its state card and its Start with the app row do this: only the note stays.
+    if (embedded) GlassNote(proxyNote)
+    else GlassGroup(footer = proxyNote) {
+        row {
+            GlassToggleRow("Run Tailscale", runState, wanted, icon = I.VpnLock) { on ->
+                wanted = on
+                if (on) app.services.start(tsId) else { userland.stopTailscaleLogin(); app.services.stop(tsId) }
+            }
+        }
+        row {
+            GlassToggleRow("Start with the app", "Tailscale starts each time mtty starts.", autoStart, icon = I.RocketLaunch) { on ->
+                autoStart = on
+                prefs.edit().putBoolean("ts", on).apply()
                 app.services.refreshFeatures()
             }
-        }, enabled = !busy) { Text("Install Tailscale") }
-    } else {
-        val runState = when {
-            svc == SvcState.Failed -> svcReasons[tsId] ?: "Failed. See the log below."
-            !wanted -> "Stopped"
-            status == null -> "Starting… The log below shows what it does."
-            status?.state == "Running" -> "Connected"
-            status?.state == "NeedsLogin" -> "Needs sign-in"
-            else -> status?.state ?: ""
         }
-        SwitchRow("Run Tailscale", runState, wanted) { on ->
-            wanted = on
-            if (on) app.services.start(tsId) else { userland.stopTailscaleLogin(); app.services.stop(tsId) }
-        }
-        SwitchRow("Start with the app", "Tailscale starts each time mtty starts.", autoStart) { on ->
-            autoStart = on
-            prefs.edit().putBoolean("ts", on).apply()
-            app.services.refreshFeatures()
-        }
-        // The output of tailscaled, live, while it is not connected: a start that hangs shows why.
-        val tsLog = svcLogs[tsId].orEmpty()
-        var showLog by remember { mutableStateOf(false) }
-        val connected = status?.state == "Running"
-        if (connected && tsLog.isNotEmpty()) TextButton({ showLog = !showLog }) { Text(if (showLog) "Hide the log" else "Show the log") }
-        androidx.compose.animation.AnimatedVisibility(tsLog.isNotEmpty() && (!connected || showLog)) { LogBox(tsLog.takeLast(80), Modifier.padding(top = Space.md)) }
-        if (wanted && status?.state == "NeedsLogin") {
-            Spacer(Modifier.height(Space.sm))
-            if (loginUrl == null) Button({
-                failed = false; line = "Waiting for the sign-in link…"
+    }
+    if (wanted && status?.state == "NeedsLogin") GlassGroup(header = "Sign In", footer = "Open the link, sign in, and approve this device.") {
+        val url = loginUrl
+        if (url == null) row {
+            GlassActionRow("Sign In", icon = I.Login) {
+                failed = false; line = "Waiting for the sign-in link"
                 scope.launch {
                     val error = userland.tailscaleLogin { loginUrl = it; line = null }
                     if (error != null) { failed = true; line = error }
                 }
-            }) { Text("Sign in") }
-            loginUrl?.let { url ->
-                Text("Open the link, sign in, and approve the device.", color = muted, fontSize = TextSize.small)
-                Spacer(Modifier.height(Space.sm))
-                Button({ openLink(context, url) }) { Text("Open the sign-in page") }
-                CopyText("Copy link", url)
             }
+        } else {
+            row { GlassActionRow("Open the Sign-In Page", icon = I.OpenInBrowser) { openLink(context, url) } }
+            row { GlassRow("Copy the Link", icon = I.ContentCopy, detail = url, copy = false) { copy("Sign-in link", url) } }
         }
-        status?.takeIf { it.state == "Running" }?.let { st ->
-            SectionTitle("This device")
-            st.name?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
-            st.ip?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.small) }
-            Spacer(Modifier.height(Space.sm))
-
-            SectionTitle("SSH")
-            SwitchRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy) { on ->
-                sshBusy = true
-                scope.launch {
-                    userland.tailscaleSsh(on)?.let { failed = true; line = it }
-                    status = userland.tailscaleStatus()
-                    sshBusy = false
+    }
+    status?.takeIf { it.state == "Running" }?.let { st ->
+        GlassGroup(header = "This Device", footer = "A tap copies.") {
+            st.name?.let { n -> row { GlassRow("Name", icon = I.Badge, detail = n, copy = false) { copy("Name", n) } } }
+            st.ip?.let { ip -> row { GlassRow("Address", icon = I.Lan, value = ip, copy = false) { copy("Address", ip) } } }
+        }
+        val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
+        GlassGroup(header = "SSH", footer = "Your other devices on the tailnet log in with no password.") {
+            row {
+                GlassToggleRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy, icon = I.Terminal) { on ->
+                    sshBusy = true
+                    scope.launch {
+                        userland.tailscaleSsh(on)?.let { failed = true; line = it }
+                        status = userland.tailscaleStatus()
+                        sshBusy = false
+                    }
                 }
             }
-            SwitchRow("Turn on at start", "SSH is on each time Tailscale starts with the app.", sshAuto) { on ->
-                sshAuto = on
-                prefs.edit().putBoolean("ts.ssh", on).apply()
+            row {
+                GlassToggleRow("Turn on at start", "SSH is on each time Tailscale starts with the app.", sshAuto, icon = I.RocketLaunch) { on ->
+                    sshAuto = on
+                    prefs.edit().putBoolean("ts.ssh", on).apply()
+                }
             }
-            val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
-            Text(
-                "From your tailnet: ssh root@$host",
-                Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.caption,
-            )
-            CopyText("Copy the command", "ssh root@$host")
+            row { GlassRow("Copy the SSH Command", icon = I.ContentCopy, detail = "ssh root@$host", copy = false) { copy("SSH command", "ssh root@$host") } }
         }
     }
-    line?.let {
-        Spacer(Modifier.height(Space.lg))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            if (busy) Spacer(Modifier.width(Space.md))
-            Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, fontSize = TextSize.small)
-        }
-    }
+    line?.let { GlassNote(it, error = failed) }
 }

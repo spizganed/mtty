@@ -6,11 +6,18 @@ Quick start: add an entry to `services.toml`, then run `mtty-svc status <id>`. T
 
 ## The screen
 
-Settings, "Servers" (title "Servers and services"). A header line says how many run. One row for each entry: an icon (a server with a port, a script without), the name, the state line (state, `127.0.0.1:<port>`, "Starts with the app"), and a switch. A tap opens the menu: **Open in Browser** (with a port), **Logs**, **Rename…**, **Edit…**, **Start with the App** (a check when on) and **Remove…**. Syncthing and Tailscale have **Set Up…** in place of Rename, Edit and Remove.
+Settings, "Servers" (title "Servers and services"). A header line says how many run. One row for each entry: its mark (Syncthing, Tailscale, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, the state line (state and uptime, the port, "starts with the app", or the error), and a switch.
 
-**Add** offers five presets: Syncthing, Tailscale, Hermes gateway (`hermes gateway run`), Run a script and Custom. Syncthing and Tailscale open their setup page (install, sign in, device ID); once installed, their rows are in the list. Websites and game servers are examples in the screen text, not presets: an agent adds the entry. SSH comes from Tailscale SSH (Servers, Tailscale, Set up). A preset fills the form; nothing starts before you save.
+A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
+- the state card: the state and the uptime (`Services.since`), Start or Stop and Restart, and Open in Browser for a service with a port that runs;
+- the newest 8 log lines, live, and **Full Log** (the last 200 lines, newest at the end; Copy, and Share with keys and tokens removed);
+- Syncthing: its folders, computers and device ID (`SyncSettings(embedded = true)`); Tailscale: sign-in, name, address and SSH (`TailscaleSettings(embedded = true)`);
+- the settings: address, command, folder, "Start with the app", "Start again when it stops", **Edit**, and **Remove Service** (not for Syncthing and Tailscale).
 
-The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line).
+**Add** offers six presets: Syncthing, Tailscale, Web server (`python3 -m http.server 8080`), Hermes gateway (`hermes gateway run`), Run a script and Custom. Syncthing and Tailscale open their setup page (install); once installed, they are rows of the list.
+
+The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line with no `=`.
+Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
 One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on.
 
 ## The file
