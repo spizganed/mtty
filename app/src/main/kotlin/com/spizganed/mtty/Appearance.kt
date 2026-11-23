@@ -1,5 +1,7 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.DesktopWindows
+
 import androidx.compose.material.icons.rounded.ExpandLess
 
 import androidx.compose.material.icons.rounded.EmojiEmotions
@@ -136,6 +138,12 @@ fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
             GlassChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label, detail = "System follows the dark mode of the phone.") { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
         }
         row { GlassToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
+        row {
+            var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
+            GlassToggleRow("Desktop button", "The last button of the tab bar opens the desktop in place of Search.", desk, icon = Icons.Rounded.DesktopWindows) {
+                desk = it; prefs.edit().putBoolean(TABBAR_DESKTOP, it).apply()
+            }
+        }
     }
     GlassGroup(header = "Chat", footer = "Compact tool steps show a run of tool calls as one line. A tap opens it.") {
         row { GlassChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }

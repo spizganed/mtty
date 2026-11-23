@@ -357,6 +357,9 @@ class RfbClient(private val port: Int) : DesktopLink {
  * The Desktop page of Settings: installs the desktop, starts it and opens it full screen. The page reads the
  * desktops and what is installed each time it opens. An install shows its output live.
  */
+/** "Open Desktop" of the quick actions: the Desktop page starts and opens the desktop at once when this is true. */
+internal object DesktopLaunch { val request = kotlinx.coroutines.flow.MutableStateFlow(false) }
+
 @Composable
 fun DesktopSettings(port: Int = DESKTOP_PORT) {
     val userland = (LocalContext.current.applicationContext as App).userland
@@ -400,6 +403,14 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             else { error = "The desktop did not start. The log is below."; log.value = userland.desktopLog().lines().takeLast(LOG_LINES) }
             busy = ""
         }
+    }
+    // Open Desktop of the quick actions: start an installed desktop at once. Not installed: the page shows the install button.
+    val wanted by DesktopLaunch.request.collectAsState()
+    LaunchedEffect(wanted, loaded) {
+        if (!wanted || !loaded) return@LaunchedEffect
+        DesktopLaunch.request.value = false
+        val k = kind
+        if (k != null && installed) start(k)
     }
     Column {
         val k = kind

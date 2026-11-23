@@ -16,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -29,22 +32,34 @@ import dev.chrisbanes.haze.hazeSource
 private const val ACTIVE = "\u0000active"
 
 @Composable
-fun GlassHistory(mttyd: Mttyd, onResume: (HistoryEntry) -> Unit) {
+fun GlassHistory(mttyd: Mttyd, onResume: (HistoryEntry) -> Unit, focusSearch: Boolean = false, onFocused: () -> Unit = {}) {
     val p = glassPalette()
     val list by mttyd.history.collectAsState()
     val haze = LocalGlassHaze.current
     LaunchedEffect(Unit) { if (mttyd.history.value == null) mttyd.send("history") }
+    // The search: the title, folder and agent of each chat; 2 or more letters also ask mttyd for chats whose messages hold the text.
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val search by mttyd.search.collectAsState()
+    LaunchedEffect(q) { if (q.length >= 2) { kotlinx.coroutines.delay(Motion.SEARCH_DEBOUNCE_MS); mttyd.send("history-search", "q" to q) } }
+    LaunchedEffect(focusSearch) { if (focusSearch) onFocused() }
+    val matches = remember(list, q) { list.orEmpty().filter { q.isEmpty() || listOf(it.title, it.cwd, it.harness, agentLabel(it.harness)).any { f -> f.contains(q, ignoreCase = true) } } }
+    val inText = remember(search, q, matches) {
+        search?.takeIf { it.q == q && q.length >= 2 }?.hits.orEmpty().filter { h -> matches.none { it.id == h.entry.id && it.harness == h.entry.harness } }
+    }
     GlassFrame("History") {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, bottom = GlassTabBarHeight + 48.dp),
         ) {
+            item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp), placeholder = "Search chats and messages", focus = focusSearch) }
             if (list == null) item { GlassNote("Loading") }
             else if (list.orEmpty().isEmpty()) item { GlassNote("No earlier chat yet.") }
+            else if (matches.isEmpty() && inText.isEmpty()) item { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
             // One group for each folder: the folder with the newest chat comes first, and the chats of a folder are newest first.
             // A chat that runs outside mtty is active, not history: the group "Active" comes first.
-            val active = list.orEmpty().filter { it.external }.sortedByDescending { it.modified }
-            val groups = (if (active.isEmpty()) emptyList() else listOf(ACTIVE to active)) + list.orEmpty().filter { !it.external }.groupBy { it.cwd }.entries
+            val active = matches.filter { it.external }.sortedByDescending { it.modified }
+            val groups = (if (active.isEmpty()) emptyList() else listOf(ACTIVE to active)) + matches.filter { !it.external }.groupBy { it.cwd }.entries
                 .sortedByDescending { g -> g.value.maxOf { it.modified } }
                 .map { g -> g.key to g.value.sortedByDescending { it.modified } }
             groups.forEach { (cwd, rows) ->
@@ -67,6 +82,20 @@ fun GlassHistory(mttyd: Mttyd, onResume: (HistoryEntry) -> Unit) {
                         if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
                     }
                 }
+            }
+            // The chats whose messages hold the text: the quote of the first hit is the detail line.
+            if (inText.isNotEmpty()) item(key = "in-text") {
+                Text("In Messages", Modifier.padding(start = GlassTokens.margin, top = GlassTokens.margin + GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+            }
+            itemsIndexed(inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { i, h ->
+                GlassGroupRow(
+                    groupShape(i, inText.size), last = i == inText.lastIndex, brand = h.entry.harness,
+                    title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${h.entry.cwd.substringAfterLast('/').ifEmpty { "root" }}" },
+                    trailing = if (h.count > 1) "${h.count} hits" else h.entry.whenText(), trailingColor = p.secondary, onClick = { onResume(h.entry) },
+                )
+            }
+            if (search?.more == true && inText.isNotEmpty()) item(key = "in-text-more") {
+                Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(start = GlassTokens.margin, top = 8.dp), style = GlassTokens.footnote, color = p.secondary)
             }
         }
     }

@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Extension
@@ -362,6 +364,9 @@ private val GLASS_TABS = listOf(
     GlassTab("storage", "Storage", Icons.Rounded.Storage), GlassTab("tools", "Tools", Icons.Rounded.Extension), GlassTab("settings", "Settings", Icons.Rounded.Settings),
 )
 
+/** The pref of Settings, Appearance: true puts the Desktop in place of Search at the end of the tab bar. */
+const val TABBAR_DESKTOP = "tabbar_desktop"
+
 /** The index of the Settings tab, for callers that open Settings. */
 val GLASS_SETTINGS_TAB = GLASS_TABS.indexOfFirst { it.id == "settings" }
 
@@ -372,10 +377,11 @@ val GlassTabBarHeight: Dp = 80.dp
 /**
  * The floating tab bar (Apple, HIG Tab bars): it floats above the content at the bottom, moves between top-level sections, shows a
  * label and a symbol for every tab, and never hides a tab. One lens marks the selected tab. It follows [position] (the page and the
- * part of the next page in view), so it slides with the finger while the pages swipe. The search sits apart at the trailing end.
+ * part of the next page in view), so it slides with the finger while the pages swipe. The last item of the same capsule is
+ * Search, or the Desktop when [desktopButton] is on (Settings, Appearance).
  */
 @Composable
-fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> Unit, desktopButton: Boolean, onButton: () -> Unit, modifier: Modifier = Modifier) {
     val p = glassPaletteOf()
     val selected by remember { derivedStateOf { kotlin.math.round(position()).toInt() } }
     // Apple's tab bars keep their label size from growing without end: the bar scales up to 1.2 times. Larger text goes to the content.
@@ -386,13 +392,14 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(4.dp)) {
-            val w = maxWidth / tabs.size
+            val button = 52.dp
+            val w = (maxWidth - button) / tabs.size
             Box(
                 Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
                     .offset { IntOffset((w.toPx() * position()).roundToInt(), 0) }
                     .width(w).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.16f)),
             )
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEachIndexed { i, t ->
                     Column(
                         Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50))
@@ -406,10 +413,37 @@ fun GlassTabBar(tabs: List<GlassTab>, position: () -> Float, onSelect: (Int) -> 
                         Text(t.label, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                Box(
+                    Modifier.size(button, 56.dp).clip(RoundedCornerShape(50)).combinedClickable(role = Role.Button, onClick = onButton)
+                        .semantics { contentDescription = if (desktopButton) "Open the desktop" else "Search chats" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(if (desktopButton) Icons.Rounded.DesktopWindows else Icons.Rounded.Search, null, Modifier.size(24.dp), tint = p.label) }
             }
         }
-        GlassIconButton(Icons.Rounded.Search, "Search chats", onSearch, Modifier.size(56.dp))
     }
+    }
+}
+
+/**
+ * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button. [focus] puts the
+ * cursor in it once.
+ */
+@Composable
+internal fun GlassSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search", focus: Boolean = false) {
+    val p = glassPaletteOf()
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(focus) { if (focus) runCatching { requester.requestFocus() } }
+    Row(modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text(placeholder, style = GlassTokens.body, color = p.secondary)
+            androidx.compose.foundation.text.BasicTextField(
+                query, onQuery, Modifier.fillMaxWidth().androidxFocus(requester).semantics { contentDescription = placeholder }, singleLine = true,
+                textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+            )
+        }
+        if (query.isNotEmpty()) GlassClear { onQuery("") }
     }
 }
 
@@ -454,7 +488,10 @@ fun GlassShell(
     val sessions by mttyd.sessions.collectAsState()
     // The open chat lives in the caller: it stays open while the terminal screen covers Glass.
     var newChat by remember { mutableStateOf(false) }
-    var searching by remember { mutableStateOf(false) }
+    // Search History in the quick actions: History opens with its search field in focus.
+    var historySearch by remember { mutableStateOf(false) }
+    val shellPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+    val desktopButton = rememberPref(shellPrefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     var settingsDeep by remember { mutableStateOf(false) }
     // A chat row that moves under a swipe to close: the pages do not swipe then. Was: a long swipe also went to History.
     var rowSwipe by remember { mutableStateOf(false) }
@@ -517,8 +554,8 @@ fun GlassShell(
                         pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !settingsDeep && !rowSwipe, key = { GLASS_TABS[it].id },
                     ) { i ->
                         when (GLASS_TABS[i].id) {
-                            "chats" -> GlassChatList(mttyd, searching, onSettings = onSettings, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); mttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onSwipe = { rowSwipe = it })
-                            "history" -> GlassHistory(mttyd, onResume = resume)
+                            "chats" -> GlassChatList(mttyd, onSettings = onSettings, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); mttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onSwipe = { rowSwipe = it })
+                            "history" -> GlassHistory(mttyd, onResume = resume, focusSearch = historySearch) { historySearch = false }
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
                             "tools" -> GlassTools(mttyd, onDesktop = onDesktop, onSync = onSync)
                             else -> {
@@ -534,7 +571,12 @@ fun GlassShell(
                     ) {
                         GlassTabBar(
                             GLASS_TABS, position = { pager.currentPage + pager.currentPageOffsetFraction }, onSelect = { go(it) },
-                            onSearch = { searching = !searching || pager.currentPage != 0; go(0) },
+                            // The last item of the bar: Search (History with its field in focus), or the Desktop (Settings, Appearance).
+                            desktopButton = desktopButton,
+                            onButton = {
+                                if (desktopButton) { DesktopLaunch.request.value = true; onDesktop() }
+                                else { historySearch = true; go(GLASS_TABS.indexOfFirst { it.id == "history" }) }
+                            },
                         )
                     }
                 }
@@ -564,7 +606,7 @@ private const val CHAT_PAGE = "\u0000chat"
 
 /** The Chats page: a large title, the open chats, then the recent ones from History. */
 @Composable
-fun GlassChatList(mttyd: Mttyd, searching: Boolean, onSettings: (String) -> Unit, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onSwipe: (Boolean) -> Unit) {
+fun GlassChatList(mttyd: Mttyd, onSettings: (String) -> Unit, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onSwipe: (Boolean) -> Unit) {
     val p = glassPaletteOf()
     val sessions by mttyd.sessions.collectAsState()
     val history by mttyd.history.collectAsState()
@@ -574,25 +616,11 @@ fun GlassChatList(mttyd: Mttyd, searching: Boolean, onSettings: (String) -> Unit
     val hazeState = LocalGlassHaze.current ?: remember { HazeState() }
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
     var menuOf by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    LaunchedEffect(searching) { if (!searching) query = "" }
-    val shown = remember(sessions, query) {
-        sessions.filter { query.isBlank() || listOf(it.title, it.name, it.path, it.window).any { f -> f.contains(query, ignoreCase = true) } }
-            .sortedBy { if (it.prompt != null || it.waiting != null) 0 else 1 } // the chats that wait for you come first
+    val shown = remember(sessions) {
+        sessions.sortedBy { if (it.prompt != null || it.waiting != null) 0 else 1 } // the chats that wait for you come first
     }
-    // The recent chats: the newest of History. A search matches their title and folder too.
-    val recent = remember(history, query) {
-        history.orEmpty().filter { query.isBlank() || listOf(it.title, it.cwd, it.harness).any { f -> f.contains(query, ignoreCase = true) } }.take(6)
-    }
-    // A search of 2 or more letters also asks mttyd for the chats whose messages hold the text (after a short pause in typing).
-    val search by mttyd.search.collectAsState()
-    LaunchedEffect(query) {
-        val q = query.trim()
-        if (q.length >= 2) { kotlinx.coroutines.delay(Motion.SEARCH_DEBOUNCE_MS); mttyd.send("history-search", "q" to q) }
-    }
-    val inText = remember(search, query, recent) {
-        search?.takeIf { it.q == query.trim() && query.trim().length >= 2 }?.hits.orEmpty().filter { h -> recent.none { it.id == h.entry.id && it.harness == h.entry.harness } }
-    }
+    // The recent chats: the newest of History. History has the search.
+    val recent = remember(history) { history.orEmpty().take(6) }
     Box(Modifier.fillMaxSize().background(p.content)) {
         // The content layer: solid, no glass. It runs under both bars (Apple: extend content under bars).
         LazyColumn(
@@ -603,34 +631,17 @@ fun GlassChatList(mttyd: Mttyd, searching: Boolean, onSettings: (String) -> Unit
             item {
                 Text("Chats", Modifier.padding(bottom = GlassTokens.margin), style = GlassTokens.largeTitle, color = p.label)
             }
-            if (searching) item(key = "search") {
-                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                Row(Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text("Search", style = GlassTokens.body, color = p.secondary)
-                        androidx.compose.foundation.text.BasicTextField(
-                            query, { query = it }, Modifier.fillMaxWidth().androidxFocus(focus), singleLine = true,
-                            textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
-                        )
-                    }
-                    // Apple, Search fields: a clear button at the trailing end.
-                    if (query.isNotEmpty()) GlassClear { query = "" }
-                }
-            }
             // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
             // Was: the first install opened New chat at once, with Claude Code picked and not installed (T-02).
             val noAgent = agents.isNotEmpty() && agents.none { it.installed }
-            if (sessions.isEmpty() && noAgent && query.isBlank()) item(key = "first-start") {
+            if (sessions.isEmpty() && noAgent) item(key = "first-start") {
                 GlassGroup(header = "Get started", footer = "Install an agent first. Then tap + to start a chat.") {
                     row { GlassRow("Choose Your Agents", icon = androidx.compose.material.icons.Icons.Rounded.SmartToy, detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
                     row { GlassRow("Connect GitHub and GitLab", icon = androidx.compose.material.icons.Icons.Rounded.Link, detail = "For git push and pull requests", chevron = true) { onSettings("accounts") } }
                 }
             }
             else if (shown.isEmpty()) item {
-                Text(if (sessions.isEmpty()) "No chat is open. Tap + to start one." else "No open chat matches.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(vertical = GlassTokens.margin))
+                Text(if (sessions.isEmpty()) "No chat is open. Tap + to start one." else "No open chat.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(vertical = GlassTokens.margin))
             }
             itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
@@ -689,22 +700,6 @@ fun GlassChatList(mttyd: Mttyd, searching: Boolean, onSettings: (String) -> Unit
                     )
                 }
             }
-            // The chats whose messages hold the search text: the quote of the first hit is the detail line.
-            if (inText.isNotEmpty()) item(key = "in-text") {
-                Text("In Messages", Modifier.padding(start = GlassTokens.margin, top = GlassTokens.margin + GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
-            }
-            itemsIndexed(inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { i, h ->
-                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
-                    GlassGroupRow(
-                        groupShape(i, inText.size), last = i == inText.lastIndex, brand = h.entry.harness,
-                        title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${h.entry.cwd.substringAfterLast('/').ifEmpty { "root" }}" },
-                        trailing = if (h.count > 1) "${h.count} hits" else h.entry.whenText(), trailingColor = p.secondary, onClick = { onResume(h.entry) },
-                    )
-                }
-            }
-            if (search?.more == true && inText.isNotEmpty()) item(key = "in-text-more") {
-                Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(start = GlassTokens.margin, top = 8.dp), style = GlassTokens.footnote, color = p.secondary)
-            }
         }
         // The scroll edge effect: content fades under the bars, so the glass stays legible. Apple: instead of a solid color under controls.
         Box(Modifier.fillMaxWidth().height(72.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
@@ -728,7 +723,7 @@ fun GlassChatList(mttyd: Mttyd, searching: Boolean, onSettings: (String) -> Unit
 
 /** One row of a grouped list: the brand mark, a title, one detail line and a short note at the end. */
 @Composable
-private fun GlassGroupRow(
+internal fun GlassGroupRow(
     shape: Shape, last: Boolean, brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
     onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
 ) {
