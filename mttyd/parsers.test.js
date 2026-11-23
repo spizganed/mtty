@@ -418,3 +418,18 @@ test('loginScreenState: the lists of pi, Oh My Pi, Hermes; a link in a box; a ke
   assert.equal(l('Login successful.').kind, 'done');
   assert.equal(l('loading').kind, 'wait');
 });
+
+test('limitInfo: limit errors of the agents, with the reset when they name one', async () => {
+  const { limitInfo } = await import('./parsers.js');
+  const now = new Date(2026, 10, 23, 14, 0, 0).getTime(); // 14:00 local
+  const at = (h, m = 0, day = 23) => Math.round(new Date(2026, 10, day, h, m, 0).getTime() / 1000);
+  assert.deepEqual(limitInfo("You've hit your limit · resets 6pm", now), { resetsAt: at(18) });
+  assert.deepEqual(limitInfo('Usage limit reached. Try again at 1:30 PM.', now), { resetsAt: at(13, 30, 24) }); // past today: tomorrow
+  assert.deepEqual(limitInfo('You have hit your usage limit. Try again in 2 hours 5 minutes.', now), { resetsAt: Math.round((now + 7500_000) / 1000) });
+  assert.deepEqual(limitInfo('429 Too Many Requests. Retry after 120 seconds', now), { resetsAt: Math.round((now + 120_000) / 1000) });
+  assert.deepEqual(limitInfo('RESOURCE_EXHAUSTED: quota exceeded until 2026-11-24T03:00:00Z', now), { resetsAt: Date.parse('2026-11-24T03:00:00Z') / 1000 });
+  assert.deepEqual(limitInfo('{"type":"FreeUsageLimitError","message":"Free usage limit reached."}', now), { resetsAt: null });
+  assert.deepEqual(limitInfo('google/gemma is temporarily rate-limited upstream. Please retry shortly', now), { resetsAt: null });
+  assert.equal(limitInfo('Model not found', now), null);
+  assert.equal(limitInfo('', now), null);
+});

@@ -746,3 +746,40 @@ export function loginScreenState(text) {
   if (/logged in to|login successful|successfully (logged|signed) in|signed in as|credentials saved/i.test(text)) return { kind: 'done', text: 'Signed in' };
   return { kind: 'wait' };
 }
+
+/**
+ * A usage or rate limit in the error text of an agent, or null. [resetsAt] (seconds since 1970) when the text names the reset:
+ * a clock time ("resets 6pm", "try again at 18:30"), a wait ("try again in 2 hours 5 minutes", "retry after 120 seconds") or a
+ * date ("2026-11-24T03:00:00Z"). Null when it names none. [now]: milliseconds, for tests.
+ * The words come from the agents: Claude Code, Codex, OpenCode ("Free usage limit reached"), OpenRouter (429, "rate-limited"),
+ * Antigravity and Gemini ("RESOURCE_EXHAUSTED", "quota"), Grok and Cursor ("usage limit").
+ */
+export function limitInfo(text, now = Date.now()) {
+  const t = String(text || '');
+  if (!/(usage|rate|plan|session|weekly|5-hour|free usage) limit|limit (reached|exceeded)|hit your (usage )?limit|quota (exceeded|exhausted|reached)|exceeded your (current )?quota|RESOURCE_EXHAUSTED|FreeUsageLimit|too many requests|rate[- ]?limited|\b429\b/i.test(t)) return null;
+  const sec = ms => Math.round(ms / 1000);
+  const iso = t.match(/\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))\b/);
+  if (iso) { const at = Date.parse(iso[1]); if (at > now) return { resetsAt: sec(at) }; }
+  const wait = t.match(/(?:try again|retry|resets?|available again|wait)\s+(?:in|after)\s+((?:\d+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[\s,and]*)+)/i)
+    || t.match(/retry-after:?\s*((\d+))\b/i);
+  if (wait) {
+    let ms = 0;
+    for (const [, n, u] of wait[1].matchAll(/(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)?/gi)) {
+      const k = (u || 's').toLowerCase()[0];
+      ms += Number(n) * (k === 'h' ? 3600_000 : k === 'm' ? 60_000 : 1000);
+    }
+    if (ms > 0) return { resetsAt: sec(now + ms) };
+  }
+  const clock = t.match(/(?:resets?|try again|available again|until)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?/i);
+  if (clock && (clock[2] || clock[3])) {
+    let h = Number(clock[1]) % 24;
+    const m = Number(clock[2] || 0), ap = (clock[3] || '').toLowerCase()[0];
+    if (ap === 'p' && h < 12) h += 12;
+    if (ap === 'a' && h === 12) h = 0;
+    const d = new Date(now);
+    d.setHours(h, m, 0, 0);
+    if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+    return { resetsAt: sec(d.getTime()) };
+  }
+  return { resetsAt: null };
+}

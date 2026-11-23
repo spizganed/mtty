@@ -61,8 +61,12 @@ data class Caps(private val on: Set<String>) {
 /** A newer agent: [agent] is the id for agent-install, [have] the installed version. */
 data class AgentUpdate(val agent: String, val name: String, val version: String, val have: String)
 
-/** A plan limit that stops a chat. [resetsAt] and [LimitAccount.resetsAt] are seconds since 1970. */
-data class UsageLimit(val resetsAt: Long?, val accounts: List<LimitAccount>, val wait: Boolean = false)
+/**
+ * A usage limit that stops a chat, of any agent. [resetsAt] and [LimitAccount.resetsAt] are seconds since 1970. [wait]: mttyd sends
+ * the last message again at [at] (every limit waits by itself until the user taps Don't Continue). [retry]: the agent named no
+ * reset, so [at] is a try again in 15 minutes. [accounts]: the other Claude Code accounts (empty for other agents).
+ */
+data class UsageLimit(val resetsAt: Long?, val accounts: List<LimitAccount>, val wait: Boolean = false, val at: Long? = null, val retry: Boolean = false)
 /** Another Claude Code account: [used] is the last seen use in percent (null: never seen), [resetsAt] is set while it is at a limit. */
 data class LimitAccount(val harness: String, val name: String, val signedIn: Boolean, val used: Int?, val resetsAt: Long?)
 
@@ -853,7 +857,7 @@ class Mttyd(private val url: String) {
                     val x = a!!.getJSONObject(i)
                     LimitAccount(x.getString("harness"), x.getString("name"), x.optBoolean("signedIn"), if (x.isNull("used")) null else x.optInt("used"), x.optLong("resetsAt").takeIf { it > 0 })
                 },
-                l.optBoolean("wait"),
+                l.optBoolean("wait"), l.optLong("at").takeIf { it > 0 }, l.optBoolean("retry"),
             )
         },
         o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },

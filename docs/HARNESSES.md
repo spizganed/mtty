@@ -31,6 +31,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | yes (Antigravity), no (Cursor) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
+| Usage limit card, continues by itself | yes (plan limits, limit line) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) |
 
 Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook gets a done alert only when it sends a desktop notification (OSC 9, 99 or 777; `hostEvent` in `server.js`).
 

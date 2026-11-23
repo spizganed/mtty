@@ -283,7 +283,7 @@ fun GlassChat(
         ) {
             // The sign-in of the agent: the link, then the code box. Was: no card here, so a chat could not sign in.
             session?.login?.let { login -> LoginCard(login, { mttyd.send("back") }) { code -> mttyd.send("send", "text" to code) } }
-            // A plan limit: go on with the same chat on another account. A tap on "Not now" hides it until the limit changes.
+            // A usage limit of any agent: the chat continues by itself (LimitCard). Hide hides the card until the limit changes.
             val limit = session?.limit
             var limitHidden by remember(limit?.resetsAt, session?.window) { mutableStateOf(false) }
             if (limit != null && !limitHidden && session.busy != true) LimitCard(limit, session, mttyd) { limitHidden = true }
@@ -784,24 +784,32 @@ private fun limitTime(at: Long): String {
 }
 
 /**
- * Claude Code hit a plan limit. The card names the reset and offers each other account: its last seen use, or its own
- * reset when it is at a limit too. One account only: the reset and where to add one.
+ * An agent hit a usage limit. The card says when the chat continues by itself (every limit waits), with Don't Continue.
+ * A Claude Code chat also gets each other account: its last seen use, or its own reset when it is at a limit too.
  */
 @Composable
 private fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide: () -> Unit) {
     val p = glassPaletteOf()
-    val here = ClaudeAccountNames.byHarness[session.window] ?: if (session.window == "claude") "Main" else session.window.removePrefix("claude_")
+    val claude = session.window.startsWith("claude")
+    val here = if (claude) ClaudeAccountNames.byHarness[session.window] ?: if (session.window == "claude") "Main" else session.window.removePrefix("claude_") else agentLabel(session.window)
+    val at = limit.at ?: limit.resetsAt
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Usage Limit Reached", style = GlassTokens.headline, color = p.label)
+        // Every limit waits by itself: the last message goes again a minute after the reset, or every 15 minutes when no reset is known.
         Text(
-            limit.resetsAt?.let { "$here can work again at ${limitTime(it)}." } ?: "$here is at its plan limit.",
+            when {
+                limit.wait && at != null && limit.retry -> "$here named no reset time. Continues automatically: the next try is at ${limitTime(at)}."
+                limit.wait && at != null -> "Continues automatically at ${limitTime(at)}, when $here can work again."
+                limit.resetsAt != null -> "$here can work again at ${limitTime(limit.resetsAt)}."
+                else -> "$here is at its usage limit."
+            },
             style = GlassTokens.footnote, color = p.secondary,
         )
-        if (limit.accounts.isEmpty()) {
+        if (claude && limit.accounts.isEmpty()) {
             Text("Add a second account in Settings, Claude Code accounts, to go on with this chat now.", style = GlassTokens.footnote, color = p.secondary)
         }
         // A restart ends the shells and subagents that run in the background.
-        if (session.shells > 0) Text("A switch stops the shells that run in the background.", style = GlassTokens.footnote, color = p.secondary)
+        if (session.shells > 0 && limit.accounts.isNotEmpty()) Text("A switch stops the shells that run in the background.", style = GlassTokens.footnote, color = p.secondary)
         limit.accounts.forEach { a ->
             val blocked = a.resetsAt != null
             val note = when {
@@ -821,18 +829,21 @@ private fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide:
                 Text(note, style = GlassTokens.footnote, color = if (blocked) p.secondary else p.onAccent.copy(alpha = 0.8f), maxLines = 1)
             }
         }
-        // Go on by itself when the limit resets: mttyd sends the last message again a minute after the reset.
-        limit.resetsAt?.let { at ->
-            GlassButton(
-                if (limit.wait) "Waiting: Cancel" else "Continue at ${limitTime(at)}", Modifier.fillMaxWidth(),
-                icon = if (limit.wait) Icons.Rounded.Close else Icons.Rounded.Schedule,
-            ) { mttyd.send("limit-wait", "session" to session.name, "resetsAt" to at, "on" to !limit.wait) }
-            if (limit.wait) Text("The last message goes again a minute after ${limitTime(at)}. A new message cancels it.", style = GlassTokens.footnote, color = p.secondary)
+        if (limit.wait) {
+            GlassButton("Don't Continue", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) {
+                mttyd.send("limit-wait", "session" to session.name, "on" to false)
+            }
+            Text("A new message of yours also ends the wait.", style = GlassTokens.footnote, color = p.secondary)
+        } else {
+            val next = limit.resetsAt ?: (System.currentTimeMillis() / 1000 + 15 * 60)
+            GlassButton("Continue at ${limitTime(next)}", Modifier.fillMaxWidth(), icon = Icons.Rounded.Schedule) {
+                mttyd.send("limit-wait", "session" to session.name, "resetsAt" to next, "on" to true)
+            }
         }
         Box(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onHide),
             contentAlignment = Alignment.Center,
-        ) { Text("Not Now", style = GlassTokens.headline, color = p.label) }
+        ) { Text("Hide", style = GlassTokens.headline, color = p.label) }
     }
 }
 

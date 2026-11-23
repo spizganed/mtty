@@ -20,7 +20,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, jsonLine, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -1171,13 +1171,15 @@ async function sessionsNow() {
     // conversation break it. Was: Claude Code only.
     const chat = (hl ? hl.parser.state.sessionId || readJson(`${sf}.headless`).sessionId : isClaude(window) ? readJson(sf).session_id : chatIds.get(name)) || null;
     const rl = isClaude(window) && !hl ? readJson(sf).rate_limits : null;
-    const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text) : null;
+    const limit = isClaude(window) ? limitOf(window, hl ? hl.parser.state.limits : rl && { fiveHour: rl.five_hour || null, sevenDay: rl.seven_day || null }, hl?.parser.state.error, text)
+      : otherLimit(name, hl, text);
+    if (limit) autoWait(name, limit, hl);
     const update = window === 'codex' && hl ? codexUpdate() : null;
     // A window that follows a chat that runs outside mtty (markExternal): the other process while it lives. It takes a
     // message (the takeover) only after that process ended.
     const ext = externalOf(name, window);
     if (ext) ready = !ext.alive;
-    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name) }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name), at: limitWaits.get(name) || limit.resetsAt || null }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -2062,7 +2064,7 @@ function limitOf(win, limits, error, text) {
     const used = l ? Math.max(l.fiveHour?.used_percentage ?? 0, l.sevenDay?.used_percentage ?? 0) : null;
     return { harness: a.harness, name: a.name, signedIn: a.signedIn, used, resetsAt: resetOf(l) };
   });
-  return { resetsAt: resetOf(limits), accounts };
+  return { resetsAt: resetOf(limits), accounts, retry: resetOf(limits) == null };
 }
 
 /**
@@ -2102,11 +2104,39 @@ const lastSent = sessionStores.store(); // session -> the text of its newest pro
 // LIMIT_WAIT_SLACK after the reset, the last message goes again. A new message of the user ends the wait.
 const limitWaits = sessionStores.store();
 const LIMIT_WAIT_SLACK = 60;
+// A limit with no reset time: try again after this long, and again after each new limit.
+const LIMIT_RETRY_S = 15 * 60;
+const limitDeclined = new Set(); // sessions where the user tapped Don't Continue: no wait until the next message of the user
+const limitClear = new Map(); // session -> the chat-only state whose error the resend clears (a new failure sets it again)
+const limitAfterSend = new Set(); // terminal windows after a resend: no new wait while the old limit line is still on the screen
+/** Every limit waits by itself: the last message goes again after the reset, or after LIMIT_RETRY_S when no reset is known. */
+function autoWait(name, limit, hl) {
+  if (limitDeclined.has(name) || limitWaits.has(name)) return;
+  limitWaits.set(name, limit.resetsAt || Math.round(Date.now() / 1000) + LIMIT_RETRY_S);
+  if (hl) limitClear.set(name, hl);
+}
+/** The limit of a window of an agent other than Claude Code: the error of its last turn, or a limit line at the foot of its screen. */
+function otherLimit(name, hl, text) {
+  if (hl) {
+    const info = limitInfo(hl.parser.state.error);
+    return info && { resetsAt: info.resetsAt, accounts: [], retry: info.resetsAt == null };
+  }
+  // A terminal screen also holds the chat: only an error line counts, not a reply that talks about limits.
+  const line = (text || '').split('\n').slice(-12).find(l => /^[\s⎿■✗⚠!•*>│-]*(error|api error|rate limit|usage limit|you('ve| have) hit|quota|429|too many requests)/i.test(l) && limitInfo(l));
+  if (limitAfterSend.has(name)) { if (line) return null; limitAfterSend.delete(name); }
+  if (!line) return null;
+  const info = limitInfo(line);
+  return { resetsAt: info.resetsAt, accounts: [], retry: info.resetsAt == null };
+}
 setInterval(() => {
   const now = Date.now() / 1000;
   for (const [s, at] of limitWaits) {
     if (now < at + LIMIT_WAIT_SLACK) continue;
     limitWaits.delete(s);
+    // The old error goes, so a new limit of this resend starts a new wait.
+    const hl = limitClear.get(s);
+    if (hl) hl.parser.state.error = null; else limitAfterSend.add(s);
+    limitClear.delete(s);
     send(s, lastSent.get(s)?.trim() || 'Continue.').catch(e => logError('limit wait', e));
   }
 }, 30_000).unref();
@@ -5407,13 +5437,16 @@ function serve(key) {
       // [cid]: the id that the app gives a message. The answer "sent" or "send-failed" names it, so the app marks the bubble.
       // A retry sends the same cid: a cid seen before is not typed again (the first try may have reached the agent).
       // The limit card: go on with the last message when the limit resets ([on] false: no longer).
+      // The limit card: every limit waits by itself (autoWait). [on] false: Don't Continue; [on] true: continue at [resetsAt].
       'limit-wait': m => {
         const s = m.session || session, at = Number(m.resetsAt);
-        if (m.on && Number.isFinite(at) && at > 0) limitWaits.set(s, at); else limitWaits.delete(s);
+        if (m.on && Number.isFinite(at) && at > 0) { limitWaits.set(s, at); limitDeclined.delete(s); }
+        else { limitWaits.delete(s); limitDeclined.add(s); }
       },
       send: async m => {
         const s = m.session || session;
         limitWaits.delete(s);
+        limitDeclined.delete(s); // a new message of the user: the next limit waits by itself again
         const cid = m.cid ? String(m.cid) : undefined;
         if (cid && sentCids.has(cid)) return reply({ t: 'sent', session: s, cid, queued: sentCids.get(cid) });
         try { await sendMessage(s, m, cid, reply); }
