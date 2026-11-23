@@ -12,7 +12,9 @@ P='Run the shell command `echo sweep-ok` with your shell tool, then reply with o
 agents=${*:-codex opencode pimono pi hermes antigravity cursor grok deepseek}
 for h in $agents; do
   case $h in opencode) m=opencode/deepseek-v4.1-flash-free ;; pimono|pi|deepseek) m=$FREE ;; *) m= ;; esac
-  name=$(timeout 60 pt new "sw-$h" /root/projects/sandbox "$h" $m 2>&1 | tail -1)
+  # Antigravity asks before each shell command, and the sweep answers no permission card: bypass mode lets the turn end.
+  case $h in antigravity) mode=bypassPermissions ;; *) mode= ;; esac
+  name=$(PT_MODE=$mode timeout 60 pt new "sw-$h" /root/projects/sandbox "$h" $m 2>&1 | tail -1)
   echo "$h -> $name"
   sleep 10
   timeout 30 pt send "$name" "$P"
