@@ -138,10 +138,16 @@ export function deviceLoginState(text) {
     const why = lines.filter(l => l.trim() && !/^\[exit/.test(l)).slice(-2).join(' ').trim();
     return { kind: ok ? 'done' : 'error', text: ok ? 'Signed in' : (why || 'The sign-in did not finish') };
   }
-  const url = lines.map(l => l.match(/https:\/\/[^\s"'<>)]+/)?.[0]).find(Boolean);
-  if (!url) return { kind: 'wait' };
+  const at = lines.findIndex(l => /https:\/\//.test(l));
+  if (at < 0) return { kind: 'wait' };
+  // A screen app (agy) breaks a long link into lines of its own: the next lines with no space inside belong to it.
+  let url = lines[at].match(/https:\/\/[^\s"'<>)]+/)[0];
+  for (let i = at + 1; i < lines.length && /^\s*\S+$/.test(lines[i]); i++) {
+    url += lines[i].trim();
+  }
   const code = text.match(/\b(?=[A-Z0-9-]*\d|[A-Z-]+\b)[A-Z0-9]{3,}(?:-[A-Z0-9]{3,})+\b/)?.[0] || null;
-  return { kind: 'link', url: url.replace(/[.,;]+$/, ''), code };
+  // input: the screen asks for a code from the page (Antigravity), so the app shows a field for it.
+  return { kind: 'link', url: url.replace(/[.,;]+$/, ''), code, input: /paste the authorization code/i.test(text) ? 'code' : null };
 }
 
 export function ocAuthState(text) {
@@ -655,4 +661,32 @@ export function agyTranscript({ tasks = false } = {}) {
     return [];
   };
   return { feed };
+}
+
+/**
+ * The output of a command as a terminal shows it. "\r" starts the line again, so a progress bar ("####  77.1%" written again
+ * and again) stays one line. Was: a split on every "\r", and each redraw of the bar became a line of the log.
+ * push(chunk) gives the lines that ended in this chunk. lines() gives the last [max] lines, with the open line last.
+ */
+export function outputLog(max) {
+  const done = [];
+  let cur = '';
+  let cr = false;
+  return {
+    push(chunk) {
+      const ended = [];
+      for (const ch of String(chunk)) {
+        if (cr) { cr = false; if (ch === '\n') { ended.push(cur); cur = ''; continue; } cur = ''; }
+        if (ch === '\r') cr = true;
+        else if (ch === '\n') { ended.push(cur); cur = ''; }
+        else cur += ch;
+      }
+      const kept = ended.map(l => l.trimEnd()).filter(l => l.trim());
+      done.push(...kept);
+      if (done.length > max) done.splice(0, done.length - max);
+      return kept;
+    },
+    lines() { return [...done, ...(cur.trim() ? [cur.trimEnd()] : [])].slice(-max).map(l => l.slice(0, 200)); },
+    last() { return (this.lines().at(-1) || '').trim(); },
+  };
 }

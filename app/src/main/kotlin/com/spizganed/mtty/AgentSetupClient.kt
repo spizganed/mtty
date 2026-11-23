@@ -7,8 +7,11 @@ import org.json.JSONObject
 /** [login]: mttyd has a sign-in page for the agent (a device code: AgentSignInCard). */
 data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false)
 
-/** A step of an agent sign-in: [kind] is wait, link, done, error or none. [code] is null when the agent shows only a link. */
-data class AgentLogin(val id: String, val kind: String, val url: String?, val code: String?, val text: String?)
+/**
+ * A step of an agent sign-in: [kind] is wait, link, done, error or none. [code] is null when the agent shows only a link.
+ * [input] "code": the agent waits for a code that the page shows (Antigravity).
+ */
+data class AgentLogin(val id: String, val kind: String, val url: String?, val code: String?, val text: String?, val input: String? = null)
 
 /** One limit of a model group of Antigravity: [pct] is what remains; [note] is the reset time or "Quota available". */
 data class AgyLimit(val label: String, val pct: Double?, val note: String)
@@ -39,6 +42,7 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     fun startLogin(id: String) { login.value = null; mttyd.send("agent-login-start", "id" to id) }
     fun refreshLogin(id: String) = mttyd.send("agent-login-state", "id" to id)
     fun cancelLogin() = mttyd.send("agent-login-cancel")
+    fun sendLoginCode(code: String) = mttyd.send("agent-login-text", "text" to code)
 
     /** Asks mttyd to read the quotas of Antigravity. It takes up to a minute: [agyLoading] is true until the answer. */
     fun checkAgyUsage() { agyLoading.value = true; mttyd.send("agy-usage") }
@@ -58,7 +62,7 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                 m.getBoolean("running"), m.optString("line"), m.text("error"), m.optInt("step"), m.optInt("steps"),
                 m.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
             )
-            "agent-login" -> login.value = AgentLogin(m.getString("id"), m.getString("kind"), m.text("url"), m.text("code"), m.text("text"))
+            "agent-login" -> login.value = AgentLogin(m.getString("id"), m.getString("kind"), m.text("url"), m.text("code"), m.text("text"), m.text("input"))
             "agy-usage" -> {
                 agyLoading.value = false
                 agyUsage.value = AgyUsage(

@@ -80,7 +80,7 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
 /** What the sign-in of an agent needs, for an agent that has no accounts page of its own. */
 private fun signInHint(id: String) = when (id) {
     "codex" -> "Sign In above opens the ChatGPT sign-in page. Or set an OpenAI API key in the environment."
-    "antigravity" -> "Use Sign in above, or a Google Gemini key in Oh My Pi accounts."
+    "antigravity" -> "Sign In above opens the Google sign-in page. Or use a Google Gemini key in Oh My Pi accounts."
     "cursor" -> "Sign In above opens the Cursor sign-in page."
     "grok" -> "Sign In above opens the sign-in page of xAI. Or put XAI_API_KEY in ~/.config/mtty/omp.env."
     "deepseek" -> "Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
@@ -119,8 +119,8 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
 }
 
 /**
- * Antigravity: the sign-in and the quotas. Sign in opens agy in a terminal chat: choose "Google OAuth" (browser) or a Google Cloud project there.
- * A Gemini key of Oh My Pi needs no sign-in. Check usage runs /usage in a hidden window (agy shows quotas only there): up to a minute.
+ * Antigravity: the quotas. The sign-in is the Account group above (AgentSignIn). A Gemini key of Oh My Pi needs no sign-in.
+ * Check usage runs /usage in a hidden window (agy shows quotas only there): up to a minute.
  */
 @Composable
 private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
@@ -128,10 +128,9 @@ private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
     val usage by mttyd.agentSetup.agyUsage.collectAsState()
     val loading by mttyd.agentSetup.agyLoading.collectAsState()
     Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
-        Text("Sign in and usage", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-        Text("Sign in with a Google account in a terminal chat, or add a Google Gemini key in Oh My Pi accounts.", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
+        Text("Usage", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+        Text("The quotas of your Google account. A Google Gemini key in Oh My Pi accounts needs no sign-in.", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
         Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton({ mttyd.send("new", "harness" to "antigravity", *launch.fields()) }) { Text("Sign in") }
             if (loading) WorkingSpinner() else Button({ mttyd.agentSetup.checkAgyUsage() }) { Text("Check usage") }
         }
         usage?.let { u ->
@@ -172,7 +171,8 @@ private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate,
             row {
                 Column {
                     GlassRow(
-                        a.name, detail = a.about.substringBefore(". ").trimEnd('.') + ".",
+                        a.name, detail = a.about.substringBefore(". ").trimEnd('.') + ".", copy = false,
+                        leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, glassPaletteOf().label, 24.dp) } },
                         chevron = a.installed && a.busy == null,
                         onLongClick = if (a.installed && a.busy == null) ({ onRemove(a) }) else null,
                         onClick = if (a.installed && a.busy == null) ({ onOpen(a) }) else null,
@@ -203,8 +203,8 @@ private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version:
     androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
     a.error?.let { GlassNote(it, error = true) }
     if (!a.installed) return
-    if (a.id == "antigravity") GlassGroup(header = "Sign in and usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(mttyd, launch) } } }
     if (a.login) AgentSignIn(mttyd, a.id, a.name)
+    if (a.id == "antigravity") GlassGroup(header = "Usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(mttyd, launch) } } }
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }
     GlassGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {

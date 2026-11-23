@@ -18,6 +18,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
@@ -33,6 +37,7 @@ fun AgentSignIn(mttyd: Mttyd, id: String, name: String, header: String? = "Accou
     val context = LocalContext.current
     val p = glassPaletteOf()
     var running by rememberSaveable(id) { mutableStateOf(false) }
+    var typed by rememberSaveable(id) { mutableStateOf("") }
     val all by mttyd.agentSetup.login.collectAsState()
     val step = all?.takeIf { it.id == id }
     // Ask for the step each second while the sign-in runs. The browser page finishes it by itself.
@@ -54,6 +59,7 @@ fun AgentSignIn(mttyd: Mttyd, id: String, name: String, header: String? = "Accou
     fun start() { running = true; mttyd.agentSetup.startLogin(id) }
 
     val footer = when {
+        step?.kind == "link" && step.input == "code" -> "Open the page and sign in with your Google account. Then copy the code that the page shows, and paste it here."
         step?.kind == "link" && step.code != null -> "Open the page and sign in with your $name account. The code is copied: paste it when the page asks."
         step?.kind == "link" -> "Open the page and sign in with your $name account. Then come back here."
         step?.kind == "done" -> "$name is signed in on this phone."
@@ -73,6 +79,14 @@ fun AgentSignIn(mttyd: Mttyd, id: String, name: String, header: String? = "Accou
                 }
                 step.url?.let { url ->
                     row { GlassActionRow("Open the Sign-in Page", icon = Icons.AutoMirrored.Rounded.OpenInNew) { step.code?.let(::copy); openLink(context, url) } }
+                }
+                if (step.input == "code") row {
+                    // The page shows a code after the sign-in: the agent waits for it.
+                    OutlinedTextField(
+                        typed, { typed = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm),
+                        placeholder = { Text("Paste the code from the page") }, singleLine = true,
+                        trailingIcon = { TextButton({ mttyd.agentSetup.sendLoginCode(typed); typed = "" }, enabled = typed.isNotBlank()) { Text("Send") } },
+                    )
                 }
                 row { GlassRow("Waiting for You on the Page", trailing = { WorkingSpinner() }) }
                 row { GlassActionRow("Cancel", icon = Icons.Rounded.Close) { running = false; mttyd.agentSetup.cancelLogin() } }

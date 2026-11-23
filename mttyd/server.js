@@ -20,7 +20,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, jsonLine, permissionAnswer, streamParser, userMessage } from './headless.js';
-import { deviceLoginState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { outputLog, deviceLoginState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -843,19 +843,24 @@ async function ocAuthStart(action, target) {
   await tmux('new-session', '-d', '-s', OC_AUTH, '-n', 'ocauth', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c', cmd);
 }
 
-// Agent sign-in with a device code: the login command of the agent runs in a hidden window, and the app shows its link and code
-// as a page (AgentSignIn.kt). Antigravity signs in inside its own screen, Claude Code and OpenCode have their own flows, Hermes and
-// DeepSeek take a key.
+// Agent sign-in: the login command of the agent runs in a hidden window, and the app shows its link and code as a page
+// (AgentSignIn.kt). Codex, Grok and Cursor have a device-code login. Antigravity has no login command: agy itself runs, mttyd
+// picks "Google OAuth" on its screen, and the app sends back the code that the Google page shows (agent-login-text).
+// Claude Code and OpenCode have their own flows; Hermes and DeepSeek take a key.
 const AGENT_LOGIN = {
   codex: 'codex login --device-auth',
   grok: 'grok login --device-auth',
   cursor: 'NO_OPEN_BROWSER=1 cursor-agent login',
+  antigravity: `cd "${join(CONF, 'agy-usage')}" && sh "${join(CONF, 'agy.sh')}"`,
 };
 const LOGIN_WIN = '_login';
+let loginId = null; // the agent of the sign-in window
 async function agentLoginStart(id) {
   const cmd = AGENT_LOGIN[id];
   if (!cmd) throw new Error(`no sign-in page for ${id}`);
   await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {});
+  loginId = id;
+  if (id === 'antigravity') mkdirSync(join(CONF, 'agy-usage'), { recursive: true }); // an empty folder: agy asks once to trust it
   // The marker line tells the parser that the command ended, and with which code. The window stays a minute for the last read.
   await tmux('new-session', '-d', '-s', LOGIN_WIN, '-n', 'login', '-x', '100', '-y', '40', '-c', HOME, 'sh', '-c',
     `export PATH="$HOME/.local/bin:$PATH"; ${cmd}; echo "[exit $?]"; sleep 60`);
@@ -863,6 +868,11 @@ async function agentLoginStart(id) {
 async function agentLoginRead() {
   let text = '';
   try { text = await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN); } catch { return { kind: 'none' }; }
+  if (loginId === 'antigravity') {
+    // The screens of agy: the trust question of the folder, the login method, the link with a code field, its prompt when signed in.
+    if (/trust the contents|Select login method/i.test(text)) { await tmux('send-keys', '-t', LOGIN_WIN, 'Enter'); return { kind: 'wait' }; }
+    if (/for shortcuts/i.test(text)) { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); return { kind: 'done', text: 'Signed in' }; }
+  }
   return deviceLoginState(text);
 }
 
@@ -1049,7 +1059,8 @@ async function sessionsNow() {
   try { out = await tmux('list-sessions', '-F', FMT); } catch {} // no server yet
   // A host session gives the same fields as a line of list-sessions.
   const hosted = (await hostSessions()).map(x => [x.id, x.cwd || HOME, x.name || 'shell', x.title || '', String(x.clients), String(Math.floor(x.created / 1000))].join('\t'));
-  return Promise.all([...hosted, ...out.trim().split('\n').filter(l => l && !l.startsWith(OC_AUTH))].map(async line => {
+  // A hidden window of mttyd (OpenCode accounts, agent sign-in, Antigravity usage) has a name that starts with "_": it is no session.
+  return Promise.all([...hosted, ...out.trim().split('\n').filter(l => l && !l.startsWith('_'))].map(async line => {
     const [name, path, win, title, attached, created] = line.split('\t');
     // A tmux session that mttyd did not start (an agent or the user ran `tmux new -s job`) has a window name of no
     // agent: it is a shell. Was: the app showed it as an empty agent chat with the fallback mark.
@@ -1162,7 +1173,8 @@ async function newSessionNow({ name, cwd, harness = 'claude', mode, bypass, shel
   // A missing folder: tmux and the host start the agent in HOME, and the chat reader looks in the project of the asked folder,
   // so the chat stays empty. Was: no check.
   if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`No such folder: ${dir}`);
-  const base = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-');
+  // No leading "_": that marks a hidden window of mttyd (sessionsNow).
+  const base = (name || basename(dir) || 'home').replace(/[^\w-]/g, '-').replace(/^_+/, '') || 'home';
   // A second session in one folder gets a number, so a new shell does not land in the window of the chat.
   let id = base;
   if (!resume) {
@@ -3097,14 +3109,16 @@ function agentRun(id, what) {
   if (id === 'pi' && what === 'install') { installPi(); const t = setInterval(() => { tellAgents(); if (!piInstall) clearInterval(t); }, 2000); return tellAgents(); }
   agentJob[id] = { what, line: 'Starting' };
   agentLog[id] = [];
+  const out = outputLog(AGENT_LOG_LINES);
   const p = spawn('sh', ['-c', `set -e\nexport PATH="$HOME/.local/bin:$PATH"\n${what === 'install' ? a.install : a.remove}`], { env: { ...process.env, NO_COLOR: '1' } });
   let last = '';
   let timer = null;
   const read = d => {
-    const lines = String(d).split(/[\r\n]+/).map(x => x.trimEnd()).filter(x => x.trim());
-    if (!lines.length || !agentJob[id]) return;
-    agentLog[id] = agentLog[id].concat(lines.map(l => l.slice(0, 200))).slice(-AGENT_LOG_LINES);
-    last = lines[lines.length - 1].trim();
+    if (!agentJob[id]) return;
+    out.push(d);
+    agentLog[id] = out.lines();
+    last = out.last();
+    if (!last) return;
     agentJob[id].line = last.slice(0, 120);
     // Many lines come at once: tell the app at most 4 times a second.
     if (!timer) timer = setTimeout(() => { timer = null; tellAgents(); }, 250);
@@ -3142,12 +3156,13 @@ async function systemUpdate() {
   const p = spawn('sh', ['-c', parts], { env: { ...process.env, NO_COLOR: '1' } });
   let last = '';
   let timer = null;
+  const out = outputLog(SYS_LOG_LINES);
   const read = d => {
-    const lines = String(d).split(/[\r\n]+/).map(x => x.trimEnd()).filter(x => x.trim());
-    if (!lines.length || !sysUpdate) return;
-    sysUpdate.step += labelsIn(labels, lines);
-    sysLog = sysLog.concat(lines.map(l => l.slice(0, 200))).slice(-SYS_LOG_LINES);
-    last = lines[lines.length - 1].trim();
+    if (!sysUpdate) return;
+    sysUpdate.step += labelsIn(labels, out.push(d)); // a step label is a whole line
+    sysLog = out.lines();
+    last = out.last();
+    if (!last) return;
     sysUpdate.line = last.slice(0, 120);
     // Many lines come at once: tell the app at most 4 times a second.
     if (!timer) timer = setTimeout(() => { timer = null; tellSystem(); }, 250);
@@ -5503,6 +5518,10 @@ function serve(key) {
       'agent-login-start': async m => { await agentLoginStart(m.id); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }); },
       'agent-login-state': async m => reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }),
       'agent-login-cancel': async () => { await tmux('kill-session', '-t', LOGIN_WIN).catch(() => {}); },
+      'agent-login-text': async m => {
+        await tmux('send-keys', '-t', LOGIN_WIN, '-l', String(m.text ?? '').trim().slice(0, 2000));
+        await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');
+      },
       'oc-auth-list': async () => {
         let out = '';
         try { out = await run('sh', ['-c', `${OC_PATH}; opencode auth list 2>&1`], { timeout: 20000 }); } catch (e) { out = String(e.message || ''); }
