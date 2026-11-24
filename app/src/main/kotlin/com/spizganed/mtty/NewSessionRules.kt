@@ -31,8 +31,9 @@ internal fun realHarness(chip: String, model: String?, models: Map<String, Model
 internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
     "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
     "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
-    "pi", "pimono", "opencode" -> models[harness]?.efforts.orEmpty()
-    else -> emptyList() // OpenCode Go and OpenRouter models through Claude Code ignore it; the local models run with thinking off
+    // pi, OpenCode and the ACP agents (Grok, Antigravity): the levels of their list. OpenRouter models through Claude Code and the
+    // local models list none. Was: the ACP agents got none, so Grok had no effort row although mttyd sends its levels.
+    else -> models[harness]?.efforts.orEmpty()
 }
 
 /**

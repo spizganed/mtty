@@ -44,6 +44,7 @@ class NewSessionRulesTest {
         assertEquals(emptyList<String>(), effortsFor("claude", "glm-5", all))
         assertEquals(listOf("minimal"), effortsFor("pi", "a", all))
         assertEquals(emptyList<String>(), effortsFor("local", "a", all))
+        assertEquals(listOf("high", "low"), effortsFor("grok", "grok-4.7", all + ("grok" to models("grok-4.7", efforts = listOf("high", "low")))))
     }
 
     @Test fun sessionEffortsFollowTheCaps() {
@@ -57,7 +58,7 @@ class NewSessionRulesTest {
         assertEquals(listOf("low", "high"), sessionEfforts("claude_2", on, "claude-opus-4-1", all))
         assertEquals(emptyList<String>(), sessionEfforts("claude", off, "claude-opus-4-1", all))
         assertEquals(listOf("minimal"), sessionEfforts("codex", on, "gpt-5", all))
-        assertEquals(emptyList<String>(), sessionEfforts("hermes", null, "x", all))
+        assertEquals(emptyList<String>(), sessionEfforts("hermes", off, "x", all))
         assertEquals(emptyList<String>(), sessionEfforts(null, on, null, all))
     }
 
