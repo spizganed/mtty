@@ -31,3 +31,7 @@ test('local commands: Claude Code keeps the commands it runs itself', async () =
   for (const c of ['/context', '/cost', '/model sonnet', '/compact', 'hello']) assert.equal(await localCommand(c, ctx), null);
   assert.ok(LOCAL_COMMANDS.includes('status'));
 });
+
+test('localCommand: a name of Object.prototype is no command', async () => {
+  for (const name of ['constructor', 'valueof', '__proto__']) assert.equal(await localCommand(`/${name}`, {}), null);
+});

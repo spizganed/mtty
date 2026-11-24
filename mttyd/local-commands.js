@@ -82,7 +82,7 @@ const HANDLERS = {
       const p = json(f)?.permissions;
       if (!p) continue;
       for (const kind of ['allow', 'ask', 'deny']) {
-        if (p[kind]?.length) out.push('', `${name}, ${kind}:`, ...p[kind].map(r => `- \`${r}\``));
+        if (Array.isArray(p[kind]) && p[kind].length) out.push('', `${name}, ${kind}:`, ...p[kind].map(r => `- \`${r}\``));
       }
     }
     if (out.length === 3) out.push('', 'No allow, ask or deny rules in the settings files.');
@@ -95,7 +95,7 @@ const HANDLERS = {
     for (const [name, f] of settingsFiles(ctx)) {
       const hooks = json(f)?.hooks || {};
       for (const [event, groups] of Object.entries(hooks)) {
-        for (const g of groups) for (const h of g.hooks || []) {
+        for (const g of Array.isArray(groups) ? groups : []) for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
           n++;
           out.push(`- ${event}${g.matcher ? ` (${g.matcher})` : ''}, ${name}: \`${clip(String(h.command || h.type), 120)}\``);
         }
@@ -164,8 +164,8 @@ export async function localCommand(text, ctx) {
   if (!m) return null;
   const name = m[1].toLowerCase();
   if (name === 'plan') { await ctx.setMode('plan'); return 'Plan mode is on. Claude Code will plan and ask before it changes files.'; }
-  if (HANDLERS[name]) return HANDLERS[name](ctx, m[2] || '');
-  return NOTE[name] || null;
+  if (Object.hasOwn(HANDLERS, name)) return HANDLERS[name](ctx, m[2] || '');
+  return Object.hasOwn(NOTE, name) ? NOTE[name] : null; // not the names of Object.prototype
 }
 
 export const LOCAL_COMMANDS = [...Object.keys(HANDLERS), ...Object.keys(NOTE), 'plan', 'login'];
