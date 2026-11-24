@@ -28,7 +28,7 @@ export function permissionCard(req) {
   const choices = [{ label: 'Yes', answer: { behavior: 'allow' } },
     ...req.suggestions.map(u => ({ label: `Yes, ${suggestionLabel(u)}`, answer: { behavior: 'allow', updatedPermissions: [u] } })),
     { label: 'No', answer: { behavior: 'deny' } }];
-  // An ACP agent names the call by its command (Antigravity): the description then repeats the command. Was: "date / date" (T-26).
+  // An ACP agent names the call by its command (Antigravity): the description then repeats the command.
   const about = i.description && String(i.description).trim() !== detail.trim() ? i.description : null;
   return { prompt: { kind: 'permission', question: `Allow ${req.tool}?`, detail: [about, detail].filter(Boolean).join('\n'), options: choices.map(c => c.label), selected: 0 }, choices };
 }

@@ -40,7 +40,6 @@ export function isAgent(args) {
  * True when [pid] belongs to a mtty window: a root in [roots] is its ancestor, and no agent is between them.
  * [argsOf]: pid -> argv or null. [shells]: the shells of the shell windows. What the user starts in one runs outside
  * mtty, also when mttyd (a root for its own probes) is an ancestor of that shell through the pty host.
- * Was: the walk went on past the shell to mttyd, so a `claude -p` in a shell window counted as mtty's own (T-27).
  */
 export function ownedBy(pid, roots, argsOf, proc = '/proc', shells = new Set()) {
   let p = pid;

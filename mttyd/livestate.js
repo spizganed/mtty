@@ -20,7 +20,6 @@ export function screenState(text, window, claude) {
 
 // Claude Code sometimes clears its screen and draws it again. A capture in that moment shows no spinner, although
 // the turn runs on. So a window counts as busy until no capture has shown the spinner for BUSY_HOLD_MS.
-// Was: one capture with no spinner ended the turn, and the queue went into the running turn.
 // The session poll runs every 1.5 s: 2.5 s takes 2 polls with no spinner.
 export const BUSY_HOLD_MS = 2500;
 
@@ -55,8 +54,7 @@ export const notifyStale = (n, foot, now) => !!n && !foot && now - n.at > DIALOG
 /**
  * One look at the spinner of a Claude Code window in the terminal. [st] is { sig }: the spinner last sent ("null" = none).
  * [look] is { busy, status }: the screen shows a spinner, and status { detail } (the retry line, or null). Returns the messages to send and updates [st].
- * The text comes only from the transcript, as in a chat-only window. Was: the reply also came from the screen while it grew,
- * and terminal rows (tool lines, spinner frames, wrapped rows) leaked into the chat.
+ * The text comes only from the transcript, as in a chat-only window.
  */
 export function liveStep(st, { busy, status }) {
   const sig = busy && status ? `busy|${status.detail || ''}` : 'null';

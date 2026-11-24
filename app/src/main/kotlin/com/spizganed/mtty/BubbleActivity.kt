@@ -52,8 +52,7 @@ class BubbleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app draws under the keyboard and moves the composer with it, frame by frame (as MainActivity does).
-        // Was: adjustResize resized the bubble window in one step when the keyboard closed: the composer vanished,
-        // an empty grey block showed for about 0.3 s, and the chat jumped. Is: the window keeps its size.
+        // The window keeps its size.
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         val app = application as App
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
@@ -84,7 +83,6 @@ class BubbleActivity : ComponentActivity() {
                     }
                 }
                 // A bubble opens no bubbles for other sessions: it has no New button, and each bubble saw every new session.
-                // Was: a session started anywhere opened a bubble from each open bubble (B8).
                 SessionEvents(mttyd, sessionWindow, snackbar, host)
                 SessionGoneEffect(mttyd, session, host::onGone)
                 // The chat follows the session at once ("follow": no wait for the terminal view to get its size). A Glass bubble

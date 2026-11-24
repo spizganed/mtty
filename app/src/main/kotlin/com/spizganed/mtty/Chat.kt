@@ -204,7 +204,7 @@ class ChatScroll {
 internal fun rememberFileLinks(mttyd: Mttyd?, cwd: String?): androidx.compose.ui.platform.UriHandler {
     val system = androidx.compose.ui.platform.LocalUriHandler.current
     // The handler stays one object: LocalUriHandler is a static local, so a new handler composes the whole chat again. The
-    // folder is read at the tap. Was: a new handler for each folder, so each chat switch composed every row of both lists (T-10).
+    // folder is read at the tap.
     val folder = androidx.compose.runtime.rememberUpdatedState(cwd)
     return remember(mttyd, system) {
         object : androidx.compose.ui.platform.UriHandler {
@@ -581,7 +581,7 @@ private fun inline(text: String): AnnotatedString {
 
 /**
  * Appends [text] with its inline Markdown. Bold and italic text holds inline code, links and paths too: their content goes
- * through the same rules. Was: "**Files in `/usr/bin`**" showed the backticks (T-16).
+ * through the same rules.
  */
 internal fun AnnotatedString.Builder.appendInline(text: String, code: Color, link: TextLinkStyles) {
     var at = 0
@@ -903,7 +903,7 @@ internal fun rememberUsageOrder(): List<String> {
 
 /**
  * The usage of the session in front, from the ring of the terminal bar: [GlassUsage] over the app in its own window. The close
- * button or Back closes it. BubbleActivity uses it too. Was: a bottom sheet with rings. Is: the Glass list, at the wish of the user (2026-11-11).
+ * button or Back closes it. BubbleActivity uses it too.
  */
 @Composable
 fun UsageScreen(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {

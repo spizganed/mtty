@@ -2,7 +2,6 @@
 // Each part is a value that says how mttyd does it for that agent, or unsupported(reason). A part that differs between the
 // terminal (TUI) and chat only is { terminal, chat }. There is no default: a kind must name every part (agents.test.js checks it).
 // server.js dispatches on these values (adapterOf), and the app gets the `caps` booleans from them.
-// Was: a name check in each function, and an agent with no branch took the Claude Code path.
 
 /** The parts of an adapter. */
 export const PARTS = ['terminal', 'chat', 'conversation', 'live', 'switchTo', 'subagents', 'attach', 'stop', 'setModel', 'setEffort', 'slash', 'history', 'resume'];

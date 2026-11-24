@@ -293,8 +293,6 @@ private fun notifyAllowed(context: Context) =
  * True when Android stops no child process of the app: the developer option "Disable child process restrictions" (Android 14
  * and later) or `adb shell settings put global settings_enable_monitor_phantom_procs false` (Android 12L and later). Any app can
  * read this global setting. max_phantom_processes is a DeviceConfig value: apps cannot read it, so Android 12 always gives false.
- * Was: the row always showed "Open", also with the option on (T-01). Was: it also read max_phantom_processes from
- * Settings.Global, where Android never writes it.
  */
 internal fun childLimitOff(context: Context): Boolean =
     runCatching { Settings.Global.getString(context.contentResolver, "settings_enable_monitor_phantom_procs") }.getOrNull() == "false"
@@ -307,7 +305,7 @@ private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRe
         Body("This takes 5 to 20 minutes. You can leave the app: the install goes on.")
         Spacer(Modifier.height(Space.lg))
         Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-            // Was: the running step showed the last log line, its height changed and moved the log box. Is: the log box alone shows it.
+            // The log box alone shows it.
             steps.forEach { StepRow(it, detail = log.isEmpty()) }
         }
         // The output of the steps, live: a slow or failed step shows what it does.

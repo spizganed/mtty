@@ -91,7 +91,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             !steps.done -> "Working · $words"
             else -> "Done · $words"
         }
-        // Compact tool steps group the calls of the subagent as in the chat. Was: each call on its own row.
+        // Compact tool steps group the calls of the subagent as in the chat.
         val all = steps?.items.orEmpty()
         val runs = remember(all, AppTheme.toolSteps) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact) }
         val rows = remember(all, runs) { withoutRunMembers(all, runs) }

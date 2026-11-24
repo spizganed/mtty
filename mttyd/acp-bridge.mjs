@@ -93,7 +93,7 @@ export function toolStep(prev, u) {
 /** Pure: a tool call that only enters or leaves plan mode (Grok). The mode pill shows it; a card adds nothing. */
 export const isPlanToggle = call => /^(Enter|Exit)PlanMode$/.test(String(call.rawInput?.variant || '')) || /^(enter|exit)_plan_mode$/.test(String(call.name || call.rawInput?.name || '')) || /^Plan mode (entered|exited)$/i.test(String(call.title || ''));
 
-/** Pure: the ACP option for an answer of the app. "always" (the app sends updatedPermissions) picks allow_always when the agent has it. Was: allow_once only. */
+/** Pure: the ACP option for an answer of the app. "always" (the app sends updatedPermissions) picks allow_always when the agent has it. */
 export function permissionPick(options, answer) {
   const allow = answer?.behavior === 'allow';
   const always = allow && Array.isArray(answer.updatedPermissions) && answer.updatedPermissions.length > 0;
@@ -225,7 +225,6 @@ export function effortValue(level, opt) {
 /**
  * Pure: the ACP prompt of a message. An image goes as an image block only when the agent says it takes images
  * (promptCapabilities.image); else as a resource_link to the file, which every ACP agent takes. mttyd sends the path of its kept copy.
- * Was: an image block for every agent.
  */
 /** The text of a file for embedded context: undefined when it is no file, null when it is binary or over 256 KB. */
 function fileText(path) {
@@ -376,7 +375,6 @@ function main() {
   };
   // [resume]: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
   // has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
-  // Was: always skipped, so such a chat showed only its new turns.
   // A model of the configOptions (DeepSeek Harness) goes through session/set_config_option; the others have session/set_model.
   const setModel = id => state.modelConfig
     ? call('session/set_config_option', { sessionId: state.session, configId: state.modelConfig, value: state.models.find(m => m.modelId === id)?.value ?? id })
@@ -550,7 +548,6 @@ function main() {
       case 'tool_call': case 'tool_call_update': {
         // An update can bring the input (rawInput, title, locations) after the first tool_call, and a tool_call can come done.
         // The call keeps all fields it got; a changed input writes the tool_use again with the same id (the chat item updates).
-        // Was: the input of the first tool_call only, and a call that came done never got a result.
         // agy marks an answered question done at the next turn: its card has the answer already.
         if (state.answered.has(u.toolCallId) || state.quiet.has(u.toolCallId)) break;
         const step = toolStep(state.tools.get(u.toolCallId), u);
@@ -573,7 +570,7 @@ function main() {
           for (const t of terms.values()) if (t.tool === u.toolCallId) { clearTimeout(t.timer); t.timer = null; t.tool = null; }
           if (liveTools.delete(u.toolCallId)) out({ type: 'tool_progress', tool_use_id: u.toolCallId, done: true });
           // A started Antigravity subagent works on after its call: the result says so in the words of Claude Code, so mttyd
-          // and the app mark the tab as running. The tab ends with the notice of watchSubagents. Was: a bare result, no tab (T-25).
+          // and the app mark the tab as running. The tab ends with the notice of watchSubagents.
           const sub = isAgySubagent(step.call) && step.call.status !== 'failed';
           if (sub) { state.open.add(u.toolCallId); watchSubagents(); }
           log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call) || termText(step.call), is_error: step.call.status === 'failed' }] });
@@ -591,7 +588,7 @@ function main() {
         break;
       }
       case 'available_commands_update':
-        // The slash commands of the agent: the hints of the app (the parser of mttyd keeps them). Was: dropped.
+        // The slash commands of the agent: the hints of the app (the parser of mttyd keeps them).
         out({ type: 'system', subtype: 'commands', slash_commands: commandHints(u.availableCommands) });
         break;
       case 'config_option_update': {
@@ -617,7 +614,7 @@ function main() {
       default: break; // user_message_chunk, plan
     }
     // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. The bridge
-    // writes that text after a quiet second (or at the usage_update). Was: it stayed live and joined the next reply.
+    // writes that text after a quiet second (or at the usage_update).
     if (!state.busy && (state.text || state.thought)) {
       clearTimeout(state.idleFlush);
       state.idleFlush = u.sessionUpdate === 'usage_update' ? null : setTimeout(flush, IDLE_FLUSH_MS);

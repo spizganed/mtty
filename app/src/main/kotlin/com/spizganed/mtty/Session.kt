@@ -47,8 +47,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 /**
  * The body of one session: the terminal with its slider, zoom lock, search and keys row. The main screen and the bubble show it
- * for the terminal of a chat or a shell; the chat is [GlassChat]. Was: the Classic chat, its cards and message box here too. Is: the
- * terminal only.
+ * for the terminal of a chat or a shell; the chat is [GlassChat].
  */
 @Composable
 internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPrefs, wanted: String?, terminal: Boolean, snackbar: SnackbarHostState, covered: Boolean = false) {
@@ -134,7 +133,7 @@ private fun ZoomLock(term: Term, modifier: Modifier) {
 /**
  * Ours: a switch between two terminal tabs (Glass). The old session's screen stays as a picture ([SwitchMemory.shot]); the one
  * terminal view shows the new session at once. The picture slides out and the view slides in, with the spring of a chat switch:
- * the bar stays. Was: the terminal changed in one frame.
+ * the bar stays.
  */
 @Composable
 private fun TermSwitchSlide(term: Term, modifier: Modifier) {

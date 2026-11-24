@@ -32,13 +32,13 @@ internal fun effortsFor(harness: String, model: String?, models: Map<String, Mod
     "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
     "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
     // pi, OpenCode and the ACP agents (Grok, Antigravity): the levels of their list. OpenRouter models through Claude Code and the
-    // local models list none. Was: the ACP agents got none, so Grok had no effort row although mttyd sends its levels.
+    // local models list none.
     else -> models[harness]?.efforts.orEmpty()
 }
 
 /**
  * The levels that New chat lists after its own "Default" choice. OpenCode names its own default level "default" (the
- * session sheet uses it to go back to no variant): New chat leaves it out. Was: "Default" and "default" both showed (T-14).
+ * session sheet uses it to go back to no variant): New chat leaves it out.
  */
 internal fun newChatEfforts(harness: String, model: String?, models: Map<String, Models>) = effortsFor(harness, model, models).filter { it != "default" }
 

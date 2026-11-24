@@ -389,16 +389,14 @@ private fun Main(
     val models by mttyd.models.collectAsState()
     // The accent and the font of the terminal: the same effect as in a bubble.
     TermLookEffects(term)
-    // The home is the Glass shell (Chats, History, Storage, Tools, Settings). Was: two styles; Classic opened on the session screen.
+    // The home is the Glass shell (Chats, History, Storage, Tools, Settings).
     // An old "app_style" pref ("classic") is not read.
     val home = Screen.Glass
     // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
-    // Saved state: a new activity (a font size or dark mode change) keeps the page and the open chat. Was: plain remember,
-    // so the open chat closed (T-38).
+    // Saved state: a new activity (a font size or dark mode change) keeps the page and the open chat.
     var glassTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     var glassChat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
-    // Was: the first install opened New chat with Claude Code picked, before any agent was installed (T-02).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
@@ -510,7 +508,7 @@ private fun Main(
     // With no chat view of terminals (the default), Back goes to the Chats list.
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { if (!terminalView) glassChat = null; screen = Screen.Glass }
     // The terminal screen shows a terminal only. With no session, or when the user goes back to the chat (Continue in chat only,
-    // Show chat), Glass shows again. Was: the Classic chat of the session showed here.
+    // Show chat), Glass shows again.
     // Both rules read the session list: "status" (current) comes in its own message, and a late one undid the switch.
     val wantedHeadless = sessions.firstOrNull { it.name == wanted }?.headless == true
     LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless) {

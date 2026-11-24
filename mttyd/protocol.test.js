@@ -65,7 +65,6 @@ test('every message to the app is in docs/PROTOCOL.md, except the known gaps', {
 });
 
 test('every message that the app sends has a handler in mttyd', { skip: !inRepo }, () => {
-  // Was: a cut of old handlers took the new agent-login handlers with it, and the app sent messages that mttyd did not know.
   const { handlers, asked } = read();
   const missing = asked.filter(t => !handlers.includes(t));
   assert.deepEqual(missing, [], `mttyd has no handler for: ${missing.join(', ')}`);

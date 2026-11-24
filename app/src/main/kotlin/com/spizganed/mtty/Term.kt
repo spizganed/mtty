@@ -89,7 +89,6 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         view.onScroll = { rows, history -> localScroll.value = rows to history }
         val feed: (ByteArray) -> Unit = { bytes ->
             // While a selection shows, the text holds still: the output waits, and the selection end feeds it.
-            // Was: a program that redraws in place (Claude Code, tmux) moved the text under the selection.
             if (view.hasSelection && terminal != null) {
                 held.write(bytes)
                 if (held.size() > HOLD_MAX_BYTES) view.clearSelection()

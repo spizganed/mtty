@@ -110,7 +110,6 @@ export function opencodeLast(db, id) {
 
 // The session that a Hermes terminal follows after [id]. `/new` ends a session with end_reason "new_session", and a context
 // compression ends it with "compression": the next terminal session of the folder (or the child row) goes on. Else [id].
-// Was: the terminal kept its first session for ever, so a `/new` in the TUI showed the old chat.
 export function hermesFollow(db, id, cwd, taken = new Set()) {
   for (let hop = 0; hop < 20; hop++) {
     const row = db.prepare('SELECT ended_at, end_reason FROM sessions WHERE id = ?').get(id);
@@ -132,8 +131,7 @@ const ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /**
  * The rollout of one Codex terminal window, below [root] (~/.codex/sessions): the first rollout of [cwd] that began at or
  * after [since] (ms) and whose chat id is not in [taken] (the chats of the other windows). The window's own Codex writes
- * its rollout before a program that it starts can. Was: the newest rollout of the folder, so a `codex exec` that the agent
- * ran in the same folder took over the chat of the window.
+ * its rollout before a program that it starts can.
  */
 export function firstCodexRollout(root, cwd, since, taken = new Set()) {
   let best = null;
@@ -161,7 +159,7 @@ export function firstCodexRollout(root, cwd, since, taken = new Set()) {
 /**
  * One row for each chat, the newest copy first. [list] is sorted newest first; [family] names the store of a row, so
  * that two copies of one chat get one key. An account switch copies a Claude Code transcript to the other config folder:
- * both copies have the same chat id. Was: History listed both, and the app list crashed on the double key.
+ * both copies have the same chat id.
  */
 export function uniqueChats(list, family) {
   const seen = new Set();

@@ -139,8 +139,7 @@ fun GlassChat(
     val attached by mttyd.wanted.collectAsState()
     var kept by remember { mutableStateOf(live) }
     if (attached == name) SideEffect { kept = live }
-    // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems). Was: the list
-    // went empty for a moment, and a chat that the user had scrolled up came back at its first rows.
+    // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems).
     val items = steadyItems(if (attached == name) live else kept)
     val sessions by mttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
@@ -193,7 +192,7 @@ fun GlassChat(
         }
     }
     // Voice input (Settings, Appearance): a microphone button in the box. Dictation with no dialog: the words go into the box while
-    // the user speaks, after the text already there. Was: only the Classic message box had it.
+    // the user speaks, after the text already there.
     val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, false) }
     val dictation = remember { Dictation(context) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { dictation.destroy() } }
@@ -208,7 +207,7 @@ fun GlassChat(
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) listen() else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
-    // The shells that Claude Code left in the background (the footer count; chat only names them by call id). Was: a pill of Classic.
+    // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
     var shellsOpen by remember { mutableStateOf(false) }
     // A tap on an image opens the viewer on every image of the chat.
     var viewing by remember { mutableStateOf<String?>(null) }
@@ -231,10 +230,9 @@ fun GlassChat(
     traceEnd()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
     if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, mttyd.localAi.stats.collectAsState().value, window = session?.window, history = mttyd.usageHistory.collectAsState().value) else
-    // A path in a reply opens Files (rememberFileLinks). Was: no handler, so the tap did nothing.
+    // A path in a reply opens Files (rememberFileLinks).
     CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path)) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
-    // Was: the bottom bar grew with the keyboard, the list padding changed on each frame and the chat flashed.
     Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
         // One bar and one composer for every chat: a switch slides only the list. The order of the tabs gives the side.
         val order = sessions.map { it.name }
@@ -272,8 +270,7 @@ fun GlassChat(
             ) {
                 // A bubble: the cat opens the app on this chat.
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
-                // The caps say if this chat has a terminal (canOpenTerminal). Was: a chat-only Antigravity showed the button, and
-                // mttyd refused the switch.
+                // The caps say if this chat has a terminal (canOpenTerminal).
                 if (canOpenTerminal(session)) GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onTerminal)
                 // The usage ring comes last, after the terminal button.
                 GlassUsageButton(usage, onClick = { usageOpen = true })
@@ -338,7 +335,7 @@ fun GlassChat(
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f)).clickable(role = Role.Button, onClick = onTerminal),
                         contentAlignment = Alignment.Center,
                     ) { Text("Open the Terminal", style = GlassTokens.headline, color = Color.Black) }
-                    // A report of the screen for a bug: mttyd saves the pane and the state (Was: only on the Classic card).
+                    // A report of the screen for a bug: mttyd saves the pane and the state.
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { mttyd.send("report", "session" to name) },
                         contentAlignment = Alignment.Center,
@@ -354,7 +351,7 @@ fun GlassChat(
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, mttyd, onTerminal) } }
             // The running subagents as tabs over the message box: a tap opens the subagent as a chat of its own.
-            // Was: under the box. In a bubble the row fell off the bottom of the window.
+            // In a bubble the row fell off the bottom of the window.
             // A background subagent has its result at once (mttyd marks it running): it runs until a notice names its call.
             val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
             val subagents = items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
@@ -503,7 +500,7 @@ fun GlassChat(
 
 /**
  * The rows of one chat in [GlassChat]. GlassChat keeps one bar and one composer for every chat, and a switch slides only this
- * list. Was: a new GlassChat for each switch, so the first frame built the bar, the composer and their blur again (T-10).
+ * list.
  * mttyd sends only the chat of the attached session: the list that slides out keeps its last rows.
  */
 @Composable
@@ -579,14 +576,11 @@ private fun GlassChatRows(
         snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward } }
     }
     // Follow only when the list can scroll forward. A scroll of the user that rests at the end does not jump again.
-    // Was: an effect keyed on `pinned` jumped to the end on each release at the end, and the chat blinked.
     LaunchedEffect(list) {
         // Scroll by the gap, not to an item: a jump to an item lays out every row again, and the rows fade in (a flash).
-        // Was: scrollToItem(Int.MAX_VALUE), and the chat flashed when the message box grew or a tool call opened.
         snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollBy(1_000_000f) }
     }
     // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps.
-    // Was: every new row jumped to the end with no motion, and the chat seemed to reload.
     var count by remember { mutableStateOf(rows.size) }
     LaunchedEffect(rows.size) {
         val added = rows.size - count
@@ -618,7 +612,7 @@ private fun GlassChatRows(
                 if (item is ChatItem.Image) GlassUserImages(imageRuns[item.key].orEmpty(), p, mttyd)
                 else if (item is ChatItem.Tool) {
                     // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:
-                    // Was: the key was the run, so each tool call faded the whole pill out and in (a flash). Is: the pill updates in place.
+                    // The pill updates in place.
                     val lastRun = remember { arrayOfNulls<List<ChatItem.Tool>>(1) }
                     if (run != null) lastRun[0] = run
                     androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
@@ -750,7 +744,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
                 // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
                 // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
-                // Was: `colorScheme.copy()` inline, and the chat list flashed. Is: one scheme while the theme and accent stay.
+                // One scheme while the theme and accent stay.
                 val base = MaterialTheme.colorScheme
                 val scheme = remember(base, p.accentText) { base.copy(primary = p.accentText) }
                 // MaterialTheme sets the selection colours from `primary`: keep the neutral selection of the app theme.
@@ -771,7 +765,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
         }
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
         is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-            // Trimmed: the thinking text can end in blank lines. Was: an empty space at the bottom of the bubble.
+            // Trimmed: the thinking text can end in blank lines.
             SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
         } }
         // A new call pops in, as a new bubble does.
@@ -907,7 +901,6 @@ private fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit)
             ) { Text(if (isTypedOption(label)) "Type Something" else label, style = GlassTokens.headline, color = if (i == 0) Color.Black else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = GlassTokens.margin)) }
         }
         // The other choices ("always allow" rules, a long list read from the screen) as small rows in a list that scrolls.
-        // Was: 3 buttons only, so the other choices could not be picked.
         if (rest.isNotEmpty()) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
             rest.forEach { (i, label) ->
                 Box(
@@ -1141,7 +1134,7 @@ private fun GlassModels(
         val shown = choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
         val hasEffort = levels.isNotEmpty()
-        // No effort set: the agent uses its own default, as the bar says ("default effort"). Was: the row showed no value.
+        // No effort set: the agent uses its own default, as the bar says ("default effort").
         val effort = usage.effort ?: "default"
         // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
         var part by remember(focus) { mutableStateOf(focus) }
@@ -1245,7 +1238,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             ).value else 1f
             StatusDot(if (item.error) error else if (running) p.accent else p.green, breathe)
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            if (!open) Text(summary(item, null), /* the file, command or pattern. Was: the first input value ("false" for Edit) */ style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+            if (!open) Text(summary(item, null), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
         if (open) {
             val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
@@ -1276,7 +1269,7 @@ private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
 private val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
 /**
- * The status dot of a tool capsule: a drawn circle. Was: alpha then clip(CircleShape). When a run ended, alpha(1f) dropped
+ * The status dot of a tool capsule: a drawn circle. When a run ended, alpha(1f) dropped
  * its layer, the clip of the reused node was lost, and the dot showed as a square.
  */
 @Composable

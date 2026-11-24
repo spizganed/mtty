@@ -5,7 +5,7 @@
 //   mtty-browser shot <url> <png> save a screenshot of a page
 //   mtty-browser mcp              run the Playwright MCP server on stdio (mttyd gives it to Claude Code)
 // Chromium, because agents expect it. It needs fastroot with the /proc/self/exe exec fix (2026-11-12): Chromium starts its
-// zygote with it. Was: Firefox, while Chromium hung. Playwright knows no Ubuntu 26.04 or Debian 13 build: the Ubuntu 24.04
+// zygote with it. Playwright knows no Ubuntu 26.04 or Debian 13 build: the Ubuntu 24.04
 // arm64 build runs on them. No Chromium sandbox: it needs namespaces that Android does not give; the app is the sandbox.
 import { spawnSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';

@@ -49,7 +49,7 @@ android {
 
     // The release key lives outside git, in ~/.config/mtty-release/keystore.properties (storeFile, storePassword,
     // keyAlias, keyPassword). Without it a release build fails: an APK signed with another key cannot update the app.
-    // Was: release signed with the debug key from the repo. Is: its own key; Play Protect warned about the debug key.
+    // Its own key; Play Protect warned about the debug key.
     signingConfigs.create("release") {
         if (releaseProps.isNotEmpty()) {
             storeFile = File(releaseProps.getProperty("storeFile"))

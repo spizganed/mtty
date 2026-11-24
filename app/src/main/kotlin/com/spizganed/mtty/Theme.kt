@@ -86,8 +86,7 @@ object Sizes {
 }
 
 /**
- * The font of the chat text: the normal font or monospace. The pref keeps the old names. Was: the Classic chat style (bubbles or a
- * terminal look). Is: the font only.
+ * The font of the chat text: the normal font or monospace. The pref keeps the old names. The font only.
  */
 enum class ChatStyle(val label: String) { Bubbles("Normal"), Terminal("Monospace") }
 

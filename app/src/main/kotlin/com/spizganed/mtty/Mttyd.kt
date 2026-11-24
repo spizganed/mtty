@@ -265,8 +265,7 @@ private var liveSeq = 0
 
 /**
  * Puts a thinking item into the chat. The final item takes the place and the row key of the live one ("live-think").
- * Was: it got a new key at the end of the list. The list then faded the old row out at its old place, over the rows that
- * moved in (a ghost bubble over the step pills), and the thinking jumped below the tool calls that came after it.
+ * A fixed key stops a ghost row over the step pills and keeps the thinking above the tool calls that follow.
  */
 internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking): List<ChatItem> {
     val liveIdx = items.indexOfFirst { it is ChatItem.Thinking && it.id == "live-think" }
@@ -570,7 +569,7 @@ class Mttyd(private val url: String) {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket, reason)
 
-            // mttyd refuses a wrong token before the upgrade: HTTP 401. Was: a close with the reason "bad token".
+            // mttyd refuses a wrong token before the upgrade: HTTP 401.
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
                 dropped(webSocket, if (response?.code == 401) "bad token" else t.message ?: "connection failed")
         })
@@ -796,7 +795,7 @@ class Mttyd(private val url: String) {
                 when {
                     same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }
                     // The line keeps the cid of the bubble it replaces: a queue message that comes after it still names that
-                    // cid, and showQueued must not add the message again. Was: a second bubble until the queue was empty.
+                    // cid, and showQueued must not add the message again.
                     // Its pictures came as image items before it: the bubble shows those.
                     sent != null -> items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key, cid = sent.cid) else it }
                     else -> items + user
@@ -811,7 +810,6 @@ class Mttyd(private val url: String) {
             val live = items.firstOrNull { it is ChatItem.Reply && it.id == "live" } as ChatItem.Reply?
             val reply = ChatItem.Reply(id, o.getString("text"), ts, speed, live?.key ?: if (id == "live") "live-${liveSeq++}" else id)
             // The final reply takes the place of the live bubble: a tool call that came after the live text stays below it.
-            // Was: the final reply went to the end of the list, below that tool call.
             val same = items.indexOfLast { it is ChatItem.Reply && it.id == id }
             val liveIdx = items.indexOfFirst { it is ChatItem.Reply && it.id == "live" }
             val placed = when {
@@ -831,7 +829,6 @@ class Mttyd(private val url: String) {
             val name = o.getString("name")
             val tool = ChatItem.Tool(o.getString("id"), name, fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 }, subagent = subagentCall(name, o.optBoolean("subagent"), marksSubagents))
             // A call that comes again (new input from an ACP agent, a plan update) replaces its card in place and keeps the result.
-            // Was: a second card with the same id, a double row key.
             val same = items.indexOfFirst { it is ChatItem.Tool && it.id == tool.id }
             if (same < 0) items + tool
             else items.toMutableList().apply { val old = this[same] as ChatItem.Tool; set(same, tool.copy(result = old.result, error = old.error, images = old.images, running = old.running, subagent = old.subagent || tool.subagent, ts = old.ts ?: tool.ts)) }
@@ -909,7 +906,7 @@ class Mttyd(private val url: String) {
             chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
             // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
-            // new screen, and its attach follows the same session again. Was: the chat waited for that frame (100-175 ms).
+            // new screen, and its attach follows the same session again.
             send("follow", "session" to name)
         }
         wanted.value = name
@@ -968,7 +965,7 @@ class Mttyd(private val url: String) {
 
     /**
      * The usage with the name of its model from the model list of the open agent: "GPT-6-Luna", not "gpt-6-luna". Every
-     * screen (the pill, the terminal bar, Usage) reads it. Was: mttyd guessed a name from the id (T-06, T-15, T-19).
+     * screen (the pill, the terminal bar, Usage) reads it.
      */
     private fun withModelName(u: Usage?): Usage? {
         u ?: return null
@@ -1047,7 +1044,6 @@ class Mttyd(private val url: String) {
     /**
      * Sends a message. While the link is down, a request for state (commands, models, follow, list, history, agents) waits
      * in [pending], and the open of the link sends it. Any other message goes to the socket as before.
-     * Was: a message sent while the link was down was lost, so each screen had to key its first request on `connected`.
      */
     /**
      * Sends one message to mttyd. With no link, a request for state waits for the link ([PendingRequests]), a view signal

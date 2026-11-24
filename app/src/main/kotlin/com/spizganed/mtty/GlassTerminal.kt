@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 /**
  * The top of a session in the Glass style: the title in a glass capsule, the round buttons, then the open sessions as tabs.
  * The chat ([GlassChat]) and its terminal ([GlassTerminalBar]) both draw it, at the same place. A switch between them changes
- * only the content and the bottom; this bar stays. Was: the terminal had its own bar with no tabs.
+ * only the content and the bottom; this bar stays.
  * A swipe on the title moves to the next (left) or the previous (right) tab, as the address bar of Safari.
  */
 @Composable

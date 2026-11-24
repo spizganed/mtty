@@ -4,7 +4,6 @@
 // The chat is the rollout that app-server writes (the same file as the terminal): mttyd reads it in both modes. The bridge
 // writes only its notes to MTTY_TRANSCRIPT_DIR/<thread id>.jsonl: the replies to its own slash commands (Claude format) and
 // the alias lines of the skills (the text that Codex got, and the "/name args" that the chat shows).
-// Was: the bridge wrote the whole chat there, and a switch or a resume lost what the other mode wrote.
 // Env: MTTY_CODEX_MODEL, MTTY_CODEX_EFFORT, MTTY_CODEX_APPROVAL (untrusted | on-request | never), MTTY_CODEX_RESUME (thread id).
 import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
@@ -120,7 +119,7 @@ function main() {
     const input = [];
     for (const b of message.content || []) {
       if (b.type === 'text' && b.text) input.push({ type: 'text', text: b.text, text_elements: [] });
-      // mttyd sends the path of its own kept copy (attachments.js). Was: the bytes, written to a file here that nobody removed.
+      // mttyd sends the path of its own kept copy (attachments.js).
       if (b.type === 'image' && b.source?.type === 'path' && b.source.path) input.push({ type: 'localImage', path: b.source.path });
     }
     return input;
@@ -172,7 +171,7 @@ function main() {
     if (r.subtype === 'slash') slash(r.command, r.args || '');
     // An interrupt ends the turn but leaves its commands running as background terminals (Codex does that on purpose):
     // Stop in the app must also end the command that runs, so the clean follows, as /stop does in the Codex terminal.
-    // It ends every background terminal of the chat. Was: Stop ended the turn and a long command ran on.
+    // It ends every background terminal of the chat.
     if (r.subtype === 'interrupt' && (state.turn || state.starting)) {
       // A turn that is still starting has no id yet: wait for it.
       (state.starting ? state.starting.catch(() => {}) : Promise.resolve()).then(() => {
@@ -218,7 +217,7 @@ function main() {
       case 'turn/completed': {
         const failed = p.turn.status === 'failed';
         // The reply to turn/start can come after its turn/completed (a fast turn, one read of the pipe): the ended ids stop it
-        // from setting the turn again. Was: the next message went to turn/steer of a finished turn and was lost.
+        // from setting the turn again.
         state.ended.add(p.turn.id); if (state.ended.size > 50) state.ended.delete(state.ended.values().next().value);
         state.turn = null; state.liveBlock = false; state.results++;
         const queued = state.queue.shift(); // a message that a compaction or review could not take

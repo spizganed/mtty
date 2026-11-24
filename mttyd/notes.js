@@ -1,8 +1,7 @@
 // The notes that mtty gives each agent: where it runs and how the user sees it. Pure: the facts come in, the text goes out.
 // server.js reads the facts (the distro, the tools on PATH, the modules) and writes the text where each agent reads it:
 // Claude Code --append-system-prompt-file, AGENTS.md of pi, OpenCode, Codex and Antigravity, SOUL.md of Hermes.
-// Was: one fixed text for every agent and every system ("Debian 13", a fixed tool list). Is: built from the facts, with a block
-// for a module only when it is installed.
+// The text comes from the facts, with a block for a module only when it is installed.
 
 /** The web tools of each agent, by its own names. */
 const WEB = {

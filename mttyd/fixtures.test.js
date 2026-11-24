@@ -20,7 +20,7 @@ test('opencode: a chat with a greeting and one shell command', () => {
   assert.equal(items[4].text, 'Output: `fixture-ok`');
 });
 
-// The export has a "reasoning" block: it is a thinking card, as in chat only. Was: dropped (agent-parity bug 20).
+// The export has a "reasoning" block: it is a thinking card, as in chat only.
 test('opencode: reasoning is a thinking item', () => {
   const items = opencodeItems(JSON.parse(fixture('opencode/export-hi-and-echo.json')));
   assert.equal(items.filter(i => i.kind === 'thinking').length, 1);

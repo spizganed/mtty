@@ -299,8 +299,7 @@ fun SettingsScreen(
     fun pageOf(start: String?) = when (start) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == start } }
     var page by rememberSaveable { mutableStateOf(pageOf(startPage)) }
     // A page opened from another page (an agent's accounts from Agents) goes back to that page.
-    // A stack: Agents, an agent, its accounts goes back one page at a time. Was: one page, so Back from the third page
-    // skipped the second (T-33).
+    // A stack: Agents, an agent, its accounts goes back one page at a time.
     var from by rememberSaveable { mutableStateOf(emptyList<SettingsPage>()) }
     // Glass keeps Settings open as a tab: a later start page (Desktop from Tools) opens over it.
     // A page that another tab opened: Back goes to that tab, not to the Settings list.

@@ -103,7 +103,7 @@ import dev.chrisbanes.haze.hazeSource
 
 /**
  * The Glass style, the look of the app, built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. Values that Apple gives are
- * marked "Apple"; the rest is ours and says so. Was: two styles, Glass and Classic (Material). Is: Glass only. An old `app_style`
+ * marked "Apple"; the rest is ours and says so. Glass only. An old `app_style`
  * pref ("classic") is not read: the app opens Glass.
  */
 object GlassTokens {
@@ -233,7 +233,7 @@ object GlassMotion {
 fun GlassTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
     val p = glassPaletteOf()
     // Remember the scheme: ColorScheme compares by identity, so a new copy on each recomposition redraws every reader below.
-    // Was: a new copy each time, and the Glass chat list flashed at each tool call. Is: one scheme while the base, palette and accent stay.
+    // One scheme while the base, palette and accent stay.
     val base = MaterialTheme.colorScheme
     val cs = remember(base, p, keepAccent) { base.copy(
         background = p.content, onBackground = p.label, surface = p.group, onSurface = p.label, onSurfaceVariant = p.secondary,
@@ -345,7 +345,7 @@ fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, memory: S
             androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height)).maxOf { (it - c).getDistance() }
         val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
         // The top bar is the same on both screens: the hole opens only below it, and the bar cross-fades into the other
-        // screen's bar (a new button icon, other words). Was: the bar changed at the end in one frame (a flash).
+        // screen's bar (a new button icon, other words).
         val top = (memory.keepTop - at.y).coerceIn(0f, size.height)
         clipRect(top = top) { clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() } }
         if (top > 0f) drawIntoCanvas { canvas ->
@@ -498,7 +498,7 @@ fun GlassShell(
     val shellPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     val desktopButton = rememberPref(shellPrefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     var settingsDeep by remember { mutableStateOf(false) }
-    // A chat row that moves under a swipe to close: the pages do not swipe then. Was: a long swipe also went to History.
+    // A chat row that moves under a swipe to close: the pages do not swipe then.
     var rowSwipe by remember { mutableStateOf(false) }
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = tab) { GLASS_TABS.size }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -527,11 +527,11 @@ fun GlassShell(
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
     }
-    // A run that never ran a turn opens read only with its error (T-29). Was: a resume, a new chat with a bare model pill.
+    // A run that never ran a turn opens read only with its error (T-29).
     var failedRun by remember { mutableStateOf<HistoryEntry?>(null) }
     val resume: (HistoryEntry) -> Unit = resume@{ e ->
         if (e.failed != null) { failedRun = e; return@resume }
-        // A chat that runs already opens its session. Was: a second copy, on the first account of a shared folder.
+        // A chat that runs already opens its session.
         sessions.firstOrNull { it.chat == e.id }?.let { open(it); return@resume }
         // First the size of the chat: a big one asks before it resumes (bigChat). mttyd answers at once; no answer in 2 s resumes.
         sizing = e
@@ -572,8 +572,7 @@ fun GlassShell(
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             // A switch between two open chats keeps the same GlassChat (one content key for every chat): only its list slides,
-            // the bar stays, its labels fade and its tab pill slides. Was: a new GlassChat slid in, and its bar moved against
-            // the slide; the first frame then built a whole chat screen (T-10).
+            // the bar stays, its labels fade and its tab pill slides.
             fun isChat(n: String?) = n != null && n != NEW_CHAT
             val shown = if (newChat && chat == null) NEW_CHAT else chat
             androidx.compose.animation.AnimatedContent(
@@ -667,7 +666,6 @@ fun GlassChatList(mttyd: Mttyd, onSettings: (String) -> Unit, onNew: () -> Unit,
                 Text("Chats", Modifier.padding(bottom = GlassTokens.margin), style = GlassTokens.largeTitle, color = p.label)
             }
             // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
-            // Was: the first install opened New chat at once, with Claude Code picked and not installed (T-02).
             val noAgent = agents.isNotEmpty() && agents.none { it.installed }
             if (sessions.isEmpty() && noAgent) item(key = "first-start") {
                 GlassGroup(header = "Get started", footer = "Install an agent first. Then tap + to start a chat.") {
@@ -686,8 +684,7 @@ fun GlassChatList(mttyd: Mttyd, onSettings: (String) -> Unit, onNew: () -> Unit,
                 val swipe = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
                     if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); true } else false
                 })
-                // The close waits until the row settles, after the finger lifts. Was: a close during the drag removed the row,
-                // and the pager took the rest of the drag to the History tab.
+                // The close waits until the row settles, after the finger lifts.
                 val moving = swipe.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled
                 LaunchedEffect(moving) { onSwipe(moving) }
                 androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onSwipe(false) } }
@@ -869,7 +866,7 @@ internal fun OutlinedTextField(
 internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: ImageVector?, fill: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = glassPaletteOf()
     // Selected: an accent wash and accent text (the choice in use). Else grey.
-    // Opaque: text that scrolls under a chip does not show through it. Was: a wash of 8 %, and the tabs were hard to read.
+    // Opaque: text that scrolls under a chip does not show through it.
     val bg by androidx.compose.animation.animateColorAsState(
         (if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.12f)).compositeOver(p.content), GlassMotion.fade(), label = "glassChip",
     )

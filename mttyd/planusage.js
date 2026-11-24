@@ -39,7 +39,7 @@ export function pollStep(state, status, data, now) {
 /**
  * The time (ms) of the plan numbers in a Claude Code status line, or 0 when unknown. The numbers come from the last request,
  * and the prompt cache expires one TTL after it. The file time is no sample time: Claude Code writes the file again with the
- * same old numbers. Was: the file time, so an old status line won over a newer poll and the rings flipped by 1 % (task W).
+ * same old numbers.
  */
 export function statusSampleAt(status) {
   const c = status?.prompt_cache, ttl = { '5m': 300, '1h': 3600 }[c?.ttl];

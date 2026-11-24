@@ -160,7 +160,7 @@ fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
 
 /**
  * A value of [prefs] that follows changes of [key]: a screen that stays open (a bubble, the Glass shell) sees a new pick in
- * Settings at once. Was: read once with `remember`, so an open bubble kept the old style and blur (B11).
+ * Settings at once.
  */
 @Composable
 internal fun <T> rememberPref(prefs: android.content.SharedPreferences, key: String, read: (android.content.SharedPreferences) -> T): T {

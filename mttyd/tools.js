@@ -1,6 +1,5 @@
 // The tool names of each agent in the names that the app draws cards for (Claude Code names: Bash, Read, Edit, ...).
 // One table for each agent, one place for all parsers and bridges. A tool that no table names keeps its real name.
-// Was: six tables in four files; an unknown tool became "Bash" in one place, "mcp__opencode__x" or "Tool" in others.
 
 export const TOOLS = {
   opencode: { write: 'Write', bash: 'Bash', shell: 'Bash', read: 'Read', edit: 'Edit', glob: 'Glob', grep: 'Grep', webfetch: 'WebFetch', websearch: 'WebSearch', task: 'Task', subagent: 'Task', todowrite: 'TodoWrite' },

@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 /**
  * One open session in one window: the state that must outlive a chat/terminal switch, a re-host of the chat and a new
  * activity. The Glass chat reads it; it keeps no copy of its own.
- * Was: plain `remember` in GlassChat, so a switch to the terminal and back started the chat at row 0 with an empty draft.
  */
 @Stable
 class SessionScreenState(val name: String) {
@@ -105,8 +104,7 @@ private fun SessionInputEffects(link: Mttyd, window: SessionWindow) {
 /**
  * The motion memory of one window: what a screen change of the session screen reads from the screen before it.
  * One for each window ([SessionWindow.switch], given by [LocalSwitchMemory]), so a bubble never moves the bars of the app.
- * Was: three objects for the whole process (TerminalSwitch, SessionBarMemory, TermSwitch). A tap in a bubble left the
- * reveal origin set for the app, and the bar of the app cross-faded from the title of the bubble (bugs B2, B3).
+ * A bubble never sets the reveal origin of the app.
  */
 @Stable
 class SwitchMemory {
@@ -190,7 +188,6 @@ internal fun canSwitchToChat(session: Session?) = session != null && !session.he
 /**
  * The chat asks for its terminal. A chat-only window has none: it asks mttyd to switch the session to the terminal. During
  * a turn mttyd refuses the switch and says why, so the chat stays (false). True: show the terminal now.
- * Was: the bubble showed the empty terminal of a chat-only window (B1).
  */
 internal fun openTerminal(link: Mttyd, name: String, session: Session?): Boolean {
     if (session?.headless != true) return true
@@ -201,7 +198,6 @@ internal fun openTerminal(link: Mttyd, name: String, session: Session?): Boolean
 /**
  * The insets of the session column. The terminal takes the end size of the keyboard at once: one resize, not one each frame
  * of the keyboard slide, so the program redraws once. The chat follows the keyboard frame by frame.
- * Was: the bubble used safeDrawing, which holds the animated keyboard inset: the terminal resized on each frame (B7).
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -248,8 +244,6 @@ internal fun SessionLinkEffects(link: Mttyd, term: Term, name: String?, follow: 
 /**
  * The events of the link for one window. The errors of the agent go to [snackbar]; a path that the agent opens goes to the
  * host (Files). Uploads and taken-back text go to the draft of [window] ([SessionInputEffects]).
- * Was: each window called SessionInputEffects on its own, and the app lost the call in a refactor: an attached file and a
- * queued message that the user took back did not reach the chat box (T-09, T-13).
  */
 @Composable
 internal fun SessionEvents(link: Mttyd, window: SessionWindow, snackbar: SnackbarHostState, host: SessionHost) {
@@ -273,7 +267,7 @@ internal const val SESSION_GONE_MS = 1500L
 
 /**
  * The session [name] ended: [onGone] runs once it is missing from the list for [SESSION_GONE_MS]. A session that this app
- * closed (Close Chat, a swipe) is gone at once. Was: a close waited the full 1.5 s too, so the closed chat stayed on screen.
+ * closed (Close Chat, a swipe) is gone at once.
  */
 @Composable
 internal fun SessionGoneEffect(link: Mttyd, name: String?, onGone: () -> Unit) {

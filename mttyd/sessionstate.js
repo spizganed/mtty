@@ -20,8 +20,7 @@ export function createSessionStores() {
 
 /**
  * The read gate of a poll that each link (each app connection) runs on its own: a link may read when no read of it runs and
- * its last read began [ms] or more ago. Was: one gate for the window, so the link whose 200 ms tick came first after the
- * wait read each time, and another link could wait for ever (the OpenCode terminal chat stayed empty).
+ * its last read began [ms] or more ago.
  */
 export function createLinkGate() {
   const last = new WeakMap();

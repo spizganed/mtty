@@ -21,7 +21,6 @@ export function joinWrapped(list, width, lens = list.map(x => x.length)) {
     const l = raw.trim(), prev = { length: lens[i - 1] };
     // The terminal cuts a row that fills the whole width anywhere, even in a word, and goes on at column 0. Claude Code
     // wraps at a word and indents its next row. So: a full row and a next row at column 0 join with no space.
-    // Was: always a space, and words broke apart ("t he", "GlassT okens").
     if (i && prev.length >= width - 14) out[out.length - 1] += (prev.length >= width && /^\S/.test(raw) ? '' : ' ') + l;
     else out.push(l);
   });
@@ -284,7 +283,6 @@ export function opencodeItems(data, { done = false } = {}) {
     } else if (m.type === 'assistant') {
       const growing = done && !m.time?.completed;
       m.content?.forEach((c, i) => {
-        // Was: the thinking was dropped, so an OpenCode terminal showed no thinking card.
         if (c.type === 'reasoning' && c.text?.trim() && !growing) items.push({ id: c.id || `${m.id}.r${i}`, kind: 'thinking', text: cut(c.text), ts: m.time?.created });
         else if (c.type === 'text' && c.text?.trim() && !growing) items.push({ id: c.id || (i ? `${m.id}.t${i}` : m.id), kind: 'text', text: c.text, ts: m.time?.created });
         else if (c.type === 'tool') {
@@ -404,7 +402,6 @@ export function codexItems(line) {
   }
   if (p.type === 'function_call') {
     // Any other tool (view_image, an MCP tool) keeps its name and its arguments.
-    // Was: every call was a Bash card with an empty command.
     let args = p.arguments;
     if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { arguments: args }; } }
     const input = Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
@@ -496,7 +493,7 @@ export function queuedNotice(attachment) {
   if (a?.type !== 'queued_command' || queuedPrompt(a)) return '';
   const raw = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map(b => b?.text || '').join('\n') : '';
   const summary = decodeEntities(/<summary>([\s\S]*?)<\/summary>/.exec(raw)?.[1]?.trim() || '');
-  // A finished background command names the whole command: keep its first words. Was: the full command, and "&amp;&amp;".
+  // A finished background command names the whole command: keep its first words.
   const task = /^Background command "([\s\S]*)" (completed|failed|was stopped)(.*)$/.exec(summary);
   if (task) { const cmd = task[1].replace(/\s+/g, ' ').trim(); return `Background command "${cmd.length > 40 ? `${cmd.slice(0, 37)}...` : cmd}" ${task[2]}${task[3]}`; }
   if (summary) return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary;
@@ -553,7 +550,6 @@ export function acpModelLabel(name, agent) {
 /**
  * The Hermes gateway writes the results of background subagents into the chat as a user message, marked as an internal
  * notification. It is not the user's words: a muted notice with its first line. Null for a message of the user.
- * Was: an orange bubble of the user with the raw task output (T-18).
  */
 export function hermesGatewayNote(text) {
   if (!/\[INTERNAL NOTIFICATION\b/.test(text)) return null;
@@ -655,7 +651,7 @@ export function agyTranscript({ tasks = false } = {}) {
 
 /**
  * The output of a command as a terminal shows it. "\r" starts the line again, so a progress bar ("####  77.1%" written again
- * and again) stays one line. Was: a split on every "\r", and each redraw of the bar became a line of the log.
+ * and again) stays one line.
  * push(chunk) gives the lines that ended in this chunk. lines() gives the last [max] lines, with the open line last.
  */
 export function outputLog(max) {

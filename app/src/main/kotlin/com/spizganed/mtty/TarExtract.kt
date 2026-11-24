@@ -10,7 +10,7 @@ import java.io.InputStream
  * Unpacks a tar stream (ustar, pax, GNU long names) into a folder with plain file calls of the app. No program of the
  * Linux system runs, so the unpack works before the system exists.
  * Left out: owners, times of folders, device nodes, special mode bits. A file keeps its time and its mode (with u+rw).
- * Was: a file with no x bit was 0600; fastroot checks the rights of fake users with the modes (Owners). A hard link becomes a copy: Android forbids hard links.
+ * A hard link becomes a copy: Android forbids hard links.
  * [skip] holds paths (no leading "./") that the unpack leaves out with everything below them.
  * [lenient]: an entry that fails (a symlink over a full folder, a file that cannot open) does not stop the unpack;
  * the result lists the failures. A restore over an existing system uses it. Otherwise the first failure throws.

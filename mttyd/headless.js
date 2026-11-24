@@ -49,7 +49,7 @@ export function userMessage(text, images = [], uuid = null) {
 /** A control request: the SDK protocol of the process (interrupt, set_model, set_permission_mode). */
 /**
  * One JSON line for the input of an agent process. U+2028 and U+2029 are valid raw in JSON, but the line readers of the bridges
- * (Node readline) end a line there: they go escaped. Was: a pasted text with one broke the message.
+ * (Node readline) end a line there: they go escaped.
  */
 export const jsonLine = message => JSON.stringify(message).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') + '\n';
 
@@ -153,7 +153,6 @@ export function streamParser(chatItems) {
       case 'assistant':
       case 'user':
         // A replayed user line (isReplay) echoes a local command, as the answer to set_model: no turn follows it.
-        // Was: it set busy, and the chat showed "Working" until the next message.
         if (e.type === 'user' && !e.isReplay) { state.busy = true; state.turnSeen = false; if (!state.since) state.since = Date.now(); }
         if (e.type === 'assistant') { state.turnSeen = true; state.retry = null; }
         if (e.type === 'user' && !e.isReplay && !e.parent_tool_use_id) state.reply = '';
@@ -176,7 +175,7 @@ export function streamParser(chatItems) {
         if (state.busy && e.stop_reason !== 'cancelled') state.turns++;
         state.busy = false; state.since = 0; state.tokens = 0; state.live = ''; state.think = ''; state.retry = null; state.toolLive = null;
         // A turn that ended asks nothing more. The answers go to the input pipe, not to the stream: a mttyd restart reads the
-        // stream from the start and must not show the answered questions again. Was: old permission cards came back (T-39).
+        // stream from the start and must not show the answered questions again.
         state.pending.clear();
         state.cost = e.total_cost_usd ?? state.cost;
         state.usage = e.usage || state.usage;

@@ -158,7 +158,7 @@ async function main() {
   const cmd = script.endsWith('.mjs') ? [process.execPath, [script, ...args]] : ['sh', [script, ...args]]; // .mjs: the fake pi of the tests
   const pi = spawn(cmd[0], cmd[1], { stdio: ['pipe', 'pipe', 'pipe'] });
   // The last lines of stderr go to our stderr (the .err file of the window) and, when pi stops before it is ready, into the chat:
-  // "Model not found" is the only answer the user gets. Was: no text, and a pi that waited on its own question hung the window.
+  // "Model not found" is the only answer the user gets.
   let errTail = '';
   pi.stderr.on('data', d => { process.stderr.write(d); errTail = (errTail + d).slice(-2000); });
   const reason = () => errTail.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').filter(Boolean).slice(-6).join('\n');

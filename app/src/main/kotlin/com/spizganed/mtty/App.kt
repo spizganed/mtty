@@ -65,7 +65,6 @@ class App : Application() {
 
     /**
      * A bubble activity of [session] closed. When it was the last one, the link stays for a while, in case the bubble opens again.
-     * Was: the first close scheduled the end of the link, and a second activity of the session lost its connection for good (B4).
      */
     fun releaseBubbleLink(session: String) {
         val left = (bubbleUsers[session] ?: 1) - 1
@@ -224,7 +223,7 @@ object Notify {
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.deleteNotificationChannel("link") // Was: a visible channel. Is: a silent one, hidden on the lock screen.
+        nm.deleteNotificationChannel("link") // A silent one, hidden on the lock screen.
         nm.createNotificationChannels(
             listOf(
                 NotificationChannel(ALERTS, "Agent finished or waits", NotificationManager.IMPORTANCE_HIGH),
@@ -361,7 +360,6 @@ object Notify {
             else -> "$agent is done"
         }
         // The window title of a done alert is the task: "Fix the login bug". With no title, the state words of the background bubbles.
-        // Was: "Tap to read the reply." Is: no tap hint; the user found it noisy in the bubbles.
         // A done alert shows the reply when mttyd sends it (Claude Code): the user reads and answers it from the shade (T-30).
         val body = (if (waiting) null else a.reply) ?: a.title.ifBlank { if (waiting) "Waiting for you" else "Done" }
         val b = Notification.Builder(context, ALERTS)
@@ -412,7 +410,7 @@ object Notify {
             context, session.hashCode(), Intent(context, BubbleActivity::class.java).putExtra(EXTRA_SESSION, session),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // A conversation with one person has no title of its own: the person names it. Was: "Claude · alpha: Claude · alpha".
+        // A conversation with one person has no title of its own: the person names it.
         b.setStyle(Notification.MessagingStyle(person).addMessage(text, System.currentTimeMillis(), person))
         b.setLargeIcon(icon).setShortcutId(session).setLocusId(android.content.LocusId(session))
         // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.

@@ -24,7 +24,6 @@ internal class LogTerm(context: Context) : TermView.Client {
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
 
     init {
-        // Was: the scroll of the page took the drag, so the history did not scroll and a selection jumped with the page.
         @SuppressLint("ClickableViewAccessibility")
         view.setOnTouchListener { v, e ->
             if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)

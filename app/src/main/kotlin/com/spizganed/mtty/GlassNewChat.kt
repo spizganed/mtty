@@ -75,7 +75,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
     val harness = choice.harness
     val isShell = harness == SHELL
-    // No agent installed (mttyd has answered): the shell is the only choice. Was: Claude Code stayed picked (T-02).
+    // No agent installed (mttyd has answered): the shell is the only choice.
     val noAgent = agents.isNotEmpty() && chips.isEmpty()
     LaunchedEffect(chips, noAgent) {
         if (chips.isNotEmpty() && harness != SHELL && harness !in chips) choice.pickAgent(chips.first())
@@ -120,7 +120,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
 
     var held by remember { mutableStateOf<Project?>(null) }
     var cloning by remember { mutableStateOf(false) }
-    // A new empty project in ~/projects (mttyd project-new). Was: only in the Classic New session screen.
+    // A new empty project in ~/projects (mttyd project-new).
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var finding by remember { mutableStateOf(false) }
@@ -340,7 +340,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
     }
     val model = choice.model
     var open by remember { mutableStateOf(false) }
-    // Back closes the open list first. Was: Back closed New chat and dropped the picks (T-23).
+    // Back closes the open list first.
     androidx.activity.compose.BackHandler(open) { open = false }
     var query by remember { mutableStateOf("") }
     if (picks.isNotEmpty()) {

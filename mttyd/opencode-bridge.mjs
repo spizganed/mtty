@@ -157,7 +157,6 @@ async function main() {
     const text = (message.content || []).filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n');
     const files = filesOf(message.content);
     // Every message ends with a result, also one with nothing to send: mttyd set the window busy when it sent it.
-    // Was: an image with no words returned here, and the window stayed busy for ever.
     if (!text && !files.length) { result(false); return; }
     try {
       const ref = modelRef();

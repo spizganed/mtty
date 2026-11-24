@@ -57,12 +57,12 @@ private const val GLASS_USAGE_HIGH = 90f
 /**
  * The usage button of the Glass chat: a glass circle with a dot for the first limit.
  * The circle fills like a clock: a slice from 12 o'clock, clockwise, inside a thin edge ring. 50 % fills half the circle.
- * Was: an arc with the number in it. Is: a filled slice with no number; the Usage screen has the numbers.
+ * A filled slice with no number; the Usage screen has the numbers.
  */
 @Composable
 fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     val p = glassPaletteOf()
-    // The clock runs while a cache bar counts down. Was: a clock fixed at the first draw, so the cache bar grew past 100 % (T-17).
+    // The clock runs while a cache bar counts down.
     val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
     // RAM is a bar too: read it only when it is the first bar.
@@ -102,7 +102,7 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
     val reported = (usage?.let { usageBars(it, now, memory) } ?: usageBars(Usage.EMPTY, now, memory).filter { it.key == "memory" })
         .filter { it.key != "context" || usage?.context != null }
     // The agent reports its limits and its context only after a while (Claude Code: after the first answer). Until then
-    // the bars it will report show at 0 with "Waiting for the agent". Was: no bars, then they popped in.
+    // the bars it will report show at 0 with "Waiting for the agent".
     val claude = window == "claude" || window?.startsWith("claude_") == true
     val expected = buildList {
         if (claude || window == "codex") { add("5h" to "5 hours"); add("7d" to "7 days") }
