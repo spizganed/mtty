@@ -12,7 +12,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
 - **New chat screen**: `GlassNewChat.kt` (`AgentChoice`); rules (effort, model source) with tests in `NewSessionRules.kt`.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, one `...Settings` function for each page.
-- **Chat options sheet** (head with usage tiles and quick actions, model, effort, mode, account): `GlassChat.kt`, `ChatSheetHead` and `GlassModels`. **Login card, launch prefs**: `Picker.kt`.
+- **Chat options sheet** (head with usage tiles, model, effort, mode, account; the model chip over the message box opens it): `GlassChat.kt`, `ChatSheetHead` and `GlassModels`. **Login card, launch prefs**: `Picker.kt`.
 - **A new message between mttyd and the app**: `server.js`, the `handlers` object in `serve` (app to mttyd), the `send({ t: ... })` calls (mttyd to app) and the `when` in `Mttyd.kt`. Document it in `PROTOCOL.md`, `PROTOCOL-SETTINGS.md` or `PROTOCOL-CHAT.md`.
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 
