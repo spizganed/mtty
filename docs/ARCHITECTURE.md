@@ -61,11 +61,10 @@ The app shows the bubble at once and sends `send` with a `cid` (`Mttyd.sendMessa
 
 ### The chat
 
-Only a chat-only window has a chat view. A terminal window shows only its terminal: mttyd sends it an empty chat (`available: false`) and the usage of the terminal bar (`readTerminal`: the Claude Code status line, the Codex rollout, the socket of the pi extension).
-`reader()` follows the store of the chat-only window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`. The reader key holds the mode, so a switch sends the whole chat again.
-- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (`pi --mode rpc` through `pi-rpc-bridge.mjs`, `docs/PI-RPC.md`). Hermes: `~/.hermes/state.db`. Antigravity, Cursor, Grok, DeepSeek: the bridge transcript. The parsers are in `parsers.js`.
+`reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`.
+- Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (in the terminal the extension `pi-bridge.ts` sends live deltas over a unix socket; chat only runs `pi --mode rpc` through `pi-rpc-bridge.mjs`, `docs/PI-RPC.md`). Hermes: `~/.hermes/state.db`. An Antigravity terminal: its transcript in the brain folder of agy (`agyTranscript`). Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
-- A transcript holds a text block only when it ends: the live reply comes from the stream of the bridge.
+- A transcript holds a text block only when it ends, so mttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
 - Busy comes from the OSC 7501 state of a host session. Without it, a spinner in the last 2.5 s counts (`steadyBusy`).
 - Show Steps (`subagent`, `subagentsOf`) reads Claude Code's `subagents/`, OpenCode's child chat, Oh My Pi's `<chat>/<agent>.jsonl` Hermes' `state.db`, agy's `brain/`. It finds them by the conversation id of the session. Codex: no rollout here has a subagent call, so it has none.
 - The subagent tabs come from the item marks (`subagent` on a tool, `running` on a background result). The app reads the tool names only when mttyd sends no `caps` (an old mttyd).
@@ -165,11 +164,14 @@ Each agent window is its own instance. Nothing of one window reaches another.
 - `MeowTheme` wraps every screen in `GlassTheme` (Glass palette, type, shapes). `ScreenFrame`: a large title, no back arrow. Pages use `GlassKit.kt`.
 - Errors: `Crashes.kt` writes a report for each uncaught exception to `files/crashes/`; `CrashDialog` shows the newest one once at the next start. `Event.Failed` shows over the chat box of an open chat (`SessionEvents`), else on the main screen (`errorScreens` counts the open chats). `Mttyd.send` fails an action with no link, except state requests (kept for the link) and view signals (`QUIET`). Links and Android Settings pages open through `Links.kt` (`openLink`, `openSystemPage`); `MeowTheme` provides it as `LocalUriHandler`, so a missing app gives a message, not a crash.
 - A shell and the terminal of a chat open the terminal screen (`Screen.Main`: `SessionColumnContent`, `SessionPane`), with the top bar `GlassTerminalBar`. Chat and terminal share one top bar with tabs (`GlassSessionTop`): a switch changes only the content and the bottom.
-  It shows a terminal window only (`terminalShown`). A row or a tab of a terminal window opens it, and Back goes to the Chats list. With no session, Glass shows. A chat-only chat opens it after mttyd moves it (`terminalFor`); a switch to chat only opens the Glass chat.
-- A bubble shows `GlassChat` for a chat-only window and the terminal screen for a terminal window. Bubble and app share `SessionScreen.kt`.
+  It shows a terminal only; with no session, Show chat or chat only, Glass shows. A chat-only chat opens it after mttyd moves it (`terminalFor`).
+- A bubble shows `GlassChat`; its terminal button shows the terminal screen. Bubble and app share `SessionScreen.kt`.
 - Each bubble activity counts on its link (`App.bubbleLink`). A bubble opens no other bubbles. Its Glass chat attaches the terminal only when it shows.
-- The buttons come from the session `caps` (`canOpenTerminal`, `canSwitchToChat`): the terminal button of a chat-only window, and the chat button ("Continue in chat") of the terminal bar. Both switch the mode of the session (`interface`).
-- New chat and a History resume start chat only for every agent that has a chat (`startsChatOnly`). There is no setting for it.
+- The buttons come from the session `caps` (`canOpenTerminal`, `canSwitchToChat`): the terminal button of a chat-only window, and the way back to chat only from a terminal.
+- Two ways, one setting (Settings, Appearance, "Chat View of Terminals (Old Way)", `LaunchPrefs.terminalView`, off by default):
+  - Off: New chat and a resume start chat only (`startsChatOnly`). A terminal window shows only its terminal (`terminalShown`): its row, tab and bubble open the terminal, the chat button "Continue in chat" of the terminal bar switches the session to chat only, and Back goes to the Chats list. Robust; a switch restarts the agent.
+  - On: a new chat of an agent whose terminal mttyd reads (caps `terminalChat`: Claude Code, Codex, OpenCode, pi, Hermes, Antigravity) starts in a terminal window, and the app shows its chat view (the readers of The chat). "Show chat" and the terminal button change the view at once; "Continue in chat only" is in the session menu. Cursor, Grok and DeepSeek have no terminal reader: they start chat only in both ways.
+  - mttyd reads terminal windows in both ways; the setting lives only in the app.
 
 ## Why it is built this way
 

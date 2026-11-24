@@ -58,6 +58,9 @@ class SessionWindow {
     /** The motion memory of this window. */
     val switch = SwitchMemory()
 
+    /** The user asked for the terminal of the session in front. [terminalShown] says if it shows. */
+    var terminalWanted by mutableStateOf(false)
+
     /** The usage screen of the terminal bar is open. */
     var usageOpen by mutableStateOf(false)
 
@@ -165,18 +168,20 @@ interface SessionHost {
 }
 
 /**
- * The rule of the terminal: a terminal window shows only its terminal, with no chat view. A chat-only (headless) window has no
- * terminal screen: the chat is all of it.
+ * The rule of the terminal. A chat-only (headless) window has no terminal screen: the chat is all of it. A window with no
+ * transcript (a shell) has only the terminal. A terminal window shows only its terminal, except in the old way ([terminalView]):
+ * then it shows its chat view until the user asks for the terminal.
  */
-internal fun terminalShown(session: Session?, chatAvailable: Boolean) = (session != null && !session.headless) || !chatAvailable
+internal fun terminalShown(wanted: Boolean, session: Session?, chatAvailable: Boolean, terminalView: Boolean) =
+    (if (terminalView) wanted && session?.headless != true else session != null && !session.headless) || !chatAvailable
 
 /**
- * A chat-only window switches to the terminal when its agent can (caps "switch": the same conversation in both modes).
- * An old mttyd sends no caps: the old rule (all but DeepSeek).
+ * The chat can show a terminal: a terminal window shows its own; a chat-only window switches to the terminal when its agent
+ * can (caps "switch": the same conversation in both modes). An old mttyd sends no caps: the old rule (all but DeepSeek).
  */
 internal fun canOpenTerminal(session: Session?): Boolean {
     val caps = session?.caps ?: return session?.window != "deepseek"
-    return caps.has("switch")
+    return if (session.headless) caps.has("switch") else caps.has("terminal")
 }
 
 /** A terminal window can go on in chat only, on the same conversation (caps "switch"). */
@@ -289,10 +294,12 @@ internal fun SessionGoneEffect(link: Mttyd, name: String?, onGone: () -> Unit) {
 @Composable
 internal fun ColumnScope.SessionColumnContent(
     link: Mttyd, term: Term, launch: LaunchPrefs, window: SessionWindow, name: String?, terminal: Boolean, snackbar: SnackbarHostState,
-    host: SessionHost, onTab: (Session) -> Unit = {}, covered: Boolean = false,
+    host: SessionHost, onView: () -> Unit, onTab: (Session) -> Unit = {}, covered: Boolean = false,
 ) {
     val connected by link.connected.collectAsState()
     val current by link.current.collectAsState()
+    val chatAvailable by link.chatAvailable.collectAsState()
+    val terminalView by launch.terminalView.collectAsState()
     val sessions by link.sessions.collectAsState()
     // The usage of a closed session stays in mttyd's last message: show it only while a session is open.
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
@@ -301,11 +308,16 @@ internal fun ColumnScope.SessionColumnContent(
         session = current,
         sessions = if (host.tabs) sessions else emptyList(),
         connected = connected,
+        // The old way: the chat view of this terminal window. Else the chat button switches the session to chat only.
+        canChat = terminalView && chatAvailable && name != null && current?.headless != true,
+        switchButton = !terminalView,
         usage = usage,
         headless = current?.headless == true,
-        onTerminal = { link.send("interface", "session" to current?.name, "to" to "terminal") },
-        // The chat button: the agent goes on with the same conversation in chat only, and the window shows its chat.
-        onChatOnly = if (canSwitchToChat(current)) ({ link.send("interface", "session" to current?.name, "to" to "chat") }) else null,
+        onView = onView,
+        onTerminal = { link.send("interface", "session" to current?.name, "to" to "terminal"); window.terminalWanted = false },
+        // The agent goes on in chat only: the window shows its chat again.
+        // With no chat view of terminals (the default), the terminal stays until the session runs chat only: then its chat opens.
+        onChatOnly = if (canSwitchToChat(current)) ({ link.send("interface", "session" to current?.name, "to" to "chat"); if (terminalView) window.terminalWanted = false }) else null,
         onUsage = { window.usageOpen = true },
         // The session menu of the title: Close ends the agent. The chat stays in History.
         onClose = { current?.name?.let(link::kill); host.onClosed() },

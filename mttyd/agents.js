@@ -164,6 +164,8 @@ export function capsOf(kind, mode = null) {
   return {
     chat: has(kind, 'chat'),
     terminal: has(kind, 'terminal'),
+    // mttyd reads the chat of a terminal window (the chat view of the old way in the app).
+    terminalChat: has(kind, 'conversation', 'terminal'),
     switch: mode ? has(kind, 'switchTo', other) && has(kind, other) : has(kind, 'switchTo'),
     attach: has(kind, 'attach', mode),
     model: has(kind, 'setModel', mode),

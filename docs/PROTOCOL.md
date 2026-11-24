@@ -74,7 +74,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 
 | `t` | Fields |
 | --- | --- |
-| `sessions` | `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `mttyd/agents.js`; a missing key is false) |
+| `sessions` | `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `mttyd/agents.js`; a missing key is false; `terminalChat`: mttyd reads the chat of a terminal window of the agent) |
 | `created` | `session` |
 | `interface` | `session`, `to` |
 | `reported` | `path` |

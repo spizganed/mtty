@@ -196,6 +196,18 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     }
 }
 
+/** How a chat runs: chat only (the default), or the old way, a terminal that the app reads into a chat view. */
+@Composable
+private fun InterfaceSettings(launch: LaunchPrefs) {
+    val on by launch.terminalView.collectAsState()
+    GlassToggleRow(
+        "Chat View of Terminals (Old Way)",
+        if (on) "On: a chat runs in a terminal, and the app reads the screen into the chat. A switch to the terminal is instant, but the chat can miss or mix up parts."
+        else "Off: a chat runs in chat only, and the Terminal button restarts the agent in a real terminal. Robust, but a switch takes 5 to 10 s. On a subscription, Anthropic counts chat only faster against the 5-hour limit.",
+        on, icon = androidx.compose.material.icons.Icons.Rounded.Forum,
+    ) { launch.setTerminalView(it) }
+}
+
 /** The voice option: a microphone button in the message box, in the app and in the bubble. */
 @Composable
 private fun VoiceSettings(launch: LaunchPrefs) {
@@ -367,7 +379,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Appearance -> {
-                    AppearancePanel { row { VoiceSettings(launch) } }
+                    AppearancePanel { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
                 }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
@@ -436,7 +448,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
-                SettingsPage.Chat -> GlassGroup { row { VoiceSettings(launch) } }
+                SettingsPage.Chat -> GlassGroup { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
                     // The same items as the setup guide.

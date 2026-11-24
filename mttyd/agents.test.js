@@ -11,7 +11,7 @@ import { AGENT_PARTS, NAMED_KINDS, PARTS, capsOf, isUnsupported, need, partOf } 
 
 const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'server.js'), 'utf8');
 const MODES = ['terminal', 'chat'];
-const CAPS = ['chat', 'terminal', 'switch', 'attach', 'model', 'effort', 'subagents', 'history', 'resume', 'slash', 'stop'];
+const CAPS = ['chat', 'terminal', 'terminalChat', 'switch', 'attach', 'model', 'effort', 'subagents', 'history', 'resume', 'slash', 'stop'];
 const values = v => (v && typeof v === 'object' && !isUnsupported(v) ? MODES.map(m => v[m]) : [v]);
 
 test('every kind has every part, or lists it as unsupported with a reason', () => {

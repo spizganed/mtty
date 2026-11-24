@@ -516,8 +516,11 @@ fun GlassShell(
     SessionGoneEffect(mttyd, chat) { onChat(null) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by remember { mutableStateOf<Set<String>?>(null) }
-    // A terminal window (a shell, or an agent in its terminal) opens its terminal: only a chat-only window has a chat view.
-    fun open(s: Session) { if (!s.headless) onTerminal(s.name) else { mttyd.attach(s.name); onChat(s.name) } }
+    // A shell has no chat: it opens in the terminal (the terminal screen). With no chat view of terminals (the default), an
+    // agent in a terminal window does too. A chat-only agent opens its chat.
+    val terminalView by launch.terminalView.collectAsState()
+    val noChat = { s: Session? -> s != null && (s.window == "shell" || !terminalView && !s.headless) }
+    fun open(s: Session) { if (noChat(s)) onTerminal(s.name) else { mttyd.attach(s.name); onChat(s.name) } }
     LaunchedEffect(sessions, before) {
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
@@ -579,7 +582,7 @@ fun GlassShell(
                 if (name == NEW_CHAT) GlassNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
                 else if (name != null) GlassChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
-                    if (sessions.firstOrNull { it.name == other }?.headless == false) onTerminal(other)
+                    if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
                     else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other) }
                 })
                 else Box(Modifier.fillMaxSize()) {
