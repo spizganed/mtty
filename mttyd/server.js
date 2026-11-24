@@ -798,6 +798,10 @@ const screenState = (text, window) => screenStateOf(text, window, isClaude(windo
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
 // When each window began, in ms: the Codex reader skips the rollouts of earlier windows.
 const createdAt = sessionStores.store();
+// The spawn count of each session name: a new session and a kill add 1. It is part of the window key of the chat reader, so a
+// new session never shares the key of a closed one with the same name. The start time alone (whole seconds) can be equal.
+const spawns = new Map();
+const respawned = name => spawns.set(name, (spawns.get(name) || 0) + 1);
 // The time (ms) from which a terminal window may claim a chat of its folder; Infinity while its start is unknown, so it claims none.
 // Was: 0, so a window that no poll had listed yet took the oldest chat of the folder.
 const startOf = session => createdAt.has(session) ? createdAt.get(session) - 5000 : Infinity;
@@ -1267,7 +1271,7 @@ async function chatOpenIn(id) {
 // One start at a time: two starts with one name must not choose the same id.
 let newChain = Promise.resolve();
 function newSession(args) {
-  const run = newChain.then(() => newSessionNow(args));
+  const run = newChain.then(() => newSessionNow(args)).then(id => { respawned(id); return id; });
   newChain = run.catch(() => {});
   return run;
 }
@@ -4541,7 +4545,7 @@ function reader(out, images) {
     if (usage && sig !== sentUsage) { sentUsage = sig; send({ t: 'usage', usage }); }
   };
   // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
-  const windowKey = (session, harness) => `${session}.${harness}.${createdAt.get(session) || 0}`;
+  const windowKey = (session, harness) => `${session}.${harness}.${createdAt.get(session) || 0}.${spawns.get(session) || 0}`;
   // For the windows that have no chat to show: the shell, or no session.
   function clearChat() {
     if (key !== '-') { key = '-'; tail.file = null; send({ t: 'chat', reset: true, items: [], available: false }); send({ t: 'usage', usage: null }); }
@@ -4706,6 +4710,9 @@ function reader(out, images) {
     usageHarness = harness;
     if (planSeen !== planVersion) { planSeen = planVersion; if (usageBase) sendPlanUsage(); } // a new poll answer
     if (!session || !hasChat(harness)) return clearChat();
+    // A session that the list does not hold (killed, or new and not listed yet) has no start time: read nothing until the
+    // list names it. Was: a kill sent the old chat once more, and a new chat of the same name showed it until its first message.
+    if (!createdAt.has(session)) return;
     const sf = statusFile(session, harness);
     const hl = headlessFor(sf);
     headless = !!hl;
@@ -5831,6 +5838,7 @@ function serve(key) {
         if (await hostedNow(m.session)) { await (await host()).request('kill', { id: m.session }).catch(() => {}); sessionsCache = null; }
         else await tmux('kill-session', '-t', `=${m.session}`).catch(() => {});
         forgetSession(m.session);
+        respawned(m.session);
         reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },
     };
 

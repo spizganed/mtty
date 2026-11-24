@@ -606,6 +606,8 @@ class Mttyd(private val url: String) {
                 if (BuildConfig.DEBUG) closing.filter { c -> all.none { it.name == c } }.forEach { Timing.mark("close:$it", "list without it came") }
                 closing.retainAll(all.map { it.name }.toSet())
                 closedHere.listed(all.map { it.name })
+                // A new session can take the name of a closed one: its chat must not start with the old cached chat.
+                chatCache.keys.retainAll(all.map { it.name }.toSet())
                 sessions.value = all.filter { it.name !in closing }
                 val h = m.getJSONArray("harness")
                 harness.value = (0 until h.length()).map { h.getString(it) }
@@ -1009,6 +1011,7 @@ class Mttyd(private val url: String) {
         Timing.start("close:$session")
         closing += session
         closedHere.add(session)
+        chatCache.remove(session)
         sessions.value = sessions.value.filter { it.name != session }
         send("kill", "session" to session)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
