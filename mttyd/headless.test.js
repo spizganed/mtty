@@ -176,7 +176,7 @@ test('headless: api_retry sets the retry until the next output of the turn', () 
   const p = streamParser(() => []);
   p.feed(line({ type: 'stream_event', event: { type: 'message_start' } }));
   p.feed(line({ type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 3, error: '529' }));
-  assert.deepEqual(p.state.retry, { attempt: 2, max: 3, error: '529' });
+  assert.deepEqual(p.state.retry, { attempt: 2, max: 3, error: '529', cause: '529', until: null });
   p.feed(line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'x' } } }));
   assert.equal(p.state.retry, null);
   p.feed(line({ type: 'system', subtype: 'api_retry', attempt: 1 }));
@@ -202,4 +202,32 @@ test('plainError keeps the prefix and the most specific message of a JSON provid
   assert.equal(plainError('{"error":{"message":"Bad key"}}'), 'Bad key');
   assert.equal(plainError('The turn failed'), 'The turn failed');
   assert.equal(plainError('see {not json'), 'see {not json');
+});
+
+test('retryCause names why a request goes again', async () => {
+  const { retryCause } = await import('./headless.js');
+  assert.equal(retryCause({ error_status: null, error: 'unknown' }), 'No connection to the service');
+  assert.equal(retryCause({ error_status: 429, error: 'rate_limit' }), 'Rate limited');
+  assert.equal(retryCause({ error_status: 529, error: 'server_error' }), 'The service is overloaded');
+  assert.equal(retryCause({ error_status: 502, error: 'server_error' }), 'Server error 502');
+  assert.equal(retryCause({ attempt: 2, error: 'fetch failed: ECONNRESET' }), 'fetch failed: ECONNRESET');
+  assert.equal(retryCause({ attempt: 2 }), null);
+});
+
+test('a chat-only retry shows its cause and the wait in the working line', async () => {
+  const { headlessWorking } = await import('./usage.js');
+  const now = 1_000_000;
+  const st = { busy: true, since: now - 12_000, tokens: 0, retry: { attempt: 2, max: 10, cause: 'No connection to the service', until: now + 4_200 } };
+  const { working } = headlessWorking(st, now);
+  assert.equal(working.verb, 'Retrying 2/10');
+  assert.equal(working.detail, 'No connection to the service · next try in 5 s');
+  assert.equal(headlessWorking({ busy: true, since: now }, now).working.detail, null);
+});
+
+test('the retry line of a Claude Code screen becomes one short line', async () => {
+  const { retryLine, spinnerStatus } = await import('./parsers.js');
+  const screen = '✻ Cascading… (12s · ↓ 1.0k tokens)\n  ⎿  API Error (Connection error.) · Retrying in 5 seconds… (attempt 3/10)\n';
+  assert.equal(retryLine(screen), 'Retrying 3/10: Connection error · next try in 5 s');
+  assert.equal(spinnerStatus(screen).detail, 'Retrying 3/10: Connection error · next try in 5 s');
+  assert.equal(retryLine('✻ Cascading… (12s)'), null);
 });

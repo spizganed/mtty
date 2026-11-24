@@ -1,6 +1,7 @@
 package com.spizganed.mtty
 
 import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Shield
@@ -42,6 +43,7 @@ import android.util.Base64
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.rememberScrollState
@@ -298,6 +300,14 @@ fun GlassChat(
             var updateHidden by remember(update?.version) { mutableStateOf(false) }
             val agents by mttyd.agentSetup.agents.collectAsState()
             val updating = update != null && agents.firstOrNull { it.id == update.agent }?.busy != null
+            // No internet: the agents that use a cloud service cannot reach it. Without this line the chat only waits.
+            val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
+            GlassReveal(!online) {
+                Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
+                    Icon(Icons.Rounded.CloudOff, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+                    Text("No internet. Agents that use a cloud service wait until the phone is online again.", style = GlassTokens.footnote, color = p.label)
+                }
+            }
             // The last update stays drawn while the banner closes (the update is gone, or Not Now).
             var shownUpdate by remember { mutableStateOf(update) }
             if (update != null) shownUpdate = update
@@ -621,9 +631,17 @@ private fun GlassChatRows(
                 enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
                 exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
             ) {
-                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WorkingSpinner(18)
-                    Text(workingLabel(working) ?: "Working…", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkingSpinner(18)
+                        Text(workingLabel(working) ?: "Working…", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Why the agent waits: a failed request that goes again, with its cause and the time to the next try.
+                    var detail by remember { mutableStateOf<String?>(null) }
+                    working?.detail?.let { detail = it }
+                    GlassReveal(working?.detail != null) {
+                        Text(detail.orEmpty(), Modifier.padding(start = 26.dp, top = 2.dp), style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

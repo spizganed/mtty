@@ -213,9 +213,21 @@ export function spinnerStatus(text) {
       const t = part.match(/[↓↑]\s*([\d.]+)(k?)\s*tokens/);
       if (t) tokens = Math.round(Number(t[1]) * (t[2] ? 1000 : 1));
     }
-    return { verb: m[1].replace(/\s*\(esc to interrupt\)\s*$/, '').trim(), elapsedMs, tokens };
+    return { verb: m[1].replace(/\s*\(esc to interrupt\)\s*$/, '').trim(), elapsedMs, tokens, detail: retryLine(text) };
   }
   return null;
+}
+
+/**
+ * The retry line of a Claude Code screen ("⎿  API Error (Connection error.) · Retrying in 5 seconds… (attempt 3/10)"),
+ * as one short line for the app: "Retrying 3/10: Connection error · next try in 5 s". Null when the screen has none.
+ */
+export function retryLine(text) {
+  const flat = String(text || '').replace(/\s*\n\s*/g, ' ');
+  const m = [...flat.matchAll(/API Error(?: \((.+?)\))?[^·\n]*·\s*Retrying in (\d+) seconds?…?\s*\(attempt (\d+)\/(\d+)\)/g)].pop();
+  if (!m) return null;
+  const cause = (m[1] || '').replace(/\.$/, '').trim();
+  return `Retrying ${m[3]}/${m[4]}${cause ? `: ${cause}` : ''} · next try in ${m[2]} s`;
 }
 
 /**

@@ -231,7 +231,8 @@ internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (fail
  * What a working Claude Code window says about itself: its spinner word ("Cascading"), the time of the turn at the
  * moment mttyd sent it, and the tokens that came down. The app counts the time on from [elapsedMs].
  */
-data class Working(val verb: String, val elapsedMs: Long?, val tokens: Long?, val at: Long = System.currentTimeMillis())
+/** [detail]: why the agent waits, when it does: a request failed and goes again ("No connection to the service · next try in 4 s"). */
+data class Working(val verb: String, val elapsedMs: Long?, val tokens: Long?, val at: Long = System.currentTimeMillis(), val detail: String? = null)
 
 /** A message that waits for the running turn to end. mttyd sends it when the agent stops. */
 data class Queued(val id: String, val text: String, val cid: String? = null) {
@@ -698,7 +699,7 @@ class Mttyd(private val url: String) {
             }
             "working" -> working.value = m.optJSONObject("working")?.let { s ->
                 Working(s.optString("verb"), if (s.has("elapsedMs") && !s.isNull("elapsedMs")) s.getLong("elapsedMs") else null,
-                    if (s.has("tokens") && !s.isNull("tokens")) s.getLong("tokens") else null)
+                    if (s.has("tokens") && !s.isNull("tokens")) s.getLong("tokens") else null, detail = s.text("detail"))
             }
             "usage" -> usage.value = withModelName(m.optJSONObject("usage")?.let { u ->
                 Usage(

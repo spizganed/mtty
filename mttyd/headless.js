@@ -20,6 +20,21 @@ export function plainError(text) {
   return head ? `${head}: ${msg}` : msg;
 }
 
+/**
+ * Pure: why a request failed and goes again, in a few words. Claude Code sends error_status (null: no answer at all, the
+ * network or the server is down) and a kind (rate_limit, server_error, ...). The bridges send a message.
+ */
+export function retryCause(e) {
+  const status = e.error_status;
+  if (status === 429 || e.error === 'rate_limit') return 'Rate limited';
+  if (status === 529) return 'The service is overloaded';
+  if (status >= 500) return `Server error ${status}`;
+  if (status === 401 || status === 403 || e.error === 'authentication_failed') return 'Sign-in refused';
+  if (status == null && (e.error == null || e.error === 'unknown' || e.error === 'server_error') && 'error_status' in e) return 'No connection to the service';
+  const text = plainError(String(e.error || '')).replace(/\s+/g, ' ').trim();
+  return text ? (text.length > 80 ? `${text.slice(0, 79)}…` : text) : null;
+}
+
 /** One user message for the stdin of the process. [images] are { mime, data } with base64 data. */
 export function userMessage(text, images = [], uuid = null) {
   const content = [
@@ -93,7 +108,7 @@ export function streamParser(chatItems) {
         }
         // A request that failed and goes again (Claude Code api_retry; the bridges of Codex and pi send the same): the working line
         // says so. Any later output of the turn clears it.
-        if (e.subtype === 'api_retry') state.retry = { attempt: Number(e.attempt) || 1, max: Number(e.max_retries) || null, error: String(e.error || '').slice(0, 200) };
+        if (e.subtype === 'api_retry') state.retry = { attempt: Number(e.attempt) || 1, max: Number(e.max_retries) || null, error: String(e.error || '').slice(0, 200), cause: retryCause(e), until: Number(e.retry_delay_ms) > 0 ? Date.now() + Number(e.retry_delay_ms) : null };
         // A change of the mode or the effort (a bridge says which one holds after a request).
         if (e.subtype === 'status') {
           if (typeof e.permissionMode === 'string') state.permissionMode = e.permissionMode;

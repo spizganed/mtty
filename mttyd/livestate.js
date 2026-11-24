@@ -59,7 +59,7 @@ export const notifyStale = (n, foot, now) => !!n && !foot && now - n.at > DIALOG
  * and terminal rows (tool lines, spinner frames, wrapped rows) leaked into the chat.
  */
 export function liveStep(st, { busy, status }) {
-  const sig = busy && status ? `${status.verb}|${status.tokens}` : 'null';
+  const sig = busy && status ? `${status.verb}|${status.tokens}|${status.detail || ''}` : 'null';
   if (sig === st.sig) return [];
   st.sig = sig;
   return [{ t: 'working', working: busy ? status : null }];

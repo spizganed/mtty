@@ -18,6 +18,8 @@ class SyncNetwork(private val app: App) {
     private val prefs = app.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     /** True on a metered network (mobile data, a hotspot that says so). */
     val metered = MutableStateFlow(false)
+    /** True while the phone has a network that reaches the internet (Android checked it). The chat says when it is false. */
+    val online = MutableStateFlow(true)
     /** The syncs that wait for Wi-Fi: "syncthing" (a service) and "mtty-sync". */
     private val waiting = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -33,13 +35,18 @@ class SyncNetwork(private val app: App) {
 
     fun install() {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
-        metered.value = cm.getNetworkCapabilities(cm.activeNetwork)?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } ?: false
+        val now = cm.getNetworkCapabilities(cm.activeNetwork)
+        metered.value = now?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } ?: false
+        online.value = now?.let(::reachesInternet) ?: false
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    online.value = reachesInternet(caps)
                     val m = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                     if (m != metered.value) { metered.value = m; apply() }
                 }
+                // The default network is gone and no other took its place: the phone is offline.
+                override fun onLost(network: Network) { online.value = false }
             })
         }.onFailure { Logs.w("SyncNetwork", "no network callback", it) }
     }
@@ -81,3 +88,7 @@ internal fun MobileDataRow() {
         }
     }
 }
+
+/** A network that Android checked can reach the internet (a captive portal or a dead Wi-Fi is not one). */
+private fun reachesInternet(caps: NetworkCapabilities) =
+    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)

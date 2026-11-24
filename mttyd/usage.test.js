@@ -60,8 +60,8 @@ test('headlessUsage: null before a model, else the fields of the usage message',
 test('headlessWorking: a row while busy with seconds in the signature', () => {
   assert.deepEqual(headlessWorking({ busy: false }, 5000), { working: null, sig: 'null' });
   const w = headlessWorking({ busy: true, since: 1000, tokens: 7 }, 6500);
-  assert.deepEqual(w.working, { verb: 'Working', elapsedMs: 5500, tokens: 7 });
-  assert.equal(w.sig, 'Working|5|7');
+  assert.deepEqual(w.working, { verb: 'Working', elapsedMs: 5500, tokens: 7, detail: null });
+  assert.equal(w.sig, 'Working|5|7|null');
 });
 
 test('claudeStatusUsage: limits, model, effort for Claude models only, and the cache', () => {

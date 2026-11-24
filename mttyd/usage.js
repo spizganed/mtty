@@ -51,8 +51,11 @@ export const headlessUsage = st => (st.model ? {
 export function headlessWorking(st, now) {
   // A retry shows its count: "Retrying 2/3" (the agent gets an error and tries again; the user sees why it takes long).
   const verb = st.retry ? `Retrying ${st.retry.attempt}${st.retry.max ? `/${st.retry.max}` : ''}` : 'Working';
-  const working = st.busy ? { verb, elapsedMs: now - (st.since || now), tokens: st.tokens || null } : null;
-  return { working, sig: working ? `${verb}|${Math.floor(working.elapsedMs / 1000)}|${working.tokens}` : 'null' };
+  // The cause of a retry and the wait before the next try: "No connection to the service · next try in 4 s".
+  const wait = st.retry?.until ? Math.ceil((st.retry.until - now) / 1000) : 0;
+  const detail = st.retry ? [st.retry.cause, wait > 0 ? `next try in ${wait} s` : null].filter(Boolean).join(' · ') || null : null;
+  const working = st.busy ? { verb, elapsedMs: now - (st.since || now), tokens: st.tokens || null, detail } : null;
+  return { working, sig: working ? `${verb}|${Math.floor(working.elapsedMs / 1000)}|${working.tokens}|${detail}` : 'null' };
 }
 
 /** The usage of a Claude Code window, from the JSON that its status line writes. */
