@@ -12,7 +12,6 @@ import java.time.LocalDateTime
  * The small backup: settings, agent files, chat transcripts and unpushed work of the repos. It is a plain `.tar.gz`
  * with a restore note. Logins, keys and tokens are not in it: the encrypted backup ([Backup]) holds those.
  * [SECRETS] leaves them out by class (file name), and [run] lists the archive and refuses it when a secret got in.
- * Was: a list of the Claude Code and Codex login files only, so the keys of pi, Oh My Pi and OpenCode went into the file.
  * It goes to the folder of the encrypted backup (`backupDir`). The newest [KEEP] files stay.
  * Unpushed work of each repo in `~/projects`: a git bundle of the commits and a patch of the open changes.
  */
