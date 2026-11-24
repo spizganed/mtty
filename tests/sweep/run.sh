@@ -4,7 +4,7 @@
 #   sh tests/sweep/run.sh [out-dir] [agent ...]      (default: all agents, out-dir $TMPDIR/mtty-sweep)
 #   python3 tests/sweep/report.py <out-dir>
 # Free models only: the Dev system holds no paid key (the OpenRouter key spends: pick only :free models). Each turn waits up to 5 minutes.
-export PATH="$HOME/projects/agentADB-mtty/bin:$HOME/Projects/agentADB-mtty/bin:$PATH" PT_HEADLESS=1
+export PATH="$HOME/projects/agentADB/mtty/bin:$HOME/Projects/agentADB/mtty/bin:$PATH" PT_HEADLESS=1
 OUT=${1:-${TMPDIR:-/tmp}/mtty-sweep}; [ $# -gt 0 ] && shift
 mkdir -p "$OUT"
 FREE=openrouter/inclusionai/ling-3.2-flash:free

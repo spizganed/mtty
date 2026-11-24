@@ -2,11 +2,11 @@
 # Runs the scenario tests on the Dev app, on a hidden display, and fails on a new error or crash.
 #   sh tests/scenarios/run.sh            all scenarios
 #   sh tests/scenarios/run.sh tab-bar    only the named ones
-# Needs: the Dev app installed (sh gradlew assembleDebug, adb install -r), pp and pt (agentADB, agentADB-mtty).
+# Needs: the Dev app installed (sh gradlew assembleDebug, adb install -r), pp and pt (agentADB).
 cd "$(dirname "$0")" || exit 2
 REPO=$(cd ../.. && pwd)
 export MTTY_ERRORS_STATE="${TMPDIR:-/tmp}/mtty-scenarios.since" # the session-start marker stays as it is
-export PATH="$HOME/projects/agentADB/bin:$HOME/projects/agentADB-mtty/bin:$HOME/Projects/agentADB/bin:$HOME/Projects/agentADB-mtty/bin:$PATH"
+export PATH="$HOME/projects/agentADB/bin:$HOME/projects/agentADB/mtty/bin:$HOME/Projects/agentADB/bin:$HOME/Projects/agentADB/mtty/bin:$PATH"
 export PP_PKG=com.spizganed.mtty.dev
 export PP_OUT="${PP_OUT:-${TMPDIR:-/tmp}/mtty-scenarios}"
 mkdir -p "$PP_OUT"
