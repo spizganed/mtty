@@ -9,7 +9,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { expandSlash, personalHints, personalSkills } from './skills.mjs';
@@ -107,7 +107,7 @@ function main() {
     state.thread = r.thread.id;
     state.model = r.model || r.thread.model || state.model || 'codex';
     state.effort = state.effort || r.reasoningEffort || null;
-    state.transcript = join(dir, `${state.thread}.jsonl`);
+    state.transcript = join(dir, `${basename(String(state.thread))}.jsonl`);
     // The skills of Codex are the hints of the app: "/name" in the box. Codex runs one with a skill item and "$name" in the text.
     state.skills.clear();
     state.personal = personalSkills(cwd);
@@ -271,7 +271,7 @@ function main() {
   };
 
   createInterface({ input: server.stdout }).on('line', line => {
-    let m; try { m = JSON.parse(line); } catch { return; }
+    let m; try { m = JSON.parse(line); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.id !== undefined && m.method) onServerRequest(m.id, m.method, m.params || {});
     else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(new Error(m.error.message)) : p.res(m.result)); }
     else if (m.method) onNotification(m.method, m.params || {});
@@ -285,7 +285,7 @@ function main() {
     else if (m.type === 'control_response') answer(m);
   };
   createInterface({ input: process.stdin }).on('line', line => {
-    let m; try { m = JSON.parse(line); } catch { return; }
+    let m; try { m = JSON.parse(line); } catch { return; } if (!m || typeof m !== 'object') return;
     if (state.thread) handle(m); else backlog.push(m);
   });
 

@@ -12,7 +12,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { knownTool, toolName } from './tools.js';
@@ -438,7 +438,7 @@ function main() {
     const current = r?.models?.currentModelId || opt?.current;
     if (state.model && state.model !== current) await setModel(state.model).catch(() => {});
     else state.model = current || state.model;
-    state.transcript = join(dir, `${state.session}.jsonl`);
+    state.transcript = join(dir, `${basename(String(state.session))}.jsonl`);
     if (!notesOnly && (!resume || !existsSync(state.transcript))) writeFileSync(state.transcript, '');
     if (resume && !notesOnly) reopenSubagents();
     // The mode and the thinking level that the window was started with go to the new session too (a /new keeps them).
@@ -762,7 +762,7 @@ function main() {
   };
 
   createInterface({ input: agy.stdout }).on('line', line => {
-    let m; try { m = JSON.parse(line); } catch { return; }
+    let m; try { m = JSON.parse(line); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.id !== undefined && m.method) onRequest(m.id, m.method, m.params || {});
     else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(Object.assign(new Error(m.error.message), { code: m.error.code })) : p.res(m.result)); }
     else if (m.method === 'session/update') onUpdate(m.params?.update || {});
@@ -784,7 +784,7 @@ function main() {
     else if (m.type === 'control_response') answer(m);
   };
   createInterface({ input: process.stdin }).on('line', line => {
-    let m; try { m = JSON.parse(line); } catch { return; }
+    let m; try { m = JSON.parse(line); } catch { return; } if (!m || typeof m !== 'object') return;
     if (state.session) handle(m); else backlog.push(m);
   });
 

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { expandSlash, personalHints, personalSkills } from './skills.mjs';
@@ -123,7 +123,7 @@ async function main() {
     const s = resume ? await api('GET', `/api/session/${resume}`) : await api('POST', '/api/session', {});
     state.session = s.id;
     state.agent = s.agent || 'build';
-    state.transcript = join(dir, `${state.session}.jsonl`);
+    state.transcript = join(dir, `${basename(String(state.session))}.jsonl`);
     // The mode that the window was started with (MTTY_OPENCODE_MODE), or the one of the last request: also for /new.
     if (state.wantMode) await setAgent(agentOfMode(state.wantMode)).catch(() => {});
     await learnModel();
@@ -269,7 +269,7 @@ async function main() {
     else if (m.type === 'control_response') answer(m);
   };
   createInterface({ input: process.stdin }).on('line', line => {
-    let m; try { m = JSON.parse(line); } catch { return; }
+    let m; try { m = JSON.parse(line); } catch { return; } if (!m || typeof m !== 'object') return;
     if (state.session) handle(m); else backlog.push(m);
   });
 

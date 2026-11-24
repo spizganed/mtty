@@ -259,7 +259,7 @@ async function main() {
 
   const onRecord = line => {
     let e;
-    try { e = JSON.parse(line); } catch { return; }
+    try { e = JSON.parse(line); } catch { return; } if (!e || typeof e !== 'object') return;
     if (e.type === 'response') {
       const p = e.id && pending.get(e.id);
       if (!p) return;
@@ -290,7 +290,7 @@ async function main() {
     else if (m.type === 'control_response') answer(m);
   };
   createInterface({ input: process.stdin }).on('line', line => {
-    let m; try { m = JSON.parse(line); } catch { return; }
+    let m; try { m = JSON.parse(line); } catch { return; } if (!m || typeof m !== 'object') return;
     if (ready) handle(m); else backlog.push(m);
   });
   // pi answers get_state at once when it runs; no answer in START_MS means it waits on something of its own (a model it cannot find).

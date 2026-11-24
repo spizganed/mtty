@@ -9,6 +9,7 @@ let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 let input;
 try { input = JSON.parse(raw); } catch { process.exit(0); }
+if (!input || typeof input !== 'object') process.exit(0);
 if (!status) process.exit(0);
 // A short log of what Claude Code reports. The glitch report of the app includes it.
 const log = (extra = {}) => { try { appendFileSync(`${status}.log`, JSON.stringify({ at: Date.now(), event: input.hook_event_name, tool: input.tool_name, ...extra }) + '\n'); } catch {} };
