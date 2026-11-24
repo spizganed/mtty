@@ -298,7 +298,10 @@ fun GlassChat(
             var updateHidden by remember(update?.version) { mutableStateOf(false) }
             val agents by mttyd.agentSetup.agents.collectAsState()
             val updating = update != null && agents.firstOrNull { it.id == update.agent }?.busy != null
-            if (update != null && !updateHidden) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The last update stays drawn while the banner closes (the update is gone, or Not Now).
+            var shownUpdate by remember { mutableStateOf(update) }
+            if (update != null) shownUpdate = update
+            GlassReveal(update != null && !updateHidden) { shownUpdate?.let { update -> Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${update.name} ${update.version} Is Ready", style = GlassTokens.headline, color = p.label)
                 Text(
                     if (updating) "Updating. The next chat uses the new version." else "This chat runs ${update.have}. The update applies to the next chat.",
@@ -315,7 +318,7 @@ fun GlassChat(
                         contentAlignment = Alignment.Center,
                     ) { Text("Not Now", style = GlassTokens.headline, color = p.label) }
                 }
-            }
+            } } }
             // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
             AnimatedVisibility(session?.waiting != null && session.prompt == null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
                 Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -346,18 +349,14 @@ fun GlassChat(
             val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
             val subagents = items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
             val shells = backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())
-            AnimatedVisibility(
-                subagents.isNotEmpty() || shells.isNotEmpty(),
-                enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
-                exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
-            ) {
+            GlassReveal(subagents.isNotEmpty() || shells.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (shells.isNotEmpty()) GlassChip(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", false, null, Icons.Rounded.Terminal) { shellsOpen = true }
                     subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
                 }
             }
             // Attachments: one chip each; the cross removes it.
-            if (attachments.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GlassReveal(attachments.isNotEmpty()) { Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
                     if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, mttyd, { viewing = path }) { attachments.remove(path) }; return@forEach }
                     Row(
@@ -369,7 +368,7 @@ fun GlassChat(
                         Icon(Icons.Rounded.Close, "Remove the attachment", Modifier.size(14.dp), tint = p.secondary)
                     }
                 }
-            }
+            } }
             // Slash commands: the list narrows as you type.
             val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) }.take(14) else emptyList()
             AnimatedVisibility(matching.isNotEmpty(), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {

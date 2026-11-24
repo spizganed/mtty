@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -208,7 +209,8 @@ fun GlassGroup(header: String? = null, footer: String? = null, rows: GlassGroupS
     val p = glassPaletteOf()
     val list = GlassGroupScope().apply(rows).rows
     header?.let { Text(glassTitle(it), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary) }
-    if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
+    // A row that grows, shrinks or comes and goes moves the block smoothly, not in one step.
+    if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).animateContentSize(GlassMotion.settle())) {
         list.forEachIndexed { i, r ->
             r()
             if (i != list.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
@@ -407,16 +409,22 @@ fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector?
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, GlassMotion.press(), label = "button")
-    val bg = when { prominent && enabled -> p.accent; prominent -> p.accent.copy(alpha = 0.4f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) }
+    // A change of state (Start to Stop, enabled to disabled) fades: the colors move, the label and icon cross fade.
+    val bg by androidx.compose.animation.animateColorAsState(
+        when { prominent && enabled -> p.accent; prominent -> p.accent.copy(alpha = 0.4f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) },
+        GlassMotion.fade(), label = "buttonBg",
+    )
+    val ink by androidx.compose.animation.animateColorAsState(if (prominent) p.onAccent else if (enabled) p.label else p.secondary, GlassMotion.fade(), label = "buttonInk")
     Box(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(bg)
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.margin),
         contentAlignment = Alignment.Center,
     ) {
-        val ink = if (prominent) p.onAccent else if (enabled) p.label else p.secondary
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            icon?.let { Icon(it, null, Modifier.size(20.dp), tint = ink); Spacer(Modifier.width(6.dp)) }
-            Text(glassTitle(label), style = GlassTokens.headline, color = ink, maxLines = 1)
+        androidx.compose.animation.Crossfade(label to icon, animationSpec = GlassMotion.fade(), label = "buttonLabel") { (text, mark) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                mark?.let { Icon(it, null, Modifier.size(20.dp), tint = ink); Spacer(Modifier.width(6.dp)) }
+                Text(glassTitle(text), style = GlassTokens.headline, color = ink, maxLines = 1)
+            }
         }
     }
 }
@@ -531,4 +539,17 @@ internal fun FadeDialog(
     Dialog(close, properties) {
         Box(Modifier.graphicsLayer { alpha = fade.value }) { content(close) }
     }
+}
+
+/**
+ * A part of a screen that shows and hides in place (a banner, a row of chips): it fades and grows open, then fades and shrinks
+ * closed. Role: inline reveal. [content] keeps its last state while it closes.
+ */
+@Composable
+fun GlassReveal(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible, modifier,
+        enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+        exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
+    ) { content() }
 }
