@@ -38,5 +38,8 @@ export function agyTerminalCommand(base, { resume, mode, effort } = {}) {
     mode === 'bypassPermissions' ? '--dangerously-skip-permissions' : { acceptEdits: '--mode accept-edits', plan: '--mode plan', auto: '--mode auto' }[mode],
     ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) && `--effort ${effort}`,
   ].filter(Boolean);
-  return flags.length ? `${base} ${flags.join(' ')}` : base;
+  // A resumed conversation ran in this folder before (chat only trusts the folder at its start): agy.sh trusts it, so the
+  // terminal does not stop at the trust question of agy.
+  const cmd = resume ? `MTTY_AGY_TRUST=1 ${base}` : base;
+  return flags.length ? `${cmd} ${flags.join(' ')}` : cmd;
 }

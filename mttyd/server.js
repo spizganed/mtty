@@ -3733,6 +3733,11 @@ elif [ -f "$C/agy-key-mode" ]; then
   [ -f "$S" ] && { jq 'del(.modelProvider)' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"; }
   rm -f "$C/agy-key-mode"
 fi
+# A resume (MTTY_AGY_TRUST, agyTerminalCommand): the folder joins trustedWorkspaces, so agy asks no trust question.
+if [ -n "$MTTY_AGY_TRUST" ]; then
+  mkdir -p "$(dirname "$S")"; [ -f "$S" ] || echo '{}' > "$S"
+  jq --arg d "$PWD" '.trustedWorkspaces = (((.trustedWorkspaces // []) + [$d]) | unique)' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"
+fi
 exec agy "$@"
 `;
 const OMP_SCRIPT = `#!/bin/sh
