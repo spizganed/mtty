@@ -69,6 +69,11 @@ internal object Logs {
         Regex("""\bxox[abpr]-[A-Za-z0-9-]{10,}"""),
         Regex("""\bAIza[A-Za-z0-9_-]{30,}"""),
         Regex("""\btskey-[A-Za-z0-9-]{10,}"""),
+        Regex("""\b(?:hf|npm)_[A-Za-z0-9]{20,}"""), // Hugging Face and npm tokens
+        Regex("""\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"""), // AWS key ids
+        Regex("""\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"""), // a JWT
+        Regex("""(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"""),
+        Regex("""(?i)(://[^/\s:@]+:)[^/\s@]{3,}(?=@)"""), // a password in a link: https://user:password@host
         Regex("""(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{12,}"""),
         Regex("""(?i)((?:token|password|passphrase|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;]{6,}"""),
     )

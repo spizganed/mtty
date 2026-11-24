@@ -546,14 +546,17 @@ class Mttyd(private val url: String) {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val m = JSONObject(text)
+                // A text that is no JSON object must not end the link (an exception here makes OkHttp close the socket).
+                val m = runCatching { JSONObject(text) }.getOrElse { Logs.e("Mttyd", "bad json from mttyd", it); return }
                 // Decode images here, off the main thread.
                 if (m.optString("t") == "image") {
-                    val src = m.getString("src")
-                    val pic = if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
+                    val src = m.optString("src")
+                    val pic = try {
+                        if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
+                    } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
                     main.post { images[src] = pic }
                 } else if (m.optString("t") == "run") {
-                    Thread { run(m) }.start()
+                    Thread { Logs.tryLog("Mttyd", "mtty-run") { run(m) } }.start()
                 } else if (m.optString("t") == "api") {
                     Thread { api(m) }.start()
                 } else if (m.optString("t") == "svc") {

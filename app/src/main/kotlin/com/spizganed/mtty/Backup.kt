@@ -35,6 +35,7 @@ object Backup {
     /** The app settings, in the data folder while a backup or a restore runs. */
     private const val ALL_PREFS = "app-prefs.json"
     private const val ITERATIONS = 200_000
+    private const val MAX_ITERATIONS = 10_000_000
     const val MIN_PASS = 8
     private const val CHUNK = 1 shl 20
     private const val LAST = 1 shl 31
@@ -71,7 +72,7 @@ object Backup {
             skip += listOf("*.db-wal", "*.db-shm")
             if (!withModels) skip += "*.gguf"
             val err = File(context.cacheDir, "backup-tar.err")
-            // The key comes first: tar starts only when the encryption can take its output. Was: tar ran on after a key error.
+            // The key comes first: tar starts only when the encryption can take its output.
             val enc = if (passphrase != null) Encrypt(Counting(out, progress), passphrase)
                 else Counting(out, progress).also { it.write(MAGIC_PLAIN.toByteArray()) }
             val tar = ProcessBuilder(listOf("/system/bin/tar", "-c", "-C", dir.path) + skip.map { "--exclude=$it" } + ".")
@@ -90,11 +91,6 @@ object Backup {
     }
 
     /**
-     * Restores [input]. A full backup goes into the app data folder; an old home backup goes into the home folder of
-     * [distro]. [beforeWrite] runs after the passphrase check and before the first file changes: it stops the Linux
-     * system. Start the app again after it. Returns null, or a warning that names the entries that could not be written.
-     */
-    /**
      * The passphrase that opens the file: the typed text, else the text without the spaces at its ends, else that text with
      * one space after it. A phone keyboard adds a space after a word, so a backup can carry one the user did not mean.
      * Only the header and the first chunk are read for each try.
@@ -111,7 +107,12 @@ object Backup {
     /** True when [head] (the first 8 bytes of a file) starts a plain full backup: it needs no passphrase. */
     fun isPlain(head: ByteArray) = head.size >= MAGIC_PLAIN.length && String(head, 0, MAGIC_PLAIN.length, Charsets.ISO_8859_1) == MAGIC_PLAIN
 
-    /** [passphrase] is ignored for a plain file. */
+    /**
+     * Restores [input]. A full backup goes into the app data folder; an old home backup goes into the home folder of
+     * [distro]. [beforeWrite] runs after the passphrase check and before the first file changes: it stops the Linux
+     * system. Start the app again after it. Returns null, or a warning that names the entries that could not be written.
+     * [passphrase] is ignored for a plain file.
+     */
     fun import(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? {
         val counted = java.io.PushbackInputStream(Counting.reader(input, progress), MAGIC_PLAIN.length)
         val head = ByteArray(MAGIC_PLAIN.length)
@@ -174,15 +175,16 @@ object Backup {
         val e = p.edit()
         for (k in o.keys()) {
             if (!all && k in OWN_PREFS) continue
-            val a = o.getJSONArray(k)
-            when (a.getString(0)) {
+            // One bad entry must not stop the restore of the others.
+            val a = o.optJSONArray(k) ?: continue
+            runCatching { when (a.getString(0)) {
                 "b" -> e.putBoolean(k, a.getBoolean(1))
                 "i" -> e.putInt(k, a.getInt(1))
                 "l" -> e.putLong(k, a.getLong(1))
                 "f" -> e.putFloat(k, a.getDouble(1).toFloat())
                 "s" -> e.putString(k, a.getString(1))
                 "set" -> e.putStringSet(k, a.getJSONArray(1).let { s -> (0 until s.length()).map { s.getString(it) }.toSet() })
-            }
+            } }
         }
         e.commit()
     }
@@ -274,7 +276,10 @@ object Backup {
                     magic = String(ByteArray(MAGIC.length).also { inp.readFully(it) })
                     if (magic != MAGIC && magic != MAGIC_HOME) throw IOException("This is not a mtty backup.")
                     val salt = ByteArray(16).also { inp.readFully(it) }
-                    key = key(passphrase, salt, inp.readInt())
+                    val iterations = inp.readInt()
+                    // The count comes from the file: a huge or negative one must not hang the app or crash it.
+                    if (iterations !in 1..MAX_ITERATIONS) throw IOException("The backup file is damaged.")
+                    key = key(passphrase, salt, iterations)
                 }
                 val header = inp.readInt()
                 val size = header and LAST.inv()

@@ -34,6 +34,7 @@ enum class SvcState { Stopped, Starting, Running, Failed }
 object ServicesToml {
     private val SECTION = Regex("""^\[service\.([A-Za-z0-9_-]{1,40})]\s*$""")
     private val KEY = Regex("""^([A-Za-z0-9_-]+)\s*=\s*(.*)$""")
+    private val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
     private val OTHER_SECTION = Regex("""^\s*\[[^\]]+]\s*$""")
 
     /** The service entries of [text], in file order. A bad entry gets an error and does not stop the others. */
@@ -62,12 +63,12 @@ object ServicesToml {
     private fun build(id: String, f: Map<String, String>): SvcEntry {
         val command = string(f["command"]) ?: ""
         val cwd = string(f["cwd"]) ?: "/root"
-        val port = f["port"]?.let { it.toIntOrNull() }
+        val port = f["port"]?.toIntOrNull()?.takeIf { it in 1..65535 }
         val badPort = f["port"] != null && port == null
         val env = env(f["env"])
         val error = when {
             command.isBlank() -> "No command"
-            badPort -> "The port is not a number"
+            badPort -> "The port is not a number from 1 to 65535"
             env == null -> "The environment line is not valid"
             else -> null
         }
@@ -106,6 +107,8 @@ object ServicesToml {
             val eq = part.indexOf('=')
             if (eq <= 0) return null
             val key = part.substring(0, eq).trim()
+            // The key goes into a shell line as NAME=value: only a plain variable name is safe.
+            if (!ENV_NAME.matches(key)) return null
             val value = string(part.substring(eq + 1)) ?: return null
             out[key] = value
         }
@@ -465,7 +468,9 @@ class Services(private val context: Context, private val userland: Userland) {
                     JSONObject().put("ok", true).put("state", state(id).name.lowercase())
                 }
             }
-            "logs" -> JSONObject().put("ok", true).put("lines", JSONArray(logNow(id ?: "", lines)))
+            // Only a known id: the id makes a file name, so "../x" must not reach logNow.
+            "logs" -> if (!known) JSONObject().put("ok", false).put("error", "No service $id")
+            else JSONObject().put("ok", true).put("lines", JSONArray(logNow(id!!, lines)))
             else -> JSONObject().put("ok", false).put("error", "Unknown command: $cmd")
         }
     }

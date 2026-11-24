@@ -31,6 +31,14 @@ class LogsTest {
         assertTrue("\"token\": \"[removed]" in out)
     }
 
+    @Test fun redactRemovesMoreSecrets() {
+        val text = "hf hf_abcdefghijklmnopqrstuvwx\nurl https://me:s3cretpass@host.example/x\n-----BEGIN OPENSSH PRIVATE KEY-----\nAAAAB3\n-----END OPENSSH PRIVATE KEY-----\nafter"
+        val out = Logs.redact(text)
+        for (secret in listOf("hf_abc", "s3cretpass", "AAAAB3")) assertFalse(secret, secret in out)
+        assertTrue("https://me:[removed]@host.example/x" in out)
+        assertTrue("after" in out)
+    }
+
     @Test fun redactKeepsNormalText() {
         val text = "2026-11-23T10:00:00Z E mttyd: npm move failed: ENOENT /root/.npm"
         assertEquals(text, Logs.redact(text))

@@ -109,8 +109,10 @@ class Userland(private val context: Context) {
         prefs.edit().putString("distro", d.name).commit()
     }
 
-    /** Deletes [d], which must not be in use. chmod first: a system can hold folders without write access. */
-    /** Returns null when [d] is gone, or the error: a folder that rm could not delete keeps the system installed. */
+    /**
+     * Deletes [d], which must not be in use. chmod first: a system can hold folders without write access.
+     * Returns null when [d] is gone, or the error: a folder that rm could not delete keeps the system installed.
+     */
     suspend fun remove(d: Distro): String? = withContext(Dispatchers.IO) {
         if (d == installed.value) return@withContext "${d.label} is in use. Use another system first."
         runCatching { ProcessBuilder("/system/bin/chmod", "-R", "u+rwX", root(d).path).start().waitFor() }
@@ -348,7 +350,6 @@ class Userland(private val context: Context) {
         when (d) {
             // The LXC image server (linuxcontainers.org) builds Arch arm64 each day: rootfs.tar.xz, about 170 MB, no kernel.
             // SHA256SUMS has a signature of the key "LXC pre-built images" (assets/lxc-images.gpg); the file must match its sum.
-            // Was: the Docker image of one person (menci/archlinuxarm). Is: the official LXC images (2026-11-11).
             Distro.Arch -> {
                 val path = "os/ArchLinuxARM-aarch64-latest.tar.gz"
                 val mirror = ARCH_MIRRORS.maxBy { speed("http://$it.mirror.archlinuxarm.org/$path") }
@@ -363,6 +364,7 @@ class Userland(private val context: Context) {
                 val sums = File(files, "ubuntu.sums").apply { writeBytes(request("$base/SHA256SUMS", emptyMap())) }
                 check(sums, request("$base/SHA256SUMS.gpg", emptyMap()), "ubuntu-cdimage.gpg")
                 val want = sums.readLines().firstOrNull { it.endsWith(name) }?.take(64) ?: error("$name is not in SHA256SUMS")
+                sums.delete()
                 val f = fetch("$base/$name", tarball(d), i)
                 if (sha256(f) != want) { f.delete(); error("The Ubuntu download is damaged. Try again.") }
             }
@@ -438,6 +440,8 @@ class Userland(private val context: Context) {
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (have > 0) setRequestProperty("Range", "bytes=$have-")
         }
+        // 416: the .part file is no good for a range (it is as long as the file, or longer). Start again at the next try.
+        if (c.responseCode == 416) { part.delete(); error("The partial download did not fit. Try again.") }
         val append = c.responseCode == 206
         val total = c.contentLengthLong + if (append) have else 0
         var done = if (append) have else 0L
@@ -1038,10 +1042,10 @@ class Userland(private val context: Context) {
     }
 
     /**
-     * Starts tailscaled without a network device (the app cannot make one). Programs in the Linux system reach the tailnet through
+     * The command of the Tailscale service: Services runs it, so it has one start, one stop and one log. It starts tailscaled
+     * without a network device (the app cannot make one). Programs in the Linux system reach the tailnet through
      * the SOCKS5 proxy on 127.0.0.1:[TS_SOCKS]. Other apps do not use it: the Tailscale app does that.
      */
-    /** The command of the Tailscale service: Services runs it, so it has one start, one stop and one log. */
     // --no-logs-no-support: no upload of logs to Tailscale (it fails in the app anyway). The local log stays on the page.
     // The watchdog: tailscaled hung for ever in a netlink read under proot. fastroot fakes netlink in its own way
     // (translate.c), so the watchdog is only a guard now. When `tailscale status` gives no answer 2 times in a row, the watchdog ends

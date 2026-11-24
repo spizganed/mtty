@@ -55,7 +55,7 @@ object FilesOps {
     fun isTar(name: String) = name.endsWith(".tar") || name.endsWith(".tar.gz") || name.endsWith(".tgz")
 
     fun copyIn(context: Context, uri: Uri, dest: File) {
-        context.contentResolver.openInputStream(uri)!!.use { input -> dest.outputStream().use { input.copyTo(it, 1 shl 16) } }
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("Android did not open the file.")).use { input -> dest.outputStream().use { input.copyTo(it, 1 shl 16) } }
     }
 
     /** Unpacks a tar or tar.gz from [uri] into [dir]. Files with the same name are replaced. */
@@ -63,7 +63,7 @@ object FilesOps {
         val tar = ProcessBuilder("/system/bin/tar", "-x", "-o", "-C", dir.path).redirectErrorStream(true).start()
         val drain = Thread { tar.inputStream.readBytes() }.also { it.start() }
         try {
-            context.contentResolver.openInputStream(uri)!!.use { raw ->
+            (context.contentResolver.openInputStream(uri) ?: throw IOException("Android did not open the file.")).use { raw ->
                 val input: InputStream = if (name.endsWith(".tar")) raw else GZIPInputStream(raw, 1 shl 16)
                 tar.outputStream.use { input.copyTo(it, 1 shl 16) }
             }
