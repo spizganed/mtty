@@ -91,7 +91,10 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             !steps.done -> "Working · $words"
             else -> "Done · $words"
         }
-        val rows = steps?.items.orEmpty()
+        // Compact tool steps group the calls of the subagent as in the chat. Was: each call on its own row.
+        val all = steps?.items.orEmpty()
+        val runs = remember(all, AppTheme.toolSteps) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact) }
+        val rows = remember(all, runs) { withoutRunMembers(all, runs) }
         val list = rememberLazyListState()
         LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.size) }
         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -108,7 +111,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     rows.isEmpty() -> item(key = "empty") { GlassNote("The subagent has no steps yet.") }
                     else -> items(rows, key = { it.key }) { item ->
                         Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
-                            ChatTextScale { GlassChatItem(item, p, mttyd) }
+                            ChatTextScale { runs[item.key]?.let { GlassToolRun(it, p) } ?: GlassChatItem(item, p, mttyd) }
                         }
                     }
                 }

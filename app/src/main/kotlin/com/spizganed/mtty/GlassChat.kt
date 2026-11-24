@@ -520,17 +520,7 @@ private fun GlassChatRows(
     val list = state.glassScroll.list
     // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule.
     val compact = AppTheme.toolSteps == ToolSteps.Compact
-    val runs = remember(items, compact) {
-        val out = mutableMapOf<String, List<ChatItem.Tool>>()
-        if (compact) {
-            var run = mutableListOf<ChatItem.Tool>()
-            fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
-            // A checklist (TodoWrite) stays on its own row: the user follows it.
-            for (item in items) if (item is ChatItem.Tool && planSteps(item) == null) run += item else close()
-            close()
-        }
-        out
-    }
+    val runs = remember(items, compact) { toolRuns(items, compact) }
     // Images sent one after another show in one row. The first image of a run holds the whole run.
     val imageRuns = remember(items) {
         val out = mutableMapOf<String, List<String>>()
@@ -1261,7 +1251,7 @@ private fun StatusDot(color: Color, alpha: Float) = Box(Modifier.size(10.dp).dra
 
 /** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */
 @Composable
-private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
+internal fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
     var open by remember(run.first().id) { mutableStateOf(false) }
     val names = run.map { it.name }.distinct().take(3).joinToString(", ")
     val fadeSpec = GlassMotion.fade<Float>()
@@ -1371,3 +1361,24 @@ private fun GlassPlanCard(steps: List<PlanStep>, p: GlassTokens.Palette) {
         }
     }
 }
+
+/**
+ * Compact tool steps: each run of 2 or more tool calls in a row, by the key of its first call. The chat and the subagent steps
+ * show a run as one capsule ([GlassToolRun]). A checklist (TodoWrite) and any other item end a run.
+ */
+internal fun toolRuns(items: List<ChatItem>, compact: Boolean): Map<String, List<ChatItem.Tool>> {
+    val out = mutableMapOf<String, List<ChatItem.Tool>>()
+    if (!compact) return out
+    var run = mutableListOf<ChatItem.Tool>()
+    fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
+    for (item in items) if (item is ChatItem.Tool && planSteps(item) == null) run += item else close()
+    close()
+    return out
+}
+
+/** The rows of a list with [runs]: the first call of a run stands for the whole run, the other calls of it go. */
+internal fun withoutRunMembers(items: List<ChatItem>, runs: Map<String, List<ChatItem.Tool>>): List<ChatItem> {
+    val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
+    return items.filter { it.key !in hidden }
+}
+
