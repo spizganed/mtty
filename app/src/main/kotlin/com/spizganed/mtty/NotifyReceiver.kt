@@ -21,6 +21,11 @@ class NotifyReceiver : BroadcastReceiver() {
             context.getSystemService(NotificationManager::class.java).cancel(id)
             return
         }
+        // The pairing code of Wireless debugging (AdbSetup).
+        if (intent.action == Notify.ACTION_ADB_CODE) {
+            RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notify.KEY_REPLY)?.toString()?.let { (context.applicationContext as App).adb.onCode(it) }
+            return
+        }
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: return
         val app = context.applicationContext as App
         val mttyd = app.mttyd

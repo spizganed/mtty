@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Adb
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Text
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
  * Same actions as Settings, Agents and Developer tools; the layout is Glass: a large title and grouped rows with one capsule button each.
  */
 @Composable
-fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onSync: () -> Unit) {
+fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onSync: () -> Unit, onAdb: () -> Unit) {
     val p = glassPalette()
     val haze = LocalGlassHaze.current
     val agents by mttyd.agentSetup.agents.collectAsState()
@@ -52,7 +53,12 @@ fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onSync: () -> Unit) {
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     fun install(m: ModuleDef) {
         error = null; busy = m.id; line = "Starting"
-        scope.launch { error = userland.installModule(m) { line = it.take(60) }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
+        scope.launch {
+            val first = m.id !in done
+            error = userland.installModule(m) { line = it.take(60) }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null
+            // agentADB needs ADB to reach this phone: a first install goes on to the setup page.
+            if (m.id == "agentadb" && first && error == null && m.id in done) onAdb()
+        }
     }
     // Grouped lists (Apple): the agents, the modules, the desktop. One grey capsule button for each row; a remove asks first.
     GlassFrame("Tools") {
@@ -93,6 +99,9 @@ fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onSync: () -> Unit) {
                                 }
                             },
                         )
+                    }
+                    if (m.id == "agentadb" && m.id in done) row {
+                        GlassRow("Always-on ADB", detail = "Lets pp reach this phone. Set it up once, again after a restart.", icon = Icons.Rounded.Adb, chevron = true, onClick = onAdb)
                     }
                 }
             }

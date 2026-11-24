@@ -23,6 +23,8 @@ private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
 class App : Application() {
     val mttyd by lazy { Mttyd(MTTYD_URL) }
     val userland by lazy { Userland(this) }
+    /** Always-on ADB setup (Settings, Always-on ADB). */
+    val adb by lazy { AdbSetup(this) }
     val mttySync by lazy { MttySync(this) }
     val syncNetwork by lazy { SyncNetwork(this) }
     val services by lazy { Services(this, userland) }
@@ -333,6 +335,8 @@ object Notify {
     const val ACTION_REPLY = "com.spizganed.mtty.REPLY"
     const val ACTION_ANSWER = "com.spizganed.mtty.ANSWER"
     const val ACTION_DIALOG = "com.spizganed.mtty.DIALOG"
+    /** The reply of the pairing code notification (AdbSetup). */
+    const val ACTION_ADB_CODE = "com.spizganed.mtty.ADB_CODE"
     const val EXTRA_DIALOG = "dialog"
     const val EXTRA_PICK = "pick"
     const val KEY_REPLY = "reply"

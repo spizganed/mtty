@@ -109,6 +109,7 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Adb
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -224,7 +225,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
-    MttySync("mtty sync", Icons.Rounded.Sync), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
+    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts and providers", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
 }
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
@@ -358,9 +359,12 @@ fun SettingsScreen(
                     val ctx = LocalContext.current
                     val userlandNow = (ctx.applicationContext as App).userland.installed.collectAsState().value
                     val lastBackup = remember(page) { ctx.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("lastFullBackup", 0L) }
+                    // Only with the agentADB module: ADB is for pp, and the module install opens its page.
+                    val adbModule = remember(page) { MODULES.firstOrNull { it.id == "agentadb" }?.let { (ctx.applicationContext as App).userland.moduleInstalled(it) } == true }
                     GlassGroup(header = "System") {
                         row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, value = userlandNow?.label?.substringBefore(' '), chevron = true) { page = SettingsPage.Linux } }
                         row { GlassRow("Permissions", icon = Icons.Rounded.Lock, chevron = true) { page = SettingsPage.Permissions } }
+                        if (adbModule) row { GlassRow("Always-on ADB", icon = Icons.Rounded.Adb, chevron = true) { page = SettingsPage.Adb } }
                         row { GlassRow("Servers", icon = Icons.Rounded.Dns, chevron = true, onClick = onServices) }
                         row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
                         row { GlassRow("Developer tools", icon = Icons.Rounded.Build, chevron = true) { page = SettingsPage.Tools } }
@@ -501,6 +505,7 @@ fun SettingsScreen(
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.MttySync -> MttySyncSettings()
+                SettingsPage.Adb -> AdbSettings()
                 SettingsPage.Tailscale -> TailscaleSettings()
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Tools -> ToolsSettings()

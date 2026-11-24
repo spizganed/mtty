@@ -39,7 +39,7 @@ private val GUIDES = listOf(
             "Open Settings, About phone, and tap Build number 7 times.",
             "Join a Wi-Fi network. You need it only for this setup.",
             "Open Settings, System, Developer options. Turn on Wireless debugging, then tap Pair device with pairing code. Keep that screen open.",
-            "Copy the prompt into a session. The agent pairs, connects and opens the fixed port.",
+            "Open Tools, agentADB, Always-on ADB and tap Start: mtty pairs and connects by itself. Or copy the prompt into a session: the agent does it.",
         ),
         "Set up always-on ADB for the phone that runs this app. Install the Android platform tools in this Linux system if they are missing. " +
             "I have Developer options, Wireless debugging, Pair device with pairing code open. Ask me for the pairing address, port and code, then run adb pair. " +
