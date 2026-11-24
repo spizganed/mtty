@@ -3762,7 +3762,13 @@ const LOCAL_MODELS = {
 // Models the user added from Hugging Face. They live in local-models.json and join the list above.
 const CUSTOM_LOCAL = join(homedir(), '.config', 'mtty', 'local-models.json');
 const BUILTIN_LOCAL = new Set(Object.keys(LOCAL_MODELS));
-const readCustomLocal = () => { try { return JSON.parse(readFileSync(CUSTOM_LOCAL, 'utf8')); } catch { return {}; } };
+// The ids go into a shell `case` pattern: keep only the ids that hfModelId can make.
+const readCustomLocal = () => {
+  try {
+    const all = JSON.parse(readFileSync(CUSTOM_LOCAL, 'utf8'));
+    return Object.fromEntries(Object.entries(all).filter(([id, m]) => /^[a-z0-9.-]{1,48}$/.test(id) && m && typeof m === 'object'));
+  } catch { return {}; }
+};
 Object.assign(LOCAL_MODELS, readCustomLocal());
 let LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
 
