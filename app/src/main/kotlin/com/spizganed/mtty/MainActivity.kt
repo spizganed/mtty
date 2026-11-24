@@ -643,6 +643,13 @@ internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: Strin
     }
 }
 
+/** The name of the folder of a session for the title of the top bar: "mtty", or "~" for the home folder. Null with no path. */
+internal fun folderName(path: String?): String? = when {
+    path.isNullOrBlank() -> null
+    path == "/root" -> "~"
+    else -> path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
+}
+
 /** A path for the top bar: the home folder of the Linux system is "~". */
 internal fun shortPath(path: String?): String = when {
     path.isNullOrBlank() -> ""

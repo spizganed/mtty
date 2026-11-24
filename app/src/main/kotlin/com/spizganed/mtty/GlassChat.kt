@@ -177,6 +177,8 @@ fun GlassChat(
     val usage by mttyd.usage.collectAsState()
     val models by mttyd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
+    // The row that the sheet opens with: "model" from the model chip over the message box, none from the title.
+    var modelFocus by remember { mutableStateOf<String?>(null) }
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
     // The slash hints and the models come from SessionLinkEffects (the window asks on connect; the link keeps a request while it is down).
@@ -256,17 +258,15 @@ fun GlassChat(
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
         // The top: the title in a glass capsule, the buttons, the tabs. The terminal draws the same bar (GlassSessionTop).
         run {
-            // The effort shows always where the agent has efforts: "default effort" when none is set (the agent's own default).
-            val effortLabel = usage?.effort?.let { "$it effort" }
-                ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default effort" else null
-            // The agent mark and the model. The working row at the end of the chat shows that the agent works. Only a question for you adds words.
+            // The folder, then the agent mark and the title of the chat. The model and the effort are in the chip over the message
+            // box, where they change. Only a question for you adds words.
             val waiting = session?.prompt != null
             traceBegin("GlassChat:top")
             GlassSessionTop(
-                title = session?.title?.ifBlank { null } ?: name,
-                sub = listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(session?.window), effortLabel).joinToString(" · "),
+                title = folderName(session?.path) ?: name,
+                sub = listOfNotNull(if (waiting) "Waiting for you" else null, session?.title?.ifBlank { null } ?: name).joinToString(" · "),
                 subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
-                titleLabel = "Chat options", onTitle = { modelOpen = true },
+                titleLabel = "Chat options", onTitle = { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
             ) {
@@ -359,8 +359,14 @@ fun GlassChat(
             val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
             val subagents = items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
             val shells = backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())
-            GlassReveal(subagents.isNotEmpty() || shells.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The effort shows always
+            // where the agent has efforts: "default effort" when none is set (the agent's own default).
+            val effortLabel = usage?.effort?.let { "$it effort" }
+                ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default effort" else null
+            val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model ?: agentName(w), effortLabel).joinToString(" · ") }
+            GlassReveal(modelLabel != null || subagents.isNotEmpty() || shells.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    modelLabel?.let { GlassChip(it, false, brandOfHarness(session.window), null) { modelFocus = "model"; modelOpen = true } }
                     if (shells.isNotEmpty()) GlassChip(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", false, null, Icons.Rounded.Terminal) { shellsOpen = true }
                     subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
                 }
@@ -473,6 +479,7 @@ fun GlassChat(
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
                 session = session, onUsage = { modelOpen = false; usageOpen = true },
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, items) },
+                focus = modelFocus,
             ) { modelOpen = false }
         }
         traceEnd()
@@ -1082,7 +1089,7 @@ private fun GlassModels(
     mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
     chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
     session: Session? = null, onUsage: (() -> Unit)? = null,
-    agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, onDone: () -> Unit,
+    agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, focus: String? = null, onDone: () -> Unit,
 ) {
     val p = glassPalette()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1115,7 +1122,7 @@ private fun GlassModels(
         // No effort set: the agent uses its own default, as the bar says ("default effort"). Was: the row showed no value.
         val effort = usage.effort ?: "default"
         // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
-        var part by remember { mutableStateOf<String?>(null) }
+        var part by remember(focus) { mutableStateOf(focus) }
         fun toggle(k: String) { part = if (part == k) null else k }
         val footer = listOfNotNull(
             "Claude Code also saves the model as the default for new chats.".takeIf { part == "model" && !pi && window != "opencode" && window != "codex" },

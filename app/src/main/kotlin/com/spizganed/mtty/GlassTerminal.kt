@@ -193,11 +193,11 @@ internal fun GlassTerminalBar(
     val sub = when {
         !connected -> "Not connected"
         else -> if (harness == null) listOfNotNull("Shell", shortPath(session?.path).ifEmpty { null }).joinToString(" · ")
-        // The same words as the chat: a switch changes nothing in the bar.
-        else listOfNotNull(if (waiting) "Waiting for you" else null, usage?.model ?: agentName(harness), usage?.effort?.let { "$it effort" }).joinToString(" · ")
+        // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
+        else listOfNotNull(if (waiting) "Waiting for you" else null, session?.title?.ifBlank { null } ?: session?.name).joinToString(" · ")
     }
     GlassSessionTop(
-        title = session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
+        title = (if (harness != null) folderName(session?.path) else null) ?: session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
         sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else if (waiting) p.accent else p.secondary,
         brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
         tabs = sessions, current = session?.name, onTab = onTab,
