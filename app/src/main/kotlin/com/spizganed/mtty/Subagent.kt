@@ -81,7 +81,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             if (now != null && now.tool == tool.id && now.done) break
         }
     }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
         val p = glassPaletteOf()
         val count = steps?.items?.count { it is ChatItem.Tool } ?: 0
         val words = if (count == 1) "1 step" else "$count steps"
@@ -127,7 +127,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     .statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
             ) {
-                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", onClose)
+                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close)
                 Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
                     Text(steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" }, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listOfNotNull("Subagent", state).joinToString(" · "), style = GlassTokens.caption1, color = if (steps?.done == true && steps.found) p.green else p.secondary, maxLines = 1)

@@ -457,7 +457,7 @@ fun GlassNote(text: String, error: Boolean = false) {
 @Composable
 fun GlassAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
     val p = glassPaletteOf()
-    Dialog(onDismiss) {
+    FadeDialog(onDismiss) {
         Column(Modifier.widthIn(max = GlassTokens.alertWidth).clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
             Column(Modifier.fillMaxWidth().padding(GlassTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 title?.let {
@@ -507,5 +507,28 @@ fun GlassStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () 
         Box(Modifier.size(GlassTokens.hit + 4.dp, GlassTokens.hit - 8.dp).combinedClickable(enabled = canUp, role = Role.Button, onClick = onUp).semantics { contentDescription = "More" }, contentAlignment = Alignment.Center) {
             Text("+", style = GlassTokens.title2.copy(fontWeight = FontWeight.Normal), color = if (canUp) p.label else p.secondary)
         }
+    }
+}
+
+/**
+ * A dialog window that fades in, and fades out when it asks to close (Back, a tap outside, or [content] calling the
+ * `close` it gets). [onDismiss] runs after the fade out. Role: dialog.
+ */
+@Composable
+internal fun FadeDialog(
+    onDismiss: () -> Unit,
+    properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
+    content: @Composable (close: () -> Unit) -> Unit,
+) {
+    val fade = remember { androidx.compose.animation.core.Animatable(0f) }
+    val ms = if (Motion.reduced()) 0 else Motion.SMALL
+    var closing by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(closing) {
+        fade.animateTo(if (closing) 0f else 1f, androidx.compose.animation.core.tween(ms))
+        if (closing) onDismiss()
+    }
+    val close = { closing = true }
+    Dialog(close, properties) {
+        Box(Modifier.graphicsLayer { alpha = fade.value }) { content(close) }
     }
 }

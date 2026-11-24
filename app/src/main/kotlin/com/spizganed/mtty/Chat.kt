@@ -693,7 +693,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
     val scope = rememberCoroutineScope()
     // A zoomed image takes the drag for its pan, so the pager does not swipe.
     var zoomed by remember { mutableStateOf(false) }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { close ->
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
                 val src = sources[page]
@@ -715,7 +715,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                 ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) {
                     pic?.let { saveImage(context, it.bitmap, current!!) }
                 }
-                ViewerButton(Icons.Rounded.Close, "Close", onClick = onClose)
+                ViewerButton(Icons.Rounded.Close, "Close", onClick = close)
             }
             if (sources.size > 1) {
                 Row(
@@ -939,9 +939,9 @@ internal fun rememberUsageOrder(): List<String> {
  */
 @Composable
 fun UsageScreen(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {
-    androidx.compose.ui.window.Dialog(
+    FadeDialog(
         onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) { GlassUsage(usage, chat, localStats, onClose = onDismiss) }
+    ) { close -> GlassUsage(usage, chat, localStats, onClose = close) }
 }
 
 /** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */
