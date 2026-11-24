@@ -363,3 +363,29 @@ test('sign-in over ACP: the bridge tries the methods, shows the page link, then 
   assert.ok(link, 'the chat shows the link of the page');
   assert.ok(seen.indexOf(link) < seen.findIndex(m => m.subtype === 'init'));
 });
+
+test('/add-dir: the next session carries additionalDirectories; a chat with a turn loads the same session again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const extra = mkdtempSync(join(tmpdir(), 'acp-extra-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, FAKE_ACP_DIRS: '1', MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  let err = ''; p.stderr.on('data', d => { err += d; });
+  const seen = [];
+  const waitFor = f => new Promise(res => { const t = setInterval(() => { if (f()) { clearInterval(t); res(); } }, 30); });
+  createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+  await waitFor(() => seen.some(m => m.subtype === 'init'));
+  const slash = (command, args) => p.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'a' + Math.random(), request: { subtype: 'slash', command, args } }) + '\n');
+  slash('add-dir', join(extra, 'missing'));
+  await waitFor(() => seen.some(m => m.type === 'result'));
+  assert.ok(!err.includes('NEW ["'), 'a missing folder is not added');
+  slash('add-dir', extra); // no turn yet: a new session
+  await waitFor(() => err.includes('NEW ["'));
+  assert.ok(err.includes(`NEW ${JSON.stringify([extra])}`), err);
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'plan it' }] } }) + '\n');
+  await waitFor(() => seen.filter(m => m.type === 'result').length >= 3 && seen.some(x => x.type === 'assistant'));
+  await new Promise(r => setTimeout(r, 200)); // busy ends right after the result
+  const extra2 = mkdtempSync(join(tmpdir(), 'acp-extra-'));
+  slash('add-dir', extra2); // a turn is done: session/load with both folders
+  await waitFor(() => err.includes('LOAD'));
+  p.kill();
+  assert.ok(err.includes(`LOAD ${JSON.stringify([extra, extra2])}`), err);
+});

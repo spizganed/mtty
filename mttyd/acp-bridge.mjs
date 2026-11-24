@@ -12,9 +12,9 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { knownTool, toolName } from './tools.js';
 import { agyEndNotice, agySubagents } from './agy-subagents.js';
 
@@ -292,7 +292,7 @@ export function replayLines(updates, line) {
 
 /** The slash commands of a chat-only Antigravity window: the bridge answers them. */
 export const SLASH = [
-  ['model', 'Show or change the model'], ['new', 'Start a new conversation'], ['status', 'Show the model and the folder'], ['help', 'Show the commands'],
+  ['model', 'Show or change the model'], ['new', 'Start a new conversation'], ['status', 'Show the model and the folder'], ['add-dir', 'Let the agent use one more folder'], ['help', 'Show the commands'],
 ].map(([name, description]) => ({ name, description }));
 
 function main() {
@@ -398,17 +398,21 @@ function main() {
     await call('session/set_config_option', { sessionId: state.session, configId: state.effortOpt.id, value: v });
     state.effortOpt.current = v;
   };
+  // Extra folders (/add-dir). ACP sets them only at session/new, session/load and session/resume, so /add-dir loads the session again.
+  const extraDirs = [];
+  const dirParams = () => (extraDirs.length ? { additionalDirectories: [...extraDirs] } : {});
   const startSession = async resume => {
     let r;
     if (resume) {
       state.loading = true;
+      state.sent = true;
       const file = join(dir, `${resume}.jsonl`);
       let had = false;
       try { had = readFileSync(file, 'utf8').trim().length > 0; } catch {}
       // MTTY_AGY_REPLAY=1 (a switch from the terminal): the transcript misses the turns of the terminal, so the replay replaces it.
       state.replay = notesOnly || (had && process.env.MTTY_AGY_REPLAY !== '1') ? null : [];
       // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
-      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers }); } finally { state.loading = false; }
+      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers, ...dirParams() }); } finally { state.loading = false; }
       state.session = resume;
       if (state.replay?.length) writeFileSync(file, replayLines(state.replay, line).map(l => JSON.stringify(l) + '\n').join(''));
       state.replay = null;
@@ -416,7 +420,7 @@ function main() {
       state.open.clear(); // the tabs of the old conversation stay as they are
       // /new: the agent frees the old session (session/close, where the agent has it: Antigravity, DeepSeek Harness).
       if (state.session && state.caps?.sessionCapabilities?.close) await call('session/close', { sessionId: state.session }).catch(() => {});
-      r = await call('session/new', { cwd, mcpServers });
+      r = await call('session/new', { cwd, mcpServers, ...dirParams() });
       state.session = r.sessionId;
     }
     state.modes = modesOf(r);
@@ -445,6 +449,7 @@ function main() {
     if (!prompt.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session }); return; }
     if (state.busy) { state.queue.push(message); return; }
     state.busy = true;
+    state.sent = true;
     state.planId = `plan-${Date.now()}`; // a plan of this turn gets its own card (unique after a resume too)
     clearTimeout(state.idleFlush); flush(); // text that agy sent between turns ends before the new turn
     // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
@@ -484,6 +489,19 @@ function main() {
         state.model = id; say(echo, `Model: ${id}`);
       } else if (name === 'model') say(echo, `**Models** (now ${state.model})\n\n${state.models.map(m => `- \`${m.modelId}\`: ${m.name}`).join('\n')}`);
       else if (name === 'status') say(echo, ['**Status**', '', `- Model: ${state.model}`, `- Session: \`${state.session}\``, `- Folder: \`${cwd}\``].join('\n'));
+      else if (name === 'add-dir') {
+        const dir = resolve(cwd, args.trim().replace(/^~(?=\/|$)/, homedir()));
+        if (!state.caps?.sessionCapabilities?.additionalDirectories) say(echo, 'This agent cannot use more folders.');
+        else if (!args.trim()) say(echo, `Give a folder: \`/add-dir ~/projects/other\`.${extraDirs.length ? `\n\nNow: ${extraDirs.map(d => `\`${d}\``).join(', ')}` : ''}`);
+        else if (!existsSync(dir) || !statSync(dir).isDirectory()) say(echo, `No such folder: \`${dir}\``);
+        else if (state.busy) say(echo, 'Wait for the reply to end, then add the folder.');
+        else {
+          if (!extraDirs.includes(dir)) extraDirs.push(dir);
+          // A chat with no turn yet has nothing to load: it starts new. Otherwise load the same session with the new list.
+          if (state.sent) await startSession(state.session); else await startSession();
+          say(echo, `Folder added: \`${dir}\``);
+        }
+      }
       else if (name === 'help') say(echo, `**Commands**\n\n${SLASH.map(c => `- \`/${c.name}\`: ${c.description}`).join('\n')}`);
     } catch (e) { say(echo, `The command failed: ${e.message}`); }
     out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session });
