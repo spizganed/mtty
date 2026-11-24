@@ -389,3 +389,17 @@ test('/add-dir: the next session carries additionalDirectories; a chat with a tu
   p.kill();
   assert.ok(err.includes(`LOAD ${JSON.stringify([extra, extra2])}`), err);
 });
+
+test('session_info_update: the title of the agent goes into the transcript as an ai-title line', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const seen = [];
+  createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+  const waitFor = f => new Promise(res => { const t = setInterval(() => { if (f()) { clearInterval(t); res(); } }, 30); });
+  await waitFor(() => seen.some(m => m.subtype === 'init'));
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'name it' }] } }) + '\n');
+  await waitFor(() => seen.some(m => m.type === 'result'));
+  p.kill();
+  const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(lines.find(l => l.type === 'ai-title')?.aiTitle, 'A fine name');
+});

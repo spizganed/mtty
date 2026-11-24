@@ -26,6 +26,10 @@ createInterface({ input: process.stdin }).on('line', l => {
     upd({ sessionUpdate: 'plan', entries: [{ content: 'A', priority: 'medium', status: 'completed' }, { content: 'B', priority: 'medium', status: 'odd' }] });
     w({ id: m.id, result: { stopReason: 'end_turn' } });
   }
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('name it')) {
+    upd({ sessionUpdate: 'session_info_update', title: 'A fine name' });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  }
   else if (m.method === 'session/close') { process.stderr.write(`CLOSE ${m.params.sessionId}\n`); w({ id: m.id, result: {} }); }
   // A command in a client terminal, as Grok runs it: terminal/create, the tool call with the terminal, wait, output, release.
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('in a terminal')) {

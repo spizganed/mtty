@@ -606,7 +606,11 @@ function main() {
       case 'usage_update':
         if (u.used >= 0 && u.size > 0) state.ctx = { used: u.used, size: u.size };
         break;
-      default: break; // user_message_chunk, session_info_update, plan
+      case 'session_info_update':
+        // The agent names the chat (Antigravity): History reads the title line of the transcript (`claudeTitle`).
+        if (typeof u.title === 'string' && u.title.trim() && !notesOnly && state.transcript) appendFileSync(state.transcript, JSON.stringify({ type: 'ai-title', aiTitle: u.title.trim(), sessionId: state.session }) + '\n');
+        break;
+      default: break; // user_message_chunk, plan
     }
     // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. The bridge
     // writes that text after a quiet second (or at the usage_update). Was: it stayed live and joined the next reply.
