@@ -33,6 +33,7 @@ The terminal core (`term/`, [mtty-term](https://github.com/spizganed/mtty-term))
 - **Tests for logic that can break.** mttyd has a `*.test.js` beside each pure module. A bug fix gets a test that fails without the fix.
 - **Plain English** in docs, comments and commit messages: short sentences, active voice, one term for one thing.
 - **No new dependency** when a few lines do the job.
+- **No outside code.** Do not copy code from other projects into mtty, also not code under a permissive license. Write new code from the public specifications (for example the xterm documentation, vt100.net, the Unicode standard), and name the specification in a comment.
 
 ## Pull requests
 
