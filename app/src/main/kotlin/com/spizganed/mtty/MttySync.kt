@@ -110,7 +110,7 @@ class MttySync(private val app: App) {
 data class SyncStatus(
     val id: String, val name: String, val projects: String, val git: Boolean,
     val peers: List<SyncPeer>, val folders: List<SyncFolderState>, val conflicts: List<SyncConflict>,
-    val nearby: List<SyncNearby>, val asks: List<SyncNearby>, val offers: List<SyncOffer>, val agentsNew: List<SyncAgent>, val log: List<String>,
+    val nearby: List<SyncNearby>, val asks: List<SyncNearby>, val asked: List<SyncNearby>, val offers: List<SyncOffer>, val agentsNew: List<SyncAgent>, val log: List<String>,
 ) {
     companion object {
         private fun <T> JSONArray?.list(f: (JSONObject) -> T): List<T> = if (this == null) emptyList() else (0 until length()).map { f(getJSONObject(it)) }
@@ -127,8 +127,9 @@ data class SyncStatus(
                 )
             },
             o.optJSONArray("conflicts").list { SyncConflict(it.getString("id"), it.getString("folder"), it.getString("path"), it.optString("kept_by"), it.optString("saved_by")) },
-            o.optJSONArray("nearby").list { SyncNearby(it.getString("id"), it.getString("name"), it.optString("addr")) },
-            o.optJSONArray("asks").list { SyncNearby(it.getString("id"), it.getString("name"), it.optString("addr")) },
+            o.optJSONArray("nearby").list { SyncNearby(it.getString("id"), it.getString("name"), it.optString("addr"), it.optString("code")) },
+            o.optJSONArray("asks").list { SyncNearby(it.getString("id"), it.getString("name"), it.optString("addr"), it.optString("code")) },
+            o.optJSONArray("asked").list { SyncNearby(it.getString("id"), it.getString("name"), it.optString("addr"), it.optString("code")) },
             o.optJSONArray("offers").list { SyncOffer(it.getString("peer"), it.optString("peer_name"), it.getString("id"), it.getString("label"), kindOf(it.optJSONObject("kind")), it.optString("suggested")) },
             o.optJSONArray("agents_new").list { SyncAgent(it.getString("profile"), it.getString("name"), it.optString("path")) },
             o.optJSONArray("log").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) } },
@@ -143,6 +144,7 @@ data class SyncFolderState(
     val files: Long, val bytes: Long, val need: Long, val repos: List<SyncRepo>,
 )
 data class SyncConflict(val id: String, val folder: String, val path: String, val keptBy: String, val savedBy: String)
-data class SyncNearby(val id: String, val name: String, val addr: String)
+/** [code]: the pairing code of this device and that one (mtty sync 0.2 and newer; empty before). Both screens show it. */
+data class SyncNearby(val id: String, val name: String, val addr: String, val code: String = "")
 data class SyncOffer(val peer: String, val peerName: String, val id: String, val label: String, val agent: String?, val suggested: String)
 data class SyncAgent(val profile: String, val name: String, val path: String)

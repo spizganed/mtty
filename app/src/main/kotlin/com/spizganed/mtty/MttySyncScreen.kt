@@ -115,15 +115,19 @@ internal fun MttySyncSettings() {
     if (s == null) { if (error == null) GlassNote("Starting…"); return }
 
     // What waits for an answer comes first: it is the one job of this page until it is empty.
-    if (s.asks.isNotEmpty() || s.offers.isNotEmpty() || s.agentsNew.isNotEmpty()) {
+    if (s.asks.isNotEmpty() || s.asked.isNotEmpty() || s.offers.isNotEmpty() || s.agentsNew.isNotEmpty()) {
         GlassGroup(header = "Waiting for you") {
+            // The pairing code: the same on both devices. A device that only claims a name shows another code.
             s.asks.forEach { a ->
                 row {
-                    WaitRow(a.name, "Asks to pair  ·  ${a.addr}") {
+                    WaitRow(a.name, if (a.code.isNotEmpty()) "Asks to pair  ·  code ${a.code}. Pair only when the other device shows the same code." else "Asks to pair  ·  ${a.addr}") {
                         GlassButton("Reject") { act("pair-answer", "id" to a.id, "ok" to false) }
                         GlassButton("Pair", prominent = true) { act("pair-answer", "id" to a.id, "ok" to true) }
                     }
                 }
+            }
+            s.asked.forEach { a ->
+                row { WaitRow(a.name, "Waiting for it to accept  ·  code ${a.code}. Accept there only when it shows the same code.") {} }
             }
             s.offers.forEach { o ->
                 row {
