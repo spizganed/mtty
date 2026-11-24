@@ -14,7 +14,7 @@ tap() { pp tap "$@" >/dev/null 2>&1 || fail "no \"$1\" to tap"; }
 # tab "Chats|History|Storage|Tools|Settings": go to a tab of the bar.
 tab() { tap "$1"; }
 # top: scroll to the top of the list on screen.
-top() { for _ in 1 2 3 4; do pp scroll up >/dev/null 2>&1; done; }
+top() { for _ in 1 2 3 4 5 6; do pp scroll up >/dev/null 2>&1; done; }
 # find_exact "label": scroll down until a node has exactly this text (pp find also matches a part: "pi" in "Oh My Pi").
 find_exact() { for _ in 1 2 3 4 5 6 7 8 9 10; do pp texts | grep -qxF "$1" && return 0; pp scroll down >/dev/null 2>&1; done; return 1; }
 # open_row "label" [n]: scroll to a row from the top and tap it (n: the n-th node with the label, for a header of the same name).
