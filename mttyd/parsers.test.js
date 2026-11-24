@@ -424,3 +424,7 @@ test('codexItems: update_plan is a TodoWrite checklist', () => {
   assert.equal(item.name, 'TodoWrite');
   assert.deepEqual(item.input.todos, [{ content: 'Read', status: 'completed' }, { content: 'Write', status: 'in_progress' }]);
 });
+
+test('codexItems: a line that is not an object gives no items', () => {
+  for (const line of ['null', '7', '"x"', 'true']) assert.deepEqual(codexItems(line), []);
+});

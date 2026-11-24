@@ -1480,6 +1480,7 @@ function chatHead(file, firstText) {
       for (const line of lines) {
         let e;
         try { e = JSON.parse(line); } catch { continue; }
+        if (!e || typeof e !== 'object') continue;
         if (!cwd && (e.cwd || e.payload?.cwd)) cwd = e.cwd || e.payload.cwd;
         if (e.type === 'model_change' && /^local/.test(e.provider || '')) local = true;
         if (!title) {
@@ -2570,6 +2571,7 @@ function keepImage(images, id, block) {
 function chatItems(line, images, sidechain = false) {
   let e;
   try { e = JSON.parse(line); } catch { return []; }
+  if (!e || typeof e !== 'object') return [];
   // A message that the user sent during a turn: Claude Code writes it as a "queued_command" attachment, not as a user line.
   const side = e.isSidechain && !sidechain;
   const a = e.type === 'attachment' && !side ? e.attachment : null;
@@ -2837,6 +2839,7 @@ function piToolInput(name, a = {}) {
 function piItems(line) {
   let e;
   try { e = JSON.parse(line); } catch { return []; }
+  if (!e || typeof e !== 'object') return [];
   const m = e.type === 'message' ? e.message : null;
   if (!m) return [];
   const ts = e.timestamp ? Date.parse(e.timestamp) : (m.timestamp ? Date.parse(m.timestamp) : undefined);
@@ -5411,6 +5414,7 @@ async function paneCommands(session, count = 20, outputs = 1) {
   for (const line of log.split('\n')) {
     let e;
     try { e = JSON.parse(line); } catch { continue; }
+    if (!e || typeof e !== 'object') continue;
     if ('start' in e) list.push({ cmd: e.cmd, start: e.start, time: e.time });
     else if ('end' in e && list.length && !('end' in list[list.length - 1])) Object.assign(list[list.length - 1], { end: e.end, exit: e.exit, seconds: e.time - list[list.length - 1].time });
   }

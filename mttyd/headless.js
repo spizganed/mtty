@@ -104,6 +104,7 @@ export function streamParser(chatItems) {
   const feed = line => {
     let e;
     try { e = JSON.parse(line); } catch { return { items: [] }; }
+    if (!e || typeof e !== 'object') return { items: [] };
     // The time of the last line: a turn with no line for a long time and no tool that runs shows how long the agent is silent.
     state.lastAt = Date.now();
     trackShells(e);

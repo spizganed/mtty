@@ -356,6 +356,7 @@ export function codexDone(lines) {
 export function codexItems(line) {
   let e;
   try { e = JSON.parse(line); } catch { return []; }
+  if (!e || typeof e !== 'object') return [];
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
   const p = e.payload || {};
   if (e.type === 'event_msg' && p.type === 'error') return [{ id: `err.${ts}`, kind: 'error', text: cut(p.message || 'Codex reported an error'), ts }];
@@ -436,7 +437,7 @@ export function codexUsage(file) {
   try {
     const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
     for (let i = lines.length - 1; i >= 0 && (!model || used == null); i--) {
-      let e; try { e = JSON.parse(lines[i]); } catch { continue; } // the last line can be half written
+      let e; try { e = JSON.parse(lines[i]); } catch { continue; } if (!e || typeof e !== 'object') continue; // the last line can be half written
       if (!model && e.type === 'turn_context') { model = e.payload.model; effort = e.payload.effort || null; }
       if (used == null && e.type === 'event_msg' && e.payload?.type === 'token_count' && e.payload.info) {
         window = e.payload.info.model_context_window; used = e.payload.info.last_token_usage?.total_tokens ?? null;
@@ -601,6 +602,7 @@ export function agyTranscript({ tasks = false } = {}) {
   const feed = line => {
     let e;
     try { e = JSON.parse(line); } catch { return []; }
+    if (!e || typeof e !== 'object') return [];
     if (!e || typeof e !== 'object' || !Number.isInteger(e.step_index)) return [];
     const id = `agy${e.step_index}`, ts = Date.parse(e.created_at) || undefined;
     if (e.type === 'USER_INPUT') {

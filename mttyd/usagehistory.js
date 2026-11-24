@@ -18,6 +18,7 @@ export function usageReader(kind, state = {}) {
     if (!line.includes(kind === 'codex' ? '"token_count"' : '"usage"') && !(kind === 'codex' && line.includes('"turn_context"'))) return null;
     let e;
     try { e = JSON.parse(line); } catch { return null; }
+    if (!e || typeof e !== 'object') return null;
     const at = Date.parse(e.timestamp || '') || (typeof e.timestamp === 'number' ? e.timestamp : NaN);
     if (kind === 'claude') {
       const m = e.type === 'assistant' ? e.message : null, u = m?.usage;
