@@ -3,7 +3,7 @@
 import { basename } from 'node:path';
 
 export const HF = 'https://huggingface.co';
-const REPO = /^(?!\.+/)[\w.-]+/(?!\.+$)[\w.-]+$/;
+const REPO = /^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/;
 export const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
 
 export function createHuggingFace(fetchFn = fetch) {
