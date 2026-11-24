@@ -408,6 +408,8 @@ private fun Main(
         text = { Text("The phone ran low on memory and ended the app. Your chats are saved. Open a chat from History to go on. Close other apps to avoid this.") },
         confirmButton = { androidx.compose.material3.TextButton({ killedNotice = false }) { Text("OK") } },
     )
+    // A newer release on GitHub: offered once, at most every 6 hours (AppUpdate). The Dev build does not check.
+    AppUpdateOnStart()
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it

@@ -560,6 +560,7 @@ fun AboutScreen(onBack: () -> Unit) {
             GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
                 row { GlassRow("Source", icon = androidx.compose.material.icons.Icons.Rounded.Code, chevron = true) { links.openUri("https://github.com/spizganed/mtty") } }
                 row { GlassRow("Ko-fi", icon = androidx.compose.material.icons.Icons.Rounded.Favorite, chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
+                appUpdateRows()
                 row { GlassRow("Changelog", icon = androidx.compose.material.icons.Icons.Rounded.NewReleases, chevron = true) { links.openUri("https://github.com/spizganed/mtty/releases") } }
                 row { GlassRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
             }

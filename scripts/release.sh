@@ -1,0 +1,29 @@
+#!/bin/sh
+# Makes a release of mtty: builds the release APK and creates the GitHub release that the in-app updater reads.
+# Usage: sh scripts/release.sh [--publish]
+#   The version comes from VERSION; the notes come from its section in CHANGELOG.md.
+#   Without --publish the release is a draft: the updater does not see it until you publish it on GitHub.
+# Needs: the release key (~/.config/mtty-release/keystore.properties) and gh with write access to the repo.
+set -eu
+cd "$(dirname "$0")/.."
+REPO=${MTTY_RELEASE_REPO:-spizganed/mtty}
+V=$(tr -d ' \n' < VERSION)
+TAG="v$V"
+DRAFT=--draft
+[ "${1:-}" = "--publish" ] && DRAFT=
+
+echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "VERSION is not x.y.z: $V" >&2; exit 1; }
+# The notes: the lines under "## <version>" up to the next "## ".
+NOTES=$(awk -v v="## $V" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed '/./,$!d')
+[ -n "$NOTES" ] || { echo "CHANGELOG.md has no section \"## $V\"" >&2; exit 1; }
+if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then echo "$REPO has $TAG already: raise VERSION" >&2; exit 1; fi
+[ -z "$(git status --porcelain)" ] || { echo "The work tree has changes: commit them first" >&2; exit 1; }
+
+sh setup/pack-mttyd.sh
+sh gradlew assembleRelease
+APK="app/build/outputs/apk/release/mtty-$V.apk"
+cp app/build/outputs/apk/release/mtty-release.apk "$APK"
+
+printf '%s\n' "$NOTES" > app/build/release-notes.md
+gh release create "$TAG" "$APK" --repo "$REPO" --title "mtty $V" --notes-file app/build/release-notes.md --target "$(git rev-parse HEAD)" $DRAFT
+echo "Release $TAG made${DRAFT:+ as a draft}. Raise VERSION and add a CHANGELOG.md section for the next one."

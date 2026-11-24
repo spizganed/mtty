@@ -13,6 +13,11 @@ val buildDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
     .standardOutput.asText.get().trim().ifEmpty { "unknown" }
 
+// The version: the file VERSION at the root (x.y.z). The code grows with it: x * 10000 + y * 100 + z. The updater compares
+// the name with the tag of a GitHub release (v<x.y.z>). scripts/release.sh makes the release.
+val appVersion = rootProject.file("VERSION").readText().trim()
+val appVersionCode = appVersion.split('.').map { it.toInt() }.let { (x, y, z) -> x * 10000 + y * 100 + z }
+
 // The release signing key: see signingConfigs below.
 val releaseProps = Properties().apply {
     val f = File(System.getProperty("user.home"), ".config/mtty-release/keystore.properties")
@@ -31,8 +36,8 @@ android {
         applicationId = "com.spizganed.mtty"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "COMMIT", "\"$buildCommit\"")
     }
