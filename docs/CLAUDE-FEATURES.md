@@ -60,7 +60,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 | MCP forms (elicitation) | declined |
 | Plan mode | `turn/start` with the experimental `collaborationMode` (plan, Codex 0.171 schema); a plan item opens the plan card, Yes sends "Implement the plan." in default mode. Not run live (no Codex sign-in on the test phone) |
 | Subagents | `spawn_agent` is a Task card; its output names the child thread, whose rollout gives the steps (`codexSubagent`). From the source of Codex, not run live |
-| Retries | an `error` with `willRetry` shows "Retrying n" in the working line |
+| Retries | an `error` with `willRetry` shows "Retry n" beside the working spinner |
 | 5 h and 7 d windows | mapped, not seen (the free plan has 30 days only) |
 | Terminal and chat only | both ways ("Continue in chat only" in the session menu; `codex resume` to the terminal) |
 | Custom Go-plan models | gone: Codex runs its own models only |

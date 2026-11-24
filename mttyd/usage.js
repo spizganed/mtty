@@ -50,19 +50,20 @@ export const headlessUsage = st => (st.model ? {
 /** A turn with no line from the agent for this long counts as silent (see headlessWorking). */
 export const STALL_MS = 20_000;
 
-/** The working row of a chat-only session: the message and a signature that changes each second. [now] is in ms. */
+/** The working row of a chat-only session: the message and a signature that changes when the message changes. [now] is in ms. */
 export function headlessWorking(st, now) {
-  // A retry shows its count: "Retrying 2/3" (the agent gets an error and tries again; the user sees why it takes long).
-  const verb = st.retry ? `Retrying ${st.retry.attempt}${st.retry.max ? `/${st.retry.max}` : ''}` : 'Working';
-  // The cause of a retry and the wait before the next try: "No connection to the service · next try in 4 s".
+  // A retry: its count, its cause and the wait before the next try: "Retry 2/3: No connection to the service · next try in 4 s".
+  const count = st.retry ? `Retry ${st.retry.attempt}${st.retry.max ? `/${st.retry.max}` : ''}` : null;
   const wait = st.retry?.until ? Math.ceil((st.retry.until - now) / 1000) : 0;
   // An agent that reports no retries (Hermes, and ACP agents in general) is only silent: after STALL_MS with no line, no tool
   // that runs and no question to the user, the line says for how long. A long think streams its thoughts, so it is not silent.
   const quiet = st.busy && !st.retry && !st.pending?.size && !st.running?.size && st.lastAt ? now - st.lastAt : 0;
-  const detail = st.retry ? [st.retry.cause, wait > 0 ? `next try in ${wait} s` : null].filter(Boolean).join(' · ') || null
+  const why = st.retry ? [st.retry.cause, wait > 0 ? `next try in ${wait} s` : null].filter(Boolean).join(' · ') : '';
+  const detail = st.retry ? (why ? `${count}: ${why}` : count)
     : quiet >= STALL_MS ? `No answer from the service for ${Math.floor(quiet / 1000)} s` : null;
-  const working = st.busy ? { verb, elapsedMs: now - (st.since || now), tokens: st.tokens || null, detail } : null;
-  return { working, sig: working ? `${verb}|${Math.floor(working.elapsedMs / 1000)}|${working.tokens}|${detail}` : 'null' };
+  // The app shows a spinner and only this reason: no word, time or tokens (the tool calls show the progress).
+  const working = st.busy ? { detail } : null;
+  return { working, sig: working ? `busy|${detail}` : 'null' };
 }
 
 /** The usage of a Claude Code window, from the JSON that its status line writes. */

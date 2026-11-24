@@ -181,43 +181,12 @@ export function ocAuthState(text) {
   return { kind: 'wait' };
 }
 
-// The spinner line of a working Claude Code window: "* Discombobulating… (1m 44s · ↓ 5.9k tokens · esc to interrupt)".
+// The spinner frames of a working Claude Code window: "* Discombobulating… (1m 44s · ↓ 5.9k tokens)".
 // The frame changes many times a second: the asterisk is one of them, so the busy check must know it too.
 export const SPINNER_FRAME = '·✢✳✶✻✽*';
 // A screen that works: a spinner frame with its word, a braille frame, or the Codex "Working (3s" line.
 // The first frames of a turn have no timer yet ("✻ Considering…"): the word with no parenthesis counts too.
 export const SPINNER = new RegExp(`⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|Working\\.\\.\\.|Working \\(\\d+[ms]|^[ \\t]*[${SPINNER_FRAME}]\\s+\\p{L}+…\\s*(?:\\(|$)`, 'mu');
-const SPINNER_LINE = new RegExp(`^\\s*[${SPINNER_FRAME}]\\s+(\\S.*?)…?\\s*\\((.*)\\)\\s*$`);
-
-/** "1m 44s" or "12s" or "1h 2m" as milliseconds. Null for any other text. */
-export function durationMs(s) {
-  const m = s.trim().match(/^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?$/);
-  if (!m || !m.slice(1).some(Boolean)) return null;
-  return ((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60 + Number(m[3] || 0)) * 1000;
-}
-
-/**
- * What a working Claude Code window says about itself: the word of the spinner ("Cascading"), the time of the
- * turn and the tokens that came down. Returns { verb, elapsedMs, tokens } or null when no spinner line shows.
- */
-export function spinnerStatus(text) {
-  const lines = text.split('\n');
-  for (let i = lines.length - 1; i >= 0; i--) {
-    // On a narrow screen the line wraps: "✻ Flibbertigibbeting… (" and then "23s · ↓ 1.0k tokens)".
-    const m = lines[i].match(SPINNER_LINE) ?? `${lines[i]} ${lines[i + 1] ?? ''}`.match(SPINNER_LINE);
-    if (!m) continue;
-    let elapsedMs = null, tokens = null;
-    for (const part of m[2].split('·').map(s => s.trim())) {
-      const d = durationMs(part);
-      if (d != null) { elapsedMs = d; continue; }
-      const t = part.match(/[↓↑]\s*([\d.]+)(k?)\s*tokens/);
-      if (t) tokens = Math.round(Number(t[1]) * (t[2] ? 1000 : 1));
-    }
-    return { verb: m[1].replace(/\s*\(esc to interrupt\)\s*$/, '').trim(), elapsedMs, tokens, detail: retryLine(text) };
-  }
-  return null;
-}
-
 /**
  * The retry line of a Claude Code screen ("⎿  API Error (Connection error.) · Retrying in 5 seconds… (attempt 3/10)"),
  * as one short line for the app: "Retrying 3/10: Connection error · next try in 5 s". Null when the screen has none.

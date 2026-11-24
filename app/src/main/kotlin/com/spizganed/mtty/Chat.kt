@@ -243,38 +243,6 @@ internal fun WorkingSpinner(size: Int = 18) {
 }
 
 /**
- * The line of a working Claude Code window: "Cascading… 1m 44s · ↓ 5.9k tokens". mttyd sends the word, the time
- * and the tokens when they change; the app counts the time on from the moment of the message.
- */
-@Composable
-internal fun workingLabel(working: Working?): String? {
-    if (working == null) return null
-    var now by remember { mutableLongStateOf(working.at) }
-    LaunchedEffect(working.at, working.elapsedMs) {
-        while (true) { now = System.currentTimeMillis(); delay(500) }
-    }
-    val elapsed = working.elapsedMs?.let { it + (now - working.at).coerceAtLeast(0) }
-    return buildList {
-        add("${working.verb}…")
-        if (elapsed != null) add(shortDuration(elapsed))
-        if (working.tokens != null) add("↓ ${tokenCount(working.tokens)} tokens")
-    }.joinToString(" ")
-}
-
-/** "12s", "1m 44s" or "1h 2m". */
-private fun shortDuration(ms: Long): String {
-    val s = ms / 1000
-    return when {
-        s < 60 -> "${s}s"
-        s < 3600 -> "${s / 60}m ${s % 60}s"
-        else -> "${s / 3600}h ${s % 3600 / 60}m"
-    }
-}
-
-/** "5.9k" for 5900, as Claude Code writes it. */
-private fun tokenCount(n: Long) = if (n >= 1000) "%.1fk".format(n / 1000.0) else "$n"
-
-/**
  * The part of [text] that a reply shows now. A streaming reply ([live] when its row first shows) grows at [Motion.REVEAL_CPS]
  * characters a second, faster when it falls behind ([Motion.REVEAL_LAG]), so a fast agent that sends whole sentences at
  * once reads as smoothly as one that sends single words. The state lives by the row [key]: the final reply takes the key of

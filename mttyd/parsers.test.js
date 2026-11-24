@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { queuedNotice, queuedPrompt, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, durationMs, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt, spinnerStatus } from './parsers.js';
+import { queuedNotice, queuedPrompt, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -163,29 +163,13 @@ test('opencodeItems: a chat, a tool and its result', () => {
   assert.equal(items[3].error, false);
 });
 
-test('spinnerStatus: the word, the time and the tokens of a working window', () => {
-  const s = spinnerStatus(['  ⎿  Tip: something', '* Cascading… (1m 44s · ↓ 5.9k tokens)', ''].join('\n'));
-  assert.deepEqual(s, { verb: 'Cascading', elapsedMs: 104_000, tokens: 5900, detail: null });
+test('SPINNER: every frame of a working window counts as busy', () => {
   // The frame of the spinner changes: the asterisk is one of them, and it must count as busy too.
   assert.equal(SPINNER.test('* Cascading… (1m 44s · ↓ 5.9k tokens)'), true);
   assert.equal(SPINNER.test('✢ Thinking… (4s · ↓ 253 tokens)'), true);
   // The first frames of a turn have no timer. The line that a turn leaves at its end is not busy.
   assert.equal(SPINNER.test('❯ hi\n\n✻ Considering…\n'), true);
   assert.equal(SPINNER.test('✻ Crunched for 4s · done 1:07 PM'), false);
-});
-
-test('spinnerStatus: a short turn, an up count and the escape hint', () => {
-  assert.deepEqual(spinnerStatus('✻ Pondering… (12s · esc to interrupt)'), { verb: 'Pondering', elapsedMs: 12_000, tokens: null, detail: null });
-  assert.deepEqual(spinnerStatus('· Noodling… (2m 5s · ↑ 1.2k tokens · esc to interrupt)'), { verb: 'Noodling', elapsedMs: 125_000, tokens: 1200, detail: null });
-  assert.equal(spinnerStatus('● Bash(ls)\n  ⎿  a.txt\n\n❯ '), null);
-});
-
-test('durationMs: hours, minutes and seconds, and nothing else', () => {
-  assert.equal(durationMs('12s'), 12_000);
-  assert.equal(durationMs('1m 44s'), 104_000);
-  assert.equal(durationMs('1h 2m'), 3_720_000);
-  assert.equal(durationMs('esc to interrupt'), null);
-  assert.equal(durationMs('↓ 5.9k tokens'), null);
 });
 
 test('codexItems: an attached image is an image item, not tag text', () => {
@@ -252,7 +236,7 @@ test('a spinner line that wraps on a narrow screen still gives the spinner', () 
     '────────────────────────────────────────',
     '❯ ',
   ].join('\n');
-  assert.deepEqual(spinnerStatus(pane), { verb: 'Flibbertigibbeting', elapsedMs: 23000, tokens: 1000, detail: null });
+  assert.equal(SPINNER.test(pane), true);
 });
 
 test('queuedPrompt: a message sent during a turn', () => {

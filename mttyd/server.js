@@ -20,7 +20,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, jsonLine, permissionAnswer, plainError, streamParser, userMessage } from './headless.js';
-import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
+import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -4580,7 +4580,7 @@ function reader(out, images) {
     // The spinner and the status live at the foot of the visible screen: the scrollback can hold an old one.
     const shown = await screen(session);
     const busy = screenState(shown, 'claude').busy;
-    const status = busy ? spinnerStatus(shown) : null; // the word of the spinner, the time of the turn and the tokens that came down
+    const status = busy ? { detail: retryLine(shown) } : null; // the retry line of Claude Code, if any
     for (const msg of liveStep(st, { busy, status })) send(msg);
   }
   // The usage message is sent again only when it changed.

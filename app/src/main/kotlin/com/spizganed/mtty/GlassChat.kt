@@ -628,26 +628,24 @@ private fun GlassChatRows(
                 traceEnd()
             }
         }
-        // The agent works: a spinner and its word and time, below the last row. Without it only the tool calls show life.
+        // The agent works: a spinner below the last row, with the reason when the agent waits. No word, time or tokens: the tool
+        // calls breathe while they run (the user asked).
         item(key = "working") {
             androidx.compose.animation.AnimatedVisibility(
                 working != null || busy,
                 enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
                 exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
             ) {
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WorkingSpinner(18)
-                        Text(workingLabel(working) ?: "Working…", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                Row(Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WorkingSpinner(18)
                     // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
                     // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
                     val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
                     val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
                     var detail by remember { mutableStateOf<String?>(null) }
                     why?.let { detail = it }
-                    GlassReveal(why != null) {
-                        Text(detail.orEmpty(), Modifier.padding(start = 26.dp, top = 2.dp), style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    GlassReveal(why != null, Modifier.weight(1f)) {
+                        Text(detail.orEmpty(), style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

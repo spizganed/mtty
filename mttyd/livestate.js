@@ -54,13 +54,13 @@ export const notifyStale = (n, foot, now) => !!n && !foot && now - n.at > DIALOG
 
 /**
  * One look at the spinner of a Claude Code window in the terminal. [st] is { sig }: the spinner last sent ("null" = none).
- * [look] is { busy, status }: the screen shows a spinner, and its word and tokens. Returns the messages to send and updates [st].
+ * [look] is { busy, status }: the screen shows a spinner, and status { detail } (the retry line, or null). Returns the messages to send and updates [st].
  * The text comes only from the transcript, as in a chat-only window. Was: the reply also came from the screen while it grew,
  * and terminal rows (tool lines, spinner frames, wrapped rows) leaked into the chat.
  */
 export function liveStep(st, { busy, status }) {
-  const sig = busy && status ? `${status.verb}|${status.tokens}|${status.detail || ''}` : 'null';
+  const sig = busy && status ? `busy|${status.detail || ''}` : 'null';
   if (sig === st.sig) return [];
   st.sig = sig;
-  return [{ t: 'working', working: busy ? status : null }];
+  return [{ t: 'working', working: busy && status ? { detail: status.detail || null } : null }];
 }

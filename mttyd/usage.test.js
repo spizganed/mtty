@@ -57,11 +57,11 @@ test('headlessUsage: null before a model, else the fields of the usage message',
   assert.equal(u.context, null);
 });
 
-test('headlessWorking: a row while busy with seconds in the signature', () => {
+test('headlessWorking: a row while busy, whose signature does not change with time', () => {
   assert.deepEqual(headlessWorking({ busy: false }, 5000), { working: null, sig: 'null' });
   const w = headlessWorking({ busy: true, since: 1000, tokens: 7 }, 6500);
-  assert.deepEqual(w.working, { verb: 'Working', elapsedMs: 5500, tokens: 7, detail: null });
-  assert.equal(w.sig, 'Working|5|7|null');
+  assert.deepEqual(w.working, { detail: null });
+  assert.equal(headlessWorking({ busy: true, since: 1000, tokens: 9 }, 9500).sig, w.sig);
 });
 
 test('claudeStatusUsage: limits, model, effort for Claude models only, and the cache', () => {
@@ -127,8 +127,8 @@ test('usage: the model windows of get_usage', () => {
 
 test('headlessWorking: a retry shows its count', async () => {
   const { headlessWorking } = await import('./usage.js');
-  assert.equal(headlessWorking({ busy: true, since: 0, retry: { attempt: 2, max: 3 } }, 5000).working.verb, 'Retrying 2/3');
-  assert.equal(headlessWorking({ busy: true, since: 0, retry: { attempt: 1, max: null } }, 5000).working.verb, 'Retrying 1');
-  assert.equal(headlessWorking({ busy: true, since: 0, retry: null }, 5000).working.verb, 'Working');
+  assert.equal(headlessWorking({ busy: true, since: 0, retry: { attempt: 2, max: 3 } }, 5000).working.detail, 'Retry 2/3');
+  assert.equal(headlessWorking({ busy: true, since: 0, retry: { attempt: 1, max: null } }, 5000).working.detail, 'Retry 1');
+  assert.equal(headlessWorking({ busy: true, since: 0, retry: null }, 5000).working.detail, null);
   assert.equal(headlessWorking({ busy: false, retry: { attempt: 1 } }, 5000).working, null);
 });

@@ -26,7 +26,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Permission modes (plan, accept edits, auto) | yes | yes (plan: chat only, `collaborationMode`) | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
 | Plan approval card | yes | chat only (not run live) | no (OpenCode 2 has no plan-exit event: the plan agent ends with text; the mode pill moves it to build) | no | no | yes (Antigravity, chat only) | no |
 | Question form | yes | yes (chat only) | yes (chat only) | extension dialogs (chat only) | no | yes (Antigravity, chat only) | no |
-| Retry shown in the working line | chat only | chat only | chat only | chat only | no | no | no |
+| Retry shown beside the working spinner | chat only | chat only | chat only | chat only | no | no | no |
 | Done alert with the reply | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
 | Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | yes (Antigravity), no (Cursor) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |

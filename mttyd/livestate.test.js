@@ -60,12 +60,12 @@ import { liveStep } from './livestate.js';
 
 const fresh = () => ({ sig: 'null' });
 
-test('liveStep: a spinner sends the working row once, and again when it changes', () => {
+test('liveStep: a spinner sends the working row once, and again when its retry line changes', () => {
   const st = fresh();
-  const status = { verb: 'Thinking', elapsedMs: 4000, tokens: 253 };
-  assert.deepEqual(liveStep(st, { busy: true, status }), [{ t: 'working', working: status }]);
+  const status = { detail: null };
+  assert.deepEqual(liveStep(st, { busy: true, status }), [{ t: 'working', working: { detail: null } }]);
   assert.deepEqual(liveStep(st, { busy: true, status }), []);
-  const next = { ...status, tokens: 300 };
+  const next = { detail: 'Retrying 3/10: Connection error · next try in 5 s' };
   assert.deepEqual(liveStep(st, { busy: true, status: next }), [{ t: 'working', working: next }]);
 });
 
