@@ -788,10 +788,12 @@ class Mttyd(private val url: String) {
             } else {
                 // A line that is already in the chat (mttyd sent it again) replaces itself: no second bubble.
                 val same = items.indexOfFirst { it is ChatItem.User && it.id == user.id }
-                // Else it replaces the bubble shown at send time: the one with the same text, else the oldest. A failed bubble
-                // stays: the agent did not get it.
+                // Else it replaces the bubble shown at send time: the one with the same text, else the oldest that is not in the
+                // queue. A failed bubble stays: the agent did not get it. A queued bubble stays too: the queue shows it again, and
+                // the line that took its key made a second row with that key (a crash of the list).
                 val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) && it.send != Send.Failed }
-                val sent = pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) } ?: pending.firstOrNull()
+                val sent = pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) }
+                    ?: pending.firstOrNull { queuedOf(it) == null }
                 when {
                     same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }
                     // The line keeps the cid of the bubble it replaces: a queue message that comes after it still names that
@@ -999,7 +1001,8 @@ class Mttyd(private val url: String) {
         var items = chat.value.filterNot { it is ChatItem.User && it.id.startsWith(QUEUED) && it.id.removePrefix(QUEUED) !in qids }
         val users = items.filterIsInstance<ChatItem.User>()
         val cids = users.mapNotNull { it.cid }.toSet()
-        val shownQids = users.filter { it.id.startsWith(QUEUED) }.map { it.id.removePrefix(QUEUED) }.toSet()
+        // A row key must stay unique: a bubble that a transcript line replaced keeps the key of the queued bubble.
+        val shownQids = users.flatMap { listOf(it.id, it.key) }.filter { it.startsWith(QUEUED) }.map { it.removePrefix(QUEUED) }.toSet()
         val missing = q.filter { (it.cid == null || it.cid !in cids) && it.id !in shownQids }
         items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.text), null, images = it.images) }
         if (items != chat.value) chat.value = items
