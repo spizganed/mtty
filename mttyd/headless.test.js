@@ -194,3 +194,12 @@ test('tool_progress: the live output of a running command, gone at its end and a
   p.feed(JSON.stringify({ type: 'result', subtype: 'success' }));
   assert.equal(p.state.toolLive, null);
 });
+
+test('plainError keeps the prefix and the most specific message of a JSON provider error', async () => {
+  const { plainError } = await import('./headless.js');
+  const raw = 'Internal error: turn failed: 429: {"message":"Provider returned error","code":429,"metadata":{"raw":"m:free is temporarily rate-limited upstream.","provider_name":"X"}}';
+  assert.equal(plainError(raw), 'Internal error: turn failed: 429: m:free is temporarily rate-limited upstream.');
+  assert.equal(plainError('{"error":{"message":"Bad key"}}'), 'Bad key');
+  assert.equal(plainError('The turn failed'), 'The turn failed');
+  assert.equal(plainError('see {not json'), 'see {not json');
+});

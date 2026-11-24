@@ -1,6 +1,25 @@
 // Headless Claude Code: `claude -p --input-format stream-json --output-format stream-json`. Pure functions, no I/O.
 // The process writes one JSON object for each line. A parser keeps the state of one session between lines.
 
+/**
+ * Pure: the readable part of a turn error. A provider error often comes as JSON after a prefix
+ * ("Internal error: turn failed: 429: {"message":"Provider returned error","metadata":{"raw":"... is rate-limited ..."}}").
+ * The chat shows the prefix and the most specific message of the JSON (metadata.raw, else error.message, else message).
+ * Other text stays as it is.
+ */
+export function plainError(text) {
+  const t = String(text || '');
+  const at = t.indexOf('{');
+  if (at < 0) return t;
+  let j;
+  try { j = JSON.parse(t.slice(at)); } catch { return t; }
+  const pick = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const msg = pick(j?.metadata?.raw) || pick(j?.error?.metadata?.raw) || pick(j?.error?.message) || pick(j?.message) || pick(j?.error);
+  if (!msg) return t;
+  const head = t.slice(0, at).replace(/[\s:]+$/, '');
+  return head ? `${head}: ${msg}` : msg;
+}
+
 /** One user message for the stdin of the process. [images] are { mime, data } with base64 data. */
 export function userMessage(text, images = [], uuid = null) {
   const content = [
@@ -134,7 +153,7 @@ export function streamParser(chatItems) {
         state.modelUsage = e.modelUsage || state.modelUsage;
         state.error = e.is_error ? String(e.result || 'The turn failed') : null;
         if (state.error) { state.errors = (state.errors || 0) + 1; state.errorAt = Date.now(); } // a count: the same error twice shows twice
-        return { items: state.error ? [{ id: `err-${e.uuid || Date.now()}`, kind: 'error', text: state.error }] : [], done: true };
+        return { items: state.error ? [{ id: `err-${e.uuid || Date.now()}`, kind: 'error', text: plainError(state.error) }] : [], done: true };
       case 'rate_limit_event': {
         // The plan limits, as the status line gives them: used_percentage (0 to 100) and resets_at (s since 1970).
         const w = e.rate_limit_info?.unifiedWindows || {};

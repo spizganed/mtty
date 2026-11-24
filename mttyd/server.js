@@ -19,7 +19,7 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
-import { controlRequest, jsonLine, permissionAnswer, streamParser, userMessage } from './headless.js';
+import { controlRequest, jsonLine, permissionAnswer, plainError, streamParser, userMessage } from './headless.js';
 import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, spinnerStatus } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
@@ -4598,7 +4598,7 @@ function reader(out, images) {
     const errSig = st.error && `${st.errors}|${st.error}`;
     if (errSig && errSig !== hlStartError && (!hasChat || !storeErrors)) {
       hlStartError = errSig;
-      turnError = { id: `turn-error-${st.errors}`, kind: 'error', text: st.error, ts: st.errorAt };
+      turnError = { id: `turn-error-${st.errors}`, kind: 'error', text: plainError(st.error), ts: st.errorAt };
       send({ t: 'chat', items: [turnError] });
     }
     const liveSig = `${st.live.length}|${st.think.length}|${st.toolLive?.id}|${st.toolLive?.text.length}`;
