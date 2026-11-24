@@ -41,3 +41,12 @@ test('the marked block keeps the text of the user', () => {
   assert.equal(withBlock(twice, 'notes 2'), twice);
   assert.equal(withBlock('', 'x').startsWith('<!-- mtty: start'), true);
 });
+
+test('the notes point to mtty-help, and every topic has a summary line', async () => {
+  assert.match(envNotes(base, 'pi'), /run "mtty-help"/);
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('./help/', import.meta.url);
+  const files = readdirSync(dir).filter(f => f.endsWith('.md'));
+  assert.ok(files.length >= 5);
+  for (const f of files) assert.match(readFileSync(new URL(f, dir), 'utf8').split('\n')[0], new RegExp(`^# ${f.slice(0, -3)}: \\S`));
+});

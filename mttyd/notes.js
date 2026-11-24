@@ -26,6 +26,7 @@ export function envNotes(facts, kind, headless = null) {
     : headless === false ? 'in a chat view; they can also open your terminal' : 'in a chat view or in your terminal';
   const lines = [
     `You run inside mtty, an Android app. The user is on their phone and reads your replies ${view}.`,
+    'These notes are a short index. mtty has more (the desktop, sync, scheduled chats, backup, the phone API and others): run "mtty-help" for the list of guides and "mtty-help <topic>" for one, before you guess how mtty works or say that it cannot do something.',
     '',
     'Where you run',
     `- The phone of the user (Android, ARM64), in the ${facts.distro || 'Linux'} userland under fastroot, inside the mtty app. Not a PC, a server or a cloud sandbox.`,

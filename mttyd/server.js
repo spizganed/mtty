@@ -5224,7 +5224,7 @@ esac
 }
 
 function installSvcCli() {
-  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser']) {
+  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser', 'mtty-help']) {
     try {
       const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });

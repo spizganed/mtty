@@ -32,7 +32,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 - **mttyd** (`mttyd/server.js`, Node) listens on `127.0.0.1`: port 18767 in the Dev app, 8767 in the release app (`BuildConfig.MTTYD_PORT`). The token is in `~/.config/mtty/token`.
 - **Harnesses**: Claude Code, Codex, OpenCode, pi, Oh My Pi, the ACP agents (Antigravity, Hermes, Cursor, DeepSeek Harness) and a shell. Each runs in a PTY host session. mttyd types into it and reads its transcript and screen.
 - **Terminal core** (`term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the mttyd link.
-- **CLI tools** for agents: `mtty-svc`, `mtty-run`, `mtty-api`, `mtty-screen` (`mttyd/*.mjs`). Each opens a WebSocket to mttyd. mttyd passes the first three to the app (`ApiCommand.kt`), because the app runs the services and the other Linux systems.
+- **CLI tools** for agents: `mtty-svc`, `mtty-run`, `mtty-api`, `mtty-screen` (`mttyd/*.mjs`). Each opens a WebSocket to mttyd. `mtty-help` is offline: it prints the guides in `mttyd/help/<topic>.md`. mttyd passes the first three to the app (`ApiCommand.kt`), because the app runs the services and the other Linux systems.
 - **Home screen**: `ServicesWidget.kt` and `ScriptsWidget.kt` (the files of `~/.shortcuts`). There is no start at boot (Play Protect).
 
 ## Main flows
@@ -142,7 +142,7 @@ No terminal screen, only a chat. Each agent has a bridge, and all bridges write 
 
 **Slash hints.** The init message of each bridge carries the skills that the agent lists (`skills/list`, `GET /api/skill`, `GET /api/command`) and the personal skills of Claude Code (`mttyd/skills.mjs`), which these agents do not load. `streamParser` keeps them in `state.commands`, and `commands()` adds them. A `/name args` of a personal skill goes to the agent as the skill text. The chat keeps the `/name args`.
 
-**Agent notes.** At each session start `notes.js` builds notes from facts (distro, engine, tools, modules). Each agent gets them in the file it reads.
+**Agent notes.** At each session start `notes.js` builds notes from facts (distro, engine, tools, modules). Each agent gets them in the file it reads. The notes are a short index; the details are guides that the agent reads on demand (`mtty-help`, `mttyd/help/`). Why: a fresh agent does not know mtty, but every fact in the prompt costs tokens in each turn and buries the important ones.
 
 **The feature table.** `mttyd/agents.js` lists what each agent can do (terminal, chat, switch, attach, stop, model, effort, subagents, history, resume, slash). `server.js` dispatches on it (`adapterOf`), and the app gets the `caps` booleans.
 

@@ -1,0 +1,23 @@
+# services: servers, services and scripts that keep running
+
+The app starts and stops background programs from `~/.config/mtty/services.toml`. The app reads the file at once after a change: no restart.
+
+```toml
+[service.report]
+label = "Report page"
+command = "node /root/projects/report/serve.mjs"
+cwd = "/root/projects/report"
+port = 48766          # optional: adds an Open button; the program must listen on it
+autostart = true      # starts when the app opens
+restart = true        # starts again after a crash (2 s, then longer; 5 quick crashes stop it)
+env = { REPORT_PORT = "48766" }
+```
+
+- Ports from 1024 to 65535 only. Listen on 127.0.0.1, not 0.0.0.0 (the app warns).
+- Put no secrets in the file. A service reads its secrets from its own files.
+- Control: `mtty-svc list [--json] | status <id> | start <id> | stop <id> | restart <id> | logs <id> [lines]`. It waits for the real state. Exit 0 ok, 1 the app said no, 3 no answer.
+- `mtty-svc` does not change the file. For a lasting change, edit `services.toml`.
+- Logs: `~/.config/mtty/logs/<id>.log` (cut to 1000 lines past 512 KB). Python services get `PYTHONUNBUFFERED=1`.
+- The user sees each service in Settings, Servers: state, log, Start, Stop, Edit.
+- Syncthing and Tailscale are app features, not entries of the file (see `mtty-help network`).
+- The user reaches a port from other devices over Tailscale: `http://<phone name>:<port>`.
