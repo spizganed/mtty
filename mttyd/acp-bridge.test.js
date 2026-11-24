@@ -309,3 +309,15 @@ test('acpMcpServers: a Claude-style MCP config becomes ACP stdio servers', () =>
     [{ name: 'browser', command: '/bin/mtty-browser', args: ['mcp'], env: [] }, { name: 'k', command: '/bin//x', args: [], env: [{ name: 'A', value: '1' }] }]);
   assert.deepEqual(acpMcpServers(null), []);
 });
+
+test('/new closes the old session where the agent has session/close', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  let err = ''; p.stderr.on('data', d => { err += d; });
+  const seen = [];
+  await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); seen.push(m); if (m.subtype === 'init') res(); }));
+  p.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'n1', request: { subtype: 'slash', command: 'new', args: '' } }) + '\n');
+  await new Promise(res => { const t = setInterval(() => { if (seen.some(m => m.type === 'result')) { clearInterval(t); res(); } }, 50); });
+  p.kill();
+  assert.match(err, /CLOSE s1/);
+});

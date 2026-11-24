@@ -357,6 +357,8 @@ function main() {
       state.replay = null;
     } else {
       state.open.clear(); // the tabs of the old conversation stay as they are
+      // /new: the agent frees the old session (session/close, where the agent has it: Antigravity, DeepSeek Harness).
+      if (state.session && state.caps?.sessionCapabilities?.close) await call('session/close', { sessionId: state.session }).catch(() => {});
       r = await call('session/new', { cwd, mcpServers });
       state.session = r.sessionId;
     }
