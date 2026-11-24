@@ -1,6 +1,6 @@
 # Sync
 
-The own sync tool is its own repo: **mtty sync** (`github.com/spizganed/mtty-sync`, private, Apache-2.0). Its
+The own sync tool is its own repo: **mtty sync** (`github.com/spizganed/mtty-sync`, public, Apache-2.0). Its
 `docs/ARCHITECTURE.md` says how it works. This file keeps the requirements that the user set, and how mtty uses it.
 Syncthing stays in the release app until mtty sync replaces it.
 
