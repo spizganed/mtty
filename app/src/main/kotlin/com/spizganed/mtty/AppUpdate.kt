@@ -70,7 +70,7 @@ object AppUpdate {
         if (!Regex("""^v\d+(\.\d+)*$""").matches(tag) || json.optBoolean("prerelease") || json.optBoolean("draft")) return null
         val assets = json.optJSONArray("assets") ?: return null
         val apk = (0 until assets.length()).map { assets.getJSONObject(it).optString("browser_download_url") }
-            .firstOrNull { it.endsWith(".apk", ignoreCase = true) } ?: return null
+            .firstOrNull { it.startsWith("https://") && it.endsWith(".apk", ignoreCase = true) } ?: return null
         return Release(tag, apk, json.optString("body").takeIf { it != "null" }.orEmpty())
     }
 
@@ -131,6 +131,7 @@ object AppUpdate {
                         val pct = if (total > 0) (done * 100 / total).toInt() else -1
                         if (pct != last) { last = pct; onProgress(pct) }
                     }
+                    if (total > 0 && done != total) throw java.io.IOException("The download ended early")
                 }
             }
         } catch (e: Exception) {

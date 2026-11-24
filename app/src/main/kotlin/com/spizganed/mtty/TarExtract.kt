@@ -96,8 +96,9 @@ object TarExtract {
                 '2' -> { ensureDir(f.parentFile!!); f.delete(); Os.symlink(linkTarget(link), f.path) }
                 '1' -> {
                     ensureDir(f.parentFile!!)
-                    val src = File(root, link.removePrefix("./").trimStart('/'))
-                    if (src.isFile) {
+                    val linkRel = link.removePrefix("./").trimStart('/')
+                    val src = File(root, linkRel)
+                    if (linkRel.split('/').none { it == ".." } && src.isFile) {
                         f.delete(); src.copyTo(f)
                         Os.chmod(f.path, Os.stat(src.path).st_mode and 511)
                     }
@@ -151,6 +152,8 @@ object TarExtract {
     }
 
     private fun readBytes(input: InputStream, size: Long): ByteArray {
+        // A name or a pax record is short: a size beyond 1 MB is a damaged archive, not a reason to run out of memory.
+        if (size < 0 || size > (1 shl 20)) throw java.io.IOException("The archive has a damaged header")
         val b = ByteArray(size.toInt())
         var n = 0
         while (n < b.size) {
