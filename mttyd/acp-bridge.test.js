@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail } from './acp-bridge.mjs';
+import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, acpMcpServers } from './acp-bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -302,4 +302,10 @@ for (const grok of [false, true]) test(`a client terminal${grok ? ' that the too
   const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   const result = lines.find(l => l.message.content?.[0]?.type === 'tool_result');
   assert.equal(result.message.content[0].content, 'one\ntwo');
+});
+
+test('acpMcpServers: a Claude-style MCP config becomes ACP stdio servers', () => {
+  assert.deepEqual(acpMcpServers({ mcpServers: { browser: { command: 'mtty-browser', args: ['mcp'] }, bad: {}, k: { command: '/x', env: { A: 1 } } } }, c => `/bin/${c}`),
+    [{ name: 'browser', command: '/bin/mtty-browser', args: ['mcp'], env: [] }, { name: 'k', command: '/bin//x', args: [], env: [{ name: 'A', value: '1' }] }]);
+  assert.deepEqual(acpMcpServers(null), []);
 });

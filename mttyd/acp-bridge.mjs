@@ -7,7 +7,8 @@
 // Env: MTTY_AGY_MODEL (a model id such as gemini-3.8-flash), MTTY_AGY_MODE (bypass: allow every action; acceptEdits, plan, auto: that
 // mode of the agent, if it has it; else the app asks), MTTY_AGY_EFFORT (a thinking level: low, medium, high),
 // MTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MTTY_AGY_ARGS (its arguments, default acp), MTTY_AGY_RESUME (a session id: session/load continues it),
-// MTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app).
+// MTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app),
+// MTTY_AGY_MCP (an MCP config file: its servers go to each session).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -111,6 +112,17 @@ export function resultText(call) {
   const text = (call.content || []).filter(c => c.type === 'content' && c.content?.type === 'text').map(c => c.content.text).join('');
   if (text) return text.trim();
   return call.status === 'failed' ? 'Failed' : '';
+}
+
+/**
+ * Pure: the ACP mcpServers list (stdio servers: { name, command, args, env: [{ name, value }] }) of a Claude-style MCP config
+ * ({ mcpServers: { <name>: { command, args, env } } }). [which] finds the full path of a bare command (ACP wants a path).
+ */
+export function acpMcpServers(config, which = c => c) {
+  return Object.entries(config?.mcpServers || {}).filter(([, s]) => typeof s?.command === 'string').map(([name, s]) => ({
+    name, command: which(s.command), args: Array.isArray(s.args) ? s.args.map(String) : [],
+    env: Object.entries(s.env || {}).map(([k, v]) => ({ name: k, value: String(v) })),
+  }));
 }
 
 /** Pure: the newest part of [text] that fits in [limit] bytes, cut at a character boundary (ACP terminal outputByteLimit). */
@@ -260,6 +272,13 @@ export const SLASH = [
 
 function main() {
   const out = o => process.stdout.write(JSON.stringify(o) + '\n');
+  // The tools of mtty for the agent (MTTY_AGY_MCP: a Claude-style MCP config, now the browser of mtty-browser). Each session
+  // gets them at its start. A bare command gets the path of /usr/local/bin, where mttyd puts its commands.
+  const mcpServers = (() => {
+    try {
+      return acpMcpServers(JSON.parse(readFileSync(process.env.MTTY_AGY_MCP, 'utf8')), c => (c.includes('/') || !existsSync(`/usr/local/bin/${c}`) ? c : `/usr/local/bin/${c}`));
+    } catch { return []; }
+  })();
   const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
@@ -332,13 +351,13 @@ function main() {
       // MTTY_AGY_REPLAY=1 (a switch from the terminal): the transcript misses the turns of the terminal, so the replay replaces it.
       state.replay = notesOnly || (had && process.env.MTTY_AGY_REPLAY !== '1') ? null : [];
       // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
-      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers: [] }); } finally { state.loading = false; }
+      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers }); } finally { state.loading = false; }
       state.session = resume;
       if (state.replay?.length) writeFileSync(file, replayLines(state.replay, line).map(l => JSON.stringify(l) + '\n').join(''));
       state.replay = null;
     } else {
       state.open.clear(); // the tabs of the old conversation stay as they are
-      r = await call('session/new', { cwd, mcpServers: [] });
+      r = await call('session/new', { cwd, mcpServers });
       state.session = r.sessionId;
     }
     state.modes = modesOf(r);

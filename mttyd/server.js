@@ -3405,7 +3405,9 @@ function acpHeadlessCommand(harness, model, mode, resume, effort, replay) {
     effort && effort !== 'default' && `MTTY_AGY_EFFORT=${effort}`,
     resume && `MTTY_AGY_RESUME=${resume}`, resume && replay && 'MTTY_AGY_REPLAY=1',
     // An agent with its own store (agents.js, conversation): the bridge writes only its notes. mttyd reads the store.
-    partOf(harness, 'conversation', 'chat') !== 'bridge' && 'MTTY_AGY_NOTES_ONLY=1'].filter(Boolean).join(' ');
+    partOf(harness, 'conversation', 'chat') !== 'bridge' && 'MTTY_AGY_NOTES_ONLY=1',
+    // The browser of mtty-browser as MCP tools, once installed (the same file as for Claude Code).
+    browserMcp() && `MTTY_AGY_MCP=${BROWSER_MCP}`].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
   // omp.env holds the keys of the Oh My Pi accounts, opencode.env the OpenCode Go key (DeepSeek Harness on Go models).
