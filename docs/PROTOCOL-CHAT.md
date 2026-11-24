@@ -13,7 +13,8 @@ A `chat` message carries items. An item is one of:
 - `{ id, kind: 'error', text }`: an error that the agent reported (Codex)
 - `{ id, kind: 'tool', name, input, subagent? }`: a tool call. Long strings end after 4000 characters. `subagent: true`: the call starts a subagent. The app shows a tab while the call has no result.
 - `{ id, kind: 'result', tool, error, text, images, running?, subagent? }`: the result of the tool call with the id `tool`. `images` holds image sources.
-  `running: true`: the subagent works on after this result (a background subagent of Claude Code), until a `notice` with `tool` names the call. `subagent: true`: the call starts a subagent (a Claude Code `SendMessage` that resumed one).
+  `running: true` on a call that starts no subagent: the text is the live output of a command that runs now (an ACP client terminal, id `<tool>.live`); the real result replaces it.
+  `running: true` on a subagent call: the subagent works on after this result (a background subagent of Claude Code), until a `notice` with `tool` names the call. `subagent: true`: the call starts a subagent (a Claude Code `SendMessage` that resumed one).
   Why on the result: the items come one by one, and the state changes with the result, not with the call.
 - `{ id, kind: 'image', src }`: an image the user sent
 

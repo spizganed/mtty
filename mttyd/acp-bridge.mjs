@@ -113,6 +113,15 @@ export function resultText(call) {
   return call.status === 'failed' ? 'Failed' : '';
 }
 
+/** Pure: the newest part of [text] that fits in [limit] bytes, cut at a character boundary (ACP terminal outputByteLimit). */
+export function keepTail(text, limit) {
+  const b = Buffer.from(text);
+  if (b.length <= limit) return text;
+  let i = b.length - limit;
+  while (i < b.length && (b[i] & 0xc0) === 0x80) i++;
+  return b.subarray(i).toString();
+}
+
 /**
  * Pure: the model choice of an ACP configOptions list (DeepSeek Harness), or null. A value can be a JSON list
  * ('["provider","model"]'): its id for the app is "provider/model", which mttyd accepts as a model name.
@@ -406,6 +415,7 @@ function main() {
     if (r.subtype === 'slash') slash(r.command, r.args || '');
     if (r.subtype === 'interrupt' && state.busy) {
       write({ method: 'session/cancel', params: { sessionId: state.session } });
+      for (const t of terms.values()) termKill(t); // a Stop ends the commands that the agent runs here too
       // ACP: every pending permission request gets the outcome "cancelled". The app card goes away too.
       for (const id of [...state.waiting.keys()]) {
         state.waiting.delete(id);
@@ -446,6 +456,8 @@ function main() {
         flush();
         const step = toolStep(state.tools.get(u.toolCallId), u);
         state.tools.set(u.toolCallId, step.call);
+        // A call that shows a client terminal: its output goes live to this card.
+        for (const c of u.content || []) if (c.type === 'terminal') { const t = terms.get(c.terminalId); if (t) { t.tool = u.toolCallId; termLive(t); } }
         // A question that agy leaves pending: the form of the app opens when the turn ends (askOpen).
         const questions = agyQuestions(step.call);
         if (questions && !step.done) state.asks.set(u.toolCallId, { questions, shown: false });
@@ -456,11 +468,14 @@ function main() {
         if (step.use) assistant([{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }]);
         if (step.done) {
           state.tools.delete(u.toolCallId);
+          // The final result follows: no live output may come after it.
+          for (const t of terms.values()) if (t.tool === u.toolCallId) { clearTimeout(t.timer); t.timer = null; t.tool = null; }
+          if (liveTools.delete(u.toolCallId)) out({ type: 'tool_progress', tool_use_id: u.toolCallId, done: true });
           // A started Antigravity subagent works on after its call: the result says so in the words of Claude Code, so mttyd
           // and the app mark the tab as running. The tab ends with the notice of watchSubagents. Was: a bare result, no tab (T-25).
           const sub = isAgySubagent(step.call) && step.call.status !== 'failed';
           if (sub) { state.open.add(u.toolCallId); watchSubagents(); }
-          log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call), is_error: step.call.status === 'failed' }] });
+          log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call) || termText(step.call), is_error: step.call.status === 'failed' }] });
         }
         if (step.use || step.done) endLive();
         break;
@@ -564,7 +579,54 @@ function main() {
     if (text) send({ role: 'user', content: [{ type: 'text', text }] });
   };
 
+  // Client terminals (ACP terminal/*): the agent asks the bridge to run a command (Grok does; Antigravity and Cursor run their
+  // own). The bridge runs it in the folder of the chat, keeps the newest output up to outputByteLimit, and sends the output
+  // live to the tool card of the call that shows the terminal (tool_progress; mttyd makes it a running result item).
+  const terms = new Map(); // terminalId -> { proc, out, truncated, exit, waits, tool, limit, timer }
+  let termSeq = 0;
+  const liveTools = new Set(); // the tool cards that got live output: their end clears it (Grok releases the terminal first)
+  const termLive = t => {
+    if (!t.tool || t.timer) return;
+    t.timer = setTimeout(() => { t.timer = null; if (!t.tool) return; liveTools.add(t.tool); out({ type: 'tool_progress', tool_use_id: t.tool, output: keepTail(t.out, 4000) }); }, 250);
+  };
+  const termCreate = p => {
+    const env = { ...process.env, ...Object.fromEntries((p.env || []).map(e => [e.name, e.value])) };
+    const where = { cwd: p.cwd || cwd, env };
+    const proc = p.args?.length ? spawn(p.command, p.args, where) : spawn(p.command, { ...where, shell: true });
+    const t = { proc, out: '', truncated: false, exit: null, waits: [], tool: null, limit: p.outputByteLimit || 1_000_000, timer: null };
+    const add = d => { t.out += d; const kept = keepTail(t.out, t.limit); if (kept !== t.out) { t.out = kept; t.truncated = true; } termLive(t); };
+    const end = exit => { if (t.exit) return; t.exit = exit; termLive(t); for (const w of t.waits.splice(0)) w(exit); };
+    proc.stdout.on('data', add); proc.stderr.on('data', add);
+    proc.on('error', e => { add(`${e.message}\n`); end({ exitCode: 127, signal: null }); });
+    proc.on('close', (code, signal) => end({ exitCode: code, signal: signal || null }));
+    const id = `term-${++termSeq}`;
+    terms.set(id, t);
+    // Grok names no terminal in its tool call: the open command call whose command is in this one (else the newest) shows it.
+    t.tool = termToolFor(p.command, p.args);
+    return { terminalId: id };
+  };
+  const termToolFor = (command, args) => {
+    const line = [command, ...(args || [])].join(' ');
+    const open = [...state.tools.entries()].filter(([, c]) => c.kind === 'execute' || toolOf(c).name === 'Bash');
+    const cmdOf = c => String(toolOf(c).input?.command || c._meta?.['x.ai/tool']?.input?.command || '');
+    return (open.findLast(([, c]) => cmdOf(c) && line.includes(cmdOf(c))) || open.at(-1))?.[0] || null;
+  };
+  const termKill = t => { if (!t.exit) { try { t.proc.kill('SIGTERM'); } catch {} } };
+  const terminal = (id, method, p) => {
+    if (method === 'terminal/create') return write({ id, result: termCreate(p) });
+    const t = terms.get(p.terminalId);
+    if (!t) return write({ id, error: { code: -32602, message: `unknown terminal: ${p.terminalId}` } });
+    if (method === 'terminal/output') return write({ id, result: { output: t.out, truncated: t.truncated, ...(t.exit && { exitStatus: t.exit }) } });
+    if (method === 'terminal/wait_for_exit') return t.exit ? write({ id, result: t.exit }) : t.waits.push(exit => write({ id, result: exit }));
+    if (method === 'terminal/kill') { termKill(t); return write({ id, result: {} }); }
+    if (method === 'terminal/release') { termKill(t); clearTimeout(t.timer); terms.delete(p.terminalId); return write({ id, result: {} }); }
+    write({ id, error: { code: -32601, message: `unsupported: ${method}` } });
+  };
+  // The output of the terminal that a tool call shows: its result when the agent sends no text of its own.
+  const termText = call => (call.content || []).filter(c => c.type === 'terminal').map(c => terms.get(c.terminalId)?.out || '').join('').trim();
+
   const onRequest = (id, method, p) => {
+    if (method.startsWith('terminal/')) return terminal(id, method, p);
     if (method !== 'session/request_permission') { write({ id, error: { code: -32601, message: `unsupported: ${method}` } }); return; }
     const allow = p.options?.find(o => o.kind === 'allow_once') || p.options?.[0];
     if (state.bypass) { write({ id, result: { outcome: { outcome: 'selected', optionId: allow?.optionId } } }); return; }
@@ -612,7 +674,7 @@ function main() {
     if (state.session) handle(m); else backlog.push(m);
   });
 
-  call('initialize', { protocolVersion: 1, clientCapabilities: {} })
+  call('initialize', { protocolVersion: 1, clientCapabilities: { terminal: true } })
     .then(r => { state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities, prompt: r?.agentCapabilities?.promptCapabilities || {} }; })
     .then(() => startSession(process.env.MTTY_AGY_RESUME || null))
     .then(() => { for (const m of backlog.splice(0)) handle(m); })

@@ -4525,11 +4525,13 @@ function reader(out, images) {
       turnError = { id: `turn-error-${st.errors}`, kind: 'error', text: st.error, ts: st.errorAt };
       send({ t: 'chat', items: [turnError] });
     }
-    const liveSig = `${st.live.length}|${st.think.length}`;
+    const liveSig = `${st.live.length}|${st.think.length}|${st.toolLive?.id}|${st.toolLive?.text.length}`;
     if (liveSig !== hlLive) {
       hlLive = liveSig;
       if (st.think) send({ t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: st.think }] });
       if (st.live) send({ t: 'chat', items: [{ id: 'live', kind: 'text', text: st.live }] });
+      // The output of a command that runs now: the result of its tool card, marked running, until the real result comes.
+      if (st.toolLive) send({ t: 'chat', items: [{ id: `${st.toolLive.id}.live`, kind: 'result', tool: st.toolLive.id, text: st.toolLive.text, running: true, images: [] }] });
     }
   }
   // The replies of a bridge to its own slash commands (/status, /model, /help): the bridge writes them, and only them, to

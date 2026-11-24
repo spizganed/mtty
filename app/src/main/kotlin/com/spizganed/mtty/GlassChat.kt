@@ -1187,7 +1187,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // The dot of a running call breathes; a call that ends stops it.
-            val running = item.result == null
+            val running = toolRunning(item)
             val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolDot").animateFloat(
                 1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "toolDotAlpha",
             ).value else 1f
@@ -1245,7 +1245,7 @@ private fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
                 .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val running = run.any { it.result == null }
+            val running = run.any(::toolRunning)
             val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "runDot").animateFloat(
                 1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "runDotAlpha",
             ).value else 1f
@@ -1295,3 +1295,6 @@ private fun GlassShells(shells: List<ChatItem.Tool>) {
         }
     }
 }
+
+/** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
+internal fun toolRunning(t: ChatItem.Tool) = t.result == null || (t.running && !t.subagent)

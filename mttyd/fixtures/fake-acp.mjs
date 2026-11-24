@@ -4,13 +4,38 @@ import { createInterface } from 'node:readline';
 const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
 const upd = (u) => w({ method: 'session/update', params: { sessionId: 's1', update: u } });
 let promptId = null;
+let terminal = false, termId = null;
 const MODES = {
   modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }] },
   configOptions: [{ id: 'thought_level', name: 'Thinking Level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] }],
 };
 createInterface({ input: process.stdin }).on('line', l => {
   const m = JSON.parse(l);
-  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake' } } });
+  if (m.method === 'initialize') { terminal = !!m.params?.clientCapabilities?.terminal; w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake' } } }); }
+  // A command in a client terminal, as Grok runs it: terminal/create, the tool call with the terminal, wait, output, release.
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('in a terminal')) {
+    if (!terminal) { upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'No terminal.' } }); w({ id: m.id, result: { stopReason: 'end_turn' } }); return; }
+    promptId = m.id;
+    // Grok: the call comes first, with its command and no terminal; the output comes back as text at the end.
+    if (process.env.FAKE_ACP_GROK) upd({ sessionUpdate: 'tool_call', toolCallId: 'tt', kind: 'execute', title: 'Run Command', status: 'in_progress', _meta: { 'x.ai/tool': { input: { command: "printf 'one\\n'" } } } });
+    w({ id: 'tc', method: 'terminal/create', params: { sessionId: 's1', command: "printf 'one\\n'; sleep 0.8; printf 'two\\n'", outputByteLimit: 1000 } });
+  } else if (m.id === 'tc') {
+    termId = m.result.terminalId;
+    if (!process.env.FAKE_ACP_GROK) upd({ sessionUpdate: 'tool_call', toolCallId: 'tt', kind: 'execute', title: 'printf', rawInput: { command: 'printf' }, status: 'in_progress', content: [{ type: 'terminal', terminalId: termId }] });
+    w({ id: 'tw', method: 'terminal/wait_for_exit', params: { sessionId: 's1', terminalId: termId } });
+  } else if (m.id === 'tw') {
+    process.stderr.write(`EXIT ${JSON.stringify(m.result)}\n`);
+    w({ id: 'to', method: 'terminal/output', params: { sessionId: 's1', terminalId: termId } });
+  } else if (m.id === 'to') {
+    process.stderr.write(`OUTPUT ${JSON.stringify(m.result)}\n`);
+    // Grok releases the terminal first and sends the output as text with the done mark.
+    if (!process.env.FAKE_ACP_GROK) upd({ sessionUpdate: 'tool_call_update', toolCallId: 'tt', status: 'completed', content: [{ type: 'terminal', terminalId: termId }] });
+    w({ id: 'tr', method: 'terminal/release', params: { sessionId: 's1', terminalId: termId } });
+  } else if (m.id === 'tr') {
+    if (process.env.FAKE_ACP_GROK) upd({ sessionUpdate: 'tool_call_update', toolCallId: 'tt', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'one\ntwo\n' } }] });
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Ran.' } });
+    w({ id: promptId, result: { stopReason: 'end_turn' } });
+  }
   // session/load replays the old chat as updates before it answers (the bridge must skip them).
   else if (m.method === 'session/load') {
     upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old reply' } });

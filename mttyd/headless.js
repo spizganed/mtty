@@ -37,7 +37,7 @@ export function permissionAnswer(requestId, answer) {
 export function streamParser(chatItems) {
   const state = {
     busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
-    live: '', think: '', limits: null, limitsAt: 0, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
+    live: '', think: '', toolLive: null, limits: null, limitsAt: 0, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
     bg: new Map(), tasks: new Map(), // the background shells that still run (task id -> tool use id), and every Bash task (see trackShells)
     turnSeen: false, // a reply of the agent came after the last user message
     retry: null, turns: 0, reply: '', // the turns that ended (a turn that the user stopped does not count), and the last text reply of the agent
@@ -83,6 +83,10 @@ export function streamParser(chatItems) {
           state.commands = [...(state.commands || []).filter(c => !named.has(typeof c === 'string' ? c : c?.name)), ...(e.slash_commands || [])];
         }
         return { items: [] };
+      // A bridge sends the output of a command that runs now (an ACP client terminal): the tool card shows it until the result.
+      case 'tool_progress':
+        state.toolLive = e.done ? null : { id: String(e.tool_use_id), text: String(e.output || '') };
+        return { items: [] };
       case 'stream_event': {
         state.retry = null;
         const ev = e.event || {};
@@ -118,7 +122,7 @@ export function streamParser(chatItems) {
       case 'result':
         // A local command (a bridge slash command) ends with a result too, but no turn ran: busy is false then.
         if (state.busy && e.stop_reason !== 'cancelled') state.turns++;
-        state.busy = false; state.since = 0; state.tokens = 0; state.live = ''; state.think = ''; state.retry = null;
+        state.busy = false; state.since = 0; state.tokens = 0; state.live = ''; state.think = ''; state.retry = null; state.toolLive = null;
         // A turn that ended asks nothing more. The answers go to the input pipe, not to the stream: a mttyd restart reads the
         // stream from the start and must not show the answered questions again. Was: old permission cards came back (T-39).
         state.pending.clear();

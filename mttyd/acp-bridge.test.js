@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines } from './acp-bridge.mjs';
+import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail } from './acp-bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -279,4 +279,27 @@ test('windowsOf and grokContextUsed: the window and the context of Grok', async 
   assert.deepEqual(windowsOf([{ modelId: 'grok-4.7', _meta: { totalContextTokens: 256000 } }, { modelId: 'x' }]), { 'grok-4.7': 256000 });
   assert.equal(grokContextUsed({ sessionUpdate: 'response_completed', usage: { input_tokens: 184, output_tokens: 59, cache_read_input_tokens: 18688, cache_creation_input_tokens: 0 } }), 18872);
   assert.equal(grokContextUsed({ sessionUpdate: 'turn_completed' }), null);
+});
+
+for (const grok of [false, true]) test(`a client terminal${grok ? ' that the tool call does not name (Grok)' : ''}: the bridge runs the command, sends its output live and makes it the result`, async () => {
+  assert.equal(keepTail('abcdef', 3), 'def');
+  assert.equal(keepTail('aé', 2), 'é');
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs'), ...(grok ? { FAKE_ACP_GROK: '1' } : {}) } });
+  let err = ''; p.stderr.on('data', d => { err += d; });
+  const seen = [];
+  await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); seen.push(m); if (m.subtype === 'init') res(); }));
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'run it in a terminal' }] } }) + '\n');
+  await new Promise(res => { const t = setInterval(() => { if (seen.filter(m => m.type === 'result').length >= 1 && seen.some(m => m.type === 'tool_progress' && m.done)) { clearInterval(t); res(); } }, 50); });
+  await new Promise(r => setTimeout(r, 300));
+  p.kill();
+  const live = seen.filter(m => m.type === 'tool_progress' && !m.done);
+  // The end of the live output comes after the last live line, so no stale output stays on the card.
+  assert.ok(seen.findLastIndex(m => m.type === 'tool_progress' && m.done) > seen.findLastIndex(m => m.type === 'tool_progress' && !m.done));
+  assert.ok(live.some(m => m.tool_use_id === 'tt' && m.output.includes('one')), 'the first line shows while the command runs');
+  assert.match(err, /EXIT \{"exitCode":0,"signal":null\}/);
+  assert.match(err, /OUTPUT \{"output":"one\\ntwo\\n","truncated":false/);
+  const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const result = lines.find(l => l.message.content?.[0]?.type === 'tool_result');
+  assert.equal(result.message.content[0].content, 'one\ntwo');
 });

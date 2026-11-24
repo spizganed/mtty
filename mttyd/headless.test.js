@@ -183,3 +183,14 @@ test('headless: api_retry sets the retry until the next output of the turn', () 
   p.feed(line({ type: 'result', subtype: 'error', is_error: true, result: 'gave up' }));
   assert.equal(p.state.retry, null);
 });
+
+test('tool_progress: the live output of a running command, gone at its end and at the end of the turn', () => {
+  const p = streamParser(() => []);
+  p.feed(JSON.stringify({ type: 'tool_progress', tool_use_id: 't1', output: 'one\n' }));
+  assert.deepEqual(p.state.toolLive, { id: 't1', text: 'one\n' });
+  p.feed(JSON.stringify({ type: 'tool_progress', tool_use_id: 't1', done: true }));
+  assert.equal(p.state.toolLive, null);
+  p.feed(JSON.stringify({ type: 'tool_progress', tool_use_id: 't2', output: 'x' }));
+  p.feed(JSON.stringify({ type: 'result', subtype: 'success' }));
+  assert.equal(p.state.toolLive, null);
+});
