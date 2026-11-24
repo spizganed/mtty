@@ -125,6 +125,10 @@ export function acpMcpServers(config, which = c => c) {
   }));
 }
 
+/** Pure: the todos of TodoWrite (Claude Code) from the entries of an ACP plan update. */
+export const planTodos = entries => (Array.isArray(entries) ? entries : []).filter(e => typeof e?.content === 'string')
+  .map(e => ({ content: e.content, status: ['pending', 'in_progress', 'completed'].includes(e.status) ? e.status : 'pending' }));
+
 /** Pure: the newest part of [text] that fits in [limit] bytes, cut at a character boundary (ACP terminal outputByteLimit). */
 export function keepTail(text, limit) {
   const b = Buffer.from(text);
@@ -282,7 +286,7 @@ function main() {
   const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set() };
+  const state = { session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
   // Each line carries the folder: the History list of mttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -388,6 +392,7 @@ function main() {
     if (!prompt.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session }); return; }
     if (state.busy) { state.queue.push(message); return; }
     state.busy = true;
+    state.planId = `plan-${Date.now()}`; // a plan of this turn gets its own card (unique after a resume too)
     clearTimeout(state.idleFlush); flush(); // text that agy sent between turns ends before the new turn
     // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
     const said = prompt.filter(b => b.type === 'text').map(b => b.text).join('\n');
@@ -499,6 +504,15 @@ function main() {
           log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call) || termText(step.call), is_error: step.call.status === 'failed' }] });
         }
         if (step.use || step.done) endLive();
+        break;
+      }
+      // The checklist of the agent (Grok sends it; Antigravity and Cursor do not). The app shows TodoWrite as a checklist card:
+      // one card for each turn, updated in place by the same id. Its result marks it as no longer pending.
+      case 'plan': {
+        flush();
+        const id = state.planId;
+        assistant([{ type: 'tool_use', id, name: 'TodoWrite', input: { todos: planTodos(u.entries) } }]);
+        if (!state.planShown.has(id)) { state.planShown.add(id); log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Plan updated' }] }); }
         break;
       }
       case 'available_commands_update':

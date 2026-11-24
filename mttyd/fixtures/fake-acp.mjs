@@ -12,6 +12,12 @@ const MODES = {
 createInterface({ input: process.stdin }).on('line', l => {
   const m = JSON.parse(l);
   if (m.method === 'initialize') { terminal = !!m.params?.clientCapabilities?.terminal; w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake' }, agentCapabilities: { sessionCapabilities: { close: {} } } } }); }
+  // A checklist (as Grok sends it): two plan updates in one turn.
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('plan it')) {
+    upd({ sessionUpdate: 'plan', entries: [{ content: 'A', priority: 'medium', status: 'in_progress' }, { content: 'B', priority: 'medium', status: 'pending' }] });
+    upd({ sessionUpdate: 'plan', entries: [{ content: 'A', priority: 'medium', status: 'completed' }, { content: 'B', priority: 'medium', status: 'odd' }] });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  }
   else if (m.method === 'session/close') { process.stderr.write(`CLOSE ${m.params.sessionId}\n`); w({ id: m.id, result: {} }); }
   // A command in a client terminal, as Grok runs it: terminal/create, the tool call with the terminal, wait, output, release.
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('in a terminal')) {

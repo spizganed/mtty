@@ -321,3 +321,20 @@ test('/new closes the old session where the agent has session/close', async () =
   p.kill();
   assert.match(err, /CLOSE s1/);
 });
+
+test('an ACP plan becomes one TodoWrite card for the turn, updated in place', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const seen = [];
+  await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); seen.push(m); if (m.subtype === 'init') res(); }));
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'plan it' }] } }) + '\n');
+  await new Promise(res => { const t = setInterval(() => { if (seen.some(m => m.type === 'result')) { clearInterval(t); res(); } }, 50); });
+  p.kill();
+  const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const uses = lines.flatMap(l => (Array.isArray(l.message.content) ? l.message.content : [])).filter(c => c.type === 'tool_use');
+  assert.equal(uses.length, 2);
+  assert.equal(uses[0].id, uses[1].id);
+  assert.equal(uses[0].name, 'TodoWrite');
+  assert.deepEqual(uses[1].input.todos, [{ content: 'A', status: 'completed' }, { content: 'B', status: 'pending' }]);
+  assert.equal(lines.filter(l => l.message.content?.[0]?.type === 'tool_result').length, 1);
+});

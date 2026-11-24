@@ -805,7 +805,12 @@ class Mttyd(private val url: String) {
             val input = o.optJSONObject("input")
             val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
             val name = o.getString("name")
-            items + ChatItem.Tool(o.getString("id"), name, fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 }, subagent = subagentCall(name, o.optBoolean("subagent"), marksSubagents))
+            val tool = ChatItem.Tool(o.getString("id"), name, fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 }, subagent = subagentCall(name, o.optBoolean("subagent"), marksSubagents))
+            // A call that comes again (new input from an ACP agent, a plan update) replaces its card in place and keeps the result.
+            // Was: a second card with the same id, a double row key.
+            val same = items.indexOfFirst { it is ChatItem.Tool && it.id == tool.id }
+            if (same < 0) items + tool
+            else items.toMutableList().apply { val old = this[same] as ChatItem.Tool; set(same, tool.copy(result = old.result, error = old.error, images = old.images, running = old.running, subagent = old.subagent || tool.subagent, ts = old.ts ?: tool.ts)) }
         }
         "result" -> {
             val tool = o.getString("tool")

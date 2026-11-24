@@ -433,3 +433,10 @@ test('limitInfo: limit errors of the agents, with the reset when they name one',
   assert.equal(limitInfo('Model not found', now), null);
   assert.equal(limitInfo('', now), null);
 });
+
+test('codexItems: update_plan is a TodoWrite checklist', () => {
+  const line = JSON.stringify({ type: 'response_item', timestamp: '2026-11-24T00:00:00Z', payload: { type: 'function_call', name: 'update_plan', call_id: 'c1', arguments: JSON.stringify({ explanation: 'x', plan: [{ step: 'Read', status: 'completed' }, { step: 'Write', status: 'in_progress' }] }) } });
+  const [item] = codexItems(line);
+  assert.equal(item.name, 'TodoWrite');
+  assert.deepEqual(item.input.todos, [{ content: 'Read', status: 'completed' }, { content: 'Write', status: 'in_progress' }]);
+});

@@ -81,6 +81,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -505,7 +510,8 @@ private fun GlassChatRows(
         if (compact) {
             var run = mutableListOf<ChatItem.Tool>()
             fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
-            for (item in items) if (item is ChatItem.Tool) run += item else close()
+            // A checklist (TodoWrite) stays on its own row: the user follows it.
+            for (item in items) if (item is ChatItem.Tool && planSteps(item) == null) run += item else close()
             close()
         }
         out
@@ -736,7 +742,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
         } }
         // A new call pops in, as a new bubble does.
-        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { GlassToolCapsule(item, p) }
+        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { GlassPlanCard(it, p) } ?: GlassToolCapsule(item, p) }
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
@@ -1298,3 +1304,47 @@ private fun GlassShells(shells: List<ChatItem.Tool>) {
 
 /** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
 internal fun toolRunning(t: ChatItem.Tool) = t.result == null || (t.running && !t.subagent)
+
+/** One step of the checklist of an agent: [status] is pending, in_progress or completed. */
+internal data class PlanStep(val text: String, val status: String)
+
+/**
+ * The steps of a checklist call, or null for any other call. Claude Code and OpenCode write TodoWrite with `todos`
+ * ([{ content, status }]); mttyd gives the checklists of Codex (update_plan) and the ACP agents (plan) the same shape.
+ */
+internal fun planSteps(item: ChatItem.Tool): List<PlanStep>? {
+    if (item.name != "TodoWrite") return null
+    val list = runCatching { org.json.JSONArray(item.input["todos"] ?: return null) }.getOrNull() ?: return null
+    return (0 until list.length()).mapNotNull { i -> list.optJSONObject(i)?.let { o -> o.optString("content").takeIf { it.isNotBlank() }?.let { PlanStep(it, o.optString("status", "pending")) } } }
+}
+
+/**
+ * The checklist of an agent: a card that stays open, with the count of done steps. Green is done, the accent is the step that
+ * runs now, grey is still to do (the color rule). An update of the plan changes the card in place (same call id).
+ */
+@Composable
+private fun GlassPlanCard(steps: List<PlanStep>, p: GlassTokens.Palette) {
+    val done = steps.count { it.status == "completed" }
+    Column(
+        Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.label.copy(alpha = 0.08f))
+            .semantics(mergeDescendants = true) {}.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(androidx.compose.material.icons.Icons.Rounded.Checklist, null, Modifier.size(18.dp), tint = p.secondary)
+            Text("Plan", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            Text("$done of ${steps.size} done", style = GlassTokens.footnote, color = p.secondary)
+        }
+        steps.forEach { step ->
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val (icon, tint, label) = when (step.status) {
+                    "completed" -> Triple(androidx.compose.material.icons.Icons.Rounded.CheckCircle, p.green, "Done")
+                    "in_progress" -> Triple(androidx.compose.material.icons.Icons.Rounded.RadioButtonChecked, p.accent, "Running")
+                    else -> Triple(androidx.compose.material.icons.Icons.Rounded.RadioButtonUnchecked, p.secondary, "To do")
+                }
+                Icon(icon, label, Modifier.size(18.dp).padding(top = 1.dp), tint = tint)
+                Text(step.text, style = GlassTokens.footnote, color = if (step.status == "completed") p.secondary else p.label)
+            }
+        }
+    }
+}

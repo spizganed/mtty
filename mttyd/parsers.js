@@ -413,8 +413,15 @@ export function codexItems(line) {
     const prompt = typeof a?.message === 'string' ? a.message : (Array.isArray(a?.items) ? a.items.map(x => x?.text || '').filter(Boolean).join('\n') : '');
     return [{ id: p.call_id || id, kind: 'tool', name: 'Task', input: { description: cut(String(a?.agent_type || 'Subagent')), prompt: cut(prompt) }, ts }];
   }
+  // The checklist of Codex (update_plan: { explanation, plan: [{ step, status }] }) is TodoWrite in the app: a checklist card.
+  if (p.type === 'function_call' && codexBaseName(p.name) === 'update_plan') {
+    let a = p.arguments;
+    if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
+    const todos = (Array.isArray(a?.plan) ? a.plan : []).filter(x => typeof x?.step === 'string').map(x => ({ content: cut(x.step), status: ['pending', 'in_progress', 'completed'].includes(x.status) ? x.status : 'pending' }));
+    return [{ id: p.call_id || id, kind: 'tool', name: 'TodoWrite', input: { todos }, ts }];
+  }
   if (p.type === 'function_call') {
-    // Any other tool (update_plan, view_image, an MCP tool) keeps its name and its arguments.
+    // Any other tool (view_image, an MCP tool) keeps its name and its arguments.
     // Was: every call was a Bash card with an empty command.
     let args = p.arguments;
     if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { arguments: args }; } }

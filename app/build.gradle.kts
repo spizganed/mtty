@@ -126,4 +126,6 @@ dependencies {
     implementation("org.tukaani:xz:1.10") // the Arch rootfs of the LXC image server is .tar.xz (public domain)
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     testImplementation("junit:junit:4.13.2")
+    // The real org.json: the Android stub in unit tests returns empty values.
+    testImplementation("org.json:json:20240303")
 }
