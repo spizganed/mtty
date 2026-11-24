@@ -5,7 +5,8 @@ import org.json.JSONObject
 
 /** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
 /** [login]: mttyd has a sign-in page for the agent (a device code: AgentSignInCard). */
-data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false)
+/** [key]: the env var of the API key of an agent with no sign-in (DeepSeek Harness), [hasKey]: it is set. */
+data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false, val key: String? = null, val hasKey: Boolean = false)
 
 /**
  * A step of an agent sign-in: [kind] is wait, choice, text, link, done, error or none. A choice has [title], [options] and
@@ -51,6 +52,10 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     fun chooseLogin(index: Int) = mttyd.send("agent-login-choose", "index" to index)
     fun refreshLogin(id: String) = mttyd.send("agent-login-state", "id" to id)
     fun cancelLogin() = mttyd.send("agent-login-cancel")
+    /** The answer to [saveKey]: null while it waits, else (ok, error). */
+    val keyResult = MutableStateFlow<Pair<Boolean, String?>?>(null)
+    /** Saves the API key of an agent with no sign-in (mttyd `agent-key`). */
+    fun saveKey(id: String, key: String) { keyResult.value = null; mttyd.send("agent-key", "id" to id, "key" to key) }
     /** Types a key, an answer or the code of a page into the sign-in window. */
     fun sendLoginText(text: String) = mttyd.send("agent-login-text", "text" to text)
 
@@ -87,12 +92,13 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                     if (m.optBoolean("ok")) null else m.optString("error", "Failed"),
                 )
             }
+            "agent-key" -> keyResult.value = m.optBoolean("ok") to m.text("error")
             "agents" -> {
                 val list = m.getJSONArray("list")
                 agents.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
                     Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"),
-                        o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), Caps.from(o.optJSONObject("caps")), o.optBoolean("login"))
+                        o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), Caps.from(o.optJSONObject("caps")), o.optBoolean("login"), o.text("key"), o.optBoolean("hasKey"))
                 }
             }
             else -> return false

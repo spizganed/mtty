@@ -233,20 +233,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     }
 }
 
-/**
- * The Claude Code sign-in of a chat: its terminal shows the login menu of Claude Code, and mttyd reads it ([Login]). The rows are
- * the ones of the shared sign-in page (signInLinkRows): a code to copy, "Open the Sign-in Page", and the field for the code or key.
- */
-@Composable
-fun LoginCard(login: Login, onBack: () -> Unit, onCode: (String) -> Unit) {
-    GlassGroup(header = login.title ?: "Sign In to Claude", footer = login.hint ?: "Open the page and sign in. If the page then shows a code, paste it here.") {
-        signInLinkRows(
-            login.shown, login.url,
-            field = when { login.key -> "API key"; login.code -> "Code from the page"; else -> null }, secret = login.key, onSend = onCode,
-        )
-        if (login.back) row { GlassActionRow("Back", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack) }
-    }
-}
 
 /**
  * True: a new or resumed chat of [harness] starts chat only. With [caps] from mttyd: an agent with a chat does, except in the

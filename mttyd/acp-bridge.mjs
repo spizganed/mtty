@@ -357,9 +357,10 @@ function main() {
         url ||= authErr.match(/https:\/\/\S+/)?.[0] || '';
         if (!url || url === shown) return;
         shown = url;
-        out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: `${name} is not signed in. [Open the sign-in page](${url}) (${m.name || m.id}). The chat goes on when you are signed in.` } } });
+        // The app opens its sign-in sheet with the link (mttyd puts it in `login` of the session).
+        out({ type: 'system', subtype: 'auth', url, method: m.name || m.id });
       }, 500);
-      try { await call('authenticate', { methodId: m.id }); return true; } catch {} finally { clearInterval(poll); state.authing = false; }
+      try { await call('authenticate', { methodId: m.id }); return true; } catch {} finally { clearInterval(poll); state.authing = false; if (shown) out({ type: 'system', subtype: 'auth', url: null }); }
     }
     return false;
   };

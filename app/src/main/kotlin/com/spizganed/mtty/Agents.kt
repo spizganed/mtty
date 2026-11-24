@@ -1,5 +1,7 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.automirrored.rounded.Login
+
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -203,7 +205,19 @@ private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version:
     androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
     a.error?.let { GlassNote(it, error = true) }
     if (!a.installed) return
-    if (a.login) AgentSignIn(mttyd, a.id, a.name)
+    if (a.login || a.key != null) {
+        // The sign-in sheet (SignInSheet.kt), the same for every agent. An agent with no sign-in asks for its API key.
+        var signing by remember(a.id) { mutableStateOf(false) }
+        GlassGroup(header = "Account", footer = if (a.key != null) null else "Opens the sign-in of ${a.name}. A page opens in your browser where it needs one.") {
+            row {
+                GlassActionRow(
+                    when { a.key == null -> "Sign In"; a.hasKey -> "Change the API Key"; else -> "Add an API Key" },
+                    icon = if (a.key != null) androidx.compose.material.icons.Icons.Rounded.Key else androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Login,
+                ) { signing = true }
+            }
+        }
+        AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
+    }
     if (a.id == "antigravity") GlassGroup(header = "Usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(mttyd, launch) } } }
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }

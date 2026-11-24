@@ -65,7 +65,10 @@ export function streamParser(chatItems) {
         if (e.command_uuid) { if (state.cmd.size > 200) state.cmd.clear(); state.cmd.set(e.command_uuid, e.state); }
         return { items: [] };
       case 'system':
+        // A bridge signs the agent in over ACP: the link of the sign-in page (null: the sign-in ended).
+        if (e.subtype === 'auth') state.auth = e.url ? { url: String(e.url), method: String(e.method || '') } : null;
         if (e.subtype === 'init') {
+          state.auth = null;
           state.sessionId = e.session_id; state.model = e.model; state.permissionMode = e.permissionMode; if (e.effort) state.effort = e.effort;
           state.commands = e.slash_commands || [];
         }

@@ -66,19 +66,16 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Spacer(Modifier.height(Space.sm))
         val current = target
-        if (current != null) {
-            AgentSignIn(
-                mttyd, "opencode", current, header = if (signOut) "Sign Out of $current" else "Connect $current", autoStart = true,
-                target = current, action = if (signOut) "logout" else "login",
-                onDone = { mttyd.ocAuth.listAccounts() }, onCancel = { target = null },
-            )
-            SERVICES.firstOrNull { it.name == current }?.keyPage?.takeIf { !signOut }?.let { page ->
+        // Connect or sign out of one service: the sign-in sheet over this page. "Get a Key" opens the key page of the service.
+        AgentSignInSheet(
+            mttyd, current != null, "opencode", current.orEmpty(), title = "Connect ${current.orEmpty()}",
+            target = current, action = if (signOut) "logout" else "login",
+            onDone = { mttyd.ocAuth.listAccounts() }, onDismiss = { target = null },
+            extra = SERVICES.firstOrNull { it.name == current }?.keyPage?.takeIf { !signOut }?.let { page -> {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                GlassGroup { row { GlassActionRow("Get a Key for $current", icon = Icons.AutoMirrored.Rounded.OpenInNew) { openLink(context, page) } } }
-            }
-            GlassGroup { row { GlassActionRow("Back to the Accounts", icon = Icons.AutoMirrored.Rounded.ArrowBack) { mttyd.agentSetup.cancelLogin(); target = null } } }
-            return@Column
-        }
+                GlassButton("Get a Key for $current", androidx.compose.ui.Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew) { openLink(context, page) }
+            } },
+        )
         val list = accounts
         val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
         GlassGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {

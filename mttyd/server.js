@@ -806,6 +806,13 @@ const startOf = session => createdAt.has(session) ? createdAt.get(session) - 500
  * The Claude Code sign-in: the OAuth link and, once it waits for it, the code prompt. The link is long and the
  * screen wraps it, so the joined capture (-J) gives it whole. Returns { url, code } or null.
  */
+/** The sign-in of a chat-only window over ACP: the link, and the device code when the link carries one (x.ai: user_code). */
+function acpLogin(auth, window) {
+  if (!auth?.url) return null;
+  let code = null;
+  try { code = new URL(auth.url).searchParams.get('user_code'); } catch {}
+  return { url: auth.url, code: false, title: `Sign In to ${AGENTS[kindOf(window)]?.name || window}`, ...(code && { shown: code }) };
+}
 async function loginState(name, text) {
   if (/Finish signing in via your browser|Paste or type your API key/.test(text)) return codexLogin(name, text);
   if (!/Paste code here|Browser didn't open/.test(text)) return null;
@@ -1177,7 +1184,8 @@ async function sessionsNow() {
     if (hl) { state.shells = hl.parser.state.bg.size; state.shellTools = [...hl.parser.state.bg.values()]; } // chat only has no footer to count them
     const perm = isClaude(window) || hl ? pendingPermission(sf, text) : null;
     if (perm) state.prompt = perm.prompt;
-    const login = await loginState(name, text);
+    // Chat only: a bridge that signs its agent in over ACP names the link of the sign-in page (headless.js, auth).
+    const login = hl ? acpLogin(headlessSync(hl).parser.state.auth, window) : await loginState(name, text);
     const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
     // Claude Code puts a spinner glyph (✳, ✶, ◑, *) before its title; other agents use a braille spinner. The app shows the plain title.
     // \p{So} holds all these symbols (stars, circles, braille); a path title ("~/p/x") keeps its "~".
@@ -3234,7 +3242,7 @@ async function agentList() {
     const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
     const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
     // OpenCode signs in on its accounts page, one service at a time: its agent page gets no Sign In group.
-    return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), login: !!AGENT_LOGIN[id] && id !== 'opencode', installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
+    return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), login: !!AGENT_LOGIN[id] && id !== 'opencode', ...(AGENT_KEYS[id] && { key: AGENT_KEYS[id].name, hasKey: agentKeySet(id) }), installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
   }));
 }
 const tellAgents = async () => { const list = await agentList(); for (const c of clients) c({ t: 'agents', list }); };
@@ -3899,6 +3907,22 @@ async function accountList() {
 
 const tellAccounts = async () => { const list = await accountList(); for (const c of clients) c({ t: 'accounts', list }); };
 
+// Agents with no sign-in of their own: the API key goes into the env file that the agent reads.
+const AGENT_KEYS = { deepseek: { name: 'DEEPSEEK_API_KEY', file: join(HOME, '.dsh', '.env') } };
+function agentKeySet(id) {
+  const k = AGENT_KEYS[id];
+  try { return new RegExp(`^${k.name}=\\S`, 'm').test(readFileSync(k.file, 'utf8')); } catch { return false; }
+}
+function saveAgentKey(id, key) {
+  const k = AGENT_KEYS[id];
+  if (!k) throw new Error('This agent takes no key here');
+  if (!/^[\x21-\x7e]{8,300}$/.test(key)) throw new Error('That does not look like a key');
+  let old = '';
+  try { old = readFileSync(k.file, 'utf8'); } catch {}
+  const lines = old.split('\n').filter(l => l && !l.startsWith(`${k.name}=`));
+  mkdirSync(dirname(k.file), { recursive: true });
+  writeFileSync(k.file, [...lines, `${k.name}=${key}`].join('\n') + '\n', { mode: 0o600 });
+}
 // After a login: git uses the CLI as its credential helper, and a new install gets a git identity.
 async function afterLogin(id) {
   if (id === 'github') {
@@ -5791,6 +5815,12 @@ function serve(key) {
         saveOrKey(m.key || '');
         reply({ t: 'models', harness: 'openrouter', ...(await modelList('openrouter')) });
         tellPi();
+      },
+      // The API key of an agent with no sign-in (AGENT_KEYS): the sign-in sheet of the app asks for it.
+      'agent-key': async m => {
+        try { saveAgentKey(String(m.id), String(m.key || '')); reply({ t: 'agent-key', id: m.id, ok: true }); }
+        catch (e) { reply({ t: 'agent-key', id: m.id, ok: false, error: e.message }); }
+        reply({ t: 'agents', list: await agentList() });
       },
       'go-key': async m => {
         saveGoKey(m.key);

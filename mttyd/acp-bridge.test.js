@@ -359,7 +359,7 @@ test('sign-in over ACP: the bridge tries the methods, shows the page link, then 
   await new Promise((res, rej) => { setTimeout(() => rej(new Error('no init')), 8000); createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); seen.push(m); if (m.subtype === 'init') res(); }); });
   p.kill();
   assert.deepEqual([...err.matchAll(/AUTH (\w+)/g)].map(x => x[1]), ['cached', 'web'], 'the terminal method is skipped');
-  const link = seen.find(m => m.event?.delta?.text?.includes('https://example.com/login?code=1'));
+  const link = seen.find(m => m.subtype === 'auth' && m.url === 'https://example.com/login?code=1');
   assert.ok(link, 'the chat shows the link of the page');
   assert.ok(seen.indexOf(link) < seen.findIndex(m => m.subtype === 'init'));
 });

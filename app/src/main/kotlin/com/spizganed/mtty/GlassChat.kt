@@ -286,8 +286,8 @@ fun GlassChat(
                 .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
-            // The sign-in of the agent: the link, then the code box. Was: no card here, so a chat could not sign in.
-            session?.login?.let { login -> LoginCard(login, { mttyd.send("back") }) { code -> mttyd.send("send", "text" to code) } }
+            // The sign-in of the agent (the Claude Code login screen, or an ACP agent over ACP): the sign-in sheet opens by itself.
+            ChatSignInSheet(mttyd, session)
             // A usage limit of any agent: the chat continues by itself (LimitCard). Hide hides the card until the limit changes.
             val limit = session?.limit
             var limitHidden by remember(limit?.resetsAt, session?.window) { mutableStateOf(false) }
@@ -491,10 +491,10 @@ private fun GlassChatRows(
     val name = state.name
     // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
     val agents by mttyd.agentSetup.agents.collectAsState()
-    val signInAgent = agents.firstOrNull { it.id == window && it.login }
+    val signInAgent = agents.firstOrNull { it.id == window && (it.login || it.key != null) }
     var signingIn by remember { mutableStateOf(false) }
     signInAgent?.let { a ->
-        GlassSheet(signingIn, onDismiss = { signingIn = false }) { _ -> AgentSignIn(mttyd, a.id, a.name, header = "Sign In to ${a.name}", autoStart = true) }
+        AgentSignInSheet(mttyd, signingIn, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signingIn = false })
     }
     val p = glassPalette()
     var kept by remember { mutableStateOf(live) }

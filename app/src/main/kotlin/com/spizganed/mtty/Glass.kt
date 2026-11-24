@@ -130,6 +130,8 @@ object GlassTokens {
     val gap: Dp = 12.dp
     val rowHeight: Dp = 56.dp
     val groupRadius: Dp = 20.dp
+    /** The dim over the screen behind a sheet: the same in light and dark. */
+    val scrim = Color.Black.copy(alpha = 0.45f)
     val fieldRadius: Dp = 12.dp
 
     /** Ours, from the look of iOS (Apple gives no numbers): the switch, and the width of an alert. */
