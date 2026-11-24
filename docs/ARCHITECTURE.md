@@ -61,7 +61,7 @@ The app shows the bubble at once and sends `send` with a `cid` (`Mttyd.sendMessa
 
 ### The chat
 
-`reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`.
+`reader()` follows the transcript of the window in front. Every 200 ms, and at once on a `follow`, it sends new items as `chat`. Its key for a window is the session name, the window, the start time and a spawn count (a new session and a kill add 1), so a new session never goes on with the chat of a closed one of the same name. A session that the list does not hold gets no read. The app keeps the last chat of each session (`chatCache` in `Mttyd.kt`) for a fast switch, and drops it when the session closes.
 - Claude Code: the JSONL in `~/.claude*/projects/<slug>/`. Codex: the rollout JSONL. OpenCode: its 2.x database. pi: the session JSONL (in the terminal the extension `pi-bridge.ts` sends live deltas over a unix socket; chat only runs `pi --mode rpc` through `pi-rpc-bridge.mjs`, `docs/PI-RPC.md`). Hermes: `~/.hermes/state.db`. An Antigravity terminal: its transcript in the brain folder of agy (`agyTranscript`). Chat only reads the same stores (see Chat only). The parsers are in `parsers.js`.
 - Item kinds: `user`, `notice`, `text`, `thinking`, `tool`, `result`, `image`, `error`.
 - A transcript holds a text block only when it ends, so mttyd also reads the screen at most every 600 ms for the live reply (`liveClaude`).
@@ -90,6 +90,13 @@ After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble l
 `Services.kt` reads `~/.config/mtty/services.toml` and starts each entry (`docs/SERVICES.md`). Syncthing and Tailscale are app features (`Sync.kt`, `Userland.kt`). mtty sync is one too: `MttySync.kt` runs the daemon of github.com/spizganed/mtty-sync in the Linux system and `MttySyncScreen.kt` shows it (`docs/SYNC.md`).
 `Backup.kt` writes one `.mttybak` file with each Linux system, the fonts and the settings: AES-256-GCM with a passphrase, or plain (`MTTYPLN1`) when the user turns the passphrase off. `BackupScreen.kt` draws the page; `BackupJob` runs the backup or restore in the app scope, so it goes on when the user leaves the page. A restore into the other app moves the link2symlink files to its folder (`Backup.moveLink`).
 toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each system and the restore puts them back (`Owners.kt`).
+
+### Updates and releases
+
+- The version is in `VERSION` (x.y.z). `app/build.gradle.kts` reads it: the version name is the file, the version code is x * 10000 + y * 100 + z.
+- `scripts/release.sh` builds the release APK and makes the GitHub release `v<x.y.z>` in `spizganed/mtty`, with the APK and the section of that version in `CHANGELOG.md` as the notes. It makes a draft unless it gets `--publish`. The build runs on the phone with the release key, so no key goes to CI.
+- `AppUpdate.kt` reads the release list of GitHub. The newest release that is not a draft or a pre-release, has a `v<x.y.z>` tag and an `.apk` asset counts. At app start (release build only, at most every 6 h, switch in About) it offers a newer release once in a dialog. About, Check Now asks at any time. A 404 (no public repo yet) counts as no release.
+- Download goes to `cache/share` (the FileProvider path of `mtty-api share`), and the Android installer installs it over the app. Same key, so the data stays.
 
 ## Claude Code in detail
 
