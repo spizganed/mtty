@@ -68,7 +68,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -183,12 +185,22 @@ fun GlassChat(
     // The slash hints and the models come from SessionLinkEffects (the window asks on connect; the link keeps a request while it is down).
     // Uploads and taken-back messages reach the draft through SessionInputEffects (one collector for each window).
     // The picker takes many files: each becomes an attachment chip. mttyd pastes an image as an image.
+    val pickScope = androidx.compose.runtime.rememberCoroutineScope()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        for (uri in uris) {
-            val file = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
-            mttyd.send("upload", "name" to file, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
+        // The read and the Base64 run off the main thread. A file over the limit of mttyd (20 MB) is not read at all.
+        pickScope.launch {
+            for (uri in uris) {
+                val sent = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val file = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(UPLOAD_MAX + 1) }
+                        if (bytes == null || bytes.size > UPLOAD_MAX) null else file to Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    }.getOrNull()
+                }
+                if (sent == null) android.widget.Toast.makeText(context, "The file could not be attached (20 MB at most).", android.widget.Toast.LENGTH_SHORT).show()
+                else mttyd.send("upload", "name" to sent.first, "data" to sent.second)
+            }
         }
     }
     // Voice input (Settings, Appearance): a microphone button in the box. Dictation with no dialog: the words go into the box while
@@ -1261,6 +1273,20 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
 
 /** Ours: the most text one argument or result shows in an open tool call. A longer text is cut. */
 private const val TOOL_TEXT_MAX = 4000
+
+/** Reads at most [max] bytes (readNBytes needs Android 13). */
+private fun java.io.InputStream.readBounded(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (out.size() < max) {
+        val n = read(buf, 0, minOf(buf.size, max - out.size())).takeIf { it >= 0 } ?: break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
+/** The largest file that mttyd takes in one upload (server.js MAX_UPLOAD). */
+private const val UPLOAD_MAX = 20 * 1024 * 1024
 
 /** The prefix that mttyd puts before an uploaded file name (server.js, `upload`). */
 private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
