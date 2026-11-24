@@ -274,6 +274,34 @@ private fun shortDuration(ms: Long): String {
 /** "5.9k" for 5900, as Claude Code writes it. */
 private fun tokenCount(n: Long) = if (n >= 1000) "%.1fk".format(n / 1000.0) else "$n"
 
+/**
+ * The part of [text] that a reply shows now. A streaming reply ([live] when its row first shows) grows at [Motion.REVEAL_CPS]
+ * characters a second, faster when it falls behind ([Motion.REVEAL_LAG]), so a fast agent that sends whole sentences at
+ * once reads as smoothly as one that sends single words. The state lives by the row [key]: the final reply takes the key of
+ * the live bubble and finishes the reveal. A reply from history, and Reduce Motion, show the whole text at once.
+ */
+@Composable
+internal fun smoothReveal(key: String, text: String, live: Boolean): String {
+    val still = Motion.reduced()
+    val shown = remember(key) { androidx.compose.runtime.mutableIntStateOf(if (live && !still) 0 else text.length) }
+    LaunchedEffect(key, text, still) {
+        if (still) { shown.intValue = text.length; return@LaunchedEffect }
+        var last = withFrameMillis { it }
+        while (shown.intValue < text.length) {
+            val now = withFrameMillis { it }
+            val dt = (now - last).coerceIn(1L, 100L)
+            last = now
+            val behind = text.length - shown.intValue
+            val step = maxOf(Math.ceil(dt * Motion.REVEAL_CPS / 1000.0), Math.ceil(behind * dt.toDouble() / Motion.REVEAL_LAG)).toInt()
+            var next = minOf(text.length, shown.intValue + step)
+            if (next < text.length && text[next - 1].isHighSurrogate()) next++ // never split an emoji
+            shown.intValue = next
+        }
+        if (shown.intValue > text.length) shown.intValue = text.length
+    }
+    return if (shown.intValue >= text.length) text else text.substring(0, shown.intValue)
+}
+
 /** New characters of a streaming reply fade in over [Motion.FADE_IN] ms. Text that was there at the first frame does not fade. */
 @Composable
 private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
@@ -441,7 +469,7 @@ internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = t
                     LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = TextSize.reading)
                 }
                 is Block.Quote -> LinkText(
-                    inline(b.text),
+                    if (live && b === parts.last()) fadeIn(inline(b.text), MaterialTheme.colorScheme.onSurfaceVariant) else inline(b.text),
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = Space.md, top = Space.xs, bottom = Space.xs),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading,
                 )

@@ -726,7 +726,9 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
                 val selection = androidx.compose.foundation.text.selection.LocalTextSelectionColors.current
                 MaterialTheme(colorScheme = scheme) {
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) {
-                        SelectionContainer { Markdown(item.text, live = item.id == "live", selectable = false) }
+                        // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
+                        val shown = smoothReveal(item.key, item.text, item.id == "live")
+                        SelectionContainer { Markdown(shown, live = item.id == "live" || shown.length < item.text.length, selectable = false) }
                     }
                 }
             }

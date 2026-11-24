@@ -161,6 +161,8 @@ internal object Motion {
     const val SMALL = 180
     const val SCREEN = 250
     const val FADE_IN = 220 // a new character of a streaming reply
+    const val REVEAL_CPS = 80 // the steady pace of a streaming reply, in characters a second
+    const val REVEAL_LAG = 300 // a reply that falls behind speeds up: it is never more than about this many ms behind
     const val PULSE = 1200 // one turn of the working ring
     const val VIEW = 420 // the switch between the chat and the terminal
     const val PAGE = 380 // a screen in or out (a push)
