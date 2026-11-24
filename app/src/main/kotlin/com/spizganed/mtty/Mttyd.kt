@@ -106,9 +106,10 @@ sealed interface ChatItem {
      * A message of the user. [cid] and [send] are set on a bubble that this app sent and the transcript has not shown yet:
      * [error] says why it failed. A transcript line has none of them.
      */
+    /** [images]: the pictures of a message that has no transcript line yet (sent now, or queued). Its bubble shows them. */
     data class User(
         override val id: String, val text: String, val ts: Long? = null, override val key: String = id,
-        val cid: String? = null, val send: Send? = null, val error: String? = null,
+        val cid: String? = null, val send: Send? = null, val error: String? = null, val images: List<String> = emptyList(),
     ) : ChatItem
     data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null, override val key: String = id) : ChatItem
 
@@ -255,8 +256,8 @@ private val ATTACH_TAG = Regex("""@\S*/mtty-attach/\S+\s*""")
 private val IMAGE_TAG = Regex("""@\S*/mtty-attach/\S+\.(png|jpe?g|gif|webp)\s*""", RegexOption.IGNORE_CASE)
 /** The words of a message, for a match: the queue and the transcript hold the attachment tags, the early bubble leaves images out. */
 internal fun words(text: String) = text.replace(ATTACH_TAG, "").trim()
-/** A queued message as its bubble shows it: no image tags, as the early bubble (the picture shows when the transcript has it). */
-private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim().ifBlank { "Picture" }
+/** A queued message as its bubble shows it: no image tags (the bubble shows the pictures, [Queued.images]). */
+private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim()
 
 /** The time that a chat, usage or working message of a session switch waits for the answer of mttyd to the attach. */
 private const val SETTLE_MS = 1500L
@@ -758,6 +759,21 @@ class Mttyd(private val url: String) {
 
     private fun limit(o: JSONObject) = Limit(o.optDouble("used_percentage", 0.0).toFloat(), o.optLong("resets_at"))
 
+    /**
+     * Adds an image of a sent message. The transcript puts the images of a message before its line, and the chat folds them into
+     * its bubble. The bubble of a message on its way sits at the end already, so the image goes in before it. A bubble with
+     * pictures and no words gets no transcript line: its first image replaces it.
+     */
+    private fun withImage(items: List<ChatItem>, image: ChatItem.Image): List<ChatItem> {
+        if (items.any { it is ChatItem.Image && it.id == image.id }) return items
+        val at = items.indexOfFirst { it is ChatItem.User && it.id.startsWith(PENDING) && it.send != Send.Failed }
+        if (at < 0) return items + image
+        val bubble = items[at] as ChatItem.User
+        val out = items.toMutableList()
+        if (bubble.text.isBlank() && bubble.images.isNotEmpty()) out[at] = image else out.add(at, image)
+        return out
+    }
+
     /** Adds one item. A tool result goes into its tool card. */
     private fun merge(items: List<ChatItem>, o: JSONObject): List<ChatItem> = when (o.getString("kind")) {
         "user" -> {
@@ -778,6 +794,7 @@ class Mttyd(private val url: String) {
                     same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }
                     // The line keeps the cid of the bubble it replaces: a queue message that comes after it still names that
                     // cid, and showQueued must not add the message again. Was: a second bubble until the queue was empty.
+                    // Its pictures came as image items before it: the bubble shows those.
                     sent != null -> items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key, cid = sent.cid) else it }
                     else -> items + user
                 }
@@ -804,7 +821,7 @@ class Mttyd(private val url: String) {
         "thinking" -> mergeThinking(items, ChatItem.Thinking(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }))
         "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null })
         "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
-        "image" -> items + ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 })
+        "image" -> withImage(items, ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 }))
         "tool" -> {
             val input = o.optJSONObject("input")
             val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
@@ -905,10 +922,10 @@ class Mttyd(private val url: String) {
      * Sends a message of the user to the open chat. Its bubble ([shown]) shows at once and says Sending; the answer of mttyd
      * makes it Sent, or a red Failed that a tap sends again ([retry]). The transcript line replaces the bubble later.
      */
-    fun sendMessage(text: String, files: List<String>, shown: String) {
+    fun sendMessage(text: String, files: List<String>, shown: String, images: List<String> = emptyList()) {
         takenBackText = null
         val cid = java.util.UUID.randomUUID().toString()
-        if (shown.isNotBlank()) chat.value = chat.value + ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending)
+        if (shown.isNotBlank() || images.isNotEmpty()) chat.value = chat.value + ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending, images = images)
         outbox[cid] = Outgoing(text, files)
         deliver(cid)
     }
@@ -984,7 +1001,7 @@ class Mttyd(private val url: String) {
         val cids = users.mapNotNull { it.cid }.toSet()
         val shownQids = users.filter { it.id.startsWith(QUEUED) }.map { it.id.removePrefix(QUEUED) }.toSet()
         val missing = q.filter { (it.cid == null || it.cid !in cids) && it.id !in shownQids }
-        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.text), null) }
+        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.text), null, images = it.images) }
         if (items != chat.value) chat.value = items
     }
 

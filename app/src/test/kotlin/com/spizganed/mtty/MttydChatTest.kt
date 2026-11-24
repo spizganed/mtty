@@ -23,4 +23,24 @@ class MttydChatTest {
         link.handle(queue())
         assertEquals(listOf("u-real"), link.chat.value.filterIsInstance<ChatItem.User>().map { it.id })
     }
+
+    private fun chat(vararg items: JSONObject) = JSONObject().put("t", "chat").put("items", JSONArray(items.toList()))
+    private fun image(id: String, src: String) = JSONObject().put("id", id).put("kind", "image").put("src", src)
+
+    /** User ask (2026-11-24): a picture sits in the bubble from the tap on Send. Its image item comes before the line, as in a transcript. */
+    @Test fun aSentPictureStaysBeforeItsLine() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.chat.value = listOf(ChatItem.User("${PENDING}c1", "look", 1, cid = "c1", send = Send.Sent, images = listOf("/tmp/mtty-attach/a.png")))
+        link.handle(chat(image("u1.img0", "/sent/a.png")))
+        link.handle(chat(JSONObject().put("id", "u1").put("kind", "user").put("text", "look")))
+        assertEquals(listOf("u1.img0", "u1"), link.chat.value.map { it.id })
+    }
+
+    /** A picture with no words gets no transcript line: its image item takes the place of the bubble. */
+    @Test fun aPictureWithNoWordsReplacesItsBubble() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.chat.value = listOf(ChatItem.User("${PENDING}c1", "", 1, cid = "c1", send = Send.Sent, images = listOf("/tmp/mtty-attach/a.png")))
+        link.handle(chat(image("u1.img0", "/sent/a.png")))
+        assertEquals(listOf("u1.img0"), link.chat.value.map { it.id })
+    }
 }
