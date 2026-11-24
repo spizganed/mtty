@@ -10,7 +10,7 @@
 // MTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app),
 // MTTY_AGY_MCP (an MCP config file: its servers go to each session).
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -324,14 +324,45 @@ function main() {
   };
 
   const cmd = process.env.MTTY_AGY_COMMAND || 'agy';
+  const agentName = () => (/hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /grok/.test(cmd) ? 'Grok' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity');
   // A .mjs command (the fake agent of the tests) runs through node: it needs no exec bit.
   const args = (process.env.MTTY_AGY_ARGS || 'acp').split(' ');
-  const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, ...args], { cwd, stdio: ['pipe', 'pipe', 'inherit'] }) : spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  // Sign-in over ACP (authenticate): an agent opens its sign-in page with $BROWSER or xdg-open. Both are a script here that
+  // saves the link to a file, and the chat shows the link (signIn). The link can also come on stderr.
+  const authDir = mkdtempSync(join(tmpdir(), 'mtty-acp-auth-'));
+  const authUrlFile = join(authDir, 'url');
+  writeFileSync(join(authDir, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${authUrlFile}'\n`, { mode: 0o755 });
+  const agentEnv = { ...process.env, BROWSER: join(authDir, 'xdg-open'), PATH: `${authDir}:${process.env.PATH}` };
+  const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, ...args], { cwd, env: agentEnv, stdio: ['pipe', 'pipe', 'pipe'] }) : spawn(cmd, args, { cwd, env: agentEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+  let authErr = '';
+  agy.stderr.on('data', d => { process.stderr.write(d); if (state.authing) authErr = (authErr + d).slice(-4000); });
   agy.on('exit', code => process.exit(code ?? 1));
   let seq = 0;
   const pending = new Map();
   const write = o => agy.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
   const call = (method, params) => new Promise((res, rej) => { const id = ++seq; pending.set(id, { res, rej }); write({ id, method, params }); });
+
+  /**
+   * The agent is not signed in: try its sign-in methods of `initialize` (authMethods) in their order, but not one that needs a
+   * terminal or an env var. A method that opens a page shows its link in the chat as live text. True: one method worked.
+   */
+  const signIn = async name => {
+    for (const m of (state.authMethods || []).filter(x => !x.type || x.type === 'agent')) {
+      state.authing = true; authErr = '';
+      try { writeFileSync(authUrlFile, ''); } catch {}
+      let shown = '';
+      const poll = setInterval(() => {
+        let url = '';
+        try { url = readFileSync(authUrlFile, 'utf8').trim().split('\n').pop(); } catch {}
+        url ||= authErr.match(/https:\/\/\S+/)?.[0] || '';
+        if (!url || url === shown) return;
+        shown = url;
+        out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: `${name} is not signed in. [Open the sign-in page](${url}) (${m.name || m.id}). The chat goes on when you are signed in.` } } });
+      }, 500);
+      try { await call('authenticate', { methodId: m.id }); return true; } catch {} finally { clearInterval(poll); state.authing = false; }
+    }
+    return false;
+  };
 
   // The model list goes to a file: mttyd reads it for the model list of the app (there is no other way to ask agy for it).
   const saveModels = () => {
@@ -706,7 +737,7 @@ function main() {
   createInterface({ input: agy.stdout }).on('line', line => {
     let m; try { m = JSON.parse(line); } catch { return; }
     if (m.id !== undefined && m.method) onRequest(m.id, m.method, m.params || {});
-    else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(new Error(m.error.message)) : p.res(m.result)); }
+    else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(Object.assign(new Error(m.error.message), { code: m.error.code })) : p.res(m.result)); }
     else if (m.method === 'session/update') onUpdate(m.params?.update || {});
     // Grok: its usage and its retries come as its own notifications, its model list with the window sizes too.
     else if (m.method === '_x.ai/session_notification') {
@@ -731,11 +762,15 @@ function main() {
   });
 
   call('initialize', { protocolVersion: 1, clientCapabilities: { terminal: true } })
-    .then(r => { state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities, prompt: r?.agentCapabilities?.promptCapabilities || {} }; })
-    .then(() => startSession(process.env.MTTY_AGY_RESUME || null))
+    .then(r => { state.authMethods = r?.authMethods || []; state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities, prompt: r?.agentCapabilities?.promptCapabilities || {} }; })
+    .then(() => startSession(process.env.MTTY_AGY_RESUME || null).catch(async e => {
+      // ACP: -32000 is "authentication required". The agent signs in over ACP where it can, then the session starts.
+      if ((e.code === -32000 || /auth|sign.?in|log.?in|api key/i.test(String(e.message))) && await signIn(agentName())) return startSession(process.env.MTTY_AGY_RESUME || null);
+      throw e;
+    }))
     .then(() => { for (const m of backlog.splice(0)) handle(m); })
     .catch(e => {
-      const name = /hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /grok/.test(cmd) ? 'Grok' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity';
+      const name = agentName();
       const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
       // The next step of each agent: the Sign In button under this error opens its sign-in page (AgentSignIn).
       const step = { Hermes: 'Hermes is not signed in. Tap Sign In.', Cursor: 'Cursor is not signed in. Tap Sign In.', Grok: 'Grok is not signed in. Tap Sign In.',

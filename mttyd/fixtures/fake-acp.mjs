@@ -1,17 +1,25 @@
 #!/usr/bin/env node
 // A fake `agy acp` for the tests: it answers like the real one (docs/ANTIGRAVITY.md): a thought, a command that asks, a reply.
 import { createInterface } from 'node:readline';
+import { spawnSync } from 'node:child_process';
 const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
 const upd = (u) => w({ method: 'session/update', params: { sessionId: 's1', update: u } });
 let promptId = null;
-let terminal = false, termId = null;
+let terminal = false, termId = null, signedIn = false;
 const MODES = {
   modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }] },
   configOptions: [{ id: 'thought_level', name: 'Thinking Level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] }],
 };
 createInterface({ input: process.stdin }).on('line', l => {
   const m = JSON.parse(l);
-  if (m.method === 'initialize') { terminal = !!m.params?.clientCapabilities?.terminal; w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake' }, agentCapabilities: { sessionCapabilities: { close: {} } } } }); }
+  if (m.method === 'initialize') { terminal = !!m.params?.clientCapabilities?.terminal; w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'fake' }, agentCapabilities: { sessionCapabilities: { close: {} } }, ...(process.env.FAKE_ACP_AUTH && { authMethods: [{ id: 'setup', name: 'Setup', type: 'terminal' }, { id: 'cached', name: 'Cached' }, { id: 'web', name: 'Web' }] }) } }); }
+  // Sign-in (FAKE_ACP_AUTH=1): no session until signed in; "cached" fails, "web" opens the page with xdg-open, then works.
+  else if (m.method === 'session/new' && process.env.FAKE_ACP_AUTH && !signedIn) w({ id: m.id, error: { code: -32000, message: 'Authentication required' } });
+  else if (m.method === 'authenticate') {
+    process.stderr.write(`AUTH ${m.params.methodId}\n`);
+    if (m.params.methodId !== 'web') w({ id: m.id, error: { code: -32000, message: 'no cached token' } });
+    else { spawnSync('xdg-open', ['https://example.com/login?code=1']); setTimeout(() => { signedIn = true; w({ id: m.id, result: {} }); }, 1200); }
+  }
   // A checklist (as Grok sends it): two plan updates in one turn.
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('plan it')) {
     upd({ sessionUpdate: 'plan', entries: [{ content: 'A', priority: 'medium', status: 'in_progress' }, { content: 'B', priority: 'medium', status: 'pending' }] });
