@@ -4,11 +4,30 @@
 
 **A real Linux computer for AI coding agents, on your Android phone.**
 
-mtty puts a full Linux system on your phone and a chat screen on top of it.
-You talk to a coding agent: Claude Code, Codex, OpenCode, pi and others. The agent works inside the Linux system. It reads files, runs commands, installs packages, builds apps and tests them.
-You see the work as a clean chat. The real terminal is one tap away.
+Give your phone a real Linux system, then let an AI coding agent work in it. You ask in a chat. The agent reads files, runs commands, installs tools, writes code and builds apps. You see the work as a clean chat, and the real terminal is one tap away.
 
-Status: a working prototype, used every day on a Nothing Phone 3a. [docs/HARNESSES.md](docs/HARNESSES.md) says what each agent can do.
+No PC, no root and no unlocked phone are needed.
+
+<p align="center">
+  <img src="docs/img/chats.png" width="24%" alt="The chat list with agents of several makers">
+  <img src="docs/img/chat.png" width="24%" alt="A chat with an agent">
+  <img src="docs/img/subagent.png" width="24%" alt="The steps of a subagent, in a chat of its own">
+  <img src="docs/img/agents.png" width="24%" alt="The agents that mtty installs with one tap">
+</p>
+
+## Install
+
+1. Open the [latest release](https://github.com/spizganed/mtty/releases/latest) on your phone and download `mtty-<version>.apk`.
+2. Open the file and allow the install from your browser when Android asks.
+3. Open mtty. The setup guide installs the Linux system and then your first agent. Sign in to the agent with your own account.
+
+You need an arm64 Android phone with Android 9 or newer, free space for the Linux system and a network. mtty updates itself: it asks GitHub for a new release (About, Check for Updates; you can turn it off).
+
+## Is it private?
+
+mtty has no account and no telemetry. Your chats, logins and files stay on your phone. The agents talk to their own services with your own login. [docs/PRIVACY.md](docs/PRIVACY.md) lists everything that leaves the phone. Report a security problem as [SECURITY.md](SECURITY.md) says.
+
+Status: a working beta, used every day on a Nothing Phone 3a. [docs/HARNESSES.md](docs/HARNESSES.md) says what each agent can do.
 
 ## Why
 
