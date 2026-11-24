@@ -25,5 +25,5 @@ The chat then gets `image` items (`src`: the path of the copy) before the matchi
 A queued message keeps its files. The agent gets its own input (the `attach` part of its adapter):
 - Terminal: Claude Code, Codex and OpenCode get the image path pasted alone (they show `[Image #n]`). The other agents get an `@path` word.
 - Chat only: `claude -p` gets an image block with the bytes. Codex gets `localImage`, OpenCode a file part, an ACP agent an image block when its `promptCapabilities.image` is true, else a `resource_link`. pi and Oh My Pi get base64 images in the RPC `prompt`.
-- Other files are `@path` words.
+- Other files are `@path` words. An ACP agent with `promptCapabilities.embeddedContext` (Antigravity, Grok) also gets the text of each such file as a `resource` block (text files up to 256 KB); the other ACP agents get a `resource_link`.
 

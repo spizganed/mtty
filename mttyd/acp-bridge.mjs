@@ -10,7 +10,7 @@
 // MTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app),
 // MTTY_AGY_MCP (an MCP config file: its servers go to each session).
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -224,10 +224,31 @@ export function effortValue(level, opt) {
  * (promptCapabilities.image); else as a resource_link to the file, which every ACP agent takes. mttyd sends the path of its kept copy.
  * Was: an image block for every agent.
  */
-export function promptOf(content, caps = {}, read = p => readFileSync(p).toString('base64')) {
+/** The text of a file for embedded context: undefined when it is no file, null when it is binary or over 256 KB. */
+function fileText(path) {
+  try {
+    const st = statSync(path);
+    if (!st.isFile()) return undefined;
+    if (st.size > 256 * 1024) return null;
+    const buf = readFileSync(path);
+    return buf.includes(0) ? null : buf.toString('utf8');
+  } catch { return undefined; }
+}
+
+export function promptOf(content, caps = {}, read = p => readFileSync(p).toString('base64'), readText = fileText) {
   const prompt = [];
   for (const b of content || []) {
-    if (b.type === 'text' && b.text) prompt.push({ type: 'text', text: b.text });
+    if (b.type === 'text' && b.text) {
+      prompt.push({ type: 'text', text: b.text });
+      // An attached file is an "@/path" word (PROTOCOL-CHAT.md, Attachments). An agent with embeddedContext gets its text too;
+      // the others get a link. A word that names no file stays only a word.
+      for (const [, path] of b.text.matchAll(/(?:^|\s)@(\/[^\s]+)/g)) {
+        const text = readText(path);
+        if (text === undefined) continue;
+        const uri = `file://${encodeURI(path)}`, name = path.split('/').pop();
+        prompt.push(caps?.embeddedContext && text !== null ? { type: 'resource', resource: { uri, mimeType: 'text/plain', text } } : { type: 'resource_link', uri, name });
+      }
+    }
     if (b.type !== 'image' || b.source?.type !== 'path' || !b.source.path) continue;
     const mimeType = b.source.media_type || 'image/png', path = b.source.path;
     let data = null;

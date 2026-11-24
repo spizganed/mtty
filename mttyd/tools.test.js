@@ -21,10 +21,10 @@ test('an unknown tool keeps its real name in every table and every parser', () =
   for (const agent of Object.keys(TOOLS)) assert.equal(toolName(agent, 'frobnicate'), 'frobnicate');
   assert.equal(opencodeItems({ messages: [{ id: 'm', type: 'assistant', content: [{ type: 'tool', id: 't', name: 'lsp_hover', state: { input: {} } }] }] })[0].name, 'lsp_hover');
   assert.equal(toolOf({ kind: 'think', title: 'plan' }).name, 'plan');
-  const call = JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'update_plan', call_id: 'c1', arguments: '{"plan":[{"step":"a"}]}' } });
+  const call = JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'view_image', call_id: 'c1', arguments: '{"path":"/a.png","opts":[1]}' } });
   const [item] = codexItems(call);
-  assert.equal(item.name, 'update_plan');
-  assert.equal(item.input.plan, '[{"step":"a"}]');
+  assert.equal(item.name, 'view_image');
+  assert.equal(item.input.opts, '[1]');
   const shell = JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'exec_command', call_id: 'c2', arguments: '{"cmd":"ls"}' } });
   assert.deepEqual(codexItems(shell)[0].input, { command: 'ls' });
 });

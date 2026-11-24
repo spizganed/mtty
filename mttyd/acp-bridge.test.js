@@ -338,3 +338,15 @@ test('an ACP plan becomes one TodoWrite card for the turn, updated in place', as
   assert.deepEqual(uses[1].input.todos, [{ content: 'A', status: 'completed' }, { content: 'B', status: 'pending' }]);
   assert.equal(lines.filter(l => l.message.content?.[0]?.type === 'tool_result').length, 1);
 });
+
+test('promptOf: an attached file gives its text to an agent with embeddedContext, else a link', async () => {
+  const { promptOf } = await import('./acp-bridge.mjs');
+  const files = { '/p/a.txt': 'hello', '/p/bin.dat': null };
+  const read = p => (p in files ? files[p] : undefined);
+  const content = [{ type: 'text', text: 'see @/p/a.txt and @/p/bin.dat and @/p/none and mail@x.y' }];
+  assert.deepEqual(promptOf(content, { embeddedContext: true }, undefined, read).slice(1), [
+    { type: 'resource', resource: { uri: 'file:///p/a.txt', mimeType: 'text/plain', text: 'hello' } },
+    { type: 'resource_link', uri: 'file:///p/bin.dat', name: 'bin.dat' },
+  ]);
+  assert.deepEqual(promptOf(content, {}, undefined, read).slice(1).map(b => b.type), ['resource_link', 'resource_link']);
+});
