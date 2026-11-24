@@ -1,0 +1,37 @@
+# Builds the debug APK on each pull request and each push to main, on an arm64 runner (the terminal core builds on arm64 only).
+# The first run downloads the Zig toolchain and builds the terminal core: about 10 minutes. A new push cancels the old run.
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37" "build-tools;36.0.0"
+      - run: bash tools/libghostty/build.sh android
+      - run: make -C tools/fastroot CC=gcc install-app
+      - run: sh tools/fetch-xvfb.sh
+      - run: sh tools/fetch-mtty-sync.sh
+      - run: sh setup/pack-mttyd.sh
+      - run: sh gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mtty-debug-apk
+          path: app/build/outputs/apk/debug/mtty-debug.apk
