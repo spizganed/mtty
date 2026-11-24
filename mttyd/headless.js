@@ -76,6 +76,17 @@ export function streamParser(chatItems) {
     turnSeen: false, // a reply of the agent came after the last user message
     retry: null, turns: 0, reply: '', // the turns that ended (a turn that the user stopped does not count), and the last text reply of the agent
     cmd: new Map(), // message uuid -> its last command_lifecycle state: queued, started, completed or cancelled
+    running: new Set(), lastAt: 0, // the tool calls with no result yet, and the time of the last line (see trackTools)
+  };
+  // The tool calls that run now: a long command sends no line, and that silence is no fault of the service.
+  const trackTools = e => {
+    if (e.type === 'result') { state.running.clear(); return; }
+    const c = e.message?.content;
+    if (!Array.isArray(c)) return;
+    for (const b of c) {
+      if (e.type === 'assistant' && b?.type === 'tool_use' && b.id) state.running.add(b.id);
+      if (e.type === 'user' && b?.type === 'tool_result') state.running.delete(b.tool_use_id);
+    }
   };
   // Background shells (Bash with run_in_background). Claude Code counts them in its footer, which chat only has not: the stream says it
   // with system frames. task_started names the shell (is_backgrounded), task_updated and task_notification end it. A shell outlives its turn.
@@ -93,7 +104,10 @@ export function streamParser(chatItems) {
   const feed = line => {
     let e;
     try { e = JSON.parse(line); } catch { return { items: [] }; }
+    // The time of the last line: a turn with no line for a long time and no tool that runs shows how long the agent is silent.
+    state.lastAt = Date.now();
     trackShells(e);
+    trackTools(e);
     switch (e.type) {
       case 'command_lifecycle':
         if (e.command_uuid) { if (state.cmd.size > 200) state.cmd.clear(); state.cmd.set(e.command_uuid, e.state); }

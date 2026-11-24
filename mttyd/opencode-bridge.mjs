@@ -214,7 +214,8 @@ async function main() {
         break;
       case 'session.step.ended': if (d.tokens) out(usageMessage(d.tokens)); break;
       // A failed request that OpenCode sends again: the working line shows "Retrying n".
-      case 'session.retry.scheduled': out({ type: 'system', subtype: 'api_retry', attempt: d.attempt, error: d.error?.message || '' }); break;
+      // `next` is the time of the next try (ms since 1970), as in the retry status of OpenCode: the line counts down to it.
+      case 'session.retry.scheduled': out({ type: 'system', subtype: 'api_retry', attempt: d.attempt, error: d.error?.message || d.message || '', retry_delay_ms: Number(d.next) > Date.now() ? Number(d.next) - Date.now() : 0 }); break;
       // The agent of the session changed (the app, or the plan agent that hands over to build): the mode pill follows.
       case 'session.agent.selected': if (d.agent && d.agent !== state.agent) { state.agent = d.agent; status(); } break;
       case 'session.execution.succeeded': case 'session.execution.interrupted':

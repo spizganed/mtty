@@ -473,7 +473,6 @@ fun GlassChat(
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
                 session = session, onUsage = { modelOpen = false; usageOpen = true },
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, items) },
-                onTerminal = if (canOpenTerminal(session)) ({ modelOpen = false; onTerminal() }) else null,
             ) { modelOpen = false }
         }
         traceEnd()
@@ -636,10 +635,13 @@ private fun GlassChatRows(
                         WorkingSpinner(18)
                         Text(workingLabel(working) ?: "Working…", style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    // Why the agent waits: a failed request that goes again, with its cause and the time to the next try.
+                    // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
+                    // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
+                    val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
+                    val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
                     var detail by remember { mutableStateOf<String?>(null) }
-                    working?.detail?.let { detail = it }
-                    GlassReveal(working?.detail != null) {
+                    why?.let { detail = it }
+                    GlassReveal(why != null) {
                         Text(detail.orEmpty(), Modifier.padding(start = 26.dp, top = 2.dp), style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -1022,11 +1024,12 @@ private fun GlassForm(prompt: Prompt, mttyd: Mttyd) {
 }
 
 /**
- * The head of the chat sheet: the agent mark, the title and the folder; up to 3 usage tiles in the order of the Usage page
- * (a tap opens it); then the quick actions.
+ * The head of the chat sheet: the agent mark, the full title and the folder; up to 3 usage tiles in the order of the Usage page
+ * (a tap opens it). The tiles show the limits while the user picks a model or an account below. The sheet has no Usage or
+ * Terminal button: the bar over the chat has both (the usage ring, the terminal button), and the sheet only changes the chat.
  */
 @Composable
-private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?, onTerminal: (() -> Unit)?) {
+private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?) {
     val p = glassPalette()
     val now by rememberNow(usage?.cache != null)
     val tiles = usage?.let { u -> UsageOrder.sort(usageBars(u, now).filter { it.key != "memory" && (it.key != "context" || u.context != null) }, rememberUsageOrder()).take(3) }.orEmpty()
@@ -1066,13 +1069,6 @@ private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?, onT
                         }
                     }
                 }
-                if (onUsage != null || onTerminal != null) {
-                    Spacer(Modifier.height(GlassTokens.gap))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        onUsage?.let { GlassButton("Usage", Modifier.weight(1f), icon = Icons.Rounded.DataUsage, onClick = it) }
-                        onTerminal?.let { GlassButton("Terminal", Modifier.weight(1f), icon = Icons.Rounded.Terminal, onClick = it) }
-                    }
-                }
             }
         }
     }
@@ -1085,7 +1081,7 @@ private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?, onT
 private fun GlassModels(
     mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
     chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
-    session: Session? = null, onUsage: (() -> Unit)? = null, onTerminal: (() -> Unit)? = null,
+    session: Session? = null, onUsage: (() -> Unit)? = null,
     agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, onDone: () -> Unit,
 ) {
     val p = glassPalette()
@@ -1095,7 +1091,7 @@ private fun GlassModels(
     val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
-        session?.let { ChatSheetHead(it, usage, onUsage, onTerminal) }
+        session?.let { ChatSheetHead(it, usage, onUsage) }
         // The open chats come first: a tap goes to that chat. Empty in a bubble and with one chat.
         if (chats.isNotEmpty()) {
             Text("Open Chats", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
@@ -1116,7 +1112,8 @@ private fun GlassModels(
         val shown = choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
         val hasEffort = levels.isNotEmpty()
-        val effort = usage.effort ?: if (window == "opencode") "default" else null
+        // No effort set: the agent uses its own default, as the bar says ("default effort"). Was: the row showed no value.
+        val effort = usage.effort ?: "default"
         // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
         var part by remember { mutableStateOf<String?>(null) }
         fun toggle(k: String) { part = if (part == k) null else k }

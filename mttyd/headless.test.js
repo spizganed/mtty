@@ -231,3 +231,22 @@ test('the retry line of a Claude Code screen becomes one short line', async () =
   assert.equal(spinnerStatus(screen).detail, 'Retrying 3/10: Connection error · next try in 5 s');
   assert.equal(retryLine('✻ Cascading… (12s)'), null);
 });
+
+test('a silent chat-only turn says how long the service gives no answer, but not while a tool runs', async () => {
+  const { headlessWorking, STALL_MS } = await import('./usage.js');
+  const now = 5_000_000;
+  const base = { busy: true, since: now - 60_000, tokens: 0, pending: new Map(), running: new Set() };
+  assert.equal(headlessWorking({ ...base, lastAt: now - STALL_MS - 25_000 }, now).working.detail, 'No answer from the service for 45 s');
+  assert.equal(headlessWorking({ ...base, lastAt: now - 5_000 }, now).working.detail, null);
+  assert.equal(headlessWorking({ ...base, lastAt: now - 60_000, running: new Set(['t1']) }, now).working.detail, null);
+  assert.equal(headlessWorking({ ...base, lastAt: now - 60_000, pending: new Map([['r', {}]]) }, now).working.detail, null);
+});
+
+test('the parser keeps the tool calls that run and the time of the last line', () => {
+  const p = streamParser(() => []);
+  p.feed(line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }));
+  assert.deepEqual([...p.state.running], ['t1']);
+  assert.ok(p.state.lastAt > 0);
+  p.feed(line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } }));
+  assert.equal(p.state.running.size, 0);
+});
