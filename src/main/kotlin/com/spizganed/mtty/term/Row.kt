@@ -6,10 +6,8 @@ package com.spizganed.mtty.term
  * the same grapheme go into [extra] for the cell.
  */
 class Row(columns: Int) {
-    var cp = IntArray(columns)
-        private set
-    var style = LongArray(columns)
-        private set
+    val cp = IntArray(columns)
+    val style = LongArray(columns)
 
     /** The code points after the first one, for each cell that has more. Null while no cell has more. */
     var extra: Array<String?>? = null
@@ -68,56 +66,6 @@ class Row(columns: Int) {
     fun setMeta(x: Int, linkId: Int, ulColor: Int) {
         if (linkId != 0 || link != null) (link ?: IntArray(cp.size).also { link = it })[x] = linkId
         if (ulColor != 0 || underlineColor != null) (underlineColor ?: IntArray(cp.size).also { underlineColor = it })[x] = ulColor
-    }
-
-    /** Clears the cells from x until end (exclusive) to empty cells with the style. */
-    fun clear(from: Int, until: Int, s: Long) {
-        cp.fill(0, from, until)
-        style.fill(s, from, until)
-        extra?.fill(null, from, until)
-        link?.fill(0, from, until)
-        underlineColor?.fill(0, from, until)
-        version++
-    }
-
-    fun reset(s: Long) {
-        clear(0, cp.size, s)
-        wrapped = false
-        marks = 0
-        exitCode = null
-    }
-
-    /** Copies a cell from the other row (or this row). */
-    fun copyCell(to: Int, from: Row, x: Int) {
-        cp[to] = from.cp[x]
-        style[to] = from.style[x]
-        val e = from.extra?.get(x)
-        if (e != null || extra != null) {
-            val mine = extra ?: arrayOfNulls<String>(cp.size).also { extra = it }
-            mine[to] = e
-        }
-        val l = from.linkAt(x)
-        val u = from.underlineColorAt(x)
-        if (l != 0 || u != 0 || link != null || underlineColor != null) setMeta(to, l, u)
-        version++
-    }
-
-    /** Changes the column count: cuts or adds empty cells at the end. */
-    fun resize(columns: Int) {
-        if (columns == cp.size) return
-        cp = cp.copyOf(columns)
-        style = style.copyOf(columns)
-        extra = extra?.copyOf(columns)
-        link = link?.copyOf(columns)
-        underlineColor = underlineColor?.copyOf(columns)
-        version++
-    }
-
-    /** The number of cells up to the last one that is not empty, with no style. */
-    fun usedColumns(): Int {
-        var n = cp.size
-        while (n > 0 && cp[n - 1] == 0 && style[n - 1] == 0L) n--
-        return n
     }
 
     /** The text of the cells from x until end (exclusive). Empty cells are spaces. */

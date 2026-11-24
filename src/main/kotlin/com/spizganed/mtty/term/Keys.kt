@@ -13,7 +13,7 @@ enum class Key {
 enum class KeyAction { PRESS, REPEAT, RELEASE }
 
 /**
- * Turns keys, text and mouse events into the bytes the program expects, from the modes of the [Terminal].
+ * Turns keys, text and mouse events into the bytes the program expects, from the modes of the [TermCore].
  * References: xterm "PC-Style Function Keys" (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) and
  * the Kitty keyboard protocol (https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
  */
@@ -188,7 +188,6 @@ object Keys {
         return "$CSI$lower${kittyMods(m, action, flags)}u"
     }
 
-    /** A terminal in its first state: for the legacy forms inside the Kitty encoder. */
     /** A terminal in its default modes, with no screen: the legacy encoding of Enter, Tab and Backspace. */
     private object DefaultModes : TermCore {
         override val columns = 2

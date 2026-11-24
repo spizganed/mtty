@@ -137,6 +137,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
         cellHeight = maxOf(1, fm.descent - fm.ascent)
         baseline = -fm.ascent.toFloat()
         line.strokeWidth = maxOf(1f, cellHeight / 16f)
+        hasGlyph.clear() // another font has other glyphs
         updateGrid()
         invalidateAll()
     }
@@ -332,11 +333,13 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private val hasGlyph = HashMap<Int, Boolean>()
     private val fontHas: (Int) -> Boolean = { cp -> hasGlyph.getOrPut(cp) { paint.typeface = faces[0]; paint.hasGlyph(String(Character.toChars(cp))) } }
 
-    private val chars = CharArray(4096)
-    private val linkCells = BooleanArray(4096)
+    private var chars = CharArray(512)
+    private var linkCells = BooleanArray(512)
+    private val curly = Path()
 
     private fun drawRow(c: Canvas, t: TermCore, row: Row, py: Float) {
         val n = minOf(row.columns, columns)
+        if (n > chars.size) { chars = CharArray(n); linkCells = BooleanArray(n) }
         findLinks(row, n)
         // Backgrounds: one rect for each run of the same color.
         var x = 0
@@ -428,7 +431,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             Style.UNDERLINE_SINGLE -> c.drawLine(l, under, r, under, line)
             Style.UNDERLINE_DOUBLE -> { c.drawLine(l, under, r, under, line); c.drawLine(l, under - 2 * sw, r, under - 2 * sw, line) }
             Style.UNDERLINE_CURLY -> {
-                val path = Path()
+                val path = curly.apply { reset() }
                 val amp = sw * 1.2f
                 val step = cellWidth / 2
                 path.moveTo(l, under)

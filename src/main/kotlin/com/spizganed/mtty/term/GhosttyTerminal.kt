@@ -5,7 +5,7 @@ import java.nio.ByteOrder
 
 /**
  * A [TermCore] on libghostty-vt: the library parses the bytes and keeps the screen. This class copies the rows
- * that the view reads into [Row] objects, so that [TermView] and [Keys] work as with [Terminal].
+ * that the view reads into [Row] objects for [TermView] and [Keys].
  * Rows are read when the view asks, not after each feed, so many feeds cost one read.
  */
 class GhosttyTerminal(
@@ -49,6 +49,8 @@ class GhosttyTerminal(
     private var dirty = true
     private var screen = Array(rows) { Row(columns) }
     private var buffer = ByteBuffer.allocateDirect(bufferSize(columns, rows)).order(ByteOrder.nativeOrder())
+    /** The buffer for one history row: one for all reads, made again after a resize. */
+    private var rowBuffer = ByteBuffer.allocateDirect(bufferSize(columns, 1)).order(ByteOrder.nativeOrder())
     private val oldRows = object : LinkedHashMap<Long, Row>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Row>) = size > OLD_ROWS
     }
@@ -145,7 +147,7 @@ class GhosttyTerminal(
         return oldRows.getOrPut(line) {
             val row = Row(columns)
             val y = info[6] + i
-            val one = ByteBuffer.allocateDirect(bufferSize(columns, 1)).order(ByteOrder.nativeOrder())
+            val one = rowBuffer
             if (y >= 0 && GhosttyNative.nReadRows(handle, GhosttyNative.TAG_HISTORY, y, 1, one) >= 0) load(row, 0, 1, one)
             row
         }
@@ -166,6 +168,7 @@ class GhosttyTerminal(
         rows = newRows
         screen = Array(rows) { Row(columns) }
         buffer = ByteBuffer.allocateDirect(bufferSize(columns, rows)).order(ByteOrder.nativeOrder())
+        rowBuffer = ByteBuffer.allocateDirect(bufferSize(columns, 1)).order(ByteOrder.nativeOrder())
         oldRows.clear()  // a reflow changes the history rows
         dirty = true
     }

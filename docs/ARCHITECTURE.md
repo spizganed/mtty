@@ -6,17 +6,17 @@ It is an Android library (Gradle module `:term`, package `com.spizganed.mtty.ter
 ## The parts
 
 ```
-program bytes ─▶ GhosttyTerminal (libghostty-vt, JNI) ──▶ Row[] + History ──▶ TermView (draws)
- │ │
- └─ TerminalHost (replies, OSC 52, └─ Client (size, links,
- title, bell) to the app clipboard, keyboard)
-keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─▶ bytes to the program
+program bytes ──▶ GhosttyTerminal (libghostty-vt, JNI) ──▶ Row[] ──▶ TermView (draws)
+                     │                                                │
+                     └─▶ TerminalHost: replies, OSC 52,               └─▶ Client: size, links,
+                         title, bell (to the app)                         clipboard, keyboard
+keys, touch ──▶ TermView ──▶ Keys (encode from the modes of the core) ──▶ bytes to the program
 ```
 
 - `TermCore.kt`: what `TermView`, `Keys` and the app need from a core, and `TerminalHost` (what goes back to the app: replies, OSC 52, title, bell).
 - `GhosttyTerminal.kt`: the one core, on libghostty-vt. `GhosttyNative.kt` calls the JNI shim (`tools/libghostty/shim.c` in the mtty repo), which holds one libghostty terminal for each handle. Rows are read when the view asks (`nReadRows`: 24 bytes for each cell, `tools/libghostty/README.md`), not after each feed. Without the native library `GhosttyTerminal.available` is false and the JVM tests that need it skip. It is the only core.
-- `Row.kt`, `Style.kt`, `History.kt`: a row is cells (a code point and a `Style` packed in one `Long`; a wide character uses 2 cells, combining marks go into `extra`). History is a ring of rows that gives back the oldest row for reuse.
-- `Width.kt`, `WidthTable.kt` (from `tools/gen-width.py`), `Glyphs.kt`, `BoxTable.kt` (from `tools/gen-box.py`): column width, and box drawing, block elements and Powerline separators drawn as shapes.
+- `Row.kt`, `Style.kt`: a row is cells (a code point and a `Style` packed in one `Long`; a wide character uses 2 cells, combining marks go into `extra`). libghostty keeps the history; `GhosttyTerminal` copies the rows that the view shows.
+- `Glyphs.kt`, `BoxTable.kt` (from `tools/gen-box.py` in mtty): box drawing, block elements and Powerline separators drawn as shapes. libghostty measures the column widths.
 - `Keys.kt`: keys, text and mouse events to bytes, from the modes of the core.
 - `Find.kt`: case-insensitive search in history and screen, one row at a time (a hit does not cross a row end). `OneLine.kt`: "Copy as one line" joins lines that a program wrapped; a line starting with `!` or `$ ` keeps its break.
 - `TermView.kt`: the Android view. It draws the core and turns touch, keys and the soft keyboard into input. The app side goes through `TermView.Client`.
@@ -34,7 +34,7 @@ keys, touch ─▶ TermView ─▶ Keys (encode from the modes of the core) ─�
  the view, the keys and the width tables stay ours, from the specs only.
 - **A cell is a code point and a `Long`.** No object for each cell, so a 60000-line flood draws at about 3 ms a frame.
 - **Shapes for box drawing.** Phone fonts leave gaps between cells and lack some symbols. A shape fills the cell.
-- **Generated tables.** The width and box tables come from the Unicode data, so a new Unicode version is one script run.
+- **A generated table.** The box table comes from the Unicode data, so a new Unicode version is one script run.
 - **No app code.** The module has no link to mttyd, so its tests run on the JVM (`sh gradlew :term:testDebugUnitTest`).
 
 ## The tests and the shim
