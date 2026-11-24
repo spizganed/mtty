@@ -68,6 +68,13 @@ class Row(columns: Int) {
         if (ulColor != 0 || underlineColor != null) (underlineColor ?: IntArray(cp.size).also { underlineColor = it })[x] = ulColor
     }
 
+    /** The number of cells up to the last one that is not empty, with no style (the app: a full row continues a link). */
+    fun usedColumns(): Int {
+        var n = cp.size
+        while (n > 0 && cp[n - 1] == 0 && style[n - 1] == 0L) n--
+        return n
+    }
+
     /** The text of the cells from x until end (exclusive). Empty cells are spaces. */
     fun text(from: Int = 0, until: Int = cp.size, out: StringBuilder = StringBuilder()): StringBuilder {
         for (x in from until minOf(until, cp.size)) {
