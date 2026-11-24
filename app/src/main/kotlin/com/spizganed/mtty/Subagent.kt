@@ -65,7 +65,7 @@ private const val SUBAGENT_POLL_MS = 2000L
  * One subagent as a chat of its own, full screen over the app: the task of the main agent as the first bubble, then the
  * replies and tool calls in the same rows as the Glass chat. It follows the newest step while the subagent works.
  * mttyd reads the steps from the subagent transcript ([Mttyd.askSubagent]), again every 2 s until it is done.
- * Back closes it. Was: a page of Markdown blocks. Is: a chat.
+ * Back closes it.
  */
 @Composable
 fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
@@ -99,12 +99,14 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.size) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         var topBar by remember { mutableStateOf(104.dp) }
+        var details by remember { mutableStateOf(false) }
         Box(Modifier.fillMaxSize().background(p.content)) {
             LazyColumn(
                 Modifier.fillMaxSize(), list,
                 contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = GlassTokens.margin * 2),
                 verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
             ) {
+                item(key = "numbers") { GlassReveal(details && steps?.stats != null) { steps?.stats?.let { Box(Modifier.padding(start = GlassTokens.margin)) { SubagentStatsLine(it, steps.done, p.secondary) } } } }
                 when {
                     steps == null -> item(key = "loading") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { WorkingSpinner() } }
                     !steps.found -> item(key = "none") { GlassNote("No steps for this subagent yet. They show once the subagent starts.") }
@@ -124,19 +126,16 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             }
             // The scroll edge effect under the bar, as in the chat.
             Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
-            // The top: back, then the title and the state in a glass capsule, as in the chat that started it.
-            Row(
-                Modifier.fillMaxWidth().onSizeChanged { topBar = with(density) { it.height.toDp() } }
-                    .statusBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
-            ) {
-                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close)
-                Column(Modifier.weight(1f).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 6.dp)) {
-                    Text(steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" }, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull("Subagent", state).joinToString(" · "), style = GlassTokens.caption1, color = if (steps?.done == true && steps.found) p.green else p.secondary, maxLines = 1)
-                    steps?.stats?.let { SubagentStatsLine(it, steps.done, p.secondary) }
-                }
-            }
+            // The top bar of the chat that started it: the same capsule (GlassSessionTop), back in place of the other buttons.
+            // A tap on the capsule shows or hides the numbers of the subagent.
+            GlassSessionTop(
+                title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" },
+                sub = listOfNotNull("Subagent", state).joinToString(" · "),
+                subColor = if (steps?.done == true && steps.found) p.green else p.secondary, brand = null,
+                titleLabel = "Subagent numbers", onTitle = { details = !details },
+                tabs = emptyList(), current = null, onTab = null,
+                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
+            ) { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close) }
         }
     }
 }
@@ -156,7 +155,7 @@ private fun SubagentStatsLine(s: SubagentStats, done: Boolean, color: androidx.c
         s.turns.takeIf { it > 0 }?.let { "$it turns" }, s.toolCalls.takeIf { it > 0 }?.let { "$it tools" },
         run?.let { if (it >= 60) "${it / 60} min ${it % 60} s" else "$it s" },
     ).joinToString(" · ")
-    if (text.isNotEmpty()) Text(text, style = GlassTokens.caption1, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (text.isNotEmpty()) Text(text, style = GlassTokens.caption1, color = color)
 }
 
 /** "claude-haiku-5-5" becomes "Haiku 5.5". An id with another shape stays as mttyd sent it. */
