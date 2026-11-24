@@ -39,7 +39,7 @@ import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, usageReader, dayOf } from './usagehistory.js';
 import { cleanSchedule, isDue, nextRun } from './schedules.js';
 import { open as openFile } from 'node:fs/promises';
-import { claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
+import { acpListedChats, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
@@ -1583,12 +1583,15 @@ function chatFiles() {
     try { found.push({ file, harness, id: f.slice(0, -6), modified: statSync(file).mtimeMs, text: claudeText }); } catch {}
   }
   found.push(...hermesChats(), ...agyChats());
+  // Cursor, Grok and DeepSeek Harness: the chats they list (session/list), also those made outside mtty (acpLists).
+  for (const [harness, l] of acpLists.data) if (ACP_CHAT[harness]) found.push(...acpListedChats(harness, l.sessions, id => existsSync(join(ACP_CHAT[harness].dir, `${id}.jsonl`)), l.at));
   found.sort((a, b) => b.modified - a.modified);
   return uniqueChats(found, h => (h.text === claudeText && isClaude(h.harness) ? 'claude' : h.harness));
 }
 
 // The chats of this machine for History, newest first.
 function chatHistory(limit = 60) {
+  refreshAcpLists(); // in the background: the next History has the new lists
   const unique = chatFiles();
   // Reading the head and the tail of each chat file is slow. A chat file that has not changed keeps its entry from the index.
   const old = historyIndex(), index = {};
@@ -3387,6 +3390,49 @@ const GROK_CHAT = join(HOME, '.local', 'share', 'mtty', 'grok-chat');
 const GROK_MODELS = join(HOME, '.cache', 'mtty', 'grok-models.json');
 const DSH_CHAT = join(HOME, '.local', 'share', 'mtty', 'deepseek-chat');
 const DSH_MODELS = join(HOME, '.cache', 'mtty', 'deepseek-models.json');
+// The session lists of the ACP agents with no store that mttyd reads (session/list), kept in a file across restarts. A refresh
+// starts the agent (0.3 s for Grok, 2 s for Cursor, 9 s for DeepSeek Harness here), so it runs in the background, one at a time,
+// at most every 10 minutes for each agent.
+const ACP_LISTS = join(CONF, 'acp-sessions.json');
+const acpLists = { data: new Map(Object.entries(readJson(ACP_LISTS))), busy: false };
+async function refreshAcpLists() {
+  if (acpLists.busy) return;
+  acpLists.busy = true;
+  try {
+    for (const harness of ['grok', 'cursor', 'deepseek']) {
+      const a = ACP_CHAT[harness];
+      if (Date.now() - (acpLists.data.get(harness)?.at || 0) < 10 * 60_000 || !existsSync(join(HOME, '.local', 'bin', a.program))) continue;
+      const sessions = await acpSessionList(join(HOME, '.local', 'bin', a.program), (a.args || 'acp').split(' '), a.env).catch(e => { logError(`session list of ${harness}`, e); return null; });
+      acpLists.data.set(harness, { at: Date.now(), sessions: sessions || acpLists.data.get(harness)?.sessions || [] });
+    }
+    writeFileSync(ACP_LISTS, JSON.stringify(Object.fromEntries(acpLists.data)));
+  } catch (e) { logError('acp session lists', e); } finally { acpLists.busy = false; }
+}
+/** Starts an ACP agent, asks session/list (up to 5 pages) and ends it. Rejects after 30 s. */
+function acpSessionList(program, args, env) {
+  return new Promise((resolve, reject) => {
+    const extra = Object.fromEntries((env || '').split(' ').filter(Boolean).map(kv => kv.split('=')));
+    const p = spawn(program, args, { cwd: HOME, env: { ...process.env, ...extra }, stdio: ['pipe', 'pipe', 'ignore'] });
+    const timer = setTimeout(() => { p.kill(); reject(new Error('no answer in 30 s')); }, 30_000);
+    const done = (fn, v) => { clearTimeout(timer); p.kill(); fn(v); };
+    p.on('error', e => done(reject, e));
+    let id = 0, rest = '';
+    const sessions = [];
+    const ask = (method, params) => p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) + '\n');
+    p.stdout.on('data', d => {
+      const lines = (rest + d).split('\n'); rest = lines.pop();
+      for (const l of lines) {
+        let m; try { m = JSON.parse(l); } catch { continue; }
+        if (m.id !== id || m.method) continue;
+        if (m.error) return done(reject, new Error(m.error.message));
+        if (id === 1) { ask('session/list', {}); continue; }
+        sessions.push(...(m.result?.sessions || []));
+        if (m.result?.nextCursor && id < 6) ask('session/list', { cursor: m.result.nextCursor }); else return done(resolve, sessions);
+      }
+    });
+    ask('initialize', { protocolVersion: 1, clientCapabilities: {} });
+  });
+}
 const ACP_CHAT = {
   antigravity: { dir: AGY_CHAT, models: AGY_MODELS, program: 'agy' }, hermes: { dir: HERMES_CHAT, models: HERMES_MODELS, program: 'hermes' },
   cursor: { dir: CURSOR_CHAT, models: CURSOR_MODELS, program: 'cursor-agent' },

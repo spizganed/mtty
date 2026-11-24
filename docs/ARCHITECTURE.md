@@ -95,6 +95,7 @@ toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each sy
 
 **Use what the harness already has.** mttyd does not copy Claude Code features.
 - History: `chatHistory()` reads the chat files and shows the title that Claude Code stores (`agentName`, `customTitle`, `aiTitle`), in the order of its `/resume`. A new window reads only the head of a big chat file (4 MB).
+- Chats of Cursor, Grok and DeepSeek Harness from outside mtty: these agents keep no store that mttyd reads, so mttyd asks each for its sessions (ACP `session/list`) in the background when History opens, at most every 10 minutes (`refreshAcpLists`, kept in `acp-sessions.json`). A session with a bridge transcript shows from the transcript; the others show with the title of the agent (`acpListedChats`). A resume loads them with `session/load`.
 - Titles of other agents: Codex, pi, Oh My Pi, Cursor, DeepSeek and local models write none. `queueTitles` asks Haiku through a signed-in Claude Code (`claude -p`, no tools, no saved session) for a short title of a chat with a long first message (`titles.js`), one call at a time, and keeps it with the other titles.
 - Slash commands: `commands()` takes the names from the first message of `claude -p --output-format stream-json` (`probeClaudeCommands`, cached 12 h in `claude-commands.json`) for each config folder and project.
 

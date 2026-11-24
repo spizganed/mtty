@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast, uniqueChats, claudeLastReply } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast, uniqueChats, claudeLastReply , acpListedChats } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -193,4 +193,17 @@ test('codexLastReply: the last_agent_message of the last task_complete', async (
   assert.equal(codexLastReply(f), null);
   assert.equal(codexLastReply(null), null);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('acpListedChats: History entries of an agent session list, without the chats that have a bridge transcript', () => {
+  const list = acpListedChats('grok', [
+    { sessionId: 'a1', cwd: '/p', title: '  Fix   the bug ', updatedAt: '2026-11-24T03:00:00Z' },
+    { sessionId: 'b2', cwd: '/q' },
+    { sessionId: 'known' },
+    { sessionId: 'bad id;rm' },
+  ], id => id === 'known', 5);
+  assert.deepEqual(list, [
+    { file: 'acp:grok', harness: 'grok', id: 'a1', modified: Date.parse('2026-11-24T03:00:00Z'), entry: { cwd: '/p', title: 'Fix the bug' } },
+    { file: 'acp:grok', harness: 'grok', id: 'b2', modified: 5, entry: { cwd: '/q', title: 'Chat from outside mtty' } },
+  ]);
 });

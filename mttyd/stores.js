@@ -226,3 +226,16 @@ export function codexLastReply(file) {
   });
   return text;
 }
+
+/**
+ * Pure: History entries of the sessions that an ACP agent lists (session/list: { sessionId, cwd, title?, updatedAt? }), for the
+ * agents with no store that mttyd reads (Cursor, Grok, DeepSeek Harness). [known](id) is true for a chat that has a bridge
+ * transcript: History reads that one. [at] (ms) dates a session with no updatedAt.
+ */
+export function acpListedChats(harness, sessions, known, at) {
+  return (Array.isArray(sessions) ? sessions : []).filter(s => typeof s?.sessionId === 'string' && /^[\w.-]{1,120}$/.test(s.sessionId) && !known(s.sessionId))
+    .map(s => ({
+      file: `acp:${harness}`, harness, id: s.sessionId, modified: Date.parse(s.updatedAt) || at,
+      entry: { cwd: typeof s.cwd === 'string' ? s.cwd : '', title: String(s.title || 'Chat from outside mtty').trim().replace(/\s+/g, ' ').slice(0, 120) },
+    }));
+}
