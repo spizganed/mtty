@@ -54,3 +54,9 @@ test('search maps the list', async () => {
   const hf = createHuggingFace(async () => ({ json: async () => [{ id: 'o/r', downloads: 5 }] }));
   assert.deepEqual(await hf.search('q'), [{ repo: 'o/r', downloads: 5, likes: 0 }]);
 });
+
+test('hfEntry and files refuse a bad repo or a file that is not GGUF', async () => {
+  assert.throws(() => hfEntry('../x', 'M.gguf', 0, 1));
+  assert.throws(() => hfEntry('o/r', 'run.sh', 0, 1));
+  await assert.rejects(createHuggingFace(async () => { throw new Error('no network'); }).files('a/b/../c'), /owner\/name/);
+});

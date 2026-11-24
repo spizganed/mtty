@@ -3,6 +3,7 @@
 import { basename } from 'node:path';
 
 export const HF = 'https://huggingface.co';
+const REPO = /^[\w.-]+\/[\w.-]+$/;
 export const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
 
 export function createHuggingFace(fetchFn = fetch) {
@@ -13,6 +14,7 @@ export function createHuggingFace(fetchFn = fetch) {
       return list.map(m => ({ repo: m.id, downloads: m.downloads || 0, likes: m.likes || 0 }));
     },
     async files(repo) {
+      if (!REPO.test(String(repo))) throw new Error('A repo is owner/name.');
       const res = await fetchFn(`${HF}/api/models/${repo}/tree/main?recursive=true`, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(res.status === 404 ? 'No such model on Hugging Face.' : `Hugging Face answered ${res.status}.`);
       // The vision projector (mmproj) is not a model of its own. A model split in parts (-00001-of-00003) is too big for a phone anyway.
@@ -36,6 +38,7 @@ export const hfModelId = file => basename(file).replace(/\.gguf$/i, '').toLowerC
 
 /** The entry of a local model that comes from Hugging Face. [port] is the first free port. */
 export function hfEntry(repo, file, size, port) {
+  if (!REPO.test(String(repo)) || !/\.gguf$/i.test(String(file))) throw new Error('A model is a GGUF file of a repo owner/name.');
   return {
     name: basename(file).replace(/\.gguf$/i, ''), port, size: size ? gb(size) : '?', file: basename(file),
     url: `${HF}/${repo}/resolve/main/${file.split('/').map(encodeURIComponent).join('/')}`, repo,
