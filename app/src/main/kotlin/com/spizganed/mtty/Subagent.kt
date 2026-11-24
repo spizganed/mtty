@@ -36,7 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
 /**
- * The subagent mark of a tool call. mttyd marks it ([field], D4 of docs/audits/2026-11-15-agent-parity.md). An old mttyd
+ * The subagent mark of a tool call. mttyd marks it ([field]). An old mttyd
  * ([marked] false: it sends no `caps`) does not: then the tool name says it (Claude Code Agent or Task).
  */
 internal fun subagentCall(name: String, field: Boolean, marked: Boolean) = field || (!marked && (name == "Agent" || name == "Task"))

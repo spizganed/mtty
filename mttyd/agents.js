@@ -1,4 +1,4 @@
-// The feature table of each kind of agent (D2 of docs/audits/2026-11-15-agent-parity.md). Pure data, no I/O.
+// The feature table of each kind of agent (docs/HARNESSES.md). Pure data, no I/O.
 // Each part is a value that says how mttyd does it for that agent, or unsupported(reason). A part that differs between the
 // terminal (TUI) and chat only is { terminal, chat }. There is no default: a kind must name every part (agents.test.js checks it).
 // server.js dispatches on these values (adapterOf), and the app gets the `caps` booleans from them.

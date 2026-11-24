@@ -1,6 +1,6 @@
 # Programs that complain about root
 
-This is a reference list and a how-to for `mtty-as-user`. It is an input for the feature "run one program as a fake normal user, with sudo" (`docs/HANDOFF.md`, next steps). fastroot shows uid 0 to every program.
+This is a reference list and a how-to for `mtty-as-user`. It is an input for the feature "run one program as a fake normal user, with sudo". fastroot shows uid 0 to every program.
 Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results and from knowledge. "Seen" means a source or the repo says it. "Likely" means not checked.
 
 ## Desktop (the main case)

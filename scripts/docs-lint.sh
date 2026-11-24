@@ -8,6 +8,8 @@ say() { echo "docs-lint: $*"; problems=$((problems + 1)); }
 
 files=$(git ls-files '*.md' | grep -v -E '(^|/)(node_modules|vendor|build)/|^tools/.*/(bench|data)/|^backup/')
 tracked=$(git ls-files)
+# The private notes (local/, git-ignored) are checked too.
+files="$files $(ls local/*.md 2>/dev/null)"
 
 # Paths in backticks. Only a path that starts in a top-level folder or file of this repo counts (`docs/OLD.md`, `app/src/Main.kt`):
 # a runtime path, another repo or a URL is not checked. A bare name counts only when it ends in .md.
@@ -36,9 +38,11 @@ cat /tmp/docs-lint.$$.paths
 problems=$((problems + $(wc -l < /tmp/docs-lint.$$.paths)))
 rm -f /tmp/docs-lint.$$.paths
 
-if [ -f docs/HANDOFF.md ] && grep -n -i -E '^#+ .*(older|history|old plan)' docs/HANDOFF.md >/dev/null; then
-  say "docs/HANDOFF.md has a history section: delete it (git log has the history)"
-fi
+for h in local/HANDOFF.md docs/HANDOFF.md; do
+  if [ -f "$h" ] && grep -n -i -E '^#+ .*(older|history|old plan)' "$h" >/dev/null; then
+    say "$h has a history section: delete it (git log has the history)"
+  fi
+done
 
 if [ "$problems" -gt 0 ]; then echo "docs-lint: $problems problem(s)"; exit 1; fi
 echo "docs-lint: ok"

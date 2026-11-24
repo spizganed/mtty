@@ -1962,7 +1962,7 @@ async function respawnFresh(session, win, cwd, command, ...freshArgs) {
   catch (e) { kept.undo(); throw e; }
   kept.drop();
 }
-// The switch between chat only and the terminal (D1 of docs/audits/2026-11-15-agent-parity.md): stop the window and start the
+// The switch between chat only and the terminal: stop the window and start the
 // other mode on the same conversation, with resume = the conversation id in the store of the agent. Both modes read that
 // store, so the chat stays. The switchTo part of the agent (agents.js) says if it can; an agent with no way gets its reason.
 // Was: one switch function for each agent, Codex and OpenCode had no way to chat only, and an agent with no branch took the
@@ -2418,7 +2418,7 @@ async function tryLocalCommand(session, hl, text) {
 }
 
 
-// Attachments (D3 of docs/audits/2026-11-15-agent-parity.md): an image gets a copy that stays and a record of the message,
+// Attachments: an image gets a copy that stays and a record of the message,
 // so the chat shows it for every agent (withSentImages in reader). The adapter's `attach` says the native input of the agent:
 // in a terminal an image path pasted alone ("paste": Claude Code, Codex and OpenCode take it as an image) or an @path word
 // ("mention"); in chat only a content block with the bytes ("base64": claude -p) or with the path ("path": the bridges make
@@ -2778,7 +2778,7 @@ function hermesSubagent(sessionId, tool) {
 const delegateTitle = args => [args.goal, ...(Array.isArray(args.tasks) ? args.tasks.map(t => t?.goal) : [])].filter(Boolean).map(String).join('; ');
 const NO_STEPS = Object.freeze({ found: false, title: 'Subagent', done: true, items: [] });
 
-// The subagents of a session (D4 of docs/audits/2026-11-15-agent-parity.md): the steps of the subagent that tool call [tool]
+// The subagents of a session: the steps of the subagent that tool call [tool]
 // started, from the store of the agent, found by the conversation id of the session ([s] is an entry of sessions()).
 // Was: the file that the reader of the connection followed, so a reader with no file (a Hermes terminal) had no steps.
 function subagentsOf(s, tool, images) {

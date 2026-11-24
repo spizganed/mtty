@@ -1,5 +1,5 @@
 // Run: node --test mttyd/agents.test.js
-// The parity test: the feature table of agents.js is the matrix of docs/audits/2026-11-15-agent-parity.md in code.
+// The parity test: the feature table of agents.js (docs/HARNESSES.md shows it as a table).
 // For each kind and part it fails unless the kind has the part or lists it as unsupported with a reason, and unless server.js
 // has a way for each value that the table names.
 import test from 'node:test';

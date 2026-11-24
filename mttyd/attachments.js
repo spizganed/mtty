@@ -1,4 +1,4 @@
-// Attachments are part of the message (docs/audits/2026-11-15-agent-parity.md, D3).
+// Attachments are part of the message, for every agent.
 // mttyd keeps a copy of each sent image and a record of the message. The chat layer then adds the image items before the
 // matching user item for every agent: the picture shows whether the agent's own store keeps it or not.
 // Was: the app showed a picture only when the agent's transcript had it. Codex, OpenCode, Hermes and pi chats lost it.

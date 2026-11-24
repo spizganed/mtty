@@ -53,7 +53,7 @@ Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook get
 - Its sandbox needs bwrap or Landlock, which do not run under fastroot. mttyd sets `DSH_PERMISSION_MODE=danger-full-access`, and `dsh` then runs commands with no permission request.
 - Providers and keys live in `~/.dsh`: the user sets them. It asks for Node 24.9 but runs on Node 22.
 
-**Codex and OpenCode.** Known gaps: `docs/STATUS.md`, Needs work. Codex chat only: `docs/CLAUDE-FEATURES.md`.
+**Codex and OpenCode.** Codex chat only: `docs/CLAUDE-FEATURES.md`.
 
 ## How to keep the agents level
 

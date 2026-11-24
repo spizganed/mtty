@@ -8,7 +8,7 @@ mtty puts a full Linux system on your phone and a chat screen on top of it.
 You talk to a coding agent: Claude Code, Codex, OpenCode, pi and others. The agent works inside the Linux system. It reads files, runs commands, installs packages, builds apps and tests them.
 You see the work as a clean chat. The real terminal is one tap away.
 
-Status: a working prototype, used every day on a Nothing Phone 3a. [docs/STATUS.md](docs/STATUS.md) says what works.
+Status: a working prototype, used every day on a Nothing Phone 3a. [docs/HARNESSES.md](docs/HARNESSES.md) says what each agent can do.
 
 ## Why
 

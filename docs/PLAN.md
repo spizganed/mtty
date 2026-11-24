@@ -1,6 +1,6 @@
 # Product design
 
-The product decisions of mtty: shape, first start, network, screens, plans. Code structure: `docs/ARCHITECTURE.md`. What works today: `docs/STATUS.md`. Open work: `docs/HANDOFF.md`.
+The product decisions of mtty: shape, first start, network, screens, plans. Code structure: `docs/ARCHITECTURE.md`.
 
 ## Shape
 
