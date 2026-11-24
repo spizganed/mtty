@@ -586,7 +586,8 @@ class Mttyd(private val url: String) {
     private var settling: String? = null
     private var settleUntil = 0L
 
-    private fun handle(m: JSONObject) {
+    /** One message of mttyd. Internal for the tests (MttydChatTest). */
+    internal fun handle(m: JSONObject) {
         val type = m.optString("t")
         if (settling != null && (type == "chat" || type == "usage" || type == "working")) {
             if (System.currentTimeMillis() < settleUntil) return
@@ -774,7 +775,9 @@ class Mttyd(private val url: String) {
                 val sent = pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) } ?: pending.firstOrNull()
                 when {
                     same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }
-                    sent != null -> items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key) else it }
+                    // The line keeps the cid of the bubble it replaces: a queue message that comes after it still names that
+                    // cid, and showQueued must not add the message again. Was: a second bubble until the queue was empty.
+                    sent != null -> items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key, cid = sent.cid) else it }
                     else -> items + user
                 }
             }
