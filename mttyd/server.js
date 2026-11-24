@@ -5783,7 +5783,7 @@ function serve(key) {
         const base = m.cwd ? resolve(HOME, m.cwd) : HOME;
         // Also a phone storage path ("Download/x.apk") and a bare file name, found under the folder (openpath.js).
         const full = resolveNamed(raw, base, HOME, OPEN_FS);
-        if (!full) throw new Error(`Cannot find ${basename(raw)}. It may be deleted, or it is not in the folder of this chat.`);
+        if (!full) throw new Error(`Cannot find ${basename(raw)}. It is not in this chat folder, your home folder or the phone storage.`);
         reply({ t: 'opened', path: full, dir: OPEN_FS.isDir(full) });
       },
       'project-trash': m => {

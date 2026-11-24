@@ -31,3 +31,16 @@ test('resolveNamed: a bare name is found under the folder, nearest first, never 
   assert.equal(resolveNamed('nope.md', '/p', '/root', fs), null);
   assert.equal(resolveNamed('a/nope.md', '/p', '/root', fs), null);
 });
+
+test('resolveNamed: a file that exists is found from any folder (user bug: "does not exist" for a real file)', () => {
+  const fs = fsOf({
+    '/root': ['projects'], '/root/projects': ['a', 'b'], '/root/projects/a': ['docs'], '/root/projects/a/docs': ['x.md'], '/root/projects/a/docs/x.md': true,
+    '/root/projects/b': [], '/sdcard': ['notes'], '/sdcard/notes': ['t.txt'], '/sdcard/notes/t.txt': true,
+  });
+  // The chat folder is another project: the name and the path end still find the file.
+  assert.equal(resolveNamed('x.md', '/root/projects/b', '/root', fs), '/root/projects/a/docs/x.md');
+  assert.equal(resolveNamed('docs/x.md', '/root/projects/b', '/root', fs), '/root/projects/a/docs/x.md');
+  assert.equal(resolveNamed('t.txt', '/root/projects/b', '/root', fs), '/sdcard/notes/t.txt');
+  // A folder above the chat folder: a path of the repo root.
+  assert.equal(resolveNamed('a/docs/x.md', '/root/projects/b', '/root', fs), '/root/projects/a/docs/x.md');
+});
