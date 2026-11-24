@@ -18,7 +18,14 @@ NOTES=$(awk -v v="## $V" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGEL
 [ -n "$NOTES" ] || { echo "CHANGELOG.md has no section \"## $V\"" >&2; exit 1; }
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then echo "$REPO has $TAG already: raise VERSION" >&2; exit 1; fi
 [ -z "$(git status --porcelain)" ] || { echo "The work tree has changes: commit them first" >&2; exit 1; }
+# gh makes the tag on GitHub at this commit: GitHub must have it.
+git fetch -q origin
+git merge-base --is-ancestor HEAD origin/main || { echo "HEAD is not on origin/main: push it first" >&2; exit 1; }
 
+# The binaries that git does not hold: the pinned mtty sync and X server, the fastroot libraries.
+sh tools/fetch-mtty-sync.sh
+sh tools/fetch-xvfb.sh
+make -C tools/fastroot install-app
 sh setup/pack-mttyd.sh
 sh gradlew assembleRelease
 APK="app/build/outputs/apk/release/mtty-$V.apk"
