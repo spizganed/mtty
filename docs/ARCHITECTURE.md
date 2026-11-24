@@ -89,7 +89,7 @@ After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble l
 ### Services and backup
 
 `Services.kt` reads `~/.config/mtty/services.toml` and starts each entry (`docs/SERVICES.md`). Syncthing and Tailscale are app features (`Sync.kt`, `Userland.kt`). mtty sync is one too: `MttySync.kt` runs the daemon of github.com/spizganed/mtty-sync in the Linux system and `MttySyncScreen.kt` shows it (`docs/SYNC.md`).
-`Backup.kt` writes one `.mttybak` file with each Linux system, the fonts and the settings: AES-256-GCM with a passphrase, or plain (`MTTYPLN1`) when the user turns the passphrase off. `BackupScreen.kt` draws the page; `BackupJob` runs the backup or restore in the app scope, so it goes on when the user leaves the page. A restore into the other app moves the link2symlink files to its folder (`Backup.moveLink`).
+`Backup.kt` writes one `.mttybak` file with each Linux system, the fonts and the settings: AES-256-GCM with a passphrase, or plain (`MTTYPLN1`) when the user turns the passphrase off. `BackupScreen.kt` draws the page; `BackupJob` runs the backup or restore in the app scope, so it goes on when the user leaves the page. A restore into the other app moves the link2symlink files to its folder (`Backup.moveLink`). Android backup is off (`allowBackup="false"`): the app data holds the agent logins, and Android would copy them to the cloud account.
 toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each system and the restore puts them back (`Owners.kt`).
 
 ### Updates and releases
