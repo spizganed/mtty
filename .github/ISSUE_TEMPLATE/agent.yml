@@ -1,0 +1,23 @@
+name: Agent support
+description: A coding agent that mtty does not run yet, or runs with a gap.
+labels: [agent]
+body:
+  - type: input
+    id: agent
+    attributes:
+      label: The agent
+      description: Its name and its home page or package.
+    validations:
+      required: true
+  - type: textarea
+    id: gap
+    attributes:
+      label: What is missing
+      description: For example "no chat-only mode", "the model list is empty", "it does not install".
+    validations:
+      required: true
+  - type: textarea
+    id: protocol
+    attributes:
+      label: How it talks to other programs
+      description: ACP, a JSON stream, an SDK, or only its terminal screen. Links help.

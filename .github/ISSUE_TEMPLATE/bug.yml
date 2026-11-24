@@ -1,0 +1,35 @@
+name: Bug
+description: Something in mtty is wrong.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: mtty version, phone and Android version
+      description: Settings, About. For example "1.0.0, Pixel 8, Android 16".
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and mode
+      description: For example "Codex, chat only" or "Claude Code, terminal". "None" for the app itself.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        Settings, Errors and logs, Share Logs. The app removes keys and tokens. Everyone can read an issue:
+        check the file for project names and paths before you attach it.

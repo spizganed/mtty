@@ -51,16 +51,11 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 
 ## Build
 
-You need JDK 21 and the Android SDK.
+The build runs on arm64 Linux with JDK 21 and the Android SDK. [docs/BUILD.md](docs/BUILD.md) has the steps from a clean clone, the install and the tests.
 
-```sh
-git submodule update --init            # tools/fastroot and term
-sh tools/fetch-xvfb.sh                 # the X server of the desktop
-bash tools/libghostty/build.sh android # the terminal core (about 7 min)
-make -C tools/fastroot install-app     # fastroot
-sh setup/pack-mttyd.sh              # mttyd into the app assets
-sh gradlew assembleRelease             # the APK: app/build/outputs/apk/release/
-```
+## Contributing
+
+Bug reports with logs help the most. [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) says how to report a bug, where the code is, and the rules for a pull request.
 
 ## Parts
 

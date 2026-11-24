@@ -1,0 +1,23 @@
+name: Feature idea
+description: An idea for mtty.
+labels: [idea]
+title: "[Idea] "
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: One or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem it solves
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agents
+      description: The agents it is for, if not all.

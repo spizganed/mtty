@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: What each agent can do
+    url: https://github.com/spizganed/mtty/blob/main/docs/HARNESSES.md
+    about: Check the table first. A missing feature of one agent can be a known gap.
