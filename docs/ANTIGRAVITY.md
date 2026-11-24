@@ -1,6 +1,6 @@
 # Antigravity CLI (agy): notes for the chat view
 
-How mtty drives `agy`: the two ways to talk to it, sign-in, terms and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.13 runs on fastroot (`tools/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
+How mtty drives `agy`: the two ways to talk to it, sign-in and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.13 runs on fastroot (`tools/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
 
 ## Two ways to drive it
 
@@ -13,13 +13,6 @@ Headless has no permission requests (an action that needs approval is soft-denie
 
 Cached credentials from one interactive `agy` run, or `agy acp --login`. Without them: error -32000 "Authentication required". Methods: `oauth-personal`, `oauth-business`, `gemini-api-key`. Key route: set `modelProvider` to `gemini` in `~/.gemini/antigravity-cli/settings.json` and export `GEMINI_API_KEY`. `agy` reads no `.env` file or `GOOGLE_API_KEY`, and does not start when the key is unset while `modelProvider` is `gemini`.
 mttyd writes `agy.sh` (`mttyd/server.js`, `antigravity` in the harness list): it runs `agy` with the Google Gemini key of the Oh My Pi accounts, if any, else the Google sign-in.
-
-## Terms (forum reports, not the official text)
-
-- Section 6 of the Antigravity Additional Terms bars third-party clients that use Antigravity OAuth. Suspensions (403) are reported.
-- Replies that look like Google staff say: running the official `agy` binary locally under your own account, also headless from a script, is allowed.
-  An MCP bridge for third-party agents is not. Third-party ACP clients get Gemini models only.
-- Safe route for mtty: the user signs in to the official binary, or uses a Google AI Studio key. mtty never touches the OAuth token. Ask Google before a public release.
 
 ## Chat only
 

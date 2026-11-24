@@ -101,7 +101,7 @@ footer { color: var(--muted); font-size: 13px; }
     <div class="why" id="why"></div>
   </section>
 
-  <footer>Facts from <code>docs/ARCHITECTURE.md</code>, checked against the code on 2026-11-21. The terminal core and fastroot have their own architecture files in <code>term/docs</code> and <code>tools/fastroot/docs</code>.</footer>
+  <footer>Facts from <code>docs/ARCHITECTURE.md</code>, checked against the code on 2026-11-24. The terminal core and fastroot have their own architecture files in <code>term/docs</code> and <code>tools/fastroot/docs</code>.</footer>
 </div>
 
 <script>
@@ -111,7 +111,7 @@ const LAYERS = [
   { wire: 'launch', label: 'ProcessBuilder → libfastroot-launch.so → node server.js' },
   { id: 'engine', name: 'Engine', note: 'no root, no ptrace', nodes: ['fastroot'] },
   { wire: 'sys', label: 'the distro’s own glibc loader · files/<distro>/' },
-  { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04 by default · Debian 13 · Fedora 45', nodes: ['mttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
+  { id: 'linux', name: 'Linux system', note: 'Ubuntu 26.04 by default · Debian 13 · Fedora 45 · Arch', nodes: ['mttyd', 'ptyhost', 'harness', 'headless', 'readers', 'hooks', 'cli'] },
   { wire: 'net', label: 'each agent CLI talks to its own servers with its own login' },
   { id: 'net', name: 'The internet', note: 'each agent CLI keeps its own login', nodes: ['vendors'] },
 ];
@@ -127,8 +127,8 @@ const NODES = {
   fastroot: { name: 'fastroot', files: 'tools/fastroot (submodule) · libfastroot.so', text: 'Makes the Linux system think it is a normal computer. It patches the system call sites instead of tracing them: 15 to 90 times faster than proot on file work. On by default.' },
   mttyd: { name: 'mttyd', files: 'mttyd/server.js (Node)', text: 'The one server in the Linux system. It owns the agent sessions, types into the agents, reads their transcripts and screens, and sends chat, usage and alerts to the app. The token is in ~/.config/mtty/token.' },
   ptyhost: { name: 'PTY host', files: 'tools/ptyhost/host.c · mtty-ptyhost', text: 'One session per chat: the C host owns the PTYs and the screens (libghostty-vt). A session lives on when the app closes or mttyd restarts. tmux runs only when the file ptyhost-off exists.' },
-  harness: { name: 'Agent windows', files: 'claude · codex · opencode · omp · agy · hermes · shell', text: 'The real, unchanged agent CLIs. mttyd types into them (bracketed paste, then Enter). A new agent version needs no new app, only a parser fix when its transcript changes.' },
-  headless: { name: 'Chat-only bridges', files: 'headless.js · codex-bridge.mjs · opencode-bridge.mjs · acp-bridge.mjs · pi-rpc-bridge.mjs', text: 'Chat only runs claude -p with stream-json in a window with no screen. The Codex, OpenCode, ACP (Antigravity, Hermes, Cursor, DeepSeek) and pi bridges turn their own protocols into the same stream, so cards, Stop, the queue and usage are shared code.' },
+  harness: { name: 'Agent windows', files: 'claude · codex · opencode · pi · omp · agy · hermes · cursor · grok · shell', text: 'The real, unchanged agent CLIs. mttyd types into them (bracketed paste, then Enter). A new agent version needs no new app, only a parser fix when its transcript changes.' },
+  headless: { name: 'Chat-only bridges', files: 'headless.js · codex-bridge.mjs · opencode-bridge.mjs · acp-bridge.mjs · pi-rpc-bridge.mjs', text: 'Chat only runs claude -p with stream-json in a window with no screen. The Codex, OpenCode, ACP (Antigravity, Hermes, Cursor, Grok, DeepSeek) and pi bridges turn their own protocols into the same stream, so cards, Stop, the queue and usage are shared code.' },
   readers: { name: 'Readers', files: 'parsers.js · screen.js · transcript.js · usage.js', text: 'Follow the store of the window in front (JSONL, rollout, the OpenCode database, state.db). Capture the screen every 600 ms for the live reply and the spinner. Busy means a spinner in the last 2.5 s.' },
   hooks: { name: 'Hooks and status line', files: 'hook.mjs · $MTTY_STATUS', text: 'Claude Code writes its status line JSON (transcript path, model, plan limits, context). A PermissionRequest hook writes each request to a file and waits for the answer from the app card.' },
   cli: { name: 'CLI tools for agents', files: 'mtty-svc · mtty-run · mtty-api · mtty-screen · mtty-module', text: 'Small commands that open a WebSocket to mttyd. Services, other Linux systems and phone calls go on to the app.' },
@@ -152,7 +152,7 @@ const FLOWS = [
     'A busy Claude Code queues it itself. The app shows it as its bubble, and a tap takes it back (Up, then Ctrl+U).',
     'Other agents wait in the mttyd queue, which sends the text when the turn ends.' ] },
   { id: 'chat', name: 'The chat', nodes: ['harness', 'readers', 'hooks', 'mttyd', 'link', 'ui'], wires: ['ws'], steps: [
-    'reader() follows the store of the window in front: Claude Code JSONL, the Codex rollout, the OpenCode database, the pi session, Hermes state.db.',
+    'reader() follows the store of the window in front: Claude Code JSONL, the Codex rollout, the OpenCode database, the pi session, Hermes state.db, the agy transcript.',
     'A transcript holds a text block only when it ends, so mttyd also captures the screen every 600 ms for the live reply.',
     'Each line becomes chat items (user, text, thinking, tool, result, image, error), sent as chat.',
     'Mttyd.kt turns them into ChatItems. GlassChat.kt draws them.' ] },

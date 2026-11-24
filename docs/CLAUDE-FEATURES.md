@@ -1,6 +1,6 @@
 # Claude Code features in mtty
 
-What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The app is native for the daily loop and sends the rest to the terminal. A dialog the app cannot show sets `waiting` in mttyd, and the app shows "This Needs the Terminal" with "Open the Terminal". `~/projects/agentADB/mtty/tests/claude-canary.mjs` runs a real Claude Code through the first four rows after each update.
+What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The app is native for the daily loop and sends the rest to the terminal. A dialog the app cannot show sets `waiting` in mttyd, and the app shows "This Needs the Terminal" with "Open the Terminal". `mtty/tests/claude-canary.mjs` in [agentADB](https://github.com/spizganed/agentADB) runs a real Claude Code through the first four rows after each update.
 
 ## Native in the app
 
@@ -54,7 +54,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 | `/model`, `/effort`, `/status`, `/diff`, `/mcp`, `/help`, `/new`, `/resume` | answered by the bridge |
 | `/compact`, `/review`, `/init` | run as Codex turns (review needs a git repo with commits) |
 | Model and effort pills | take effect on the next message |
-| History resume | starts chat only when Settings, Appearance, Chat only is on |
+| History resume | starts chat only unless Settings, Appearance, "Chat View of Terminals (Old Way)" is on |
 | Not signed in | the window shows "Codex is not signed in" and ends |
 | Question form, file-change approval, permissions request | mapped from the schema, never run live |
 | MCP forms (elicitation) | declined |

@@ -86,7 +86,7 @@ Each desktop is a folder of plain files in `~/.config/mtty/desktops/<id>/` insid
 
 - A built-in folder holds a file `.default`: the app replaces the folder at each start. Delete `.default` to keep your changes.
 - A failed start shows "The desktop did not start. The log is below." with the end of `/tmp/mtty-desktop-install.log` and `/tmp/mtty-desktop.log` (`Userland.desktopLog`).
-- Before a start, the app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/mtty/wallpaper.png`. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04), and bwrap does not run under proot.
+- Before a start, the app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/mtty/wallpaper.png`. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04), and bwrap does not run under fastroot.
 - Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exited after about 10 s under proot. Not tested under fastroot.
 - The client does not depend on the distro. The guest needs a desktop, an X server (native, Xvfb with python3-xlib, or Xvnc) and the bwrap stand-in where GTK needs it.
 

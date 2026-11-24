@@ -1,6 +1,6 @@
 # Programs that complain about root
 
-This is a reference list and a how-to for `mtty-as-user`. It is an input for the feature "run one program as a fake normal user, with sudo". fastroot shows uid 0 to every program.
+This is a reference list and a how-to for `mtty-as-user`. fastroot shows uid 0 to every program, and `mtty-as-user` runs one program as a normal user with sudo.
 Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results and from knowledge. "Seen" means a source or the repo says it. "Likely" means not checked.
 
 ## Desktop (the main case)
@@ -13,13 +13,13 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 
 ## Not desktop
 
-- Claude Code `--dangerously-skip-permissions`: refuses root unless `IS_SANDBOX=1` (set in shell windows today). Seen in the repo.
+- Claude Code `--dangerously-skip-permissions`: refuses root unless `IS_SANDBOX=1`. mttyd sets it in every window that it starts. Seen in the repo.
 - Homebrew, `makepkg`, `yay`, `paru`: refuse root. Likely.
 - PostgreSQL (`postgres`, `initdb`), Elasticsearch, `mysqld` (without `--user`): refuse root. Likely.
 - Unreal Engine dedicated server: refuses root. Seen.
 - `pip`, Jupyter, Composer: warn. Likely. Nix single-user install: refuses root. Likely.
 
-## What the feature must give
+## What `mtty-as-user` gives
 
 - A user with a home folder and the same files as root where the program needs them. Done: the app sets `/` to 0755 at each start.
 - `sudo` that works: done (setuid at `execve` in `tools/fastroot/translate.c`).

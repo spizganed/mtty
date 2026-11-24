@@ -51,7 +51,3 @@ Events to every client: `exit`, `status` (OSC 7501), `progress` (OSC 9;4) and `n
 - A host on a socket that answers stays, and a second host exits. A dead socket (a killed host) is removed.
 - An update of the host: mttyd keeps an older host while sessions run in it, and asks it to `quit` only when it is empty. A newer host than mttyd is an error.
 - Limit: Android ends the host when it ends the whole app (Force stop, low memory). The tmux server has the same limit.
-
-## Status
-
-Works in the Dev app (input, mttyd restart, reattach, Close, 5 agents over `pt`). `setup/pack-mttyd.sh` copies the host binary into the app. Open: the user check on the real screen.

@@ -24,9 +24,9 @@ Alpine is not offered (musl, too many gaps).
 
 ## Notes per system
 
-- Fedora: the image skips docs (`tsflags=nodocs`). The setup takes that line out, so man pages install. It sets `install_weak_deps=False`. dnf ran under proot in the test: 119 packages installed with no error.
+- Fedora: the image skips docs (`tsflags=nodocs`). The setup takes that line out, so man pages install. It sets `install_weak_deps=False`.
 - The desktop: Plasma on Debian and Ubuntu, XFCE on all (recipes in `app/src/main/assets/desktops/xfce/install.sh`). The Android builds module needs apt.
 
 ## Not done
 
-- A custom distro from any URL (BACKLOG): the `Distro` enum is code, not data.
+- A custom distro from any URL: the `Distro` enum is code, not data.

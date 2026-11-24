@@ -1,6 +1,6 @@
 # Fast checks on each push: the mttyd tests (about 5 s) and the docs lint. No submodules, no Gradle:
-# the Kotlin tests need the libghostty host library (7 minutes) and run on the phone. A private repo has a free
-# quota of minutes each month; this job takes under 1 minute and a new push cancels the old run.
+# the Kotlin tests need the libghostty host library (7 minutes) and run on the phone. The job takes under
+# 1 minute, and a new push cancels the old run.
 name: check
 on:
   push:
