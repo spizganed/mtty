@@ -11,3 +11,7 @@ app/src/main/assets/mtty-sync
 
 # Private working notes (agent logs, queue, backlog, plans): synced by Syncthing with the repo, never in git (as QuickBuds).
 /local/
+
+# Agent instructions: private, synced by Syncthing with the repo, never in git (as QuickBuds).
+/CLAUDE.md
+/.claude/
