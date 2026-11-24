@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, acpMcpServers } from './acp-bridge.mjs';
+import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, acpMcpServers, isPlanToggle } from './acp-bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -402,4 +402,11 @@ test('session_info_update: the title of the agent goes into the transcript as an
   p.kill();
   const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(lines.find(l => l.type === 'ai-title')?.aiTitle, 'A fine name');
+});
+
+test('isPlanToggle: the calls that only enter or leave plan mode (Grok) get no card', () => {
+  assert.ok(isPlanToggle({ title: 'Plan: Enter', rawInput: { variant: 'EnterPlanMode' } }));
+  assert.ok(isPlanToggle({ title: 'Plan: Exit', rawInput: { variant: 'ExitPlanMode' } }));
+  assert.ok(isPlanToggle({ title: 'Plan mode entered' }));
+  assert.ok(!isPlanToggle({ title: 'Run echo', rawInput: { command: 'echo' } }));
 });

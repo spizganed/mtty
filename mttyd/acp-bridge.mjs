@@ -90,6 +90,9 @@ export function toolStep(prev, u) {
   return { call, use: changed ? use : null, done: call.status === 'completed' || call.status === 'failed' };
 }
 
+/** Pure: a tool call that only enters or leaves plan mode (Grok). The mode pill shows it; a card adds nothing. */
+export const isPlanToggle = call => /^(Enter|Exit)PlanMode$/.test(String(call.rawInput?.variant || '')) || /^(enter|exit)_plan_mode$/.test(String(call.name || call.rawInput?.name || '')) || /^Plan mode (entered|exited)$/i.test(String(call.title || ''));
+
 /** Pure: the ACP option for an answer of the app. "always" (the app sends updatedPermissions) picks allow_always when the agent has it. Was: allow_once only. */
 export function permissionPick(options, answer) {
   const allow = answer?.behavior === 'allow';
@@ -307,7 +310,7 @@ function main() {
   const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
+  const state = { quiet: new Set(), session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
   // Each line carries the folder: the History list of mttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -549,9 +552,10 @@ function main() {
         // The call keeps all fields it got; a changed input writes the tool_use again with the same id (the chat item updates).
         // Was: the input of the first tool_call only, and a call that came done never got a result.
         // agy marks an answered question done at the next turn: its card has the answer already.
-        if (state.answered.has(u.toolCallId)) break;
-        flush();
+        if (state.answered.has(u.toolCallId) || state.quiet.has(u.toolCallId)) break;
         const step = toolStep(state.tools.get(u.toolCallId), u);
+        if (isPlanToggle(step.call)) { state.quiet.add(u.toolCallId); state.tools.delete(u.toolCallId); break; }
+        flush();
         state.tools.set(u.toolCallId, step.call);
         // A call that shows a client terminal: its output goes live to this card.
         for (const c of u.content || []) if (c.type === 'terminal') { const t = terms.get(c.terminalId); if (t) { t.tool = u.toolCallId; termLive(t); } }
