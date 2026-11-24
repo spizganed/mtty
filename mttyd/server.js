@@ -31,6 +31,7 @@ import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } fr
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createLinkGate, createSessionStores } from './sessionstate.js';
+import { resolveNamed } from './openpath.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
@@ -106,6 +107,12 @@ const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 // The Maps of per-session state come from one place, so a session that ends is forgotten in one call.
 const sessionStores = createSessionStores();
+// The file system for resolveNamed: the open of a path that an agent named in a reply.
+const OPEN_FS = {
+  exists: p => existsSync(p),
+  list: d => safeList(d),
+  isDir: p => { try { return statSync(p).isDirectory(); } catch { return false; } },
+};
 const clients = new Set(); // reply functions of the open connections
 
 // The services CLI talks to the app through this connection: a request goes to the app, and its answer comes back.
@@ -5760,10 +5767,10 @@ function serve(key) {
       open: m => {
         const raw = String(m.path || '').replace(/:\d+(?::\d+)?$/, '');
         const base = m.cwd ? resolve(HOME, m.cwd) : HOME;
-        const full = raw.startsWith('~/') ? join(HOME, raw.slice(2)) : raw === '~' ? HOME : resolve(base, raw);
-        let st;
-        try { st = statSync(full); } catch { throw new Error(`${raw} does not exist`); }
-        reply({ t: 'opened', path: full, dir: st.isDirectory() });
+        // Also a phone storage path ("Download/x.apk") and a bare file name, found under the folder (openpath.js).
+        const full = resolveNamed(raw, base, HOME, OPEN_FS);
+        if (!full) throw new Error(`${raw} does not exist`);
+        reply({ t: 'opened', path: full, dir: OPEN_FS.isDir(full) });
       },
       'project-trash': m => {
         const to = trashProject(m.name);
