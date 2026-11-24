@@ -4299,7 +4299,8 @@ const goReady = () => !!goKey();
 
 // The Go key goes into opencode.env, never to the app.
 function saveGoKey(key) {
-  if (!/^\S{10,300}$/.test(key || '')) throw new Error('The key has no spaces and 10 to 300 characters');
+  // The shell sources opencode.env: a key with `$`, `;` or a quote would run or break there.
+  if (!/^[\w.~+\/=-]{10,300}$/.test(key || '')) throw new Error('The key has 10 to 300 letters, digits and . _ ~ + / = -');
   mkdirSync(CONF, { recursive: true });
   writeFileSync(OPENCODE_ENV, `OPENCODE_API_KEY=${key}\n`, { mode: 0o600 });
   modelMemo.clear(); // a new key can add models
