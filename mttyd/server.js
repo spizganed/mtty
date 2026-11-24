@@ -1208,7 +1208,7 @@ async function sessionsNow() {
     // message (the takeover) only after that process ended.
     const ext = externalOf(name, window);
     if (ext) ready = !ext.alive;
-    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name), at: limitWaits.get(name) || limit.resetsAt || null }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name), at: limitWaits.get(name) || limit.resetsAt || null }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat) || liveTitle(name, window, path, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1884,6 +1884,49 @@ function titleShown(plain, chat) {
   return t;
 }
 
+// The own title of a live chat whose window has no title (chat only, or a terminal of an agent that sets none). The agents write
+// it after the first messages, so it is read again every LIVE_TITLE_MS while the chat lives:
+// - Claude Code: the agent name, /rename title or AI title in its transcript (`claudeTitle`).
+// - ACP agents: the `session_info_update` title, which acp-bridge.mjs appends to its transcript in the same form.
+// - OpenCode and Hermes: the title in their database.
+// - The agents with no title of their own (TITLE_KINDS): a made title from the first message of a new chat (`queueTitles`).
+const LIVE_TITLE_MS = 5000;
+const liveTitles = new Map(); // chat id -> { at, title }
+const firstMessages = sessionStores.store(); // session -> the first message of a new chat (not a resume): the source of a made title
+function liveTitle(name, window, path, chat) {
+  if (!chat || window === 'shell') return '';
+  const kind = kindOf(window);
+  const made = TITLE_KINDS.has(window) || TITLE_KINDS.has(kind);
+  const kept = savedTitles()[chat];
+  if (made) {
+    if (kept) return kept;
+    const first = firstMessages.get(name);
+    if (!first) return '';
+    // A short first message is the title itself (needsTitle), as in History.
+    if (!needsTitle(first)) return first.trim().replace(/\s+/g, ' ').slice(0, 80);
+    queueTitles([{ id: chat, harness: TITLE_KINDS.has(window) ? window : kind, title: first }]);
+    return '';
+  }
+  const old = liveTitles.get(chat);
+  if (old && Date.now() - old.at < LIVE_TITLE_MS) return old.title;
+  let title = null;
+  try {
+    if (kind === 'claude') title = claudeTitle(join(CONFIG_DIR(window), 'projects', (path || HOME).replace(/[^a-zA-Z0-9]/g, '-'), `${chat}.jsonl`));
+    else if (window === 'opencode') {
+      const db = ocDb();
+      try { title = db.prepare(`SELECT title FROM ${ocSessionTable(db)} WHERE id = ?`).get(chat)?.title || null; } finally { db.close(); }
+      if (title && /^New session\b/i.test(title)) title = null; // the placeholder until OpenCode names the chat
+    } else if (window === 'hermes') {
+      const db = new DatabaseSync(HERMES_DB, { readOnly: true });
+      try { title = db.prepare('SELECT title FROM sessions WHERE id = ?').get(chat)?.title || null; } finally { db.close(); }
+    }
+    if (!title && ACP_CHAT[window]) title = claudeTitle(join(ACP_CHAT[window].dir, `${chat}.jsonl`));
+  } catch {}
+  const t = String(title || kept || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  liveTitles.set(chat, { at: Date.now(), title: t });
+  return t;
+}
+
 // The database of OpenCode. 2.x renamed the table of chats from `session` to `session_v2`.
 const ocDb = () => new DatabaseSync(join(HOME, '.local', 'share', 'opencode', 'opencode.db'), { readOnly: true });
 const ocSessionTable = db => (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'").get() ? 'session_v2' : 'session');
@@ -2203,6 +2246,7 @@ async function sendMessage(s, m, cid, reply) {
   const files = Array.isArray(m.files) ? m.files.map(String) : [];
   const done = queued => { rememberCid(cid, queued); if (cid) reply({ t: 'sent', session: s, cid, queued }); };
   if (!text.trim() && !files.length) return done(false);
+  if (firstMessages.get(s) === '' && text.trim()) firstMessages.set(s, text);
   // Claude Code has a queue of its own: a message during a turn goes in at once. Claude Code shows it and reads it at its
   // next step; the transcript then has a "queued_command" (see chatItems).
   const win = (await tmux('display-message', '-p', '-t', s, '#{window_name}').catch(() => '')).trim();
@@ -5489,6 +5533,7 @@ function serve(key) {
       new: async m => {
         const s = await newSession(m);
         reply({ t: 'created', session: s });
+        if (m.resume) firstMessages.delete(s); else firstMessages.set(s, ''); // '': a new chat that waits for its first message
         const text = typeof m.text === 'string' ? m.text.slice(0, 200_000) : '';
         if (text.trim() && await readySoon(s)) await sendMessage(s, { text }, undefined, reply).catch(e => reply({ t: 'error', session: s, message: e.message }));
       },

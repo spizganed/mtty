@@ -194,7 +194,7 @@ internal fun GlassTerminalBar(
         !connected -> "Not connected"
         else -> if (harness == null) listOfNotNull("Shell", shortPath(session?.path).ifEmpty { null }).joinToString(" · ")
         // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
-        else listOfNotNull(if (waiting) "Waiting for you" else null, session?.title?.ifBlank { null } ?: session?.name).joinToString(" · ")
+        else chatSubtitle(session?.title, waiting)
     }
     GlassSessionTop(
         title = (if (harness != null) folderName(session?.path) else null) ?: session?.title?.ifBlank { null } ?: session?.name ?: "mtty",

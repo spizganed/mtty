@@ -177,7 +177,7 @@ fun GlassChat(
     val usage by mttyd.usage.collectAsState()
     val models by mttyd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
-    // The row that the sheet opens with: "model" from the model chip over the message box, none from the title.
+    // The row that the sheet opens with: "model" from the model text over the message box (a short sheet: model and effort only), none from the title.
     var modelFocus by remember { mutableStateOf<String?>(null) }
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -264,7 +264,7 @@ fun GlassChat(
             traceBegin("GlassChat:top")
             GlassSessionTop(
                 title = folderName(session?.path) ?: name,
-                sub = listOfNotNull(if (waiting) "Waiting for you" else null, session?.title?.ifBlank { null } ?: name).joinToString(" · "),
+                sub = chatSubtitle(session?.title, waiting),
                 subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
                 titleLabel = "Chat options", onTitle = { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
@@ -366,7 +366,15 @@ fun GlassChat(
             val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model ?: agentName(w), effortLabel).joinToString(" · ") }
             GlassReveal(modelLabel != null || subagents.isNotEmpty() || shells.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    modelLabel?.let { GlassChip(it, false, brandOfHarness(session.window), null) { modelFocus = "model"; modelOpen = true } }
+                    // Small accent text, not a chip: the model is a setting of the chat, not a running thing (the user asked).
+                    modelLabel?.let {
+                        Box(
+                            Modifier.heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50))
+                                .clickable(role = Role.Button, onClickLabel = "Change the model") { modelFocus = "model"; modelOpen = true }
+                                .padding(horizontal = Space.xs),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { Text(it, style = GlassTokens.footnote, color = p.accentText, maxLines = 1) }
+                    }
                     if (shells.isNotEmpty()) GlassChip(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", false, null, Icons.Rounded.Terminal) { shellsOpen = true }
                     subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
                 }
@@ -1087,10 +1095,12 @@ private fun GlassModels(
     val hidden by remember { HiddenModels(prefs) }.map.collectAsState()
     val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
+    // The model text over the message box opens a short sheet: only the model and the effort (the user asked).
+    val quick = focus == "model"
     Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
-        session?.let { ChatSheetHead(it, usage, onUsage) }
+        if (!quick) session?.let { ChatSheetHead(it, usage, onUsage) }
         // The open chats come first: a tap goes to that chat. Empty in a bubble and with one chat.
-        if (chats.isNotEmpty()) {
+        if (chats.isNotEmpty() && !quick) {
             Text("Open Chats", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
             GlassGroup {
                 chats.forEach { s ->
@@ -1122,7 +1132,7 @@ private fun GlassModels(
         val accounts by mttyd.accountSetup.claudeAccounts.collectAsState()
         val claude = window == "claude" || window.startsWith("claude_")
         if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
-        GlassGroup(header = "This chat", footer = footer) {
+        GlassGroup(header = if (quick) null else "This chat", footer = footer) {
             row {
                 GlassExpandRow("Model", choices.firstOrNull { selected(it, usage.modelId) }?.name ?: usage.model, part == "model", { toggle("model") }, Icons.Rounded.Psychology) {
                     // A long list (pi lists every OpenRouter model) gets a search field. The model in use stays in the list.
@@ -1145,7 +1155,7 @@ private fun GlassModels(
                 }
             }
             // Claude Code with more than one account: the same chat goes on under another account (mttyd switchAccount).
-            if (claude && accounts.size > 1) row {
+            if (claude && accounts.size > 1 && !quick) row {
                 GlassExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }, Icons.Rounded.Person) {
                     accounts.forEach { a ->
                         val on = a.harness == window
@@ -1155,7 +1165,7 @@ private fun GlassModels(
                     }
                 }
             }
-            if (mode != null) row {
+            if (mode != null && !quick) row {
                 GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }, Icons.Rounded.Shield) {
                     PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
                         GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
@@ -1166,6 +1176,7 @@ private fun GlassModels(
             }
         }
         // Go on with another installed agent: the new chat gets this chat as its first message (Handoff.kt).
+        if (quick) return@Column
         val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
         if (onMove != null && others.isNotEmpty()) {
             LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }

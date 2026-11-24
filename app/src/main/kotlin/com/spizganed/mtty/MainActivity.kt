@@ -650,6 +650,13 @@ internal fun folderName(path: String?): String? = when {
     else -> path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
 }
 
+/**
+ * The second line of the top bar of a chat: the chat title, after "Waiting for you" when the agent asks. A chat with no title yet
+ * says "New chat": the session name is the folder name, which the first line shows already.
+ */
+internal fun chatSubtitle(title: String?, waiting: Boolean): String =
+    listOfNotNull(if (waiting) "Waiting for you" else null, title?.ifBlank { null } ?: "New chat").joinToString(" · ")
+
 /** A path for the top bar: the home folder of the Linux system is "~". */
 internal fun shortPath(path: String?): String = when {
     path.isNullOrBlank() -> ""
