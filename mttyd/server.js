@@ -94,8 +94,10 @@ async function filePath(p, session) {
 }
 
 async function readTextFile(path, session) {
-  const file = await filePath(path, session);
-  const size = statSync(file).size;
+  const file = await filePath(String(path || ''), session);
+  const stat = statSync(file);
+  if (!stat.isFile()) throw new Error(`${file} is not a file`); // a pipe would block the open
+  const size = stat.size;
   const fd = openSync(file, 'r');
   const buf = Buffer.alloc(Math.min(size, MAX_FILE));
   try { readSync(fd, buf, 0, buf.length, 0); } finally { closeSync(fd); }
@@ -5898,6 +5900,7 @@ function serve(key) {
       if (isBinary) return term?.write(raw.toString('utf8')); // keys from the terminal view
       let m;
       try { m = JSON.parse(raw); } catch { return reply({ t: 'error', error: 'bad json' }); }
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return reply({ t: 'error', error: 'bad message' });
       // The services CLI: a request without `req` comes from the CLI, an answer with `req` comes from the app.
       if (m.t === 'svc') {
         if (m.req != null) {
@@ -5959,7 +5962,7 @@ function serve(key) {
         for (const c of app) c({ t: 'run', req, op: m.op, distro: m.distro, command: m.command, what: m.what });
         return;
       }
-      const h = handlers[m.t];
+      const h = Object.hasOwn(handlers, m.t) ? handlers[m.t] : null; // not "constructor" or "toString"
       if (!h) return reply({ t: 'error', id: m.id, error: `unknown message: ${m.t}` });
       try { await h(m); } catch (e) { logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
       if (ACTIONS.has(m.t)) poke();
