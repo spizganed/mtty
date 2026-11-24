@@ -217,7 +217,7 @@ internal fun MttySyncSettings() {
         AlertDialog(
             onDismissRequest = { pairing = false },
             title = { Text("Pair by Address") },
-            text = { OutlinedTextField(addr, { addr = it.trim() }, Modifier.fillMaxWidth(), label = { Text("PC name or IP") }, placeholder = { Text("linuxpc or 100.111.112.70") }, singleLine = true) },
+            text = { OutlinedTextField(addr, { addr = it.trim() }, Modifier.fillMaxWidth(), label = { Text("PC name or IP") }, placeholder = { Text("pc-name or 100.x.y.z") }, singleLine = true) },
             confirmButton = { TextButton({ act("pair-addr", "addr" to (if (':' in addr) addr else "$addr:8391")); pairing = false }, enabled = addr.isNotEmpty()) { Text("Pair") } },
             dismissButton = { TextButton({ pairing = false }) { Text("Cancel") } },
         )

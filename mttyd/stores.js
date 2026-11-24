@@ -108,12 +108,6 @@ export function opencodeLast(db, id) {
   return { model: null, effort: null };
 }
 
-/** Hermes `state.db`: the model of the session. Hermes keeps it itself on a resume (`hermes chat -r` refuses -m). */
-export function hermesLast(db, id) {
-  const row = db.prepare('SELECT model FROM sessions WHERE id = ?').get(id);
-  return { model: row?.model || null, effort: null };
-}
-
 // The session that a Hermes terminal follows after [id]. `/new` ends a session with end_reason "new_session", and a context
 // compression ends it with "compression": the next terminal session of the folder (or the child row) goes on. Else [id].
 // Was: the terminal kept its first session for ever, so a `/new` in the TUI showed the old chat.

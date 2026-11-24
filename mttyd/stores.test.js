@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, hermesLast, opencodeLast, piLast, uniqueChats, claudeLastReply , acpListedChats } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply , acpListedChats } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -95,13 +95,6 @@ test('opencodeLast: 2.x session_message with a variant, and the old message tabl
   assert.deepEqual(opencodeLast(old, 'ses_b'), { model: 'opencode/big-pickle', effort: null });
 });
 
-test('hermesLast: the model of the session', () => {
-  const db = new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE sessions (id TEXT, model TEXT)');
-  db.prepare('INSERT INTO sessions VALUES (?, ?)').run('s1', 'DeepSeek-V4.1-Flash');
-  assert.deepEqual(hermesLast(db, 's1'), { model: 'DeepSeek-V4.1-Flash', effort: null });
-  assert.deepEqual(hermesLast(db, 's2'), { model: null, effort: null });
-});
 
 test('firstCodexRollout: the first rollout of the folder after the window start, not one of another window', () => {
   const root = mkdtempSync(join(tmpdir(), 'codex-sessions-'));

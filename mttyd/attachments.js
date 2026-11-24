@@ -6,7 +6,6 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 export const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
 const MAX_RECORDS = 500;
 // A user item matches a record that is at most this old. A queued message gets its record when it goes in, not when it was typed.
