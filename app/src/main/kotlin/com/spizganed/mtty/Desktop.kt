@@ -91,7 +91,7 @@ import java.util.concurrent.Executors
  * Only what the app needs: no security (the port is loopback only), 32-bit pixels, Raw and CopyRect updates,
  * and ExtendedDesktopSize, so the desktop takes the size of the screen.
  */
-class RfbClient(private val port: Int) : DesktopLink {
+class RfbClient(private val port: Int, private val token: String) : DesktopLink {
     @Volatile var bitmap: Bitmap? = null
         private set
     /** Changes after each update of the picture: a Compose draw reads it to redraw. */
@@ -157,8 +157,14 @@ class RfbClient(private val port: Int) : DesktopLink {
         val n = input.readUnsignedByte()
         if (n == 0) error("The server refused the connection")
         val types = ByteArray(n).also { input.readFully(it) }
-        if (1.toByte() !in types) error("The server needs a login; the app supports none")
-        o.write(1); o.flush()
+        // VNC authentication (type 2): the server sends 16 bytes, the client answers with them encrypted by DES. The key is the first
+        // 8 characters of the secret, each byte with its bits reversed (the RFB rule).
+        if (2.toByte() !in types) error("The VNC server does not ask for a login")
+        o.write(2); o.flush()
+        val challenge = ByteArray(16).also { input.readFully(it) }
+        val key = ByteArray(8) { i -> Integer.reverse(token.getOrElse(i) { '\u0000' }.code and 0xFF).ushr(24).toByte() }
+        val des = javax.crypto.Cipher.getInstance("DES/ECB/NoPadding").apply { init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "DES")) }
+        o.write(des.doFinal(challenge)); o.flush()
         if (input.readInt() != 0) error("The security check failed")
         o.write(1); o.flush() // ClientInit: shared
         val w = input.readUnsignedShort()

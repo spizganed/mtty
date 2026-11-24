@@ -59,7 +59,7 @@ interface DesktopLink {
  * With [buffer] (the native X server, step 3) the server draws into that buffer, and the app draws it as [hwBitmap]:
  * no file, no upload. A change only asks for a redraw ([tick]).
  */
-class FbClient(private val file: File?, private val buffer: android.hardware.HardwareBuffer?, private val port: Int) : DesktopLink {
+class FbClient(private val file: File?, private val buffer: android.hardware.HardwareBuffer?, private val port: Int, private val token: String) : DesktopLink {
     override var status by mutableStateOf("Connecting…")
         private set
     override var width by mutableIntStateOf(0)
@@ -165,6 +165,8 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
         socket = s
         if (stopped) { runCatching { s.close() }; return } // stop() came while the connection was made
         out = s.getOutputStream()
+        // The login: the secret comes before any other byte (fbauth.py).
+        out!!.write(token.toByteArray()); out!!.flush()
         status = ""
         // The Android clipboard that the view gave before the connection.
         clipText?.let { clipText = null; sendClipboard(it) }

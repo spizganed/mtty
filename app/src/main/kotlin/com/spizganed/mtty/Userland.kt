@@ -1280,6 +1280,11 @@ class Userland(private val context: Context) {
         val h = (minOf(m.widthPixels, m.heightPixels).toLong() * w / full).toInt()
         // The native X server when the APK has it; else screen.sh starts Xvfb in the Linux system.
         val native = startNativeX(d, w and 1.inv(), h and 1.inv())
+        // The secret of the desktop: the helper and the VNC server refuse a client that does not know it. Only this app reads the file.
+        val tokenFile = File(root(d), "root/.config/mtty/desktop-token").apply { parentFile?.mkdirs() }
+        val secret = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        tokenFile.writeText(secret)
+        tokenFile.setReadable(false, false); tokenFile.setReadable(true, true)
         val cmd = "${if (native) "MTTY_NATIVE_X=1 " else ""}MTTY_DISPLAY=$DESKTOP_DISPLAY MTTY_FB_PORT=$DESKTOP_FB_PORT MTTY_VNC_PORT=$DESKTOP_PORT MTTY_W=${w and 1.inv()} MTTY_H=${h and 1.inv()} sh /root/.config/mtty/desktops/${k.id}/start.sh > /tmp/mtty-desktop.log 2>&1"
         // The native X server is not a child of this process: a failed start ends it (killService) so it does not stay as an orphan.
         val p = serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: run { killService("desktop"); return@withContext false }
@@ -1370,13 +1375,16 @@ class Userland(private val context: Context) {
     /** The socket of the server to the app: it stays open while the server runs. */
     private var xbufLink: android.net.LocalSocket? = null
 
+    /** The secret that the last desktop start wrote (see [startDesktop]); empty with no desktop. */
+    private fun desktopToken(): String = installed.value?.let { runCatching { File(root(it), "root/.config/mtty/desktop-token").readText().trim() }.getOrNull() }.orEmpty()
+
     /** The link to the running desktop: the shared buffer of the native X server, the screen file of Xvfb, or VNC on [port]. */
     fun desktopLink(port: Int = DESKTOP_PORT): DesktopLink {
         val b = desktopBuffer
         val helper = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", DESKTOP_FB_PORT), 250) }; true }.getOrDefault(false)
-        if (b != null && !b.isClosed && helper) return FbClient(null, b, DESKTOP_FB_PORT)
-        desktopFbFile()?.let { return FbClient(it, null, DESKTOP_FB_PORT) }
-        return RfbClient(port)
+        if (b != null && !b.isClosed && helper) return FbClient(null, b, DESKTOP_FB_PORT, desktopToken())
+        desktopFbFile()?.let { return FbClient(it, null, DESKTOP_FB_PORT, desktopToken()) }
+        return RfbClient(port, desktopToken())
     }
 
     /** Stops the desktop and waits until its port is closed: a new start must not find the old one. */

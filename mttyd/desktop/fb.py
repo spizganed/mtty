@@ -4,7 +4,8 @@
 Xvfb keeps the screen in a memory-mapped file (-fbdir). The app maps the same file and draws it. This helper tells the
 app which areas changed (XDamage) and what the pointer looks like (XFixes), and it takes the input of the app (XTest).
 
-One client at a time on 127.0.0.1:PORT. Little-endian binary messages, each starts with one type byte.
+One client at a time on 127.0.0.1:PORT. The client sends the secret of ~/.config/mtty/desktop-token first (fbauth.py);
+a connection with a wrong secret is closed. Little-endian binary messages, each starts with one type byte.
 To the app:   D x y w h (4 x u16): an area changed.
               C w h hx hy (4 x u16), n (u8), name (n bytes, may be empty), w*h ARGB (u32 each): the pointer shape.
               P n (u32), n bytes UTF-8: a program in X copied this text (CLIPBOARD; a highlight in X, PRIMARY, does not go to Android).
@@ -17,6 +18,7 @@ import os, select, socket, struct, sys, time
 from Xlib import X, XK, Xatom, display
 from Xlib.protocol import event
 from Xlib.ext import damage, xfixes, xtest
+import fbauth
 
 PORT = int(os.environ.get('MTTY_FB_PORT', '5903'))
 # Areas wait this long, so that a burst of drawing gives one message, not hundreds.
@@ -26,6 +28,10 @@ CLIP_MAX = 1 << 20
 
 
 def main():
+    try:
+        token = fbauth.read_token()
+    except (OSError, ValueError) as e:
+        sys.exit(f'mtty-fb: no secret, so no start: {e}')
     d = display.Display(os.environ.get('DISPLAY', ':2'))
     root = d.screen().root
     for ext in ('DAMAGE', 'XFIXES', 'XTEST'):
@@ -52,6 +58,7 @@ def main():
     print(f'mtty-fb: listening on {PORT}', flush=True)
     conn = None
     buf = b''
+    pending = {}  # connections that wait for their login: socket -> Login
     box = None  # the union of the changed areas that wait: [x0, y0, x1, y1]
     due = 0.0
     spare = None  # a keycode with no keysym: the helper puts an unknown keysym on it
@@ -93,28 +100,54 @@ def main():
 
     while True:
         timeout = max(0.0, due - time.monotonic()) if box else None
-        fds = [d.fileno(), srv] + ([conn] if conn else [])
+        if pending:
+            timeout = 0.5 if timeout is None else min(timeout, 0.5)
+        fds = [d.fileno(), srv] + ([conn] if conn else []) + list(pending)
         r, _, _ = select.select(fds, [], [], timeout)
+        for p in [p for p, lg in pending.items() if lg.expired()]:
+            del pending[p]
+            p.close()
         if srv in r:
+            c, _ = srv.accept()
+            if len(pending) >= fbauth.MAX_PENDING:
+                c.close()
+            else:
+                pending[c] = fbauth.Login(token)
+        for p in [p for p in pending if p in r]:
+            try:
+                data = p.recv(4096)
+            except OSError:
+                data = b''
+            state, rest = pending[p].feed(data) if data else ('bad', b'')
+            if state == 'wait':
+                continue
+            del pending[p]
+            if state == 'bad':
+                p.close()
+                continue
+            # A logged-in client replaces the old one. A probe that sends no secret never reaches this point.
             if conn:
                 conn.close()
-            conn, _ = srv.accept()
+            conn = p
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            buf = b''
+            buf = rest
             g = root.get_geometry()
             box = [0, 0, g.width, g.height]
             due = time.monotonic()
             send_cursor()
-        if conn and conn in r:
-            try:
-                data = conn.recv(65536)
-            except OSError:
-                data = b''
-            if not data:
+            r = [x for x in r if x is not conn]  # its data was read for the login
+        if conn and (conn in r or buf):  # buf: bytes that came with the secret
+            data = None
+            if conn in r:
+                try:
+                    data = conn.recv(65536)
+                except OSError:
+                    data = b''
+            if data == b'':
                 conn.close()
                 conn = None
             else:
-                buf += data
+                buf += data or b''
                 while buf:
                     t = buf[0:1]
                     if t == b'M' and len(buf) >= 5:

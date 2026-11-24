@@ -23,6 +23,8 @@ The screen size is the phone screen in landscape (`MTTY_W`, `MTTY_H`). `/root/.c
 
 ### Ports and displays
 
+**Secret.** Each desktop start writes a random 32-character secret to `~/.config/mtty/desktop-token` (mode 600) of the Linux system. Other apps reach `127.0.0.1` but cannot read that file. The helper `fb.py` (login in `fbauth.py`) closes a client that does not send the secret first, and drops a silent one after 3 s. The Xvnc fallback uses VNC authentication with the first 8 characters as the password (`screen.sh`, `RfbClient`). PulseAudio on `127.0.0.1` has no secret: it carries sound only.
+
 The apps share the phone network, so each has its own. The base is `DESKTOP_SLOT` in `app/build.gradle.kts`; the app passes `MTTY_DISPLAY`, `MTTY_FB_PORT` and `MTTY_VNC_PORT` to `screen.sh`.
 
 | App | X display | Helper port (`fb.py`) | Xvnc port |

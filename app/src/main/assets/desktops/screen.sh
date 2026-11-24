@@ -73,6 +73,8 @@ elif [ -z "$MTTY_VNC" ] && command -v Xvfb >/dev/null && python3 -c 'import Xlib
   for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.X11-unix/X$DN ] && break; sleep 0.5; done
   python3 /opt/mtty/mttyd/desktop/fb.py >/tmp/mtty-fb.log 2>&1 &
 else
-  Xvnc ":$DN" -geometry 1080x1920 -depth 24 -SecurityTypes None -localhost yes -rfbport "${MTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
+  # The password is the first 8 characters of the secret that the app wrote (VNC authentication uses 8).
+  head -c 8 /root/.config/mtty/desktop-token | vncpasswd -f > /tmp/mtty-vncpass; chmod 600 /tmp/mtty-vncpass
+  Xvnc ":$DN" -geometry 1080x1920 -depth 24 -SecurityTypes VncAuth -PasswordFile /tmp/mtty-vncpass -localhost yes -rfbport "${MTTY_VNC_PORT:-5902}" -dpi 144 -AlwaysShared >/tmp/xvnc.log 2>&1 &
   sleep 3
 fi
