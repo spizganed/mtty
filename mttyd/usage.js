@@ -58,7 +58,10 @@ export function headlessWorking(st, now) {
   // that runs and no question to the user, the line says for how long. A long think streams its thoughts, so it is not silent.
   const quiet = st.busy && !st.retry && !st.pending?.size && !st.running?.size && st.lastAt ? now - st.lastAt : 0;
   const why = st.retry ? [st.retry.cause, wait > 0 ? `next try in ${wait} s` : null].filter(Boolean).join(' · ') : '';
+  // No line since the user's message: the agent has not taken it (a dead or frozen process). The service was never asked.
+  const untaken = quiet && st.sentAt > st.lastAt ? now - st.sentAt : 0;
   const detail = st.retry ? (why ? `${count}: ${why}` : count)
+    : untaken ? (untaken >= STALL_MS ? `No answer since your message for ${Math.floor(untaken / 1000)} s. If it stays, close the chat and resume it from History` : null)
     : quiet >= STALL_MS ? `No answer from the service for ${Math.floor(quiet / 1000)} s` : null;
   // The app shows a spinner and only this reason: no word, time or tokens (the tool calls show the progress).
   const working = st.busy ? { detail } : null;

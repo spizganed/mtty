@@ -76,7 +76,7 @@ export function streamParser(chatItems) {
     turnSeen: false, // a reply of the agent came after the last user message
     retry: null, turns: 0, reply: '', // the turns that ended (a turn that the user stopped does not count), and the last text reply of the agent
     cmd: new Map(), // message uuid -> its last command_lifecycle state: queued, started, completed or cancelled
-    running: new Set(), lastAt: 0, // the tool calls with no result yet, and the time of the last line (see trackTools)
+    running: new Set(), lastAt: 0, sentAt: 0, // the tool calls with no result yet, the time of the last line (see trackTools) and of the last message that mttyd sent
   };
   // The tool calls that run now: a long command sends no line, and that silence is no fault of the service.
   const trackTools = e => {

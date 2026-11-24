@@ -236,6 +236,10 @@ test('a silent chat-only turn says how long the service gives no answer, but not
   const base = { busy: true, since: now - 60_000, tokens: 0, pending: new Map(), running: new Set() };
   assert.equal(headlessWorking({ ...base, lastAt: now - STALL_MS - 25_000 }, now).working.detail, 'No answer from the service for 45 s');
   assert.equal(headlessWorking({ ...base, lastAt: now - 5_000 }, now).working.detail, null);
+  // A message that the agent never took: the time counts from the message, not from the last line of the old turn.
+  const untaken = { ...base, lastAt: now - 600_000, sentAt: now - STALL_MS - 5_000 };
+  assert.match(headlessWorking(untaken, now).working.detail, /^No answer since your message for 25 s/);
+  assert.equal(headlessWorking({ ...untaken, sentAt: now - 5_000 }, now).working.detail, null);
   assert.equal(headlessWorking({ ...base, lastAt: now - 60_000, running: new Set(['t1']) }, now).working.detail, null);
   assert.equal(headlessWorking({ ...base, lastAt: now - 60_000, pending: new Map([['r', {}]]) }, now).working.detail, null);
 });

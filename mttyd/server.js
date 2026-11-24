@@ -590,7 +590,7 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   // Headless: JSON lines in through a pipe, JSON lines out to a file. mttyd writes the pipe and follows the file (see `headlessFor`).
   // A new chat names its session id, so the app can resume it later in the terminal.
   const f = '"$MTTY_STATUS"';
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && ${line}${resume || !sessionId ? '' : ` --session-id ${sessionId}`}`
+  return `${keepPrev(f)}rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && ${line}${resume || !sessionId ? '' : ` --session-id ${sessionId}`}`
     + ` -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`
     + ` <> ${f}.in > ${f}.stream 2> ${f}.err`; // <>: the open does not wait for a writer, so Claude Code starts with the chat (was: at the first message, 3 s later)
 }
@@ -603,6 +603,9 @@ function browserMcp() {
   try { writeFileSync(BROWSER_MCP, JSON.stringify({ mcpServers: { browser: { command: 'mtty-browser', args: ['mcp'] } } })); } catch { return ''; }
   return ` --mcp-config ${BROWSER_MCP}`;
 }
+
+// A new run keeps the end of the old stream and the old errors as `.prev`: a hang can be traced after the restart of the chat.
+const keepPrev = f => `{ tail -c 200000 ${f}.stream > ${f}.stream.prev; mv -f ${f}.err ${f}.err.prev; } 2>/dev/null; `;
 
 const statusFile = (session, harness) => join(STATUS, `${session}.${harness}.json`);
 
@@ -2444,6 +2447,7 @@ async function sendWithFiles(session, text, files, uuid) {
     if (!how.chat) names.push(...images.map(i => `@${i.path}`));
     SENT.record(cwd, text, images.map(i => i.path));
     hl.parser.state.busy = true;
+    hl.parser.state.sentAt = Date.now();
     if (!hl.parser.state.since) hl.parser.state.since = Date.now();
     headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), blocks, uuid));
     lastSent.set(session, text);
@@ -2490,6 +2494,7 @@ async function send(session, text, uuid) {
   if (hl) {
     if (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text)) return;
     hl.parser.state.busy = true;
+    hl.parser.state.sentAt = Date.now();
     if (!hl.parser.state.since) hl.parser.state.since = Date.now();
     headlessWrite(hl, userMessage(text, [], uuid));
     lastSent.set(session, text);
@@ -3430,7 +3435,7 @@ function codexHeadlessCommand(model, effort, mode, resume) {
   const env = [`MTTY_CODEX_APPROVAL=${CODEX_APPROVAL[mode] || 'on-request'}`, `MTTY_TRANSCRIPT_DIR=${CODEX_CHAT}`,
     model && `MTTY_CODEX_MODEL=${model}`, effort && `MTTY_CODEX_EFFORT=${effort}`, resume && `MTTY_CODEX_RESUME=${resume}`, mode === 'plan' && 'MTTY_CODEX_MODE=plan'].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+  return `${keepPrev(f)}rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Chat only for Antigravity: acp-bridge.mjs runs `agy acp` (the Google key of Oh My Pi is used as in the terminal, see agy.sh) and talks to mttyd like `claude -p` does.
@@ -3514,7 +3519,7 @@ function acpHeadlessCommand(harness, model, mode, resume, effort, replay) {
   const f = '"$MTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
   // omp.env holds the keys of the Oh My Pi accounts, opencode.env the OpenCode Go key (DeepSeek Harness on Go models).
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; for e in omp opencode; do [ -f "$HOME/.config/mtty/$e.env" ] && . "$HOME/.config/mtty/$e.env"; done; set +a; } && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+  return `${keepPrev(f)}rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; for e in omp opencode; do [ -f "$HOME/.config/mtty/$e.env" ] && . "$HOME/.config/mtty/$e.env"; done; set +a; } && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'acp-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // The Hermes terminal. A model id of the ACP list is "<provider>:<model>" (claude-subscription-...:claude-sonnet-5-5[1m]):
@@ -3587,7 +3592,7 @@ function opencodeHeadlessCommand(model, effort, resume, mode) {
     resume && `MTTY_OPENCODE_RESUME=${resume}`, PERMISSION_MODES.includes(mode) && `MTTY_OPENCODE_MODE=${mode}`].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
   // The keys of the OpenCode accounts (opencode.env) are the same as in the terminal window.
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/mtty/opencode.env" ] && . "$HOME/.config/mtty/opencode.env"; set +a; } && PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'opencode-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+  return `${keepPrev(f)}rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && { set -a; [ -f "$HOME/.config/mtty/opencode.env" ] && . "$HOME/.config/mtty/opencode.env"; set +a; } && PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'opencode-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
@@ -4274,7 +4279,7 @@ function piHeadlessCommand(model, effort, resume, sh = OMP_SH) {
   const env = [`MTTY_TRANSCRIPT_DIR=${PI_CHAT}`, `MTTY_PI_SCRIPT=${sh}`, 'MTTY_PI_SESSIONS="$MTTY_STATUS.pi"',
     model && `MTTY_PI_MODEL='${model}'`, effort && `MTTY_PI_THINKING=${effort}`, resume && 'MTTY_PI_CONTINUE=1'].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
-  return `rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'pi-rpc-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
+  return `${keepPrev(f)}rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH:${NODE_DIR}/node/bin" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'pi-rpc-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
 }
 
 // The OpenCode Go key is read from two places: pi's auth.json and opencode.env (OpenCode and Codex).
