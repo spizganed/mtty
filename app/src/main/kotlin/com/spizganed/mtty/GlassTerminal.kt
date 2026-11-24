@@ -57,7 +57,8 @@ internal fun GlassSessionTop(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     menu: @Composable () -> Unit = {},
-    actions: @Composable RowScope.() -> Unit,
+    leading: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     val p = glassPaletteOf()
     val here = tabs.indexOfFirst { it.name == current }
@@ -71,6 +72,7 @@ internal fun GlassSessionTop(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             val swipe = with(LocalDensity.current) { GlassTokens.hit.toPx() }
+            leading()
             Column(
                 Modifier.weight(1f).heightIn(min = GlassTokens.hit).glass(RoundedCornerShape(50))
                     .then(if (switches) Modifier.pointerInput(here, tabs.size) {

@@ -126,7 +126,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             }
             // The scroll edge effect under the bar, as in the chat.
             Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
-            // The top bar of the chat that started it: the same capsule (GlassSessionTop), back in place of the other buttons.
+            // The top bar of the chat that started it: the same capsule (GlassSessionTop), back on the leading side.
             // A tap on the capsule shows or hides the numbers of the subagent.
             GlassSessionTop(
                 title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" },
@@ -135,7 +135,8 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 titleLabel = "Subagent numbers", onTitle = { details = !details },
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
-            ) { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close) }
+                leading = { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close) },
+            )
         }
     }
 }
