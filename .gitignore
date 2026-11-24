@@ -8,3 +8,6 @@ app/src/main/assets/mttyd.tar
 .kotlin/
 app/src/main/assets/modules/
 app/src/main/assets/mtty-sync
+
+# Private working notes (agent logs, queue, backlog, plans): synced by Syncthing with the repo, never in git (as QuickBuds).
+/local/
