@@ -110,8 +110,9 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     /** Gives [text] (the Android clipboard) to the programs in X. */
     fun sendClipboard(text: String) {
         if (text == clipText) return
-        clipText = text
         val b = text.toByteArray()
+        if (b.size > CLIP_MAX) return // the helper takes at most this much and ends the link on more
+        clipText = text
         send(byteArrayOf('P'.code.toByte(), b.size.toByte(), (b.size shr 8).toByte(), (b.size shr 16).toByte(), (b.size shr 24).toByte()) + b)
     }
 
@@ -304,6 +305,8 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     }
 
     companion object {
+        /** The largest clipboard text that the helper (fb.py CLIP_MAX) takes. */
+        const val CLIP_MAX = 1 shl 20
         /** Draws B G R X bytes as colours: red and blue change places, the alpha is full. */
         val SWAP = android.graphics.Paint().apply {
             colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(

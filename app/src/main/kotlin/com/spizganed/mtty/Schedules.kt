@@ -26,6 +26,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,12 @@ data class Schedule(
     }
 }
 
+private fun scheduleOf(json: String) = runCatching { Schedule.list(JSONArray().put(JSONObject(json))).first() }.getOrNull()
+
+/** Keeps the schedule that the editor holds over a recreation of the activity (a font or dark mode change). */
+private val ScheduleSaver = Saver<Schedule, String>(save = { it.json().toString() }, restore = { scheduleOf(it) })
+private val DraftSaver = Saver<Schedule?, String>(save = { it?.json()?.toString().orEmpty() }, restore = { scheduleOf(it) })
+
 /** The schedules that mttyd sent last. */
 object Schedules { val list = MutableStateFlow<List<Schedule>?>(null) }
 
@@ -77,7 +85,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
     val list by Schedules.list.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
     LaunchedEffect(Unit) { mttyd.send("schedules"); mttyd.agentSetup.refreshAgents() }
-    var editing by remember { mutableStateOf<Schedule?>(null) }
+    var editing by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf<Schedule?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
     val installed = agents.filter { it.installed }
     editing?.let { e -> Column { ScheduleEditor(e, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } }; return }
@@ -120,7 +128,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
 @Composable
 private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedule) -> Unit, onClose: () -> Unit) {
     androidx.activity.compose.BackHandler { onClose() }
-    var s by remember { mutableStateOf(start) }
+    var s by rememberSaveable(stateSaver = ScheduleSaver) { mutableStateOf(start) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val repeats = listOf("once" to "Once", "daily" to "Daily", "weekdays" to "Weekdays", "hours" to "Hours")
     val onceAt = runCatching { java.time.LocalDateTime.parse(s.at) }.getOrNull()
@@ -148,7 +156,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
     }
     GlassGroup(header = "When", footer = "It runs only while mtty runs. A missed run runs once when the app is back.") {
         row {
-            GlassChoiceRow("Repeat", Icons.Rounded.Repeat, repeats.map { it.second }, repeats.first { it.first == s.repeat }.second) { label ->
+            GlassChoiceRow("Repeat", Icons.Rounded.Repeat, repeats.map { it.second }, (repeats.firstOrNull { it.first == s.repeat } ?: repeats[1]).second) { label ->
                 val r = repeats.first { it.second == label }.first
                 s = s.copy(repeat = r, at = if (r == "once") java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0).toString().take(16) else if (s.repeat == "once" || s.at.isBlank()) "08:00" else s.at, every = if (r == "hours") s.every ?: 3 else null)
             }

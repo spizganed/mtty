@@ -106,6 +106,9 @@ data class SyncView(
     val pendingDevices: List<PendingDevice>, val pendingFolders: List<PendingFolder>,
 )
 
+/** A Syncthing id or folder name inside a URL. */
+private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 /** Reads everything the screen shows in one go. */
@@ -123,8 +126,9 @@ private fun readSync(api: SyncApi): SyncView {
     }
     val folders = api.arr("config/folders").objects().map { f ->
         val id = f.getString("id")
-        val st = runCatching { api.obj("db/status?folder=$id") }.getOrNull()
-        val done = runCatching { api.obj("db/completion?folder=$id").optDouble("completion", 100.0) }.getOrDefault(100.0)
+        val q = enc(id) // a folder id is free text
+        val st = runCatching { api.obj("db/status?folder=$q") }.getOrNull()
+        val done = runCatching { api.obj("db/completion?folder=$q").optDouble("completion", 100.0) }.getOrDefault(100.0)
         SyncFolder(
             id, f.optString("label").ifEmpty { id }, f.getString("path"),
             f.getJSONArray("devices").objects().map { it.getString("deviceID") }.filter { it != me },
@@ -184,13 +188,13 @@ fun SyncPanel(api: SyncApi) {
     // Offers first: they wait for the user.
     v.pendingDevices.forEach { p ->
         OfferCard("${p.name} wants to connect", p.id) {
-            TextButton({ act { api.call("DELETE", "cluster/pending/devices?device=${p.id}") } }) { Text("Ignore") }
+            TextButton({ act { api.call("DELETE", "cluster/pending/devices?device=${enc(p.id)}") } }) { Text("Ignore") }
             Button({ adding = p }) { Text("Add") }
         }
     }
     v.pendingFolders.forEach { p ->
         OfferCard("${p.fromName} shares \"${p.label}\"", "Folder ID: ${p.id}") {
-            TextButton({ act { api.call("DELETE", "cluster/pending/folders?folder=${p.id}&device=${p.from}") } }) { Text("Ignore") }
+            TextButton({ act { api.call("DELETE", "cluster/pending/folders?folder=${enc(p.id)}&device=${enc(p.from)}") } }) { Text("Ignore") }
             Button({ accepting = p }) { Text("Accept") }
         }
     }
@@ -211,10 +215,10 @@ fun SyncPanel(api: SyncApi) {
                     listOf(state, f.path.replace(Regex("^/root"), "~"), f.devices.joinToString(", ") { names[it] ?: it.take(7) }.ifEmpty { "Not shared yet" }).joinToString(" · "),
                     bad = f.errors > 0,
                     menu = listOf(
-                        Triple(if (f.paused) "Resume" else "Pause", if (f.paused) androidx.compose.material.icons.Icons.Rounded.PlayArrow else androidx.compose.material.icons.Icons.Rounded.Pause) { act { api.call("PATCH", "config/folders/${f.id}", JSONObject().put("paused", !f.paused).toString()) } },
-                        Triple("Scan Now", androidx.compose.material.icons.Icons.Rounded.Refresh) { act { api.call("POST", "db/scan?folder=${f.id}") } },
+                        Triple(if (f.paused) "Resume" else "Pause", if (f.paused) androidx.compose.material.icons.Icons.Rounded.PlayArrow else androidx.compose.material.icons.Icons.Rounded.Pause) { act { api.call("PATCH", "config/folders/${enc(f.id)}", JSONObject().put("paused", !f.paused).toString()) } },
+                        Triple("Scan Now", androidx.compose.material.icons.Icons.Rounded.Refresh) { act { api.call("POST", "db/scan?folder=${enc(f.id)}") } },
                         Triple("Share With…", androidx.compose.material.icons.Icons.Rounded.Share) { sharing = f },
-                        Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Stop syncing \"${f.label}\"? The files stay on the phone." to { act { api.call("DELETE", "config/folders/${f.id}") } } },
+                        Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Stop syncing \"${f.label}\"? The files stay on the phone." to { act { api.call("DELETE", "config/folders/${enc(f.id)}") } } },
                     ),
                 )
             }
@@ -227,7 +231,7 @@ fun SyncPanel(api: SyncApi) {
                     d.name, Icons.Rounded.Computer,
                     (if (d.connected) "Connected" else "Offline" + (d.lastSeen?.let { " · seen ${seenAgo(it)}" } ?: "")) + " · " + d.id.take(7),
                     bad = false,
-                    menu = listOf(Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Remove ${d.name}? Its folders stop syncing with it." to { act { api.call("DELETE", "config/devices/${d.id}") } } }),
+                    menu = listOf(Triple("Remove", androidx.compose.material.icons.Icons.Rounded.Delete) { removing = "Remove ${d.name}? Its folders stop syncing with it." to { act { api.call("DELETE", "config/devices/${enc(d.id)}") } } }),
                 )
             }
         }
@@ -310,7 +314,7 @@ fun SyncPanel(api: SyncApi) {
             confirmButton = {
                 TextButton({
                     val devs = JSONArray().apply { (picked + v.me).forEach { put(JSONObject().put("deviceID", it)) } }
-                    act { api.call("PATCH", "config/folders/${f.id}", JSONObject().put("devices", devs).toString()) }
+                    act { api.call("PATCH", "config/folders/${enc(f.id)}", JSONObject().put("devices", devs).toString()) }
                     sharing = null
                 }) { Text("Save") }
             },

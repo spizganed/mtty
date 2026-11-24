@@ -49,8 +49,6 @@ internal fun bytesText(b: Long): String = when {
     else -> "$b B"
 }
 
-/** The folders that mttyd never deletes (see storageDelete in mttyd). */
-
 /** "Scanned 5 min ago": the sizes come from the last scan until the user scans again. */
 internal fun scannedText(at: Long): String {
     val min = ((System.currentTimeMillis() - at) / 60_000).coerceAtLeast(0)
@@ -90,7 +88,7 @@ internal fun StorageCleanup(mttyd: Mttyd) {
     deleting?.let { (question, paths) -> DeleteAsk(question, onDelete = { mttyd.storage.delete(paths); deleting = null }, onCancel = { deleting = null }) }
 }
 
-/** The question before a delete. Both styles use it. */
+/** The question before a delete. */
 @Composable
 private fun DeleteAsk(question: String, onDelete: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(

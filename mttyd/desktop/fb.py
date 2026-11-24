@@ -144,6 +144,11 @@ def main():
                                 xtest.fake_input(d, X.KeyRelease, shift)
                     elif t == b'P' and len(buf) >= 5:
                         n, = struct.unpack_from('<I', buf, 1)
+                        if n > CLIP_MAX:  # a text no X program could take: a bad peer, so end the link
+                            conn.close()
+                            conn = None
+                            buf = b''
+                            break
                         if len(buf) < 5 + n:
                             break
                         clip = buf[5:5 + n]; buf = buf[5 + n:]

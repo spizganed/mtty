@@ -318,12 +318,16 @@ class MainActivity : ComponentActivity() {
 
     /** A tap on an alert opens its session; a tap on the services notification opens the Services screen. */
     private fun openFrom(intent: Intent?) {
-        intent?.getStringExtra(Notify.EXTRA_SESSION)?.let { mttyd.attach(it) }
+        // MainActivity is exported: any app can send these extras, so each one is checked.
+        intent?.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { mttyd.attach(it) }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
         // A bubble asks the app to open a path in Files, or a page of Settings (BubbleHost).
-        intent?.getStringExtra(EXTRA_OPEN_PATH)?.let { wantFiles = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false)) }
-        intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.let { wantSettings = it }
+        intent?.getStringExtra(EXTRA_OPEN_PATH)?.takeIf { it.startsWith("/") && it.length <= 4096 && '\u0000' !in it }
+            ?.let { wantFiles = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false)) }
+        intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.takeIf { it.length <= 64 }?.let { wantSettings = it }
     }
+
+    private companion object { val SESSION_NAME = Regex("[\\w.-]{1,64}") }
 
     /** Set by a bubble: the next frame opens Files on this path, or Settings on this page. */
     private var wantFiles by mutableStateOf<Event.Opened?>(null)
