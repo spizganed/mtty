@@ -3768,13 +3768,15 @@ let LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
 
 // The script builds llama.cpp, installs Oh My Pi and loads the model on the first start, then starts the server if it does not run.
 // Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server. The model `pi` installs only Oh My Pi.
+// A file name comes from a Hugging Face repo: a third party. Single quotes keep `$(...)` and backticks in it from running.
+const shq = v => `'${String(v ?? '').replace(/'/g, `'\\''`)}'`;
 const localScript = () => `set -e
 D="$HOME/.local/share/mtty/lfm3"
 mkdir -p "$D"
 ONLYPI=0
 case "$1" in
   pi) ONLYPI=1; FILE=""; URL=""; PORT=0; SIZE=""; CTX=32768; SAMPLING="" ;;
-${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE="${m.file}"; URL="${m.url}"; PORT=${m.port}; SIZE="${m.size}"; CTX=${m.ctx || 32768}; SAMPLING="${(m.sampling || '').replace(/"/g, '\\"')}" ;;`).join('\n')}
+${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE=${shq(m.file)}; URL=${shq(m.url)}; PORT=${Number(m.port) || 0}; SIZE=${shq(m.size)}; CTX=${Number(m.ctx) || 32768}; SAMPLING=${shq(m.sampling || '')} ;;`).join('\n')}
   *) echo "unknown model: $1"; exit 1 ;;
 esac
 BD="$D/llama.cpp/build/bin"
@@ -5775,7 +5777,7 @@ function serve(key) {
         const base = m.cwd ? resolve(HOME, m.cwd) : HOME;
         // Also a phone storage path ("Download/x.apk") and a bare file name, found under the folder (openpath.js).
         const full = resolveNamed(raw, base, HOME, OPEN_FS);
-        if (!full) throw new Error(`${raw} does not exist`);
+        if (!full) throw new Error(`Cannot find ${basename(raw)}. It may be deleted, or it is not in the folder of this chat.`);
         reply({ t: 'opened', path: full, dir: OPEN_FS.isDir(full) });
       },
       'project-trash': m => {

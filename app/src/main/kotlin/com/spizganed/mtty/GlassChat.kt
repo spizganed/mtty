@@ -475,8 +475,8 @@ fun GlassChat(
                 }
             }
         }
-        // The errors of the agent show over the composer. Was: no snackbar in the Glass chat, so "Wait until ..." was lost.
-        snackbar?.let { androidx.compose.material3.SnackbarHost(it, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar)) }
+        // The errors of the agent show over the composer.
+        snackbar?.let { GlassSnackbarHost(it, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar)) }
         subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
         GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())) }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->

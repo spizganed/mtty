@@ -553,3 +553,21 @@ fun GlassReveal(visible: Boolean, modifier: Modifier = Modifier, content: @Compo
         exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse()),
     ) { content() }
 }
+
+/**
+ * The messages of a screen (a file that is missing, an error of the agent): a glass capsule over the content, not the
+ * default Material bar. The text wraps. Role: toast. The host fades it in and out.
+ */
+@Composable
+fun GlassSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modifier: Modifier = Modifier) {
+    androidx.compose.material3.SnackbarHost(state, modifier) { data ->
+        val p = glassPaletteOf()
+        androidx.compose.foundation.layout.Box(
+            Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)
+                .glass(RoundedCornerShape(GlassTokens.groupRadius))
+                .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+        ) {
+            Text(data.visuals.message, style = GlassTokens.subhead, color = p.label)
+        }
+    }
+}
