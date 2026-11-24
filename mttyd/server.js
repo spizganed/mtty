@@ -106,7 +106,7 @@ async function readTextFile(path, session) {
 }
 const STATUS = join(HOME, '.cache', 'mtty', 'status'); // status line JSON of each Claude Code window
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
-const REPO = /^[\w.-]+\/[\w.-]+$/;
+const REPO = /^\w[\w.-]*\/[\w.-]+$/; // no leading "-": the name goes to gh as an argument
 // The Maps of per-session state come from one place, so a session that ends is forgotten in one call.
 const sessionStores = createSessionStores();
 // The file system for resolveNamed: the open of a path that an agent named in a reply.
@@ -5113,7 +5113,9 @@ async function image(src, images, session) {
   const mime = IMAGE_MIME[(src || '').split('.').pop().toLowerCase()];
   if (!mime) throw new Error('not an image file');
   const file = await filePath(src, session);
-  if (statSync(file).size > MAX_IMAGE) throw new Error('image larger than 15 MB');
+  const stat = statSync(file);
+  if (!stat.isFile()) throw new Error('not an image file'); // a pipe would block the read
+  if (stat.size > MAX_IMAGE) throw new Error('image larger than 15 MB');
   return { mime, data: readFileSync(file).toString('base64') };
 }
 
