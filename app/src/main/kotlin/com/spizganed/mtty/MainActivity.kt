@@ -619,7 +619,6 @@ private fun Main(
                     if (s?.headless == true) terminalFor = name else screen = Screen.Main
                 },
                 onDesktop = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
-                onSync = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "MttySync"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar,
                 storage = { active, back -> FilesScreen(mttyd, start = null, active = active, onBack = back) },

@@ -32,6 +32,7 @@ import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
+import { closePipe, pipeReady, writePipe } from './fifo.js';
 import * as gitWork from './git.js';
 import { searchFiles } from './grepfiles.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
@@ -1108,33 +1109,20 @@ function headlessSync(run) {
   return run;
 }
 // The input pipe of a chat-only run exists and was made at [since] or later (1 s of slack: the window can be faster than the caller).
-// Waits up to [ms] for the input pipe of [run]: a message right after the start of a window can come before the mkfifo.
-async function pipeReady(run, ms = 10_000) {
-  if (run.fd != null) return;
-  for (const end = Date.now() + ms; !existsSync(`${run.sf}.in`) && Date.now() < end;) await new Promise(r => setTimeout(r, 200));
-}
 // A user message went into the pipe: the turn starts now.
 function markSent(run) {
   run.parser.state.busy = true;
   run.parser.state.sentAt = Date.now();
   if (!run.parser.state.since) run.parser.state.since = Date.now();
 }
+// Writes one JSON line into the input pipe of a chat-only run (fifo.js): never into a pipe with no reader or an old FIFO.
 function headlessWrite(run, message) {
-  // Read and write: it does not wait for the reader. Non-blocking: a full pipe (a dead process) must not freeze mttyd.
-  if (run.fd == null) run.fd = openSync(`${run.sf}.in`, FS.O_RDWR | FS.O_NONBLOCK);
-  const data = Buffer.from(jsonLine(message));
-  const until = Date.now() + 2000;
-  for (let at = 0; at < data.length;) {
-    try { at += writeSync(run.fd, data, at); } catch (e) {
-      if (e.code !== 'EAGAIN' || Date.now() > until) throw new Error('The agent does not read its input. Restart the window.');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
-    }
-  }
+  writePipe(run, Buffer.from(jsonLine(message)));
 }
 // Closes the pipe of a headless run and forgets the run.
 function dropHeadless(sf) {
   const run = headlessRuns.get(sf);
-  if (run?.fd != null) { try { closeSync(run.fd); } catch {} }
+  if (run) closePipe(run);
   headlessRuns.delete(sf);
 }
 // The headless run of the window of a session, or null.

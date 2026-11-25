@@ -6,7 +6,7 @@ Syncthing stays in the release app until mtty sync replaces it.
 
 ## How mtty uses it
 
-- **The feature:** Settings, mtty sync (also Tools, Features). `MttySync.kt` unpacks the daemon from the APK
+- **The feature:** Settings, mtty sync. `MttySync.kt` unpacks the daemon from the APK
   (`assets/mtty-sync`, put there by `tools/fetch-mtty-sync.sh`) into `/usr/local/bin/mtty-sync` of the Linux system,
   starts it with the process tools of the services (marker `MTTY_SVC=mtty-sync`), and reads its local API. It is not an
   entry of `services.toml`. The switch is the pref `mtty-sync`; the app starts the daemon at each start while it is on.

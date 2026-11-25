@@ -23,7 +23,7 @@ The screen size is the phone screen in landscape (`MTTY_W`, `MTTY_H`). `/root/.c
 
 ### Ports and displays
 
-**Secret.** Each desktop start writes a random 32-character secret to `~/.config/mtty/desktop-token` (mode 600) of the Linux system. Other apps reach `127.0.0.1` but cannot read that file. The helper `fb.py` (login in `fbauth.py`) closes a client that does not send the secret first, and drops a silent one after 3 s. The Xvnc fallback uses VNC authentication with the first 8 characters as the password (`screen.sh`, `RfbClient`). PulseAudio on `127.0.0.1` has no secret: it carries sound only.
+**Secret.** Each desktop start writes a random 32-character secret to `~/.config/mtty/desktop-token` (mode 600) of the Linux system. Other apps reach `127.0.0.1` but cannot read that file. The helper `fb.py` (login in `fbauth.py`) closes a client that does not send the secret first, and drops a silent one after 3 s. The Xvnc fallback uses VNC authentication with the first 8 characters as the password (`screen.sh`, `RfbClient`). PulseAudio on `127.0.0.1` needs its cookie (`~/.config/pulse/cookie` of the Linux system): programs in the system read it, other apps cannot, and a client with no cookie gets "Access denied". With no cookie check any app could record and load modules.
 
 The apps share the phone network, so each has its own. The base is `DESKTOP_SLOT` in `app/build.gradle.kts`; the app passes `MTTY_DISPLAY`, `MTTY_FB_PORT` and `MTTY_VNC_PORT` to `screen.sh`.
 
@@ -53,7 +53,7 @@ Open: WebGL in Firefox ESR; Plasma with a GL compositor.
 
 ## Sound
 
-`screen.sh` starts PulseAudio with a TCP module on 127.0.0.1 and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/mtty-audio`. Programs use `PULSE_SERVER=tcp:127.0.0.1:<port>` (a free port, written to `/tmp/mtty-pulse-port`). The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`).
+`screen.sh` starts PulseAudio with a TCP module on 127.0.0.1 (cookie check, `auth-cookie-enabled=1`) and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/mtty-audio`. Programs use `PULSE_SERVER=tcp:127.0.0.1:<port>` (a free port, written to `/tmp/mtty-pulse-port`). The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`).
 It is TCP, not a Unix socket: under fastroot a Unix socket client dies right after login (the socket credentials fail).
 
 ## Scale and clipboard

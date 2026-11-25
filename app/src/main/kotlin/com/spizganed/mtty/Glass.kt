@@ -481,7 +481,7 @@ internal fun groupShape(i: Int, n: Int) = when {
  */
 @Composable
 fun GlassShell(
-    mttyd: Mttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onTerminal: (String) -> Unit, onDesktop: () -> Unit, onSync: () -> Unit,
+    mttyd: Mttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onTerminal: (String) -> Unit, onDesktop: () -> Unit,
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     storage: @Composable (active: Boolean, onBack: () -> Unit) -> Unit,
@@ -594,7 +594,7 @@ fun GlassShell(
                             "chats" -> GlassChatList(mttyd, onSettings = onSettings, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); mttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onSwipe = { rowSwipe = it })
                             "history" -> GlassHistory(mttyd, onResume = resume)
                             "storage" -> Box(Modifier.fillMaxSize().background(p.content).padding(bottom = GlassTabBarHeight)) { storage(pager.currentPage == i) { go(0) } }
-                            "tools" -> GlassTools(mttyd, onDesktop = onDesktop, onSync = onSync, onAdb = { onSettings("Adb") })
+                            "tools" -> GlassTools(mttyd, onDesktop = onDesktop, onAdb = { onSettings("Adb") })
                             else -> {
                                 val foot by androidx.compose.animation.core.animateDpAsState(if (settingsDeep) 0.dp else GlassTabBarHeight, GlassMotion.settle(), label = "settingsFoot")
                                 Box(Modifier.fillMaxSize().background(p.content).padding(bottom = foot.coerceAtLeast(0.dp))) { settings { settingsDeep = it } } // the spring overshoots: padding must not go below 0
