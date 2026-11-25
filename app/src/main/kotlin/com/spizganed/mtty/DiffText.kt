@@ -63,18 +63,26 @@ object DiffText {
      * The word marks of a hunk: for each block of removed lines that an added block follows, line i of one pairs with line i
      * of the other. Returns the marks by line index in [lines].
      */
-    fun hunkMarks(lines: List<DiffLine>): Map<Int, List<IntRange>> {
+    fun hunkMarks(lines: List<DiffLine>, deadline: Long = Long.MAX_VALUE): Map<Int, List<IntRange>> {
         val out = HashMap<Int, List<IntRange>>()
         var i = 0
         while (i < lines.size) {
+            if (System.currentTimeMillis() >= deadline) return out
             if (lines[i].k != '-') { i++; continue }
             val delStart = i
             while (i < lines.size && lines[i].k == '-') i++
             val addStart = i
             while (i < lines.size && lines[i].k == '+') i++
+            // A big block is almost never a line-for-line edit: whole-line colour reads better and costs nothing.
+            if (addStart - delStart > PAIR_BLOCK_MAX || i - addStart > PAIR_BLOCK_MAX) continue
             val pairs = minOf(addStart - delStart, i - addStart)
             for (p in 0 until pairs) {
-                val (a, b) = wordMarks(lines[delStart + p].t, lines[addStart + p].t)
+                val old = lines[delStart + p].t
+                val new = lines[addStart + p].t
+                // Unrelated lines get no marks: the marks would cover most of both lines.
+                if (old == new || similarity(old, new) < SIMILAR_MIN) continue
+                val (a, b) = wordMarks(old, new)
+                if (covered(a, old.length) > COVER_MAX && covered(b, new.length) > COVER_MAX) continue
                 if (a.isNotEmpty()) out[delStart + p] = a
                 if (b.isNotEmpty()) out[addStart + p] = b
             }
@@ -109,6 +117,29 @@ object DiffText {
         }
         return out
     }
+
+    // The three gates of the word marks. The values follow the intraline engine of slopus/happy (MIT); the code is ours.
+    /** A changed block with more lines than this on a side gets no word marks. */
+    private const val PAIR_BLOCK_MAX = 60
+    /** Two lines with less in common than this (shared start and end over the longer length) are not one edit. */
+    private const val SIMILAR_MIN = 0.34
+    /** Marks that cover more than this part of both lines add nothing. */
+    private const val COVER_MAX = 0.9
+
+    /** The shared start and end of [a] and [b], over the longer length: 1 for equal lines, near 1 for one small edit. */
+    fun similarity(a: String, b: String): Double {
+        if (a == b) return 1.0
+        val max = maxOf(a.length, b.length)
+        if (max == 0) return 1.0
+        val min = minOf(a.length, b.length)
+        var s = 0
+        while (s < min && a[s] == b[s]) s++
+        var e = 0
+        while (e < min - s && a[a.length - 1 - e] == b[b.length - 1 - e]) e++
+        return (s + e).toDouble() / max
+    }
+
+    private fun covered(r: List<IntRange>, length: Int) = if (length == 0) 1.0 else r.sumOf { it.last - it.first + 1 }.toDouble() / length
 
     /** Every place of [query] in [lines]: (line index, start column). [caseSensitive] false finds any case. */
     fun find(lines: List<String>, query: String, caseSensitive: Boolean): List<Pair<Int, Int>> {

@@ -43,3 +43,11 @@ the SIL Open Font License 1.1 (app/src/main/assets/fonts/CascadiaMono-OFL.txt).
 
 The app uses Highlights by SnipMeDev (https://github.com/SnipMeDev/Highlights),
 under the Apache License 2.0, for code colours.
+
+The app uses multiplatform-markdown-renderer by Mike Penz
+(https://github.com/mikepenz/multiplatform-markdown-renderer), under the Apache
+License 2.0, for the Markdown view of the file viewer.
+
+The limits of the word marks in diffs (DiffText.kt) follow the intraline diff of
+Happy by slopus (https://github.com/slopus/happy), under the MIT License.
+Copyright (c) 2026 Happy Coder Contributors. The code is our own.

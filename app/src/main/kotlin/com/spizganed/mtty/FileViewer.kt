@@ -37,6 +37,8 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.WrapText
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -188,7 +190,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
             image -> ImagePreview(mttyd, f.path)
             f.binary -> GlassNote("This file is not text: ${sizeText(f.size)}. Export it to open it in another app.")
             mode == ViewMode.Rendered -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
-                Markdown(f.text); Spacer(Modifier.height(ListFoot))
+                MarkdownDocument(f.text); Spacer(Modifier.height(ListFoot))
             }
             else -> {
                 val ext2 = if (mode == ViewMode.Pretty) "json" else ext
@@ -486,3 +488,42 @@ internal fun FileSearchPage(
 
 /** Ours: a pause in typing this long starts a search. */
 private const val SEARCH_PAUSE_MS = 400L
+
+/**
+ * A Markdown file, rendered with full GFM (mikepenz/multiplatform-markdown-renderer, Apache-2.0): task lists, alerts,
+ * nested lists and tables. Code fences use the code block of the chat, with our code colours. Chat bubbles keep the own
+ * renderer of Chat.kt: it makes file names tappable and fades in a live reply.
+ */
+@Composable
+private fun MarkdownDocument(text: String) {
+    val p = glassPaletteOf()
+    val code: @Composable (String, String?, androidx.compose.ui.text.TextStyle) -> Unit = { c, lang, _ -> CodeBlock(c.trimEnd('\n'), lang.orEmpty()) }
+    val body = GlassTokens.subhead.copy(color = p.label)
+    val strong = body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    com.mikepenz.markdown.m3.Markdown(
+        content = text,
+        colors = com.mikepenz.markdown.m3.markdownColor(text = p.label, codeBackground = p.label.copy(alpha = 0.08f), dividerColor = p.separator, tableBackground = p.label.copy(alpha = 0.04f)),
+        typography = com.mikepenz.markdown.m3.markdownTypography(
+            h1 = GlassTokens.title2.copy(color = p.label), h2 = GlassTokens.headline.copy(color = p.label), h3 = GlassTokens.headline.copy(color = p.label),
+            h4 = strong, h5 = strong, h6 = strong, text = body, paragraph = body, ordered = body, bullet = body, list = body, table = body,
+            code = CodeStyle.copy(color = p.label), quote = body.copy(color = p.secondary, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+            textLink = androidx.compose.ui.text.TextLinkStyles(style = androidx.compose.ui.text.SpanStyle(color = p.accentText)),
+        ),
+        components = com.mikepenz.markdown.compose.components.markdownComponents(
+            codeFence = { com.mikepenz.markdown.compose.elements.MarkdownCodeFence(it.content, it.node, block = code) },
+            codeBlock = { com.mikepenz.markdown.compose.elements.MarkdownCodeBlock(it.content, it.node, block = code) },
+            // A task list item shows a box icon, not the "[x]" text of the library. The box has the size of the text.
+            checkbox = {
+                com.mikepenz.markdown.compose.elements.MarkdownCheckBox(it.content, it.node, body, checkedIndicator = { on, m ->
+                    val size = with(androidx.compose.ui.platform.LocalDensity.current) { body.fontSize.toDp() * 1.2f }
+                    Icon(
+                        if (on) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        if (on) "Done" else "Open",
+                        m.size(size), tint = if (on) p.accentText else p.secondary,
+                    )
+                })
+            },
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}

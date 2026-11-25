@@ -70,3 +70,24 @@ class LineDiffTest {
         assertEquals(listOf('+', '+'), DiffText.lineDiff(emptyList(), listOf("x", "y")).map { it.k })
     }
 }
+
+class HunkGateTest {
+    private fun del(t: String) = DiffLine('-', t, 1, 0)
+    private fun add(t: String) = DiffLine('+', t, 0, 1)
+
+    @Test fun unrelatedLinesGetNoMarks() {
+        assertTrue(DiffText.hunkMarks(listOf(del("val a = compute(x)"), add("return listOf(1, 2)"))).isEmpty())
+    }
+
+    @Test fun aBigBlockGetsNoMarks() {
+        val lines = List(61) { del("line $it value") } + List(61) { add("line $it VALUE") }
+        assertTrue(DiffText.hunkMarks(lines).isEmpty())
+        val small = List(3) { del("line $it value") } + List(3) { add("line $it VALUE") }
+        assertEquals(6, DiffText.hunkMarks(small).size)
+    }
+
+    @Test fun similarityOfOneEdit() {
+        assertTrue(DiffText.similarity("val x = foo(1)", "val x = bar(1)") > 0.7)
+        assertTrue(DiffText.similarity("abc", "xyz") < 0.34)
+    }
+}

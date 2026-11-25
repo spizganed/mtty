@@ -802,7 +802,7 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
 }
 
 @Composable
-private fun CodeBlock(code: String, lang: String) {
+internal fun CodeBlock(code: String, lang: String) {
     Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
             Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)

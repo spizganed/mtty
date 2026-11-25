@@ -281,6 +281,9 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
                 val gutter = monoWidth(digits, style) + 6.dp
                 val textWidth = monoWidth(widest + 2, style)
                 val list = rememberLazyListState()
+                // The word marks of every hunk, once for each diff (not at each redraw). A huge diff stops after 300 ms: the rest
+                // keeps whole-line colours.
+                val marks = remember(diff) { val end = System.currentTimeMillis() + 300; diff.hunks.map { DiffText.hunkMarks(it.lines, end) } }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val rowWidth = if (wrap) maxWidth else maxOf(maxWidth, gutter * 2 + textWidth + GlassTokens.margin * 2)
                     SelectionContainer {
@@ -302,9 +305,8 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
                                 if (!shut) {
                                     val shown = more[hi] ?: HUNK_LINES
                                     val lines = h.lines.take(shown)
-                                    val marks = DiffText.hunkMarks(h.lines)
                                     items(lines.size, key = { "l$hi.$it" }) { li ->
-                                        DiffRow(lines[li], marks[li], ext, colors, app, gutter, style, wrap, Modifier.animateItem())
+                                        DiffRow(lines[li], marks[hi][li], ext, colors, app, gutter, style, wrap, Modifier.animateItem())
                                     }
                                     if (h.lines.size > shown) item(key = "m$hi") {
                                         TextButton({ more[hi] = shown + HUNK_LINES }, Modifier.padding(horizontal = GlassTokens.margin).animateItem()) {
