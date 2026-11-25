@@ -101,9 +101,9 @@ toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each sy
 
 ### Updates and releases
 
-- The version is in `VERSION` (x.y.z). `app/build.gradle.kts` reads it: the version name is the file, the version code is x * 10000 + y * 100 + z.
-- `scripts/release.sh` builds the release APK and makes the GitHub release `v<x.y.z>` in `spizganed/mtty`, with the APK and the section of that version in `CHANGELOG.md` as the notes. It makes a draft unless it gets `--publish`. The build runs on the phone with the release key, so no key goes to CI.
-- `AppUpdate.kt` reads the release list of GitHub. The newest release that is not a draft or a pre-release, has a `v<x.y.z>` tag and an `.apk` asset counts. At app start (release build only, at most every 6 h, switch in About) it offers a newer release once in a dialog. About, Check Now asks at any time. A 404 (no public repo yet) counts as no release.
+- The version is in `VERSION` (x.y.z). Two channels, Stable and Nightly (`docs/RELEASES.md`): `app/build.gradle.kts` names a nightly build "x.y.z-nightly.YYYYMMDD" (`-PmttyNightly`) and gives every build a version code that always rises: (x * 10000 + y * 100 + z) * 10000 + n, n = 9999 for stable, else the days since 2026-01-01.
+- `scripts/release.sh` builds the release APK and makes the GitHub release `v<x.y.z>` in `spizganed/mtty`, with the APK and the section of that version in `CHANGELOG.md` as the notes. It makes a draft unless it gets `--publish`. `scripts/nightly.sh` makes the pre-release `v<x.y.z>-nightly.<YYYYMMDD>` and keeps the newest 5. Both build on the phone with the release key, so no key goes to CI.
+- `AppUpdate.kt` reads the release list of GitHub. Stable counts the releases `v<x.y.z>`; Nightly also counts the pre-releases of nightlies, and takes the highest version code (`AppUpdate.versionCode`). Only a code higher than the installed one is offered: Android refuses a downgrade. At app start (release build only, at most every 6 h, switch in About) it offers a newer release once in a dialog. About, Check Now asks at any time. A 404 (no public repo yet) counts as no release.
 - Download goes to `cache/share` (the FileProvider path of `mtty-api share`), and the Android installer installs it over the app. Same key, so the data stays.
 
 ## Claude Code in detail

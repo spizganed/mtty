@@ -550,6 +550,8 @@ fun AboutScreen(onBack: () -> Unit) {
             ) { LogoHead(58, androidx.compose.ui.res.colorResource(R.color.cat_black)) }
             Text("mtty", Modifier.padding(top = Space.md), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
             Text("Version ${build.version} (${build.code})", color = muted)
+            // A nightly says so, with its commit: a bug report then names the exact code.
+            if (BuildConfig.CHANNEL == "nightly") Text("Nightly build of commit ${build.commit}", color = muted)
             Text(
                 "A Linux computer in your pocket, with a chat for AI coding agents.",
                 Modifier.padding(top = Space.md, start = Space.lg, end = Space.lg), color = cs.onSurface,

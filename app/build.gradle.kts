@@ -1,3 +1,6 @@
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -13,10 +16,18 @@ val buildDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
     .standardOutput.asText.get().trim().ifEmpty { "unknown" }
 
-// The version: the file VERSION at the root (x.y.z). The code grows with it: x * 10000 + y * 100 + z. The updater compares
-// the name with the tag of a GitHub release (v<x.y.z>). scripts/release.sh makes the release.
-val appVersion = rootProject.file("VERSION").readText().trim()
-val appVersionCode = appVersion.split('.').map { it.toInt() }.let { (x, y, z) -> x * 10000 + y * 100 + z }
+// The version: the file VERSION at the root (x.y.z), and the channel (docs/RELEASES.md). A stable build is "x.y.z"; a nightly
+// build (-PmttyNightly=YYYYMMDD, scripts/nightly.sh) is "x.y.z-nightly.YYYYMMDD". The code always rises:
+// (x * 10000 + y * 100 + z) * 10000 + n, with n = 9999 for stable and n = the days from 2026-01-01 to the nightly date.
+// AppUpdate.versionCode computes the same number from a release tag.
+val baseVersion = rootProject.file("VERSION").readText().trim()
+val nightlyDate = (findProperty("mttyNightly") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    ?.also { require(Regex("""\d{8}""").matches(it)) { "mttyNightly is YYYYMMDD: $it" } }
+val appVersion = if (nightlyDate != null) "$baseVersion-nightly.$nightlyDate" else baseVersion
+val appVersionCode = baseVersion.split('.').map { it.toInt() }.let { (x, y, z) -> (x * 10000 + y * 100 + z) * 10000 } + (nightlyDate?.let {
+    ChronoUnit.DAYS.between(LocalDate.of(2026, 1, 1), LocalDate.parse(it, DateTimeFormatter.BASIC_ISO_DATE)).toInt()
+        .also { d -> require(d in 0..9998) { "mttyNightly is out of range: $nightlyDate" } }
+} ?: 9999)
 
 // The release signing key: see signingConfigs below.
 val releaseProps = Properties().apply {
@@ -40,6 +51,7 @@ android {
         versionName = appVersion
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "COMMIT", "\"$buildCommit\"")
+        buildConfigField("String", "CHANNEL", if (nightlyDate != null) "\"nightly\"" else "\"stable\"")
     }
 
     // One debug key in the repo, so every build installs over the last.

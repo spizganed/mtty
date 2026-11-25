@@ -23,6 +23,8 @@ No PC, no root and no unlocked phone are needed.
 
 You need an arm64 Android phone with Android 9 or newer, free space for the Linux system and a network. mtty updates itself: it asks GitHub for a new release (About, Check for Updates; you can turn it off).
 
+Two channels: **Stable** (the default) gets tested releases. **Nightly** gets a build of each night with new work, and can break. Pick one in Settings, About, Update Channel. A nightly APK is on the [releases page](https://github.com/spizganed/mtty/releases) as a pre-release. Details: [docs/RELEASES.md](docs/RELEASES.md).
+
 ## Is it private?
 
 mtty has no account and no telemetry. Your chats, logins and files stay on your phone. The agents talk to their own services with your own login. [docs/PRIVACY.md](docs/PRIVACY.md) lists everything that leaves the phone. Report a security problem as [SECURITY.md](SECURITY.md) says.

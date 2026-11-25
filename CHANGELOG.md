@@ -2,6 +2,16 @@
 
 Each release has one section, newest first. `scripts/release.sh` takes the section of the version in `VERSION` as the
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
+Nightly builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
+
+## Next
+
+- Changes: see the git changes of a project, with a diff of each file. Stage, unstage or revert a file or one change.
+- The file viewer finds text, goes to a line, wraps lines, shows JSON pretty, shows images and can edit a small file.
+- Files: breadcrumbs, sort, hidden files, a filter, recent files and git marks.
+- Edit cards in a chat show their change as a diff.
+- Update channels: Stable and Nightly.
+- Fixed: a scheduled chat-only chat never got its prompt.
 
 ## 1.0.1
 
