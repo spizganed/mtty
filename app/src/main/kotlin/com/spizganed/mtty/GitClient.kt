@@ -22,8 +22,8 @@ data class FileDiff(
     val added: Int, val removed: Int, val hunks: List<DiffHunk>,
 )
 
-/** The last git error: the operation, the file and the text of git. */
-data class GitError(val op: String, val file: String?, val error: String)
+/** The last git error: the operation, the folder and the file of the request, and the text of git. */
+data class GitError(val op: String, val path: String?, val file: String?, val error: String)
 
 /**
  * The git work of the Changes screen. The screen asks; mttyd answers `git-status`, `git-diff`, `git-applied` and `git-error`.
@@ -52,10 +52,11 @@ class GitClient(private val mttyd: Mttyd) {
             "git-status" -> {
                 val s = parseStatus(m)
                 status.value = status.value + (s.path to s)
+                if (error.value?.op == "status") error.value = null
             }
-            "git-diff" -> diff.value = parseDiff(m)
+            "git-diff" -> { diff.value = parseDiff(m); if (error.value?.op == "diff") error.value = null }
             "git-applied" -> { error.value = null; applied.value++ }
-            "git-error" -> error.value = GitError(m.optString("op"), m.text("file"), m.optString("error"))
+            "git-error" -> error.value = GitError(m.optString("op"), m.text("path"), m.text("file"), m.optString("error"))
             else -> return false
         }
         return true

@@ -1,8 +1,8 @@
 // Git work of the Changes screen: the status of a repo, the diff of one file, and stage, unstage and revert of a file or a hunk.
 // server.js has the messages (docs/PROTOCOL.md, "Changes"). The parsers are pure; the git calls take the repo folder.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** The most diff text that one answer holds. A longer diff is cut at a line end and marked `truncated`. */
 export const MAX_DIFF = 1024 * 1024;
@@ -108,7 +108,7 @@ export async function repoRoot(path) {
 export function inRepo(root, file) {
   const f = String(file || '');
   const rel = relative(root, resolve(root, f));
-  if (!f || rel.startsWith('..') || rel.startsWith(sep) || rel === '') throw new Error(`${f} is not in the repo`);
+  if (!f || rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error(`${f} is not in the repo`);
   return rel;
 }
 
@@ -180,7 +180,12 @@ export async function apply(path, file, action, { hunk = null, header = null, tr
         if (!trash) throw new Error('No trash folder');
         mkdirSync(trash, { recursive: true });
         const dest = join(trash, `${Date.now()}-${rel.replaceAll('/', '_')}`);
-        renameSync(join(root, rel), dest);
+        // Another file system (a repo in the phone storage): copy, then remove.
+        try { renameSync(join(root, rel), dest); } catch (e) {
+          if (e.code !== 'EXDEV') throw e;
+          cpSync(join(root, rel), dest, { recursive: true });
+          rmSync(join(root, rel), { recursive: true, force: true });
+        }
         return { root, file: rel, action, trashed: dest };
       }
       // The work tree goes back to the index: staged changes stay.

@@ -36,8 +36,10 @@ fi
 TAG="v$NEXT-nightly.$DATE"
 
 # The nightlies on GitHub, newest first (tag names only).
+# A failed gh call (network, sign-in) stops the run: an empty list would skip the checks and the clean-up.
 NIGHTLIES=$(gh release list --repo "$REPO" --limit 100 --json tagName,isPrerelease \
-  --jq '[.[] | select(.isPrerelease and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}$")))] | sort_by(.tagName | capture("nightly\\.(?<d>[0-9]{8})").d) | reverse | .[].tagName' 2>/dev/null || true)
+  --jq '[.[] | select(.isPrerelease and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}$")))] | sort_by(.tagName | capture("nightly\\.(?<d>[0-9]{8})").d) | reverse | .[].tagName') \
+  || { echo "gh release list failed: check the network and gh auth" >&2; exit 1; }
 LAST=$(echo "$NIGHTLIES" | sed -n 1p)
 if echo "$NIGHTLIES" | grep -qx "$TAG"; then say "$TAG exists already: nothing to do"; exit 0; fi
 
@@ -63,7 +65,11 @@ sh setup/pack-mttyd.sh
 sh gradlew -q :app:testDebugUnitTest
 
 say "build $TAG"
-sh gradlew -q assembleRelease -PmttyNightly="$DATE"
+sh gradlew -q assembleRelease -PmttyNightly="$DATE" -PmttyVersion="$NEXT"
+# The build must carry the version code that the updater reads from the tag (docs/RELEASES.md).
+EXPECT=$(python3 -c 'import datetime,sys; x,y,z=map(int,sys.argv[1].split(".")); d=sys.argv[2]; print((x*10000+y*100+z)*10000+(datetime.date(int(d[:4]),int(d[4:6]),int(d[6:]))-datetime.date(2026,1,1)).days)' "$NEXT" "$DATE")
+GOT=$(jq -r '.elements[0].versionCode' app/build/outputs/apk/release/output-metadata.json)
+[ "$GOT" = "$EXPECT" ] || { echo "The build has version code $GOT, the tag needs $EXPECT" >&2; exit 1; }
 APK="app/build/outputs/apk/release/mtty-$NEXT-nightly.$DATE.apk"
 cp app/build/outputs/apk/release/mtty-release.apk "$APK"
 SUM=$(sha256sum "$APK" | cut -d' ' -f1)

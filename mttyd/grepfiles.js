@@ -37,11 +37,12 @@ export async function searchFiles(dir, q, caseSensitive = false) {
   const ci = caseSensitive ? [] : ['-i'];
   let r;
   try {
-    r = await run('rg', ['-n', '-H', '--no-heading', '--color', 'never', '-F', ...ci, '--max-columns', '400', '--max-count', '50',
+    // --hidden --no-ignore: the same files as the grep fallback; SKIP keeps the big folders out.
+    r = await run('rg', ['-n', '-H', '--no-heading', '--color', 'never', '--hidden', '--no-ignore', '-F', ...ci, '--max-columns', '400', '--max-count', '50',
       ...SKIP.flatMap(s => ['-g', `!${s}`]), '--', text, '.'], dir);
   } catch {
     r = await run('grep', ['-rnHI', '-F', ...ci, '-m', '50', ...SKIP.map(s => `--exclude-dir=${s}`), '--', text, '.'], dir);
   }
   const hits = parseHits(r.out, dir);
-  return { path: dir, q: text, hits, more: r.cut || hits.length >= MAX_HITS };
+  return { path: dir, q: text, case: !!caseSensitive, hits, more: r.cut || hits.length >= MAX_HITS };
 }

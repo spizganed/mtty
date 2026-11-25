@@ -99,6 +99,8 @@ fun ChangesScreen(mttyd: Mttyd, path: String, startFile: String?, active: Boolea
     val applied by mttyd.git.applied.collectAsState()
     var pick by remember { mutableStateOf<Pick?>(null) }
     var started by remember { mutableStateOf(false) }
+    // True while the file of [startFile] shows: Back then closes the screen. A file picked from the list goes back to the list.
+    var direct by remember { mutableStateOf(false) }
     LaunchedEffect(path, applied) { mttyd.git.refresh(path) }
     LaunchedEffect(Unit) { mttyd.git.error.value = null }
     // A diff card opens its file: the staged side when the file has only staged changes.
@@ -107,12 +109,12 @@ fun ChangesScreen(mttyd: Mttyd, path: String, startFile: String?, active: Boolea
         if (started || startFile == null || !s.repo) return@LaunchedEffect
         started = true
         val rel = s.root?.let { startFile.removePrefix("$it/") } ?: startFile
-        s.files.firstOrNull { it.path == rel }?.let { pick = Pick(it, !it.unstaged) }
+        s.files.firstOrNull { it.path == rel }?.let { pick = Pick(it, !it.unstaged); direct = true }
     }
-    BackHandler(enabled = active) { if (pick != null && startFile == null) pick = null else onBack() }
+    BackHandler(enabled = active) { if (pick != null && !direct) pick = null else onBack() }
     val reduced = Motion.reduced()
     AnimatedContent(pick, transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "changes") { pk ->
-        if (pk == null || status?.root == null) ChangesList(status, error, onPick = { pick = it }, onRefresh = { mttyd.git.refresh(path) }, mttyd = mttyd)
+        if (pk == null || status?.root == null) ChangesList(status, error?.takeIf { it.path == path || it.path == status?.root }, onPick = { pick = it; direct = false }, onRefresh = { mttyd.git.refresh(path) }, mttyd = mttyd)
         else DiffPage(mttyd, status.root, pk, error, onOpenFile = onOpenFile)
     }
 }
@@ -217,7 +219,7 @@ private fun ConfirmAction(pd: Pending, onDismiss: () -> Unit, onConfirm: () -> U
     )
 }
 
-/** The width of the longest of [lines] in the monospace [style], so a list of lines can scroll sideways as one block. */
+/** The width of [chars] characters in the monospace [style], so a list of lines can scroll sideways as one block. */
 @Composable
 internal fun monoWidth(chars: Int, style: TextStyle): Dp {
     val measurer = rememberTextMeasurer()
@@ -238,8 +240,9 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
     val loaded by mttyd.git.diff.collectAsState()
     val diff = loaded?.takeIf { it.root == root && it.file == f.path && it.staged == pick.staged && it.full == full }
     LaunchedEffect(f.path, pick.staged, full, applied) { mttyd.git.loadDiff(root, f.path, pick.staged, full) }
-    val collapsed = remember(f.path, full) { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>() }
-    val more = remember(f.path, full) { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
+    // Keyed by hunk index: a stage or revert moves the hunks, so the folds start again after each action.
+    val collapsed = remember(f.path, full, applied) { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>() }
+    val more = remember(f.path, full, applied) { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
     val name = f.path.substringAfterLast('/')
     GlassFrame(
         name, copy = false,

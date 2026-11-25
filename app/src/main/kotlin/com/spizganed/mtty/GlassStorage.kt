@@ -1,9 +1,5 @@
 package com.spizganed.mtty
 
-import androidx.compose.material.icons.rounded.ContentCopy
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
@@ -46,10 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** The tabs of Storage. */
 private val STORAGE_TABS = listOf("Files", "Overview", "Cleanup")
@@ -65,6 +56,7 @@ internal fun GlassStorage(
     onNewFile: () -> Unit, onImport: () -> Unit, onExport: (FileEntry) -> Unit, onDelete: (FileEntry) -> Unit,
     recent: List<String> = emptyList(), onOpenPath: (String) -> Unit = {}, startLine: (String) -> Int? = { null },
     searching: Boolean = false, onSearch: (Boolean) -> Unit = {}, onSearchHit: (String, Int) -> Unit = { _, _ -> },
+    searchQuery: String = "", onSearchQuery: (String) -> Unit = {}, searchCase: Boolean = false, onSearchCase: (Boolean) -> Unit = {},
 ) {
     val reduced = Motion.reduced()
     var editing by remember { mutableStateOf(false) }
@@ -82,7 +74,7 @@ internal fun GlassStorage(
     // Three depths: the list, the search page, a file. A push goes deeper; Back comes up.
     val depth = when { open != null -> 2; searching -> 1; else -> 0 }
     AnimatedContent(depth to open, transitionSpec = { GlassMotion.push(forward = targetState.first > initialState.first, reduced) }, contentKey = { it.first to it.second?.path }, label = "glassFile") { (d, f) ->
-        if (d == 1 && listing != null) FileSearchPage(mttyd, listing.path, onSearchHit)
+        if (d == 1 && listing != null) FileSearchPage(mttyd, listing.path, searchQuery, onSearchQuery, searchCase, onSearchCase, onSearchHit)
         else if (f != null) FileViewer(mttyd, f, canEdit, startLine = startLine(f.path), onExport = { onExport(FileEntry(f.path.substringAfterLast('/'), false, f.size)) }, onDelete = { onDelete(FileEntry(f.path.substringAfterLast('/'), false, f.size)) })
         else {
         val folder = listing?.path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { "/" }?.takeIf { it != "root" && it != PROJECTS_ROOT }

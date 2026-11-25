@@ -808,8 +808,11 @@ private fun CodeBlock(code: String, lang: String) {
             Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
             CopyButton(code, "Copy code")
         }
+        // Code colours by the fence name (```kotlin): Highlights for 17 languages, our scan for JSON and YAML.
+        val colors = syntaxColors()
+        val styledCode = remember(code, lang, colors) { highlight(code, lang.trim().lowercase(), colors) }
         Text(
-            code,
+            styledCode,
             Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md),
             color = MaterialTheme.colorScheme.onSurface,
             fontFamily = FontFamily.Monospace,

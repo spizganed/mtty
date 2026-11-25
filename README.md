@@ -96,6 +96,7 @@ mtty ships these programs. Each keeps its own license.
 - **[libghostty-vt](https://github.com/ghostty-org/ghostty)** (MIT), the VT core of the terminal.
 - **[Xvfb](https://gitlab.freedesktop.org/xorg/xserver)** (MIT/X11), the X server of the desktop, built by [mtty-xvfb](https://github.com/spizganed/mtty-xvfb).
 - **[Cascadia Mono](https://github.com/microsoft/cascadia-code)** (SIL OFL 1.1, by Microsoft), the default terminal font.
+- **[Highlights](https://github.com/SnipMeDev/Highlights)** (Apache-2.0), the code colours of the file viewer, the diffs and the chat.
 
 ## License
 

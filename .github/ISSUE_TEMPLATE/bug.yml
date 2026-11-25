@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: mtty version, phone and Android version
-      description: Settings, About. For example "1.0.0, Pixel 8, Android 16".
+      description: Settings, About mtty. For example "1.0.0, Pixel 8, Android 16".
     validations:
       required: true
   - type: input

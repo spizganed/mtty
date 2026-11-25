@@ -631,7 +631,8 @@ private fun Main(
                 ChangesScreen(
                     mttyd, path, file,
                     onOpenFile = { f -> filesTarget = Event.Opened(f, false); screen = Screen.Files },
-                    onBack = { changesTarget = null; screen = changesReturn },
+                    // changesTarget stays: the screen still draws while it slides out. The next open sets it again.
+                    onBack = { screen = changesReturn },
                 )
             }
             Screen.Files -> {

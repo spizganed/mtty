@@ -35,9 +35,11 @@ Third-party parts
 term/ (mtty-term) and tools/fastroot/ (fastroot) are under the Apache
 License 2.0. Each has its own LICENSE and NOTICE file.
 
-term/src/main/kotlin/com/spizganed/mtty/term/WidthTable.kt and BoxTable.kt
-are made from the Unicode Character Database, under the Unicode License v3
+term/src/main/kotlin/com/spizganed/mtty/term/BoxTable.kt is made from the Unicode Character Database, under the Unicode License v3
 (https://www.unicode.org/license.txt).
 
 app/src/main/assets/fonts/CascadiaMono.ttf is Cascadia Mono by Microsoft, under
 the SIL Open Font License 1.1 (app/src/main/assets/fonts/CascadiaMono-OFL.txt).
+
+The app uses Highlights by SnipMeDev (https://github.com/SnipMeDev/Highlights),
+under the Apache License 2.0, for code colours.

@@ -46,8 +46,10 @@ Examples: 1.0.1 = 100,019,999. 1.0.2-nightly.20261126 = 100,020,329. 1.0.2 = 100
 **On the phone (the choice of mtty).** A scheduled chat with the `shell` agent runs the script each night in the release app. The release key stays on the phone. Turn it on with one message to mttyd (run it in the release app's Linux system):
 
 ```sh
-PT_PORT=8767 PT_TOKEN=$(cat ~/.config/mtty/token) node ~/projects/agentADB/mtty/bin/pt call '{"t":"schedule-save","schedule":{"id":"mtty-nightly","name":"mtty nightly","cwd":"/root/projects/mtty","harness":"shell","prompt":"git pull --ff-only && sh scripts/nightly.sh; mtty-api notify \"mtty nightly\" \"ended with code $?\"","repeat":"daily","at":"03:30"}}' schedules
+PT_PORT=8767 PT_TOKEN=$(cat ~/.config/mtty/token) node ~/projects/agentADB/mtty/bin/pt call '{"t":"schedule-save","schedule":{"id":"mtty-nightly","name":"mtty nightly","cwd":"/root/projects/mtty","harness":"shell","prompt":"bash -lc '\''cd /root/projects/mtty && git pull -q --ff-only && sh scripts/nightly.sh > ~/.cache/mtty/nightly.log 2>&1; s=$?; [ $s -eq 0 ] || mtty-api notify \"mtty nightly failed\" \"code $s, see ~/.cache/mtty/nightly.log\"'\''; exit","repeat":"daily","at":"03:30"}}' schedules
 ```
+
+The shell window runs fish, so the command runs in `bash -lc`. The log goes to `~/.cache/mtty/nightly.log`; an alert comes only when the run fails. `exit` closes the window.
 
 A nightly needs the commits on GitHub: the work of the day must be pushed before the night. Settings, Scheduled chats shows the schedule and can turn it off.
 

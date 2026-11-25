@@ -93,6 +93,9 @@ fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, openLine
     val file by mttyd.files.file.collectAsState()
     var viewing by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    // The text search keeps its text and case while a hit is open.
+    var searchQuery by remember { mutableStateOf("") }
+    var searchCase by remember { mutableStateOf(false) }
     // The line to open the next file at: a link "file:42" or a search hit.
     var jump by remember { mutableStateOf(openFile?.let { f -> openLine?.let { f to it } }) }
     // Two tabs: the projects folder, and the whole Linux system. The screen opens on the tab that holds the start folder.
@@ -180,6 +183,7 @@ fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, openLine
         onExport = { e -> exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) }, onDelete = { deleting = it },
         recent = recent, onOpenPath = ::showFile, startLine = { f -> jump?.takeIf { it.first == f }?.second },
         searching = searching, onSearch = { searching = it }, onSearchHit = { path, line -> showFile(path, line) },
+        searchQuery = searchQuery, onSearchQuery = { searchQuery = it }, searchCase = searchCase, onSearchCase = { searchCase = it },
     )
 }
 

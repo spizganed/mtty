@@ -7,8 +7,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import dev.snipme.highlights.Highlights
+import dev.snipme.highlights.model.SyntaxLanguage
 
-/** The colours of the code in the file viewer. The accent marks keywords; the other tones stay quiet on the black screen. */
+/** The colours of code: the file viewer, the diffs and the code blocks of a chat. The accent marks keywords. */
 class SyntaxColors(val keyword: Color, val string: Color, val number: Color, val comment: Color)
 
 @Composable
@@ -19,49 +21,117 @@ fun syntaxColors() = SyntaxColors(
     comment = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
-private val C_LIKE = setOf("kt", "kts", "java", "js", "mjs", "ts", "tsx", "jsx", "c", "h", "cpp", "hpp", "cs", "go", "rs", "swift", "gradle")
-private val HASH = setOf("py", "sh", "bash", "zsh", "rb", "yml", "yaml", "toml", "conf", "env", "mk")
-private val JSON = setOf("json")
+/** The kind of a span of code. Each kind has one colour of [SyntaxColors]. */
+enum class SyntaxKind { Keyword, String, Number, Comment }
 
-private val KEYWORDS = (
-    "fun val var class object interface data sealed enum override private public protected internal if else when for while do return break continue " +
-        "import package null true false in is as try catch finally throw new this super static final const let function async await export default " +
-        "def elif lambda with pass from None True False and or not fn mut pub impl struct trait use match loop func go defer select " +
-        "then fi esac done case echo local"
-    ).split(' ').toSet()
+/** One coloured part of a text: [start] inclusive, [end] exclusive. */
+data class SyntaxSpan(val start: Int, val end: Int, val kind: SyntaxKind)
+
+/** The languages of Highlights (SnipMeDev/Highlights, Apache-2.0) by file extension or code fence name. */
+private val HIGHLIGHTS = mapOf(
+    "kt" to SyntaxLanguage.KOTLIN, "kts" to SyntaxLanguage.KOTLIN, "kotlin" to SyntaxLanguage.KOTLIN, "gradle" to SyntaxLanguage.KOTLIN,
+    "java" to SyntaxLanguage.JAVA, "js" to SyntaxLanguage.JAVASCRIPT, "mjs" to SyntaxLanguage.JAVASCRIPT, "cjs" to SyntaxLanguage.JAVASCRIPT,
+    "jsx" to SyntaxLanguage.JAVASCRIPT, "javascript" to SyntaxLanguage.JAVASCRIPT, "ts" to SyntaxLanguage.TYPESCRIPT, "tsx" to SyntaxLanguage.TYPESCRIPT,
+    "typescript" to SyntaxLanguage.TYPESCRIPT, "c" to SyntaxLanguage.C, "h" to SyntaxLanguage.C, "cpp" to SyntaxLanguage.CPP, "cc" to SyntaxLanguage.CPP,
+    "hpp" to SyntaxLanguage.CPP, "cs" to SyntaxLanguage.CSHARP, "csharp" to SyntaxLanguage.CSHARP, "go" to SyntaxLanguage.GO, "rs" to SyntaxLanguage.RUST,
+    "rust" to SyntaxLanguage.RUST, "swift" to SyntaxLanguage.SWIFT, "py" to SyntaxLanguage.PYTHON, "python" to SyntaxLanguage.PYTHON,
+    "rb" to SyntaxLanguage.RUBY, "ruby" to SyntaxLanguage.RUBY, "sh" to SyntaxLanguage.SHELL, "bash" to SyntaxLanguage.SHELL, "zsh" to SyntaxLanguage.SHELL,
+    "shell" to SyntaxLanguage.SHELL, "console" to SyntaxLanguage.SHELL, "dart" to SyntaxLanguage.DART, "php" to SyntaxLanguage.PHP,
+    "pl" to SyntaxLanguage.PERL, "perl" to SyntaxLanguage.PERL, "coffee" to SyntaxLanguage.COFFEESCRIPT,
+)
+
+/** The formats that Highlights has no language for: our own small scan colours them. */
+private val HASH = setOf("yml", "yaml", "toml", "conf", "env", "mk", "ini", "fish", "dockerfile")
+private val JSON = setOf("json", "jsonc")
+
+private val KEYWORDS = "null true false yes no on off".split(' ').toSet()
+
+/** Ours: a text longer than this gets no colours. One scan of a huge file costs more than it gives. */
+private const val COLOR_MAX = 512 * 1024
 
 /**
- * Colours the source of a file by its extension: comments, strings, numbers and keywords. One scan with one regular expression,
- * no parser. A file type it does not know stays plain.
+ * The coloured parts of [text] by its extension or fence name [ext]. Highlights scans the languages it knows; JSON, YAML,
+ * TOML and the like get our scan of comments, strings, numbers and a few words. A type that neither knows stays plain.
  */
-fun highlight(text: String, ext: String, c: SyntaxColors): AnnotatedString {
-    val cLike = ext in C_LIKE
-    val hash = ext in HASH
-    val json = ext in JSON
-    if (!cLike && !hash && !json) return AnnotatedString(text)
-    val comment = when {
-        cLike -> """//[^\n]*|/\*[\s\S]*?\*/"""
-        hash -> """#[^\n]*"""
-        else -> null
+fun syntaxSpans(text: String, ext: String): List<SyntaxSpan> {
+    if (text.isEmpty() || text.length > COLOR_MAX) return emptyList()
+    val lang = HIGHLIGHTS[ext.lowercase()]
+    if (lang != null) {
+        val s = runCatching { Highlights.Builder(code = text, language = lang).build().getCodeStructure() }.getOrNull() ?: return emptyList()
+        val out = ArrayList<SyntaxSpan>()
+        fun add(set: Set<dev.snipme.highlights.model.PhraseLocation>, kind: SyntaxKind) =
+            set.forEach { if (it.start < it.end && it.end <= text.length) out += SyntaxSpan(it.start, it.end, kind) }
+        // The order matters: a later span wins, so a keyword inside a string or a comment takes the colour of the string.
+        add(s.keywords, SyntaxKind.Keyword)
+        add(s.annotations, SyntaxKind.Keyword)
+        add(s.literals, SyntaxKind.Number)
+        add(s.strings, SyntaxKind.String)
+        add(s.comments, SyntaxKind.Comment)
+        add(s.multilineComments, SyntaxKind.Comment)
+        return out
     }
-    val parts = listOfNotNull(
-        comment?.let { "(?<c>$it)" },
-        """(?<s>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`]*`)""",
-        """(?<n>\b\d[\d_.]*(?:[eE][+-]?\d+)?\b)""",
-        """(?<k>\b[A-Za-z_][A-Za-z0-9_]*\b)""",
-    )
-    val re = Regex(parts.joinToString("|"))
-    return buildAnnotatedString {
-        append(text)
-        for (m in re.findAll(text)) {
-            val g = m.groups
-            val range = m.range
-            when {
-                comment != null && g["c"] != null -> addStyle(SpanStyle(color = c.comment, fontStyle = FontStyle.Italic), range.first, range.last + 1)
-                g["s"] != null -> addStyle(SpanStyle(color = c.string), range.first, range.last + 1)
-                g["n"] != null -> addStyle(SpanStyle(color = c.number), range.first, range.last + 1)
-                g["k"] != null && m.value in KEYWORDS -> addStyle(SpanStyle(color = c.keyword), range.first, range.last + 1)
-            }
+    val hash = ext in HASH
+    if (!hash && ext !in JSON) return emptyList()
+    val re = Regex(listOfNotNull(
+        if (hash) "(?<c>#[^\\n]*)" else null,
+        """(?<s>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')""",
+        """(?<n>-?\b\d[\d_.]*(?:[eE][+-]?\d+)?\b)""",
+        """(?<k>\b[A-Za-z_]+\b)""",
+    ).joinToString("|"))
+    return re.findAll(text).mapNotNull { m ->
+        val g = m.groups
+        val kind = when {
+            hash && g["c"] != null -> SyntaxKind.Comment
+            g["s"] != null -> SyntaxKind.String
+            g["n"] != null -> SyntaxKind.Number
+            g["k"] != null && m.value.lowercase() in KEYWORDS -> SyntaxKind.Keyword
+            else -> null
+        }
+        kind?.let { SyntaxSpan(m.range.first, m.range.last + 1, it) }
+    }.toList()
+}
+
+/** True when [ext] gets colours. */
+fun hasSyntax(ext: String) = ext.lowercase().let { it in HIGHLIGHTS || it in HASH || it in JSON }
+
+/** [text] with the colours of [spans]. */
+fun styled(text: String, spans: List<SyntaxSpan>, c: SyntaxColors): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (sp in spans) {
+        val style = when (sp.kind) {
+            SyntaxKind.Keyword -> SpanStyle(color = c.keyword)
+            SyntaxKind.String -> SpanStyle(color = c.string)
+            SyntaxKind.Number -> SpanStyle(color = c.number)
+            SyntaxKind.Comment -> SpanStyle(color = c.comment, fontStyle = FontStyle.Italic)
+        }
+        addStyle(style, sp.start.coerceIn(0, text.length), sp.end.coerceIn(0, text.length))
+    }
+}
+
+/** Colours one text (a line of a diff, a code block). */
+fun highlight(text: String, ext: String, c: SyntaxColors): AnnotatedString = styled(text, syntaxSpans(text, ext), c)
+
+/**
+ * The colours of a whole file, cut into its lines: one scan, so a comment or a string over several lines keeps its colour.
+ * Returns the spans of each line, with offsets inside the line.
+ */
+fun lineSpans(lines: List<String>, ext: String): List<List<SyntaxSpan>> {
+    val text = lines.joinToString("\n")
+    val spans = syntaxSpans(text, ext)
+    if (spans.isEmpty()) return List(lines.size) { emptyList() }
+    val starts = IntArray(lines.size)
+    var at = 0
+    lines.forEachIndexed { i, l -> starts[i] = at; at += l.length + 1 }
+    val out = List(lines.size) { ArrayList<SyntaxSpan>() }
+    for (sp in spans) {
+        // The first line of the span: a binary search on the line starts.
+        var i = starts.binarySearch(sp.start).let { if (it >= 0) it else -it - 2 }.coerceAtLeast(0)
+        while (i < lines.size && starts[i] < sp.end) {
+            val from = maxOf(sp.start, starts[i]) - starts[i]
+            val to = minOf(sp.end, starts[i] + lines[i].length) - starts[i]
+            if (to > from) out[i] += SyntaxSpan(from, to, sp.kind)
+            i++
         }
     }
+    return out
 }

@@ -115,7 +115,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
     val image = ext in IMAGE_EXT
     val markdown = ext in setOf("md", "markdown")
     val pretty = remember(f.text) { if (ext == "json" && !f.truncated) DiffText.prettyJson(f.text) else null }
-    var mode by remember(f.path) { mutableStateOf(if (markdown) ViewMode.Rendered else if (pretty != null) ViewMode.Pretty else ViewMode.Code) }
+    // A link to a line opens the source: the line numbers count the lines of the file, not of a pretty or rendered view.
+    var mode by remember(f.path) { mutableStateOf(if (startLine != null) ViewMode.Code else if (markdown) ViewMode.Rendered else if (pretty != null) ViewMode.Pretty else ViewMode.Code) }
     var wrap by remember { mutableStateOf(prefs.getBoolean("files_wrap", true)) }
     var finding by remember(f.path) { mutableStateOf(false) }
     var query by remember(f.path) { mutableStateOf("") }
@@ -134,7 +135,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
     val hits = remember(lines, query, caseSensitive) { DiffText.find(lines, query, caseSensitive) }
     val list = rememberLazyListState()
     LaunchedEffect(hits, hit) { hits.getOrNull(hit)?.let { list.animateScrollToItem((it.first - 3).coerceAtLeast(0)) } }
-    val canEditThis = canEdit && !f.binary && !f.truncated && f.size <= EDIT_MAX && mode == ViewMode.Code
+    // Not UTF-8: a save would write a replacement mark for each bad byte. Such a file stays read only.
+    val canEditThis = canEdit && !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX && mode == ViewMode.Code
 
     if (editing) { FileEditor(mttyd, f, onDone = { editing = false }); return }
 
@@ -175,6 +177,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
                 GlassSegmented(listOf(other, "Source"), if (mode == ViewMode.Code) "Source" else other) {
                     mode = if (it == "Source") ViewMode.Code else if (markdown) ViewMode.Rendered else ViewMode.Pretty
                     query = ""
+                    rangeStart = null; rangeEnd = null // the lines of another view are other lines
                 }
             }
         }
@@ -255,6 +258,8 @@ private fun CodeLines(
     val style = CodeStyle
     val colors = syntaxColors()
     val byLine = remember(hits) { hits.withIndex().groupBy({ it.value.first }, { it.index to it.value.second }) }
+    // One scan of the whole file: a block comment or a string over several lines keeps its colour.
+    val spans = remember(lines, ext) { lineSpans(lines, ext) }
     val gutter = monoWidth(lines.size.toString().length, style) + 12.dp
     val widest = remember(lines) { lines.maxOfOrNull { it.length } ?: 0 }
     val textWidth = monoWidth(widest + 2, style)
@@ -271,8 +276,8 @@ private fun CodeLines(
                 items(lines.size, key = { it }) { i ->
                     val line = lines[i]
                     val marks = byLine[i]
-                    val text = remember(line, ext, colors, marks, hit) {
-                        val base = highlight(line, ext, colors)
+                    val text = remember(line, spans, colors, marks, hit) {
+                        val base = styled(line, spans.getOrElse(i) { emptyList() }, colors)
                         if (marks == null) base else buildAnnotatedString {
                             append(base)
                             marks.forEach { (idx, col) -> if (col < line.length) addStyle(SpanStyle(background = if (idx == hit) current else found), col, minOf(col + len, line.length)) }
@@ -407,25 +412,30 @@ private fun FileEditor(mttyd: Mttyd, f: FileView, onDone: () -> Unit) {
  * file. A tap opens the file at that line.
  */
 @Composable
-internal fun FileSearchPage(mttyd: Mttyd, folder: String, onOpen: (path: String, line: Int) -> Unit) {
+internal fun FileSearchPage(
+    mttyd: Mttyd, folder: String, query: String, onQuery: (String) -> Unit, caseSensitive: Boolean, onCase: (Boolean) -> Unit,
+    onOpen: (path: String, line: Int) -> Unit,
+) {
     val p = glassPaletteOf()
-    var query by remember { mutableStateOf("") }
-    var caseSensitive by remember { mutableStateOf(false) }
     val result by mttyd.files.search.collectAsState()
-    var waiting by remember { mutableStateOf(false) }
+    // The answer that belongs to this folder, text and case. A new search waits for its own answer (the sequence number).
+    var asked by remember { mutableStateOf(-1L) }
     LaunchedEffect(query, caseSensitive) {
-        if (query.trim().length < 2) { waiting = false; return@LaunchedEffect }
+        if (query.trim().length < 2) return@LaunchedEffect
+        // Back from a hit: the answer is there already.
+        val now = mttyd.files.search.value
+        if (now != null && now.path.trimEnd('/') == folder.trimEnd('/') && now.q == query.trim() && now.case == caseSensitive) { asked = now.seq - 1; return@LaunchedEffect }
         kotlinx.coroutines.delay(SEARCH_PAUSE_MS)
-        waiting = true
+        asked = mttyd.files.search.value?.seq ?: 0L
         mttyd.send("file-search", "path" to folder, "q" to query.trim(), "case" to caseSensitive)
     }
-    val shown = result?.takeIf { it.path.trimEnd('/') == folder.trimEnd('/') && it.q == query.trim() }
-    LaunchedEffect(shown) { if (shown != null) waiting = false }
+    val shown = result?.takeIf { it.seq > asked && it.path.trimEnd('/') == folder.trimEnd('/') && it.q == query.trim() && it.case == caseSensitive }
+    val waiting = query.trim().length >= 2 && shown == null
     GlassFrame("Search", copy = true, subtitle = shortPath(folder)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GlassSearchField(query, { query = it }, Modifier.weight(1f), placeholder = "Text in these files")
+            GlassSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Text in these files")
             val caseInk by androidx.compose.animation.animateColorAsState(if (caseSensitive) p.accent else p.secondary, GlassMotion.fade(), label = "searchCase")
-            TextButton({ caseSensitive = !caseSensitive }, Modifier.heightIn(min = 48.dp)) { Text("Aa", style = GlassTokens.headline, color = caseInk) }
+            TextButton({ onCase(!caseSensitive) }, Modifier.heightIn(min = 48.dp)) { Text("Aa", style = GlassTokens.headline, color = caseInk) }
         }
         Spacer(Modifier.height(GlassTokens.gap))
         val groups = remember(shown) { shown?.hits?.groupBy { it.file }.orEmpty() }

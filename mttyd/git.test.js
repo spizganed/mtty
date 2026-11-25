@@ -53,6 +53,7 @@ test('inRepo refuses a name outside the repo', () => {
   assert.throws(() => inRepo('/r', '../x'));
   assert.throws(() => inRepo('/r', '/etc/passwd'));
   assert.throws(() => inRepo('/r', ''));
+  assert.equal(inRepo('/r', '..foo'), '..foo'); // a real name that starts with two dots
 });
 
 test('status and diff of a real repo, then stage and unstage one hunk', async () => {

@@ -1,8 +1,8 @@
 package com.spizganed.mtty
 
 /**
- * Pure text helpers of the Changes screen and the file viewer: word marks in a diff, the hunk folds, find in a text, and
- * the JSON pretty view. No Compose here, so the unit tests reach them.
+ * Pure text helpers of the Changes screen and the file viewer: word marks in a diff, the line diff of an edit, find in a
+ * text, and the JSON pretty view. No Compose here, so the unit tests reach them.
  */
 object DiffText {
     /** Ours: a line pair with more tokens than this gets only one mark (common start and end). The token match costs n x m. */
@@ -107,7 +107,6 @@ object DiffText {
                 else -> { out += DiffLine('-', a[i], i + 1, 0); i++ }
             }
         }
-        // Removed lines first in each changed block, so the word marks pair them (hunkMarks).
         return out
     }
 

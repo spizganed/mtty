@@ -20,4 +20,7 @@ test('searchFiles finds plain text in any case and skips .git and node_modules',
   assert.deepEqual(r.hits, [{ file: 'src/Main.kt', line: 2, text: '  println("Hello (world)")' }]);
   assert.equal((await searchFiles(d, 'hello (world)', true)).hits.length, 0);
   await assert.rejects(searchFiles(d, 'x'), /2 to 200/);
+  // Hidden files count, as in the grep fallback.
+  writeFileSync(join(d, '.env'), 'hello (world)\n');
+  assert.ok((await searchFiles(d, 'hello (world)')).hits.some(h => h.file === '.env'));
 });

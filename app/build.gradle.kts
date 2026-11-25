@@ -20,7 +20,9 @@ val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "H
 // build (-PmttyNightly=YYYYMMDD, scripts/nightly.sh) is "x.y.z-nightly.YYYYMMDD". The code always rises:
 // (x * 10000 + y * 100 + z) * 10000 + n, with n = 9999 for stable and n = the days from 2026-01-01 to the nightly date.
 // AppUpdate.versionCode computes the same number from a release tag.
-val baseVersion = rootProject.file("VERSION").readText().trim()
+// -PmttyVersion=x.y.z (scripts/nightly.sh): the next version, when VERSION names a release that exists already.
+val baseVersion = ((findProperty("mttyVersion") as String?)?.trim()?.takeIf { it.isNotEmpty() } ?: rootProject.file("VERSION").readText().trim())
+    .also { require(Regex("""\d+\.\d+\.\d+""").matches(it)) { "The version is not x.y.z: $it" } }
 val nightlyDate = (findProperty("mttyNightly") as String?)?.trim()?.takeIf { it.isNotEmpty() }
     ?.also { require(Regex("""\d{8}""").matches(it)) { "mttyNightly is YYYYMMDD: $it" } }
 val appVersion = if (nightlyDate != null) "$baseVersion-nightly.$nightlyDate" else baseVersion
@@ -142,6 +144,7 @@ dependencies {
     implementation("androidx.annotation:annotation:1.11.0")
     implementation("org.tukaani:xz:1.10") // the Arch rootfs of the LXC image server is .tar.xz (public domain)
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("dev.snipme:highlights:1.2.0") // code colours for about 17 languages (Apache-2.0)
     testImplementation("junit:junit:4.13.2")
     // The real org.json: the Android stub in unit tests returns empty values.
     testImplementation("org.json:json:20240303")

@@ -2,8 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { writeSync, appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
-import { constants as FS } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -109,7 +108,9 @@ async function readTextFile(path, session) {
   try { readSync(fd, buf, 0, buf.length, 0); } finally { closeSync(fd); }
   const mtime = Math.round(stat.mtimeMs);
   if (buf.includes(0)) return { path: file, size, mtime, binary: true, text: '' };
-  return { path: file, size, mtime, binary: false, truncated: size > MAX_FILE, text: buf.toString('utf8') };
+  const text = buf.toString('utf8');
+  // utf8 false: the bytes are not valid UTF-8 (or the cut split a character); the editor refuses such a file, its save would damage it.
+  return { path: file, size, mtime, binary: false, truncated: size > MAX_FILE, utf8: Buffer.from(text, 'utf8').equals(buf), text };
 }
 
 /**
@@ -117,11 +118,12 @@ async function readTextFile(path, session) {
  * (an agent wrote it) is refused, so the save does not throw away the other change. The write goes to a temp file first.
  */
 function saveTextFile(path, text, mtime) {
-  const file = homePath(path);
+  // A link: write the file that it names, and keep the link.
+  const file = realpathSync(homePath(path));
   const stat = statSync(file);
   if (!stat.isFile()) throw new Error(`${file} is not a file`);
   if (mtime && Math.round(stat.mtimeMs) !== mtime) throw new Error('The file changed after you opened it. Open it again, then edit.');
-  if (typeof text !== 'string' || text.length > MAX_FILE) throw new Error('The text is too long to save here.');
+  if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_FILE) throw new Error('The text is too long to save here.');
   const tmp = `${file}.mtty-save`;
   writeFileSync(tmp, text, { mode: stat.mode & 0o7777 });
   renameSync(tmp, file);
@@ -1108,7 +1110,6 @@ function headlessSync(run) {
   for (const line of lines) run.parser.feed(line);
   return run;
 }
-// The input pipe of a chat-only run exists and was made at [since] or later (1 s of slack: the window can be faster than the caller).
 // A user message went into the pipe: the turn starts now.
 function markSent(run) {
   run.parser.state.busy = true;
@@ -5829,7 +5830,7 @@ function serve(key) {
       'file-search': async m => {
         const id = ++fileSearchRun.n;
         try { const r = await searchFiles(homePath(m.path), m.q, !!m.case); if (id === fileSearchRun.n) reply({ t: 'file-search', ...r }); }
-        catch (e) { if (id === fileSearchRun.n) reply({ t: 'file-search', path: m.path, q: String(m.q || ''), hits: [], more: false, error: e.message }); }
+        catch (e) { if (id === fileSearchRun.n) reply({ t: 'file-search', path: homePath(m.path), q: String(m.q || ''), case: !!m.case, hits: [], more: false, error: e.message }); }
       },
       // The Changes screen (git.js). A failed git call answers git-error with the action, so the screen shows why.
       'git-status': async m => {
