@@ -20,6 +20,8 @@ createInterface({ input: process.stdin }).on('line', l => {
     if (m.params.methodId !== 'web') w({ id: m.id, error: { code: -32000, message: 'no cached token' } });
     else { spawnSync('xdg-open', ['https://example.com/login?code=1']); setTimeout(() => { signedIn = true; w({ id: m.id, result: {} }); }, 1200); }
   }
+  // A turn that Hermes lost in a restart: every prompt fails with Internal error, and the reason is only in data.details.
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('lost turn')) w({ id: m.id, error: { code: -32603, message: 'Internal error', data: { details: 'unknown_execution: a turn in this session was lost. Send `/discard abc` here, then continue.' } } });
   // A checklist (as Grok sends it): two plan updates in one turn.
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('plan it')) {
     upd({ sessionUpdate: 'plan', entries: [{ content: 'A', priority: 'medium', status: 'in_progress' }, { content: 'B', priority: 'medium', status: 'pending' }] });

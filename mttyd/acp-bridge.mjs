@@ -105,6 +105,17 @@ export function permissionPick(options, answer) {
 /** Pure: the slash hints of an available_commands_update. */
 export const commandHints = list => (list || []).filter(c => c?.name).map(c => ({ name: String(c.name).replace(/^\//, ''), description: String(c.description || '') }));
 
+/**
+ * Pure: the text of a JSON-RPC error of an ACP agent. "Internal error" alone says nothing: the reason is in data (Hermes:
+ * data.details names a lost turn and the /discard command that frees the session).
+ */
+export function acpErrorText(err) {
+  const d = err?.data;
+  const why = typeof d === 'string' ? d : d && typeof d === 'object' ? d.details || d.message || d.error : null;
+  const msg = String(err?.message || 'Error');
+  return typeof why === 'string' && why.trim() && !msg.includes(why.trim()) ? `${msg}: ${why.trim()}` : msg;
+}
+
 /** Pure: the text of the result of a finished ACP tool call. */
 export function resultText(call) {
   const out = call.rawOutput?.output;
@@ -309,7 +320,7 @@ function main() {
   const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { quiet: new Set(), session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
+  const state = { quiet: new Set(), session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), running: new Set(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
   // Each line carries the folder: the History list of mttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -476,6 +487,7 @@ function main() {
       out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e), session_id: state.session });
     }
     state.busy = false;
+    state.running.clear();
     const next = state.queue.shift();
     if (next) send(next); // no gap: send sets busy at once, so a new message cannot pass the queue
   };
@@ -564,6 +576,10 @@ function main() {
         const plan = step.done && step.call.status === 'completed' && state.modes?.current === 'plan' ? agyPlan(step.call) : null;
         if (plan) state.asks.set(u.toolCallId, { plan, shown: false });
         if (step.use) assistant([{ type: 'tool_use', id: u.toolCallId, name: step.use.name, input: step.use.input }]);
+        // The tool calls go to the transcript only: the stream says that one runs, so mttyd does not take a long tool for a
+        // silent service (headless.js, trackTools).
+        if (!step.done && !state.running.has(u.toolCallId)) { state.running.add(u.toolCallId); out({ type: 'system', subtype: 'tool_started', tool_use_id: u.toolCallId }); }
+        if (step.done && state.running.delete(u.toolCallId)) out({ type: 'system', subtype: 'tool_ended', tool_use_id: u.toolCallId });
         if (step.done) {
           state.tools.delete(u.toolCallId);
           // The final result follows: no live output may come after it.
@@ -761,7 +777,7 @@ function main() {
   createInterface({ input: agy.stdout }).on('line', line => {
     let m; try { m = JSON.parse(line); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.id !== undefined && m.method) onRequest(m.id, m.method, m.params || {});
-    else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(Object.assign(new Error(m.error.message), { code: m.error.code })) : p.res(m.result)); }
+    else if (m.id !== undefined) { const p = pending.get(m.id); pending.delete(m.id); if (p) (m.error ? p.rej(Object.assign(new Error(acpErrorText(m.error)), { code: m.error.code })) : p.res(m.result)); }
     else if (m.method === 'session/update') onUpdate(m.params?.update || {});
     // Grok: its usage and its retries come as its own notifications, its model list with the window sizes too.
     else if (m.method === '_x.ai/session_notification') {

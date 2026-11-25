@@ -252,3 +252,14 @@ test('the parser keeps the tool calls that run and the time of the last line', (
   p.feed(line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } }));
   assert.equal(p.state.running.size, 0);
 });
+
+test('an ACP bridge names the tool call that runs: no silence line while a long tool runs (Hermes Bash, 2026-11-25)', async () => {
+  const { headlessWorking, STALL_MS } = await import('./usage.js');
+  const p = streamParser(items);
+  p.feed(line({ type: 'stream_event', event: { type: 'message_start' } }));
+  p.feed(line({ type: 'system', subtype: 'tool_started', tool_use_id: 'b1' }));
+  const later = p.state.lastAt + STALL_MS + 11_000;
+  assert.equal(headlessWorking(p.state, later).working.detail, null);
+  p.feed(line({ type: 'system', subtype: 'tool_ended', tool_use_id: 'b1' }));
+  assert.equal(headlessWorking(p.state, p.state.lastAt + STALL_MS + 11_000).working.detail, 'No answer from the service for 31 s');
+});

@@ -30,7 +30,7 @@ import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, hea
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
-import { createLinkGate, createSessionStores } from './sessionstate.js';
+import { createLinkGate, createSessionStores, queueFileData, queuesFromFile } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
@@ -2180,8 +2180,21 @@ async function selectWindow(session, harness, opts) {
 }
 
 // The messages the user sent while the agent worked, for each session. They go in when the turn ends.
+// The queue lives in a file too: a crash or a restart of mttyd (the app died) must not lose a message that the app showed as
+// queued. Claude Code holds its own queue (claude: true), so only the queue of mttyd goes to the file.
+const QUEUE_FILE = join(CONF, 'queue.json');
 const queues = sessionStores.store();
 let queueSeq = 0;
+// The sessions whose queue came back from the file: they send their first message once they are idle (watchSessions).
+const restoredQueues = new Set();
+{
+  const saved = queuesFromFile(readJson(QUEUE_FILE));
+  for (const [s, list] of saved.list) { queues.set(s, list); restoredQueues.add(s); }
+  queueSeq = saved.seq;
+}
+function saveQueues() {
+  try { writeFileSync(QUEUE_FILE, JSON.stringify(queueFileData(queues))); } catch (e) { logError('queue save', e); }
+}
 const queueOf = session => queues.get(session) || [];
 const lastSent = sessionStores.store(); // session -> the text of its newest prompt, for a Stop that gives it back
 // session -> the reset (s since 1970) of the plan limit that stops it. The user asked on the limit card to go on then:
@@ -2229,6 +2242,7 @@ setInterval(() => {
 // A message with files only shows the file names on its chip.
 const queueList = session => queueOf(session).map(x => ({ ...x, text: x.text || (x.files || []).map(f => basename(f)).join(' ') }));
 function tellQueue(session) {
+  saveQueues();
   toSession(session, { t: 'queue', session, list: queueList(session) });
 }
 // A queued message keeps its files: they go with it as the agent's own input, not as @path words.
@@ -5176,6 +5190,8 @@ const missingPolls = new Map();
 function forgetSession(name) {
   missingPolls.delete(name);
   sessionStores.forget(name);
+  restoredQueues.delete(name);
+  saveQueues();
   busyHold.forget(name);
   for (const sf of [...headlessRuns.keys()]) if (basename(sf).startsWith(`${name}.`)) dropHeadless(sf);
 }
@@ -5196,6 +5212,8 @@ function watchSessions() {
     shape = now;
     // A session that is gone for 3 polls in a row has ended: forget its state. This holds when the last session ended too.
     const names = new Set(all.map(s => s.name));
+    // A queue from the file for a chat that no longer exists has nowhere to go.
+    for (const name of [...restoredQueues]) if (!names.has(name)) { restoredQueues.delete(name); queues.delete(name); saveQueues(); }
     for (const name of [...last.keys()]) {
       if (names.has(name)) { missing.delete(name); continue; }
       const n = (missing.get(name) || 0) + 1;
@@ -5230,6 +5248,8 @@ function watchSessions() {
       }
       // The turn is over: the messages that the user sent meanwhile go in now.
       if (was.busy && !s.busy && !s.prompt) drainQueue(s.name).catch(() => {});
+      // A queue from the file (mttyd started again): its first message goes in when the agent is idle; the rest follow its turns.
+      else if (restoredQueues.has(s.name) && s.ready && !s.busy && !s.prompt) { restoredQueues.delete(s.name); drainQueue(s.name).catch(() => {}); }
       claudeQueueCheck(s.name).catch(() => {});
       last.set(s.name, { events, prompt, busy: s.busy, turns });
     }

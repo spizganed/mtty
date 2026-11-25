@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, acpMcpServers, isPlanToggle } from './acp-bridge.mjs';
+import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, acpMcpServers, isPlanToggle, acpErrorText } from './acp-bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -38,8 +38,28 @@ for (const allow of [true, false]) {
     assert.equal(lines.at(-1).message.content[0].text, allow ? 'Done.' : 'Denied.');
     assert.equal(lines[3].message.content[0].is_error, !allow);
     assert.ok(lines.every(l => l.cwd === dir), 'each line carries the folder');
+    // The stream names the tool call that runs (the transcript has the call): mttyd shows no silence line while it runs.
+    const marks = seen.filter(m => m.type === 'system' && /^tool_(started|ended)$/.test(m.subtype)).map(m => `${m.subtype}:${m.tool_use_id}`);
+    assert.deepEqual(marks, ['tool_started:t1', 'tool_ended:t1']);
   });
 }
+
+test('acpErrorText adds the reason in data to a bare Internal error', () => {
+  assert.equal(acpErrorText({ code: -32603, message: 'Internal error', data: { details: 'unknown_execution: send /discard x' } }), 'Internal error: unknown_execution: send /discard x');
+  assert.equal(acpErrorText({ message: 'Bad', data: 'why' }), 'Bad: why');
+  assert.equal(acpErrorText({ message: 'Authentication required' }), 'Authentication required');
+  assert.equal(acpErrorText({ message: 'no key: x', data: { message: 'no key: x' } }), 'no key: x');
+});
+
+test('a prompt that the agent refuses shows the reason of the agent, not only Internal error (Hermes lost turn)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const result = new Promise(res => createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); if (m.type === 'result') res(m); }));
+  p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'lost turn' }] } }) + '\n');
+  const r = await result; p.kill();
+  assert.equal(r.is_error, true);
+  assert.match(r.result, /^Internal error: unknown_execution: .*\/discard abc/);
+});
 
 test('the bridge resumes a chat: it skips the replay, keeps the transcript and saves the model list', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'acp-'));

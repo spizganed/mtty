@@ -81,6 +81,9 @@ export function streamParser(chatItems) {
   // The tool calls that run now: a long command sends no line, and that silence is no fault of the service.
   const trackTools = e => {
     if (e.type === 'result') { state.running.clear(); return; }
+    // An ACP bridge writes its tool calls to the transcript, not to the stream: it names the calls that run in system lines.
+    if (e.type === 'system' && e.subtype === 'tool_started' && e.tool_use_id) { state.running.add(String(e.tool_use_id)); return; }
+    if (e.type === 'system' && e.subtype === 'tool_ended') { state.running.delete(String(e.tool_use_id)); return; }
     const c = e.message?.content;
     if (!Array.isArray(c)) return;
     for (const b of c) {

@@ -44,3 +44,15 @@ test('the link gate lets each link read on its own time', () => {
   assert.equal(gate.enter(a, 700, 1500), false, 'the wait has not passed');
   assert.equal(gate.enter(a, 700, 1700), true);
 });
+
+test('the queue file keeps the queue of mttyd across a restart, not the queue of Claude Code (crash of 2026-11-25)', async () => {
+  const { queueFileData, queuesFromFile } = await import('./sessionstate.js');
+  const queues = new Map([['home', [{ id: 'q24', text: 'red text', files: [] }, { id: 'q25', text: 'usage too', cid: 'c1', files: [] }]], ['cc', [{ id: 'q3', text: 'x', claude: true }]]]);
+  const data = JSON.parse(JSON.stringify(queueFileData(queues)));
+  assert.deepEqual(Object.keys(data), ['home']);
+  const back = queuesFromFile(data);
+  assert.deepEqual(back.list, [['home', queues.get('home')]]);
+  assert.equal(back.seq, 25); // the next queue id is q26: no id of a restored message comes again
+  assert.deepEqual(queuesFromFile(null), { list: [], seq: 0 });
+  assert.deepEqual(queuesFromFile({ a: 'bad', b: [{ id: 'q1' }] }), { list: [], seq: 0 });
+});

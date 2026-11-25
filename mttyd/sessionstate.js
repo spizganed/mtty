@@ -37,3 +37,26 @@ export function createLinkGate() {
     leave(link) { busy.delete(link); },
   };
 }
+
+/**
+ * The queues of mttyd in the queue file: { session: [message] }. Claude Code holds its own queue (claude: true), so those
+ * messages stay out of the file.
+ */
+export function queueFileData(queues) {
+  const out = {};
+  for (const [s, q] of queues) { const own = q.filter(x => !x.claude); if (own.length) out[s] = own; }
+  return out;
+}
+
+/** The queues from the queue file (any JSON): the sessions with their messages, and the highest number of a queue id (q<n>). */
+export function queuesFromFile(data) {
+  const list = [];
+  let seq = 0;
+  for (const [s, q] of Object.entries(data && typeof data === 'object' ? data : {})) {
+    const own = (Array.isArray(q) ? q : []).filter(x => x && typeof x.text === 'string' && typeof x.id === 'string' && !x.claude);
+    if (!own.length) continue;
+    list.push([s, own]);
+    for (const x of own) seq = Math.max(seq, Number(x.id.slice(1)) || 0);
+  }
+  return { list, seq };
+}
