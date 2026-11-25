@@ -117,6 +117,8 @@ class App : Application() {
         ScriptsWidget.update(this)
         mttyd.onApi = { cmd, text, who -> ApiCommand.run(this, cmd, text, who) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
+        // Scheduled chats run with the app closed: each new list of mttyd sets the alarm to the next run.
+        scope.launch { Schedules.list.collect { it?.let { l -> ScheduleAlarm.arm(this@App, l) } } }
         // mttyd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts mttyd. Start it again
         // after 10 s with no link. startMttyd does nothing while a mttyd still holds the port.
         scope.launch {

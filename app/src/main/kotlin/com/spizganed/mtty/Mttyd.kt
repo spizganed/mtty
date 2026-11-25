@@ -542,6 +542,9 @@ class Mttyd(private val url: String) {
                 connected.value = true
                 refused = false
                 send("list")
+                // The schedules set the alarm for a run with the app closed (ScheduleAlarm); an alarm that started the app wakes them.
+                send("schedules")
+                ScheduleAlarm.wakeAt.takeIf { it > 0 }?.let { ScheduleAlarm.wakeAt = 0; send("schedule-wake", "at" to it) }
                 // The requests for state that came while the link was down.
                 pending.drain().forEach { webSocket.send(it) }
                 localAi.refresh()

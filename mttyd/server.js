@@ -2323,20 +2323,23 @@ async function sendMessage(s, m, cid, reply) {
 }
 
 // Scheduled chats (schedules.js), kept in SCHEDULES_FILE. Every 30 s a due schedule starts a chat with its prompt, as a
-// new chat of the app does (chat only when the agent can), and the done alert of that chat tells the user. A schedule runs
-// only while mttyd runs (the app process lives); a run that was missed then runs once when mttyd is back.
+// new chat of the app does (chat only when the agent can), and the done alert of that chat tells the user. With the app
+// closed, an alarm of the app (ScheduleAlarm.kt) starts mttyd and sends `schedule-wake`. A run that was missed runs once
+// when mttyd is back.
 const SCHEDULES_FILE = join(CONF, 'schedules.json');
 const mttydStart = Date.now();
 const schedules = () => (readJson(SCHEDULES_FILE).list || []).map(cleanSchedule).filter(Boolean);
 const saveSchedules = list => { mkdirSync(dirname(SCHEDULES_FILE), { recursive: true }); writeFileSync(SCHEDULES_FILE, JSON.stringify({ list }, null, 1)); };
 const scheduleView = () => schedules().map(s => ({ ...s, next: nextRun(s, s.last || Math.max(Date.now(), mttydStart)) }));
+// Every client gets each change of the list: the app sets its alarm from it (ScheduleAlarm.kt), also for a change by a CLI.
+const tellSchedules = () => { for (const c of clients) c({ t: 'schedules', list: scheduleView() }); };
 async function runSchedule(s) {
   const list = schedules().map(x => (x.id === s.id ? { ...x, last: Date.now() } : x));
   saveSchedules(list);
   const headless = !!capsOf(kindOf(s.harness)).chat;
   const since = Date.now();
   const name = await newSession({ cwd: s.cwd, harness: s.harness, model: s.model || undefined, headless });
-  for (const c of clients) c({ t: 'schedules', list: scheduleView() });
+  tellSchedules();
   if (await readySoon(name, undefined, since)) await send(name, s.prompt);
   else logError(`schedule ${s.id}`, new Error(`the chat ${name} did not get ready in 90 s`));
 }
@@ -5775,9 +5778,15 @@ function serve(key) {
         const list = schedules(), i = list.findIndex(x => x.id === s.id);
         if (i >= 0) list[i] = { ...s, last: list[i].last }; else list.push({ ...s, last: 0 });
         saveSchedules(list);
-        reply({ t: 'schedules', list: scheduleView() });
+        tellSchedules();
       },
-      'schedule-remove': m => { saveSchedules(schedules().filter(x => x.id !== m.id)); reply({ t: 'schedules', list: scheduleView() }); },
+      'schedule-remove': m => { saveSchedules(schedules().filter(x => x.id !== m.id)); tellSchedules(); },
+      // An alarm of the app started it at [at] (ScheduleAlarm.kt): run what is due. A schedule that never ran is due when its
+      // time came after the alarm was set; mttyd started after that time, so its own start (the 30 s tick) misses it.
+      'schedule-wake': m => {
+        const at = Number(m.at) || Date.now();
+        for (const s of schedules()) if (isDue(s, Date.now(), Math.min(mttydStart, at - 60_000))) runSchedule(s).catch(e => logError(`schedule ${s.id}`, e));
+      },
       'schedule-run': async m => { const s = schedules().find(x => x.id === m.id); if (!s) throw new Error('No such schedule'); await runSchedule(s); },
       'usage-history': async m => {
         const n = Math.min(Math.max(Number(m.days) || 14, 1), USAGE_DAYS);

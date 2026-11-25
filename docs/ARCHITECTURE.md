@@ -88,6 +88,10 @@ After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble l
 `mtty-api mcp` runs the same calls as an MCP server on stdio (`mttyd/mcp-phone.mjs`, 10 tools). The CLI also sends `from` (the agent name of the MCP `initialize`) and `session` ($MTTY_SESSION); the app makes a label of the agent and the chat title (`Mttyd.asker`). A question shows "<label> asks", and each location read posts "<label> read your location".
 mttyd writes `~/.config/mtty/tools-mcp.json` (the phone server, and the browser of mtty-browser once installed) and gives it to Claude Code (`--mcp-config`, both modes), the ACP agents (`MTTY_AGY_MCP`), chat-only Codex (`-c mcp_servers.*`, `codexMcpArgs`) and chat-only OpenCode (`OPENCODE_CONFIG_CONTENT`, `opencodeMcpEnv`). pi and Oh My Pi have no MCP.
 
+### Scheduled chats
+
+mttyd keeps `schedules.json` and runs a due schedule every 30 s (`schedules.js`). The app sets one alarm to the next run of the list (`ScheduleAlarm.kt`): exact with the permission "Alarms and reminders" (Settings, Scheduled chats has the button), else inexact. The alarm starts `LinkService`, that starts mttyd; when the link opens the app sends `schedule-wake`, and mttyd runs what is due. There is no boot receiver (Play Protect flagged one), so after a phone restart the alarm comes back only when the app opens.
+
 ### Services and backup
 
 `Services.kt` reads `~/.config/mtty/services.toml` and starts each entry (`docs/SERVICES.md`). Syncthing and Tailscale are app features (`Sync.kt`, `Userland.kt`). mtty sync is one too: `MttySync.kt` runs the daemon of github.com/spizganed/mtty-sync in the Linux system and `MttySyncScreen.kt` shows it (`docs/SYNC.md`).

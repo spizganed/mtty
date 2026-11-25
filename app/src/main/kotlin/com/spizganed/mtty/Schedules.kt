@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Close
@@ -77,7 +78,7 @@ private fun nextText(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.
 
 /**
  * Settings, Scheduled chats: a prompt that starts a chat with an agent at set times. mttyd keeps the list and runs it; a
- * run is an ordinary chat, so its done alert tells the user. It runs only while the app runs.
+ * run is an ordinary chat, so its done alert tells the user. With the app closed, an alarm starts it (ScheduleAlarm).
  */
 @Composable
 fun SchedulesSettings(mttyd: Mttyd) {
@@ -87,13 +88,31 @@ fun SchedulesSettings(mttyd: Mttyd) {
     LaunchedEffect(Unit) { mttyd.send("schedules"); mttyd.agentSetup.refreshAgents() }
     var editing by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf<Schedule?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // The answer comes from a system screen: read it again while this page shows.
+    var exact by remember { mutableStateOf(ScheduleAlarm.exact(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = ScheduleAlarm.exact(context)
+            // Allowed now: set the alarm again, as an exact one.
+            if (now && !exact) Schedules.list.value?.let { ScheduleAlarm.arm(context, it) }
+            exact = now
+            kotlinx.coroutines.delay(1000)
+        }
+    }
     val installed = agents.filter { it.installed }
     editing?.let { e -> Column { ScheduleEditor(e, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } }; return }
     Column {
-        GlassGroup(footer = "A scheduled chat runs only while mtty runs. A run that was missed runs once when the app is back.") {
+        GlassGroup(footer = if (exact) "A scheduled chat runs on time also when mtty is closed. After a restart of the phone, open mtty once. A run that was missed runs once when the app is back."
+            else "Without exact alarms Android can start a scheduled chat some minutes late when mtty is closed. After a restart of the phone, open mtty once.") {
             row {
                 GlassActionRow("New Scheduled Chat", icon = Icons.Rounded.Schedule, enabled = installed.isNotEmpty()) {
                     editing = Schedule("", "", "/root/projects", installed.firstOrNull()?.id ?: "claude", "", "daily", "08:00", null, true, 0, null)
+                }
+            }
+            if (!exact) row {
+                GlassActionRow("Allow Exact Alarms", icon = Icons.Rounded.Alarm) {
+                    runCatching { context.startActivity(ScheduleAlarm.settingsIntent(context)) }
                 }
             }
         }

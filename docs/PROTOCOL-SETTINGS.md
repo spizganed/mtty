@@ -33,8 +33,9 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `storage-scan` | `path` (empty: home), `fresh` | Scans a folder. A `storage` message grows until `done`. `fresh` measures again. |
 | `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
 | `schedules` | | Answers `schedules`. |
-| `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/mtty/schedules.json`). A schedule that cannot run gives an error. Answers `schedules`. |
-| `schedule-remove` | `id` | Removes a scheduled chat. Answers `schedules`. |
+| `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/mtty/schedules.json`). A schedule that cannot run gives an error. Every client gets `schedules`. |
+| `schedule-remove` | `id` | Removes a scheduled chat. Every client gets `schedules`. |
+| `schedule-wake` | `at` (ms) | Sent by the app when its alarm (`ScheduleAlarm.kt`) started it at `at`. Runs each due schedule; a schedule that never ran counts as due from `at` minus 60 s. No answer. |
 | `schedule-run` | `id` | Runs a scheduled chat now: a new chat with its prompt (chat only when the agent can). Every client gets `schedules`. |
 | `storage-delete` | `path` | Deletes a file or folder. Some folders never go: the home folder, `~/projects`, `~/.config`. Answers `storage-deleted`. |
 

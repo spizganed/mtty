@@ -36,3 +36,11 @@ test('isDue: a missed daily run catches up once; a new schedule waits for its ti
   assert.equal(isDue({ ...daily, last: at(2026, 11, 20, 7, 30) }, start, start), true); // the run of today was missed
   assert.equal(isDue({ ...daily, last: at(2026, 11, 21, 9, 0) }, start, start), false);
 });
+
+test('an alarm wake makes a never-run schedule due that mttyd started after', () => {
+  const at = new Date(2026, 10, 25, 8, 0).getTime();
+  const s = { id: 'a', on: true, repeat: 'daily', at: '08:00', last: 0 };
+  const start = at + 20_000; // mttyd started 20 s after the alarm time
+  assert.equal(isDue(s, start + 5_000, start), false); // the 30 s tick alone misses it
+  assert.equal(isDue(s, start + 5_000, Math.min(start, at - 60_000)), true);
+});
