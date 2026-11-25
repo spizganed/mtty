@@ -56,3 +56,33 @@ test('the queue file keeps the queue of mttyd across a restart, not the queue of
   assert.deepEqual(queuesFromFile(null), { list: [], seq: 0 });
   assert.deepEqual(queuesFromFile({ a: 'bad', b: [{ id: 'q1' }] }), { list: [], seq: 0 });
 });
+
+test('pipeFresh: an old pipe of an earlier run with the same name is not ready (scheduled chat ENOENT)', async () => {
+  const { pipeFresh } = await import('./sessionstate.js');
+  const { mkdtempSync, writeFileSync, utimesSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const d = mkdtempSync(join(tmpdir(), 'mtty-pipe-'));
+  const sf = join(d, 'digest.claude_b.json');
+  const since = Date.now();
+  assert.equal(pipeFresh(sf, since), false); // no pipe yet
+  writeFileSync(`${sf}.in`, '');
+  writeFileSync(`${sf}.stream`, '');
+  const old = (since - 60_000) / 1000;
+  utimesSync(`${sf}.in`, old, old);
+  assert.equal(pipeFresh(sf, since), false); // the pipe of the run before
+  utimesSync(`${sf}.in`, since / 1000, since / 1000);
+  assert.equal(pipeFresh(sf, since), true);
+});
+
+test('a chat-only send marks the turn busy only after the write to the pipe', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./server.js', import.meta.url), 'utf8');
+  // Every user message write: no "busy = true" in the lines before it, and markSent after it.
+  for (const m of src.matchAll(/headlessWrite\(hl, userMessage\(/g)) {
+    const before = src.slice(Math.max(0, m.index - 400), m.index);
+    const after = src.slice(m.index, m.index + 300);
+    assert.doesNotMatch(before, /state\.busy = true/);
+    assert.match(after, /markSent\(hl\)/);
+  }
+});

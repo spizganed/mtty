@@ -30,8 +30,9 @@ import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, hea
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
-import { createLinkGate, createSessionStores, queueFileData, queuesFromFile } from './sessionstate.js';
+import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
+import * as gitWork from './git.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
@@ -70,21 +71,24 @@ const MAX_UPLOAD = 20 * 1024 * 1024;
 const PROJECTS = join(HOME, 'projects');
 const TRASH = join(HOME, '.local', 'share', 'mtty', 'trash');
 
-const MAX_FILE = 256 * 1024; // the Files viewer shows up to this much text
+const MAX_FILE = 1024 * 1024; // the Files viewer shows up to this much text: it draws lines lazily
 
 // Files screen: a folder listing (folders first) and a text file. A path starts at HOME unless it is absolute.
 function listDir(path) {
   const dir = resolve(HOME, (path || '.').replace(/^~(?=\/|$)/, '.'));
   const entries = readdirSync(dir, { withFileTypes: true }).map(e => {
-    let size = 0;
-    try { size = statSync(join(dir, e.name)).size; } catch {} // a dangling link has no size
-    return { name: e.name, dir: e.isDirectory() || (e.isSymbolicLink() && isDir(join(dir, e.name))), size };
+    let size = 0, mtime = 0;
+    try { const st = statSync(join(dir, e.name)); size = st.size; mtime = Math.round(st.mtimeMs); } catch {} // a dangling link has no size
+    return { name: e.name, dir: e.isDirectory() || (e.isSymbolicLink() && isDir(join(dir, e.name))), size, mtime };
   });
   entries.sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
   return { path: dir, parent: dir === '/' ? null : dirname(dir), entries };
 }
 
 function isDir(p) { try { return statSync(p).isDirectory(); } catch { return false; } }
+
+/** A path of the app: absolute, or from HOME (with or without ~). */
+const homePath = p => resolve(HOME, String(p || '.').replace(/^~(?=\/|$)/, '.'));
 
 /** A path of a reply is absolute, from the home folder (~/...), or relative to the folder of the session. */
 async function filePath(p, session) {
@@ -101,8 +105,25 @@ async function readTextFile(path, session) {
   const fd = openSync(file, 'r');
   const buf = Buffer.alloc(Math.min(size, MAX_FILE));
   try { readSync(fd, buf, 0, buf.length, 0); } finally { closeSync(fd); }
-  if (buf.includes(0)) return { path: file, size, binary: true, text: '' };
-  return { path: file, size, binary: false, truncated: size > MAX_FILE, text: buf.toString('utf8') };
+  const mtime = Math.round(stat.mtimeMs);
+  if (buf.includes(0)) return { path: file, size, mtime, binary: true, text: '' };
+  return { path: file, size, mtime, binary: false, truncated: size > MAX_FILE, text: buf.toString('utf8') };
+}
+
+/**
+ * Saves the text of the file editor. [mtime] is the time of the file as the editor loaded it: a file that changed since
+ * (an agent wrote it) is refused, so the save does not throw away the other change. The write goes to a temp file first.
+ */
+function saveTextFile(path, text, mtime) {
+  const file = homePath(path);
+  const stat = statSync(file);
+  if (!stat.isFile()) throw new Error(`${file} is not a file`);
+  if (mtime && Math.round(stat.mtimeMs) !== mtime) throw new Error('The file changed after you opened it. Open it again, then edit.');
+  if (typeof text !== 'string' || text.length > MAX_FILE) throw new Error('The text is too long to save here.');
+  const tmp = `${file}.mtty-save`;
+  writeFileSync(tmp, text, { mode: stat.mode & 0o7777 });
+  renameSync(tmp, file);
+  return { path: file, mtime: Math.round(statSync(file).mtimeMs) };
 }
 const STATUS = join(HOME, '.cache', 'mtty', 'status'); // status line JSON of each Claude Code window
 const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
@@ -1084,6 +1105,18 @@ function headlessSync(run) {
   run.rest = lines.pop();
   for (const line of lines) run.parser.feed(line);
   return run;
+}
+// The input pipe of a chat-only run exists and was made at [since] or later (1 s of slack: the window can be faster than the caller).
+// Waits up to [ms] for the input pipe of [run]: a message right after the start of a window can come before the mkfifo.
+async function pipeReady(run, ms = 10_000) {
+  if (run.fd != null) return;
+  for (const end = Date.now() + ms; !existsSync(`${run.sf}.in`) && Date.now() < end;) await new Promise(r => setTimeout(r, 200));
+}
+// A user message went into the pipe: the turn starts now.
+function markSent(run) {
+  run.parser.state.busy = true;
+  run.parser.state.sentAt = Date.now();
+  if (!run.parser.state.since) run.parser.state.since = Date.now();
 }
 function headlessWrite(run, message) {
   // Read and write: it does not wait for the reader. Non-blocking: a full pipe (a dead process) must not freeze mttyd.
@@ -2306,19 +2339,25 @@ async function runSchedule(s) {
   const list = schedules().map(x => (x.id === s.id ? { ...x, last: Date.now() } : x));
   saveSchedules(list);
   const headless = !!capsOf(kindOf(s.harness)).chat;
+  const since = Date.now();
   const name = await newSession({ cwd: s.cwd, harness: s.harness, model: s.model || undefined, headless });
   for (const c of clients) c({ t: 'schedules', list: scheduleView() });
-  if (await readySoon(name)) await send(name, s.prompt);
+  if (await readySoon(name, undefined, since)) await send(name, s.prompt);
+  else logError(`schedule ${s.id}`, new Error(`the chat ${name} did not get ready in 90 s`));
 }
 setInterval(() => {
   for (const s of schedules()) if (isDue(s, Date.now(), mttydStart)) runSchedule(s).catch(e => logError(`schedule ${s.id}`, e));
 }, 30_000).unref();
 
 // Waits until the agent of [session] is ready for a message (at most [ms]). False: it never got ready.
-async function readySoon(session, ms = 90_000) {
+// A chat-only window is ready only when its input pipe is the new one: the window command removes the pipe of an earlier
+// run with the same name and makes it again (see claudeCommand), so a pipe older than [since] does not count.
+async function readySoon(session, ms = 90_000, since = Date.now()) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) {
     const s = (await sessionsNow().catch(() => [])).find(x => x.name === session);
-    if (s?.ready && !s.busy && !s.login) return true;
+    if (!s?.ready || s.busy || s.login) continue;
+    const hl = await headlessOf(session);
+    if (!hl || pipeFresh(hl.sf, since)) return true;
   }
   return false;
 }
@@ -2467,10 +2506,9 @@ async function sendWithFiles(session, text, files, uuid) {
     const blocks = how.chat === 'base64' ? images.map(i => ({ mime: i.mime, data: readFileSync(i.path).toString('base64') })) : how.chat === 'path' ? images : [];
     if (!how.chat) names.push(...images.map(i => `@${i.path}`));
     SENT.record(cwd, text, images.map(i => i.path));
-    hl.parser.state.busy = true;
-    hl.parser.state.sentAt = Date.now();
-    if (!hl.parser.state.since) hl.parser.state.since = Date.now();
+    await pipeReady(hl);
     headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), blocks, uuid));
+    markSent(hl);
     lastSent.set(session, text);
     return;
   }
@@ -2514,10 +2552,10 @@ async function send(session, text, uuid) {
   const hl = await headlessOf(session);
   if (hl) {
     if (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text)) return;
-    hl.parser.state.busy = true;
-    hl.parser.state.sentAt = Date.now();
-    if (!hl.parser.state.since) hl.parser.state.since = Date.now();
+    // Busy only after a good write: a write that fails leaves no turn that waits for ever ("No answer from the service").
+    await pipeReady(hl);
     headlessWrite(hl, userMessage(text, [], uuid));
+    markSent(hl);
     lastSent.set(session, text);
     return;
   }
@@ -5568,11 +5606,12 @@ function serve(key) {
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
       // [text]: a first message (a chat moved from another agent). It goes in when the window is ready.
       new: async m => {
+        const created = Date.now();
         const s = await newSession(m);
         reply({ t: 'created', session: s });
         if (m.resume) firstMessages.delete(s); else firstMessages.set(s, ''); // '': a new chat that waits for its first message
         const text = typeof m.text === 'string' ? m.text.slice(0, 200_000) : '';
-        if (text.trim() && await readySoon(s)) await sendMessage(s, { text }, undefined, reply).catch(e => reply({ t: 'error', session: s, message: e.message }));
+        if (text.trim() && await readySoon(s, undefined, created)) await sendMessage(s, { text }, undefined, reply).catch(e => reply({ t: 'error', session: s, message: e.message }));
       },
       // A chat view follows a session with no terminal: the status, the chat and the usage, but no tmux client. So it never
       // resizes the window. The first status comes at once, not after the next tick: the chat waits for it.
@@ -5793,6 +5832,24 @@ function serve(key) {
       'storage-caches': m => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id, !!m.fresh); },
       'storage-delete': m => { const freed = storageDelete(m.path); reply({ t: 'storage-deleted', path: m.path, freed }); },
       cat: async m => reply({ t: 'file', ...(await readTextFile(m.path, session)) }),
+      save: m => {
+        try { reply({ t: 'saved', ...saveTextFile(m.path, m.text, m.mtime) }); }
+        catch (e) { reply({ t: 'save-error', path: m.path, error: e.message }); }
+      },
+      // The Changes screen (git.js). A failed git call answers git-error with the action, so the screen shows why.
+      'git-status': async m => {
+        try { reply({ t: 'git-status', ...(await gitWork.status(homePath(m.path))) }); }
+        catch (e) { reply({ t: 'git-error', op: 'status', path: m.path, error: e.message }); }
+      },
+      'git-diff': async m => {
+        try { reply({ t: 'git-diff', ...(await gitWork.diff(homePath(m.path), m.file, { staged: !!m.staged, full: !!m.full })) }); }
+        catch (e) { reply({ t: 'git-error', op: 'diff', path: m.path, file: m.file, error: e.message }); }
+      },
+      'git-apply': async m => {
+        const hunk = Number.isInteger(m.hunk) ? m.hunk : null;
+        try { reply({ t: 'git-applied', ...(await gitWork.apply(homePath(m.path), m.file, String(m.action), { hunk, header: m.header ?? null, trash: TRASH })) }); }
+        catch (e) { reply({ t: 'git-error', op: String(m.action), path: m.path, file: m.file, error: e.message }); }
+      },
       // Resolves a path that an agent named in a reply (relative to the session folder, ~ or absolute, with an optional :line).
       open: m => {
         const raw = String(m.path || '').replace(/:\d+(?::\d+)?$/, '');

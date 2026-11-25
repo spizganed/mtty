@@ -1,6 +1,7 @@
 // The state that mttyd keeps for each session lives in a few Maps. Their keys are the session name,
 // or "<session>.<harness>..." for a window. This module owns them: when a session ends, one call clears them all.
 // (tmux does not allow "." in a session name, so "<session>." never matches another session.)
+import { existsSync, statSync } from 'node:fs';
 
 export function createSessionStores() {
   const stores = [];
@@ -59,4 +60,13 @@ export function queuesFromFile(data) {
     for (const x of own) seq = Math.max(seq, Number(x.id.slice(1)) || 0);
   }
   return { list, seq };
+}
+
+/**
+ * The input pipe of a chat-only run (`<sf>.in`) exists, was made at [since] or later (1 s of slack: the window can be faster
+ * than the caller), and the output file is there. The window command removes the pipe of an earlier run with the same name
+ * and makes it again, so an old pipe means "not ready yet".
+ */
+export function pipeFresh(sf, since, fs = { statSync, existsSync }) {
+  try { return fs.statSync(`${sf}.in`).mtimeMs >= since - 1000 && fs.existsSync(`${sf}.stream`); } catch { return false; }
 }

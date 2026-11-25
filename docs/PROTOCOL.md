@@ -62,7 +62,11 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `usage-history` | `days` (1 to 60, default 14) | Replies `usage-history`: `days`, oldest first, each `{ day (YYYY-MM-DD), agents: { <agent>: { input, output, cacheRead, cacheWrite, cost, turns } } }`. From the transcripts of Claude Code (each account, subagents too), Codex and pi, and the OpenCode database. `cost` only where the agent records it (pi, OpenCode). The first scan reads the last 60 days; later scans read only what the files added (`usagehistory.js`, cache in `~/.cache/mtty/usage-history.json`) |
 | `subagent` | `tool`: the id of a tool call that starts a subagent; `session` (default: the followed one) | Claude Code, Codex, OpenCode, pi, Oh My Pi, Hermes and Antigravity. Replies `subagent`: `tool`, `found`, `title`, `done`, `items`, and for Claude Code `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode mini --session <id>`. With no `model` and no `effort`, the window gets the last model and effort of the chat from the store of its agent (`mttyd/stores.js`; Hermes keeps its own). A chat that runs outside mtty gets a window that follows it read only (no agent process; see `external` below) |
-| `cat` | `path` | Replies `file`: the text of a file, up to 256 KB |
+| `cat` | `path` | Replies `file`: the text of a file, up to 1 MB |
+| `save` | `path`, `text` (1 MB or less), `mtime` (of the file as the editor loaded it) | Writes the text through a temp file and keeps the file mode. A file with another `mtime` is refused (an agent changed it). Replies `saved` or `save-error` |
+| `git-status` | `path` (any folder in the repo) | Replies `git-status` (`git.js`), or `git-error` with `op: "status"` |
+| `git-diff` | `path`, `file` (relative to the repo top), `staged` (the index against HEAD; default the work tree against the index), `full` (the whole file as context) | Replies `git-diff`, or `git-error` with `op: "diff"`. An untracked file diffs against `/dev/null` |
+| `git-apply` | `path`, `file`, `action` (`stage`, `unstage`, `revert`), `hunk` (index; none: the whole file), `header` (the `@@` line of that hunk as the app saw it) | One hunk goes through `git apply` (`--cached` to stage, `--cached -R` to unstage, `-R` to revert). A hunk with another `header` is refused (the file changed). Revert of a whole file runs `git checkout --` (staged changes stay); an untracked file moves to `~/.local/share/mtty/trash`. Replies `git-applied` (`root`, `file`, `action`, `hunk`, `trashed`), or `git-error` with `op` set to the action |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/mtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
 | `workspace-add`, `workspace-remove` | `path` | Saves or drops a folder in `~/.config/mtty/workspaces.json`. Replies `projects` (an entry has `saved`) |
 | `workspace-find` | none | Finds git repos in `$HOME`, 4 levels deep. Replies `workspace-found` with `list` |
@@ -88,8 +92,14 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `detached` | `session` (its terminal ended) |
 | `killed` | `session` (the app hides the row at `kill`; a row still listed after 5 s comes back with an error) |
 | `projects` | `list`: `{ name, path, git, modified }` |
-| `dir` | `path` (absolute), `parent` (null at `/`), `entries`: `{ name, dir, size }`, folders first |
-| `file` | `path`, `size`, `binary`; `truncated` and `text` (empty for a binary file) |
+| `dir` | `path` (absolute), `parent` (null at `/`), `entries`: `{ name, dir, size, mtime }` (`mtime`: epoch ms), folders first |
+| `file` | `path`, `size`, `mtime`, `binary`; `truncated` and `text` (empty for a binary file) |
+| `saved` | `path`, `mtime`: the answer to `save` |
+| `save-error` | `path`, `error` |
+| `git-status` | `path`, `repo` (false outside a repo: no other field); `root`, `branch` (`HEAD` when detached), `ahead`, `behind`, `files`: `{ path, x, y, kind, staged, unstaged, old }`. `x` and `y` are the two letters of `git status --porcelain`; `kind` is `modified`, `added`, `deleted`, `renamed`, `untracked` or `conflict`; `old` is the earlier name of a rename. Untracked files are listed one by one |
+| `git-diff` | `root`, `file`, `staged`, `full`, `truncated` (the diff text was cut at 1 MB), `binary`, `added`, `removed`, `head` (the header lines), `hunks`: `{ header, oldStart, oldLines, newStart, newLines, section, lines }`; a line is `{ k, t, o, n, noEol }`: `k` is `" "`, `"+"` or `"-"`, `o` and `n` the old and new line numbers (0 when the line has none) |
+| `git-applied` | `root`, `file`, `action`, `hunk`, `trashed` (where a reverted new file went) |
+| `git-error` | `op` (`status`, `diff`, or the action of `git-apply`), `path`, `file`, `error`: the last lines of the git error |
 | `trashed` | `name`, `to` |
 | `repos` | `list`: `{ nameWithOwner, isPrivate, description, updatedAt }` |
 | `cloned` | `name` |
