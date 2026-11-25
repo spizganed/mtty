@@ -23,7 +23,7 @@ Rules from the Apple HIG pages (developer.apple.com, iPhone only) that the Glass
 - Contrast: text up to 17 pt needs 4.5:1; 18 pt and bold text need 3:1. Aim for 7:1 for small custom text.
 - Use color for meaning, never as the only signal.
 - Dark Mode: dimmer backgrounds, brighter foreground; a base and an elevated background show depth. Soften a white background.
-- Our note: both styles keep the theme picker (OLED black, Dark, Light, System), decided 2026-11-10. System follows the phone.
+- Our note: Glass keeps the theme picker (OLED, Dark, Light, System). System follows the phone.
 
 ## Accessibility, touch and gestures
 

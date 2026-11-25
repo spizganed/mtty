@@ -55,7 +55,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 | `/compact`, `/review`, `/init` | run as Codex turns (review needs a git repo with commits) |
 | Model and effort pills | take effect on the next message |
 | History resume | starts chat only unless Settings, Appearance, "Chat View of Terminals (Old Way)" is on |
-| Not signed in | the window shows "Codex is not signed in" and ends |
+| Not signed in | the chat shows "Codex is not signed in. Tap Sign In." with a Sign In button, and the bridge ends |
 | Question form, file-change approval, permissions request | mapped from the schema, never run live |
 | MCP forms (elicitation) | declined |
 | Plan mode | `turn/start` with the experimental `collaborationMode` (plan, Codex 0.171 schema); a plan item opens the plan card, Yes sends "Implement the plan." in default mode. Not run live (no Codex sign-in on the test phone) |
