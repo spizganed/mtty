@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +63,8 @@ internal fun GlassStorage(
     tab: Int, onTab: (Int) -> Unit, mttyd: Mttyd, listing: DirListing?, system: Boolean, onSystem: (Boolean) -> Unit,
     open: FileView?, onOpen: (FileEntry) -> Unit, busy: Boolean, message: String?, canEdit: Boolean,
     onNewFile: () -> Unit, onImport: () -> Unit, onExport: (FileEntry) -> Unit, onDelete: (FileEntry) -> Unit,
-    recent: List<String> = emptyList(), onOpenPath: (String) -> Unit = {},
+    recent: List<String> = emptyList(), onOpenPath: (String) -> Unit = {}, startLine: (String) -> Int? = { null },
+    searching: Boolean = false, onSearch: (Boolean) -> Unit = {}, onSearchHit: (String, Int) -> Unit = { _, _ -> },
 ) {
     val reduced = Motion.reduced()
     var editing by remember { mutableStateOf(false) }
@@ -77,8 +79,11 @@ internal fun GlassStorage(
     val git = listing?.path?.let { statuses[it] }
     LaunchedEffect(listing?.path, tab) { if (tab == 0) listing?.path?.let { mttyd.git.refresh(it) } }
     val openChanges = LocalOpenChanges.current
-    AnimatedContent(open, transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "glassFile") { f ->
-        if (f != null) FileViewer(mttyd, f, canEdit, onExport = { onExport(FileEntry(f.path.substringAfterLast('/'), false, f.size)) }, onDelete = { onDelete(FileEntry(f.path.substringAfterLast('/'), false, f.size)) })
+    // Three depths: the list, the search page, a file. A push goes deeper; Back comes up.
+    val depth = when { open != null -> 2; searching -> 1; else -> 0 }
+    AnimatedContent(depth to open, transitionSpec = { GlassMotion.push(forward = targetState.first > initialState.first, reduced) }, contentKey = { it.first to it.second?.path }, label = "glassFile") { (d, f) ->
+        if (d == 1 && listing != null) FileSearchPage(mttyd, listing.path, onSearchHit)
+        else if (f != null) FileViewer(mttyd, f, canEdit, startLine = startLine(f.path), onExport = { onExport(FileEntry(f.path.substringAfterLast('/'), false, f.size)) }, onDelete = { onDelete(FileEntry(f.path.substringAfterLast('/'), false, f.size)) })
         else {
         val folder = listing?.path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { "/" }?.takeIf { it != "root" && it != PROJECTS_ROOT }
         GlassPage(
@@ -99,6 +104,7 @@ internal fun GlassStorage(
                         GlassMenuItem("Show Hidden Files", Icons.Rounded.Visibility, trailing = if (hidden) check else null) {
                             menu = false; hidden = !hidden; prefs.edit().putBoolean("files_hidden", hidden).apply()
                         }
+                        GlassMenuItem("Search in These Files", Icons.Rounded.Search) { menu = false; onSearch(true) }
                         if (git?.repo == true && openChanges != null) GlassMenuItem("Changes", Icons.Rounded.Difference) { menu = false; openChanges(listing.path, null) }
                         // Apple: the actions of a row also live in the main interface. Edit shows them on every row.
                         if (canEdit) GlassMenuItem(if (editing) "Done Editing" else "Edit Rows", Icons.Rounded.Edit) { menu = false; editing = !editing }

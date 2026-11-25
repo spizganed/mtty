@@ -87,11 +87,14 @@ internal fun sizeText(bytes: Long) = when {
  * It starts in the folder of the open session, or in the home folder.
  */
 @Composable
-fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, onBack: () -> Unit) {
+fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, openLine: Int? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(startTab) } // 0 Files, 1 Overview, 2 Cleanup
     val listing by mttyd.files.dir.collectAsState()
     val file by mttyd.files.file.collectAsState()
     var viewing by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    // The line to open the next file at: a link "file:42" or a search hit.
+    var jump by remember { mutableStateOf(openFile?.let { f -> openLine?.let { f to it } }) }
     // Two tabs: the projects folder, and the whole Linux system. The screen opens on the tab that holds the start folder.
     var system by remember { mutableStateOf(start != null && !start.contains("/projects")) }
     LaunchedEffect(Unit) {
@@ -151,6 +154,7 @@ fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, fromLink
             // Opened from a path in a chat: Back returns to the chat at once.
             fromLink -> onBack()
             viewing -> viewing = false
+            searching -> searching = false
             up != null -> mttyd.files.list(up)
             else -> onBack()
         }
@@ -160,7 +164,8 @@ fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, fromLink
     // The recent files: the last 10 that opened, newest first.
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
     var recent by remember { mutableStateOf(prefs.getString(RECENT_FILES, "").orEmpty().split('\n').filter { it.isNotBlank() }) }
-    fun showFile(path: String) {
+    fun showFile(path: String, line: Int? = null) {
+        jump = line?.let { path to it }
         recent = (listOf(path) + recent.filter { it != path }).take(10)
         prefs.edit().putString(RECENT_FILES, recent.joinToString("\n")).apply()
         mttyd.files.file.value = null; viewing = true; mttyd.send("cat", "path" to path)
@@ -173,7 +178,8 @@ fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, fromLink
         },
         busy, message, canEdit = distro != null, onNewFile = { newFile = true }, onImport = { importPicker.launch(arrayOf("*/*")) },
         onExport = { e -> exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) }, onDelete = { deleting = it },
-        recent = recent, onOpenPath = ::showFile,
+        recent = recent, onOpenPath = ::showFile, startLine = { f -> jump?.takeIf { it.first == f }?.second },
+        searching = searching, onSearch = { searching = it }, onSearchHit = { path, line -> showFile(path, line) },
     )
 }
 

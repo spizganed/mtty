@@ -326,7 +326,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
         // A bubble asks the app to open a path in Files, or a page of Settings (BubbleHost).
         intent?.getStringExtra(EXTRA_OPEN_PATH)?.takeIf { it.startsWith("/") && it.length <= 4096 && '\u0000' !in it }
-            ?.let { wantFiles = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false)) }
+            ?.let { wantFiles = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false), intent.getIntExtra(EXTRA_OPEN_LINE, 0).takeIf { n -> n > 0 }) }
         intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.takeIf { it.length <= 64 }?.let { wantSettings = it }
         intent?.getStringExtra(EXTRA_CHANGES)?.takeIf { it.startsWith("/") && it.length <= 4096 && '\u0000' !in it }
             ?.let { wantChanges = it to intent.getStringExtra(EXTRA_CHANGES_FILE)?.takeIf { f -> f.length <= 4096 && '\u0000' !in f } }
@@ -642,6 +642,7 @@ private fun Main(
                     mttyd,
                     start = if (t == null) current?.path else if (t.dir) t.path else t.path.substringBeforeLast('/').ifEmpty { "/" },
                     openFile = t?.takeIf { !it.dir }?.path,
+                    openLine = t?.line,
                     fromLink = t != null,
                     startTab = filesTab,
                     onBack = { filesTarget = null; filesTab = 0; screen = home },

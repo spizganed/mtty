@@ -348,7 +348,8 @@ sealed interface Event {
     data class Reported(val path: String) : Event
 
     /** A path that an agent named, resolved by mttyd. */
-    data class Opened(val path: String, val dir: Boolean) : Event
+    /** [line]: the line of a "file:42" link, or null. */
+    data class Opened(val path: String, val dir: Boolean, val line: Int? = null) : Event
 
     /** [kind] is "done" or "waiting". */
     data class Alert(val session: String, val kind: String, val title: String, val text: String, val reply: String? = null) : Event
@@ -602,7 +603,7 @@ class Mttyd(private val url: String) {
             accountSetup.handle(type, m) || localAi.handle(type, m) || files.handle(type, m) || git.handle(type, m)
         ) return
         when (type) {
-            "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))
+            "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir"), m.optInt("line").takeIf { it > 0 }))
             "sessions" -> {
                 sessionsKnown.value = true
                 val list = m.getJSONArray("list")

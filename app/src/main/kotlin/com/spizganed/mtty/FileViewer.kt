@@ -102,7 +102,7 @@ private enum class ViewMode { Code, Rendered, Pretty }
  * about, and a small editor (edit, undo, save). Long files draw lazily; mttyd cuts a file at 1 MB.
  */
 @Composable
-internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: () -> Unit, onDelete: () -> Unit) {
+internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: () -> Unit, onDelete: () -> Unit, startLine: Int? = null) {
     val p = glassPaletteOf()
     val view = LocalView.current
     val context = LocalContext.current
@@ -125,7 +125,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
     var menu by remember { mutableStateOf(false) }
     var editing by remember(f.path) { mutableStateOf(false) }
     // A line range picked by taps on the line numbers: the first tap picks a line, a second tap ends the range there.
-    var rangeStart by remember(f.path) { mutableStateOf<Int?>(null) }
+    // A link "file:42" opens with line 42 picked; the list scrolls to it.
+    var rangeStart by remember(f.path) { mutableStateOf<Int?>(startLine?.let { it - 1 }) }
     var rangeEnd by remember(f.path) { mutableStateOf<Int?>(null) }
     val ask = LocalAskAgent.current
     val shownText = if (mode == ViewMode.Pretty && pretty != null) pretty else f.text
@@ -220,7 +221,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
         }
     }
     if (goTo) GoToLine(lines.size, onDismiss = { goTo = false }) { n -> goTo = false; rangeStart = n - 1; rangeEnd = null }
-    LaunchedEffect(rangeStart) { rangeStart?.takeIf { rangeEnd == null }?.let { s -> if (list.layoutInfo.visibleItemsInfo.none { it.index == s }) list.animateScrollToItem((s - 3).coerceAtLeast(0)) } }
+    LaunchedEffect(rangeStart) { rangeStart?.takeIf { rangeEnd == null }?.let { s -> if (list.layoutInfo.visibleItemsInfo.none { it.index == s }) list.animateScrollToItem((s - 3).coerceIn(0, (lines.size - 1).coerceAtLeast(0))) } }
 }
 
 /** The find bar: the field, the count ("3 of 12"), Aa for the case, and the previous and next hit. */
@@ -400,3 +401,78 @@ private fun FileEditor(mttyd: Mttyd, f: FileView, onDone: () -> Unit) {
         dismiss = { TextButton({ leave = false }) { Text("Keep Editing") } },
     )
 }
+
+/**
+ * Text search in the files of [folder]: a field (a pause in typing starts the search), Aa for the case, and the hits by
+ * file. A tap opens the file at that line.
+ */
+@Composable
+internal fun FileSearchPage(mttyd: Mttyd, folder: String, onOpen: (path: String, line: Int) -> Unit) {
+    val p = glassPaletteOf()
+    var query by remember { mutableStateOf("") }
+    var caseSensitive by remember { mutableStateOf(false) }
+    val result by mttyd.files.search.collectAsState()
+    var waiting by remember { mutableStateOf(false) }
+    LaunchedEffect(query, caseSensitive) {
+        if (query.trim().length < 2) { waiting = false; return@LaunchedEffect }
+        kotlinx.coroutines.delay(SEARCH_PAUSE_MS)
+        waiting = true
+        mttyd.send("file-search", "path" to folder, "q" to query.trim(), "case" to caseSensitive)
+    }
+    val shown = result?.takeIf { it.path.trimEnd('/') == folder.trimEnd('/') && it.q == query.trim() }
+    LaunchedEffect(shown) { if (shown != null) waiting = false }
+    GlassFrame("Search", copy = true, subtitle = shortPath(folder)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            GlassSearchField(query, { query = it }, Modifier.weight(1f), placeholder = "Text in these files")
+            val caseInk by androidx.compose.animation.animateColorAsState(if (caseSensitive) p.accent else p.secondary, GlassMotion.fade(), label = "searchCase")
+            TextButton({ caseSensitive = !caseSensitive }, Modifier.heightIn(min = 48.dp)) { Text("Aa", style = GlassTokens.headline, color = caseInk) }
+        }
+        Spacer(Modifier.height(GlassTokens.gap))
+        val groups = remember(shown) { shown?.hits?.groupBy { it.file }.orEmpty() }
+        androidx.compose.animation.Crossfade(
+            when { query.trim().length < 2 -> "hint"; waiting || shown == null -> "wait"; shown.error != null -> "error"; groups.isEmpty() -> "none"; else -> "hits" },
+            animationSpec = GlassMotion.fade(), label = "searchState",
+        ) { state ->
+            when (state) {
+                "hint" -> GlassNote("Type 2 or more characters. The search reads every text file under this folder, not in .git or node_modules.")
+                "wait" -> Row(Modifier.padding(horizontal = GlassTokens.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) { GlassSpinner(); Text("Searching", style = GlassTokens.footnote, color = p.secondary) }
+                "error" -> GlassNote(shown?.error.orEmpty(), error = true)
+                "none" -> GlassNote("No file has \"${query.trim()}\".")
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    item(key = "count") {
+                        val n = shown?.hits?.size ?: 0
+                        GlassNote("$n ${if (n == 1) "hit" else "hits"} in ${groups.size} ${if (groups.size == 1) "file" else "files"}${if (shown?.more == true) ". The list stops here: search for longer text" else ""}.")
+                    }
+                    groups.forEach { (file, hits) ->
+                        item(key = "f:$file") {
+                            Text(file, Modifier.fillMaxWidth().padding(start = GlassTokens.margin, end = GlassTokens.margin, top = GlassTokens.gap, bottom = 4.dp), style = GlassTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
+                        }
+                        items(hits.size, key = { "h:$file:${hits[it].line}:$it" }) { i ->
+                            val h = hits[i]
+                            val text = remember(h, caseSensitive) {
+                                buildAnnotatedString {
+                                    val t = h.text.trim()
+                                    append(t)
+                                    var at = t.indexOf(query.trim(), 0, !caseSensitive)
+                                    while (at >= 0 && query.isNotBlank()) { addStyle(SpanStyle(background = p.accent.copy(alpha = 0.3f)), at, at + query.trim().length); at = t.indexOf(query.trim(), at + query.trim().length, !caseSensitive) }
+                                }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open $file at line ${h.line}") { onOpen(folder.trimEnd('/') + "/" + file, h.line) }
+                                    .heightIn(min = 48.dp).padding(horizontal = GlassTokens.margin, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("${h.line}", Modifier.width(40.dp), style = CodeStyle, color = p.secondary, textAlign = TextAlign.End)
+                                Text(text, Modifier.weight(1f), style = CodeStyle, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    item(key = "end") { Spacer(Modifier.height(ListFoot)) }
+                }
+            }
+        }
+    }
+}
+
+/** Ours: a pause in typing this long starts a search. */
+private const val SEARCH_PAUSE_MS = 400L

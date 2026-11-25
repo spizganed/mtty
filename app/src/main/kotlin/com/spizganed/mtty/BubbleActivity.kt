@@ -78,7 +78,7 @@ class BubbleActivity : ComponentActivity() {
                         override val onOpenApp: (() -> Unit) = { openApp() }
                         override fun onClosed() = closeBubble()
                         override fun onGone() = closeBubble()
-                        override fun openPath(opened: Event.Opened) = openApp { it.putExtra(EXTRA_OPEN_PATH, opened.path).putExtra(EXTRA_OPEN_DIR, opened.dir) }
+                        override fun openPath(opened: Event.Opened) = openApp { it.putExtra(EXTRA_OPEN_PATH, opened.path).putExtra(EXTRA_OPEN_DIR, opened.dir).putExtra(EXTRA_OPEN_LINE, opened.line ?: 0) }
                         override fun openSettings(page: String) = openApp { it.putExtra(EXTRA_SETTINGS_PAGE, page) }
                         override fun openChanges(path: String, file: String?) = openApp { it.putExtra(EXTRA_CHANGES, path).putExtra(EXTRA_CHANGES_FILE, file) }
                     }

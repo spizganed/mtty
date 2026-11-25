@@ -33,6 +33,7 @@ import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js
 import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
 import * as gitWork from './git.js';
+import { searchFiles } from './grepfiles.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
@@ -5560,7 +5561,7 @@ function serve(key) {
     let cwd = null;
 
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
-    const storageRun = { n: 0 }, cacheRun = { n: 0 }; // the newest scan of this connection
+    const storageRun = { n: 0 }, cacheRun = { n: 0 }, fileSearchRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
     replayAlerts(reply);
     let attachGen = 0; // a newer attach or a detach ends an attach that still waits
@@ -5836,6 +5837,12 @@ function serve(key) {
         try { reply({ t: 'saved', ...saveTextFile(m.path, m.text, m.mtime) }); }
         catch (e) { reply({ t: 'save-error', path: m.path, error: e.message }); }
       },
+      // Text search in the files of a folder (grepfiles.js). One search at a time for each connection: an older answer is dropped.
+      'file-search': async m => {
+        const id = ++fileSearchRun.n;
+        try { const r = await searchFiles(homePath(m.path), m.q, !!m.case); if (id === fileSearchRun.n) reply({ t: 'file-search', ...r }); }
+        catch (e) { if (id === fileSearchRun.n) reply({ t: 'file-search', path: m.path, q: String(m.q || ''), hits: [], more: false, error: e.message }); }
+      },
       // The Changes screen (git.js). A failed git call answers git-error with the action, so the screen shows why.
       'git-status': async m => {
         try { reply({ t: 'git-status', ...(await gitWork.status(homePath(m.path))) }); }
@@ -5857,7 +5864,9 @@ function serve(key) {
         // Also a phone storage path ("Download/x.apk") and a bare file name, found under the folder (openpath.js).
         const full = resolveNamed(raw, base, HOME, OPEN_FS);
         if (!full) throw new Error(`Cannot find ${basename(raw)}. It is not in this chat folder, your home folder or the phone storage.`);
-        reply({ t: 'opened', path: full, dir: OPEN_FS.isDir(full) });
+        // A :line suffix ("Main.kt:42") opens the viewer at that line.
+        const line = Number(String(m.path || '').match(/:(\d+)(?::\d+)?$/)?.[1]) || null;
+        reply({ t: 'opened', path: full, dir: OPEN_FS.isDir(full), line });
       },
       'project-trash': m => {
         const to = trashProject(m.name);
