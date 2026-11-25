@@ -31,7 +31,7 @@ keys, touch ──▶ TermView ──▶ Keys (encode from the modes of the core
 ## Why it is built this way
 
 - **libghostty-vt as the core.** libghostty-vt (MIT) sits behind `TermCore`;
- the view, the keys and the width tables stay ours, from the specs only.
+ the view and the keys stay ours, from the specs only. libghostty measures the column widths.
 - **A cell is a code point and a `Long`.** No object for each cell, so a 60000-line flood draws at about 3 ms a frame.
 - **Shapes for box drawing.** Phone fonts leave gaps between cells and lack some symbols. A shape fills the cell.
 - **A generated table.** The box table comes from the Unicode data, so a new Unicode version is one script run.
