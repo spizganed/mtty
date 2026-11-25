@@ -115,7 +115,7 @@ class App : Application() {
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
         mttyd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
         ScriptsWidget.update(this)
-        mttyd.onApi = { cmd, text -> ApiCommand.run(this, cmd, text) }
+        mttyd.onApi = { cmd, text, who -> ApiCommand.run(this, cmd, text, who) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // mttyd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts mttyd. Start it again
         // after 10 s with no link. startMttyd does nothing while a mttyd still holds the port.

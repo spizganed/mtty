@@ -4,7 +4,7 @@
 // reads it in both modes. The bridge writes only its notes to MTTY_TRANSCRIPT_DIR/<session id>.jsonl, as codex-bridge.mjs does.
 // Env: MTTY_OPENCODE_MODEL (provider/model), MTTY_OPENCODE_EFFORT (a variant), MTTY_OPENCODE_RESUME (session id), MTTY_OPENCODE_MODE (a permission mode: plan is the plan agent, the others build).
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { basename, join } from 'node:path';
@@ -95,7 +95,7 @@ async function main() {
 
   const password = randomBytes(12).toString('hex');
   const port = await freePort();
-  const server = spawn('opencode', ['serve', '--port', String(port), '--hostname', '127.0.0.1'], { cwd, env: { ...process.env, OPENCODE_SERVER_PASSWORD: password }, stdio: ['ignore', 'ignore', 'inherit'] });
+  const server = spawn('opencode', ['serve', '--port', String(port), '--hostname', '127.0.0.1'], { cwd, env: { ...process.env, OPENCODE_SERVER_PASSWORD: password, ...opencodeMcpEnv(readMcp(), process.env.OPENCODE_CONFIG_CONTENT) }, stdio: ['ignore', 'ignore', 'inherit'] });
   server.on('exit', code => process.exit(code ?? 1));
   process.on('exit', () => server.kill());
   const auth = 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64');
@@ -286,3 +286,21 @@ async function main() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();
+
+/** The MCP servers of mtty (MTTY_TOOLS_MCP: a Claude-style MCP config), or none. */
+function readMcp() {
+  try { return process.env.MTTY_TOOLS_MCP ? JSON.parse(readFileSync(process.env.MTTY_TOOLS_MCP, 'utf8')) : null; } catch { return null; }
+}
+
+/**
+ * Pure: OPENCODE_CONFIG_CONTENT (inline config that OpenCode merges over its own files) with the stdio servers of a
+ * Claude-style MCP config as `mcp` entries of type local. [own] is a config the user set already; its servers win.
+ */
+export function opencodeMcpEnv(config, own) {
+  const servers = Object.entries(config?.mcpServers || {}).filter(([, s]) => typeof s?.command === 'string');
+  if (!servers.length) return {};
+  let base = {};
+  try { base = own ? JSON.parse(own) : {}; } catch { return {}; }
+  const mcp = Object.fromEntries(servers.map(([name, s]) => [name, { type: 'local', command: [s.command, ...(s.args || []).map(String)], enabled: true }]));
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...base, mcp: { ...mcp, ...(base.mcp || {}) } }) };
+}

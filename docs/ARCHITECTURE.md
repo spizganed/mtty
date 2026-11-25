@@ -85,6 +85,8 @@ Output and keys travel as binary frames. `Term.kt` feeds the bytes to `TermCore`
 
 The CLI sends `{t:'api', cmd, text}`. mttyd gives it to the app links with a request number. The main link runs `ApiCommand.run` and answers once, then mttyd sends `api-res` to the CLI.
 After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble link stays silent.
+`mtty-api mcp` runs the same calls as an MCP server on stdio (`mttyd/mcp-phone.mjs`, 10 tools). The CLI also sends `from` (the agent name of the MCP `initialize`) and `session` ($MTTY_SESSION); the app makes a label of the agent and the chat title (`Mttyd.asker`). A question shows "<label> asks", and each location read posts "<label> read your location".
+mttyd writes `~/.config/mtty/tools-mcp.json` (the phone server, and the browser of mtty-browser once installed) and gives it to Claude Code (`--mcp-config`, both modes), the ACP agents (`MTTY_AGY_MCP`), chat-only Codex (`-c mcp_servers.*`, `codexMcpArgs`) and chat-only OpenCode (`OPENCODE_CONFIG_CONTENT`, `opencodeMcpEnv`). pi and Oh My Pi have no MCP.
 
 ### Services and backup
 

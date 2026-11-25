@@ -36,7 +36,7 @@ object ApiCommand {
      * `dialog`: a heads-up notification that asks, and waits up to 5 minutes. A notification works with the app in the
      * background too; Android does not let a background app open a window. [spec]: {kind: confirm|choice|text, question, options}.
      */
-    private fun dialog(context: Context, spec: JSONObject): JSONObject {
+    private fun dialog(context: Context, spec: JSONObject, who: String): JSONObject {
         val id = SCRIPT_IDS.getAndIncrement()
         val kind = spec.optString("kind", "confirm")
         val question = spec.optString("question").ifBlank { return JSONObject().put("ok", false).put("error", "dialog needs a question") }
@@ -47,7 +47,7 @@ object ApiCommand {
             return android.app.PendingIntent.getBroadcast(context, id * 8 + code, i, flags)
         }
         val b = android.app.Notification.Builder(context, Notify.QUESTIONS)
-            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("A script asks").setContentText(question)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("$who asks").setContentText(question)
             .setStyle(android.app.Notification.BigTextStyle().bigText(question))
             .setContentIntent(Notify.open(context, null)).setDeleteIntent(pending(7, null)).setOngoing(false)
         when (kind) {
@@ -85,7 +85,7 @@ object ApiCommand {
         return result!!.getOrThrow()
     }
 
-    fun run(context: Context, cmd: String, text: String): JSONObject {
+    fun run(context: Context, cmd: String, text: String, who: String = "A script"): JSONObject {
         fun ok() = JSONObject().put("ok", true)
         return try {
             when (cmd) {
@@ -101,7 +101,7 @@ object ApiCommand {
                     onMain { cm.setPrimaryClip(ClipData.newPlainText("mtty-api", text)) }
                     ok()
                 }
-                "dialog" -> dialog(context, JSONObject(text))
+                "dialog" -> dialog(context, JSONObject(text), who)
                 "toast" -> { onMain { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }; ok() }
                 "vibrate" -> {
                     val ms = text.trim().toLongOrNull()?.coerceIn(1, 5000) ?: 200L
@@ -189,6 +189,10 @@ object ApiCommand {
                     lm.getCurrentLocation(provider, cancel, context.mainExecutor) { loc = it; done.countDown() }
                     if (!done.await(8, TimeUnit.SECONDS)) cancel.cancel()
                     val l = loc ?: lm.getLastKnownLocation(provider) ?: return JSONObject().put("ok", false).put("error", "No location fix in 8 s.")
+                    // The user always sees who read the location.
+                    context.getSystemService(android.app.NotificationManager::class.java).notify(SCRIPT_IDS.getAndIncrement(),
+                        android.app.Notification.Builder(context, Notify.SCRIPTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+                            .setContentTitle("$who read your location").setContentIntent(Notify.open(context, null)).setAutoCancel(true).build())
                     ok().put("data", JSONObject().put("latitude", l.latitude).put("longitude", l.longitude)
                         .put("accuracy", l.accuracy.toDouble()).put("altitude", if (l.hasAltitude()) l.altitude else JSONObject.NULL)
                         .put("provider", l.provider).put("time", l.time))

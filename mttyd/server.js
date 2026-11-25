@@ -610,7 +610,7 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   writeFileSync(prompt, envNotes(noteFacts(), 'claude', !!headless) + (reactionsOn() ? REACT_NOTES : ''));
   // A chat-only run names itself, as T3 Code does (t3code PR 28410): the entrypoint is `mtty`, not the SDK default `sdk-cli`.
   const entry = headless ? 'CLAUDE_CODE_ENTRYPOINT=mtty ' : '';
-  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${browserMcp()}${flags ? ' ' + flags : ''}`;
+  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${toolsMcp()}${flags ? ' ' + flags : ''}`;
   if (!headless) return line;
   // Headless: JSON lines in through a pipe, JSON lines out to a file. mttyd writes the pipe and follows the file (see `headlessFor`).
   // A new chat names its session id, so the app can resume it later in the terminal.
@@ -620,13 +620,18 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
     + ` <> ${f}.in > ${f}.stream 2> ${f}.err`; // <>: the open does not wait for a writer, so Claude Code starts with the chat (was: at the first message, 3 s later)
 }
 
-// The browser of mtty-browser as MCP tools for Claude Code, once the user or an agent installed it. --mcp-config adds the
-// server to the user's own MCP servers.
-const BROWSER_MCP = join(CONF, 'browser-mcp.json');
-function browserMcp() {
-  if (!existsSync(join(HOME, '.local', 'share', 'mtty', 'browser', 'node_modules', '@playwright', 'mcp', 'cli.js'))) return '';
-  try { writeFileSync(BROWSER_MCP, JSON.stringify({ mcpServers: { browser: { command: 'mtty-browser', args: ['mcp'] } } })); } catch { return ''; }
-  return ` --mcp-config ${BROWSER_MCP}`;
+// The MCP servers of mtty for the agents: the phone (`mtty-api mcp`, mcp-phone.mjs) always, the browser of mtty-browser once the
+// user or an agent installed it. Claude Code gets the file with --mcp-config (added to the user's own servers), the ACP agents
+// through MTTY_AGY_MCP, Codex and OpenCode in their own config form (`mcpForCodex`, `mcpForOpenCode`).
+const TOOLS_MCP = join(CONF, 'tools-mcp.json');
+function mttyMcpServers() {
+  const servers = { phone: { command: 'mtty-api', args: ['mcp'] } };
+  if (existsSync(join(HOME, '.local', 'share', 'mtty', 'browser', 'node_modules', '@playwright', 'mcp', 'cli.js'))) servers.browser = { command: 'mtty-browser', args: ['mcp'] };
+  return servers;
+}
+function toolsMcp() {
+  try { writeFileSync(TOOLS_MCP, JSON.stringify({ mcpServers: mttyMcpServers() })); } catch { return ''; }
+  return ` --mcp-config ${TOOLS_MCP}`;
 }
 
 // A new run keeps the end of the old stream and the old errors as `.prev`: a hang can be traced after the restart of the chat.
@@ -3481,7 +3486,7 @@ function codexHeadlessCommand(model, effort, mode, resume) {
   if (mode && !PERMISSION_MODES.includes(mode)) throw new Error(`unknown permission mode: ${mode}`);
   if (resume && !/^[0-9a-f-]{36}$/.test(resume)) throw new Error('bad session id');
   if (model && !/^[\w./:-]{1,80}$/.test(model)) throw new Error('bad model name');
-  const env = [`MTTY_CODEX_APPROVAL=${CODEX_APPROVAL[mode] || 'on-request'}`, `MTTY_TRANSCRIPT_DIR=${CODEX_CHAT}`,
+  const env = [`MTTY_CODEX_APPROVAL=${CODEX_APPROVAL[mode] || 'on-request'}`, `MTTY_TRANSCRIPT_DIR=${CODEX_CHAT}`, toolsMcp() && `MTTY_TOOLS_MCP=${TOOLS_MCP}`,
     model && `MTTY_CODEX_MODEL=${model}`, effort && `MTTY_CODEX_EFFORT=${effort}`, resume && `MTTY_CODEX_RESUME=${resume}`, mode === 'plan' && 'MTTY_CODEX_MODE=plan'].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
   return `${keepPrev(f)}rm -f ${f}.in ${f}.stream && mkfifo ${f}.in && PATH="$HOME/.local/bin:$PATH" ${env} node ${join(dirname(fileURLToPath(import.meta.url)), 'codex-bridge.mjs')} <> ${f}.in > ${f}.stream 2> ${f}.err`;
@@ -3563,8 +3568,8 @@ function acpHeadlessCommand(harness, model, mode, resume, effort, replay) {
     resume && `MTTY_AGY_RESUME=${resume}`, resume && replay && 'MTTY_AGY_REPLAY=1',
     // An agent with its own store (agents.js, conversation): the bridge writes only its notes. mttyd reads the store.
     partOf(harness, 'conversation', 'chat') !== 'bridge' && 'MTTY_AGY_NOTES_ONLY=1',
-    // The browser of mtty-browser as MCP tools, once installed (the same file as for Claude Code).
-    browserMcp() && `MTTY_AGY_MCP=${BROWSER_MCP}`].filter(Boolean).join(' ');
+    // The MCP servers of mtty (the same file as for Claude Code).
+    toolsMcp() && `MTTY_AGY_MCP=${TOOLS_MCP}`].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
   // The folder is trusted by the user when the chat starts: ACP has no trust question.
   // omp.env holds the keys of the Oh My Pi accounts, opencode.env the OpenCode Go key (DeepSeek Harness on Go models).
@@ -3637,7 +3642,7 @@ function opencodeHeadlessCommand(model, effort, resume, mode) {
   if (model && !/^[\w./-]{1,80}$/.test(model)) throw new Error('bad model name');
   if (effort && effort !== 'default' && !OC_VARIANTS.includes(effort)) throw new Error(`unknown effort: ${effort}`);
   if (resume && !/^ses_[A-Za-z0-9]+$/.test(resume)) throw new Error('bad session id');
-  const env = [`MTTY_TRANSCRIPT_DIR=${OPENCODE_CHAT}`, model && `MTTY_OPENCODE_MODEL=${model}`, effort && effort !== 'default' && `MTTY_OPENCODE_EFFORT=${effort}`,
+  const env = [`MTTY_TRANSCRIPT_DIR=${OPENCODE_CHAT}`, toolsMcp() && `MTTY_TOOLS_MCP=${TOOLS_MCP}`, model && `MTTY_OPENCODE_MODEL=${model}`, effort && effort !== 'default' && `MTTY_OPENCODE_EFFORT=${effort}`,
     resume && `MTTY_OPENCODE_RESUME=${resume}`, PERMISSION_MODES.includes(mode) && `MTTY_OPENCODE_MODE=${mode}`].filter(Boolean).join(' ');
   const f = '"$MTTY_STATUS"';
   // The keys of the OpenCode accounts (opencode.env) are the same as in the terminal window.

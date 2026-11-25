@@ -6,7 +6,7 @@
 // the alias lines of the skills (the text that Codex got, and the "/name args" that the chat shows).
 // Env: MTTY_CODEX_MODEL, MTTY_CODEX_EFFORT, MTTY_CODEX_APPROVAL (untrusted | on-request | never), MTTY_CODEX_RESUME (thread id).
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -92,7 +92,7 @@ function main() {
       { timestamp: stamp, isSidechain: false, type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'text', text }] } }]);
   };
 
-  const server = spawn('codex', ['app-server'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  const server = spawn('codex', ['app-server', ...codexMcpArgs(readMcp())], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
   server.on('exit', code => process.exit(code ?? 1));
   let seq = 0;
   const pending = new Map();
@@ -300,3 +300,22 @@ function main() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();
+
+/** The MCP servers of mtty (MTTY_TOOLS_MCP: a Claude-style MCP config), or none. */
+function readMcp() {
+  try { return process.env.MTTY_TOOLS_MCP ? JSON.parse(readFileSync(process.env.MTTY_TOOLS_MCP, 'utf8')) : null; } catch { return null; }
+}
+
+/**
+ * Pure: `-c` overrides that add the stdio servers of a Claude-style MCP config to Codex. JSON strings and arrays are valid
+ * TOML values. Codex gives an MCP server only a few variables: the phone server needs the chat and the port of mttyd.
+ */
+export function codexMcpArgs(config) {
+  const out = [];
+  for (const [name, srv] of Object.entries(config?.mcpServers || {})) {
+    if (!/^[\w-]{1,40}$/.test(name) || typeof srv?.command !== 'string') continue;
+    out.push('-c', `mcp_servers.${name}.command=${JSON.stringify(srv.command)}`, '-c', `mcp_servers.${name}.args=${JSON.stringify((srv.args || []).map(String))}`,
+      '-c', `mcp_servers.${name}.env_vars=${JSON.stringify(['MTTY_SESSION', 'MTTY_PORT'])}`);
+  }
+  return out;
+}

@@ -463,17 +463,24 @@ class Mttyd(private val url: String) {
         handler(m, { j -> if (j.optBoolean("done")) runs.remove(req); out(j) }, { runs[req] = it })
     }
 
-    /** The calls of `mtty-api` (see [ApiCommand]): the command and its text in, the answer out. Set by the app. */
-    var onApi: ((String, String) -> JSONObject)? = null
+    /** The calls of `mtty-api` (see [ApiCommand]): the command, its text and who asks in, the answer out. Set by the app. */
+    var onApi: ((String, String, String) -> JSONObject)? = null
 
     /** Answers a call of the CLI (mtty-api). Runs on its own thread: the clipboard waits for the main thread. */
     private fun api(m: JSONObject) {
         val req = m.optInt("req", -1)
         // Only the main link answers. A bubble link stays silent, as in [run].
         val handler = onApi ?: return
-        val answer = Logs.tryLog("Mttyd", "mtty-api ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("text")) }
+        val answer = Logs.tryLog("Mttyd", "mtty-api ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("text"), asker(m.optString("from"), m.optString("session"))) }
             ?: JSONObject().put("ok", false).put("error", "The call failed")
         ws?.send(answer.put("t", "api").put("req", req).toString())
+    }
+
+    /** Who calls mtty-api, for the user: the agent (MCP `initialize`) and the title of its chat, or "A script". */
+    private fun asker(from: String, session: String): String {
+        val chat = sessions.value.firstOrNull { it.name == session }?.title?.trim()?.ifEmpty { null }
+        val who = from.trim().ifEmpty { "A script" }
+        return if (chat == null) who else "$who in \u201c$chat\u201d"
     }
 
     /** Answers a services command of the CLI (mtty-svc). Runs on its own thread: the command can wait for the service. */

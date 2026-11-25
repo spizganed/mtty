@@ -30,3 +30,16 @@ test('tools/call maps arguments to the mtty-api call and passes the agent name',
   assert.equal(bad.error.code, -32602);
   assert.equal(agentName('codex-mcp-client'), 'Codex');
 });
+
+test('Codex and OpenCode get the MCP servers of mtty in their own config form', async () => {
+  const { codexMcpArgs } = await import('./codex-bridge.mjs');
+  const { opencodeMcpEnv } = await import('./opencode-bridge.mjs');
+  const cfg = { mcpServers: { phone: { command: 'mtty-api', args: ['mcp'] }, 'bad name': { command: 'x' } } };
+  assert.deepEqual(codexMcpArgs(cfg), ['-c', 'mcp_servers.phone.command="mtty-api"', '-c', 'mcp_servers.phone.args=["mcp"]', '-c', 'mcp_servers.phone.env_vars=["MTTY_SESSION","MTTY_PORT"]']);
+  assert.deepEqual(codexMcpArgs(null), []);
+  const env = JSON.parse(opencodeMcpEnv({ mcpServers: { phone: cfg.mcpServers.phone } }, '{"model":"m","mcp":{"phone":{"type":"remote"}}}').OPENCODE_CONFIG_CONTENT);
+  assert.equal(env.model, 'm');
+  assert.equal(env.mcp.phone.type, 'remote'); // the user's own server wins
+  assert.deepEqual(JSON.parse(opencodeMcpEnv(cfg, '').OPENCODE_CONFIG_CONTENT).mcp.phone, { type: 'local', command: ['mtty-api', 'mcp'], enabled: true });
+  assert.deepEqual(opencodeMcpEnv(null, ''), {});
+});

@@ -8,6 +8,7 @@
 - `battery`, `network`, `location`
 - `open <url>`: opens a link or a page on the phone.
 - `share <file>`, `share-text [text]`: the Android share sheet.
+- `mcp`: the same calls as MCP tools on stdio. mtty gives this server to Claude Code, Codex and OpenCode chats and the ACP agents: as an agent, use the tools of the server `phone`.
 
 Phone storage: `/sdcard` and `/storage` exist only when the user turned on Settings, Permissions, "Agents can use phone storage". Without it, ask the user to turn it on; do not look for another path.
 Images in a reply: put `![description](path)` on its own line; the chat shows the file.

@@ -18,6 +18,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Terminal | yes | yes | yes | yes | yes | yes | no |
 | Chat only | yes | yes | yes | yes | yes | yes | yes |
+| Phone tools (MCP `phone`) | yes | chat only | chat only | no (no MCP) | chat only | chat only | yes |
 | Chat view of a terminal window | yes | yes | yes | yes | yes | yes (Antigravity), no (Cursor) | no terminal |
 | Switch terminal and chat only | both ways | both ways | both ways | both ways | both ways | both ways (Antigravity), no (Cursor) | no |
 | Image attach | yes | yes | yes | yes (terminal: an `@path` mention; chat: base64) | yes | yes | yes (chat) |
