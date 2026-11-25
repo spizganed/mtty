@@ -41,6 +41,7 @@ import { searchLines, snippet } from './search.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
 import { cleanSchedule, isDue, nextRun } from './schedules.js';
+import { createVoice } from './voice.js';
 import { open as openFile } from 'node:fs/promises';
 import { acpListedChats, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
@@ -2354,6 +2355,9 @@ async function sendMessage(s, m, cid, reply) {
   if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true, ...(uuid ? { uuid } : {}) }]); tellQueue(s); }
   done(isClaude(win) && busy);
 }
+
+// Offline speech (voice.js): sherpa-onnx in ~/.local/share/mtty/voice, installed from Settings, Voice.
+const voice = createVoice(join(HOME, '.local', 'share', 'mtty', 'voice'), m => { for (const c of clients) c(m); });
 
 // Scheduled chats (schedules.js), kept in SCHEDULES_FILE. Every 30 s a due schedule starts a chat with its prompt, as a
 // new chat of the app does (chat only when the agent can), and the done alert of that chat tells the user. With the app
@@ -5633,6 +5637,7 @@ function serve(key) {
       }
     };
 
+    const dictation = voice.dictation(reply);
     const handlers = {
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
       // [text]: a first message (a chat moved from another agent). It goes in when the window is ready.
@@ -5947,6 +5952,17 @@ function serve(key) {
       accounts: async () => reply({ t: 'accounts', list: await accountList() }),
       'claude-accounts': () => reply({ t: 'claude-accounts', list: claudeAccountList() }),
       'usage-refresh': () => pollPlanAll(true),
+      // Offline speech (voice.js). The install runs on and tells every app each step in `voice-status`.
+      'voice-status': () => reply(voice.status()),
+      'voice-install': m => { voice.install(m.model || undefined); },
+      'voice-remove': () => voice.remove(),
+      'voice-start': m => dictation.start(m.model || undefined),
+      'voice-audio': m => dictation.audio(m.pcm),
+      'voice-stop': () => dictation.stop(),
+      'voice-say': async m => {
+        const id = String(m.id || '');
+        try { await voice.speak(String(m.text || ''), String(m.dir || ''), m.speed, a => reply({ t: 'voice-speech', id, ...a })); } catch (e) { reply({ t: 'voice-speech', id, error: e.message, last: true }); }
+      },
       'claude-account-add': m => { claudeAccountAdd(m.name); tellClaudeAccounts(); },
       'claude-account-remove': async m => { await claudeAccountRemove(m.id); tellClaudeAccounts(); },
       'account-login': m => { if (m.id !== 'github') throw new Error('Only GitHub has a browser code'); githubLogin(); },
@@ -6102,7 +6118,7 @@ function serve(key) {
       try { await h(m); } catch (e) { logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
       if (ACTIONS.has(m.t)) poke();
     });
-    ws.on('close', () => { clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); clearInterval(chatTick); detach(); });
+    ws.on('close', () => { dictation.end(); clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); clearInterval(chatTick); detach(); });
   });
   ensureNpmPrefix();
   ensureGitDefaults();
