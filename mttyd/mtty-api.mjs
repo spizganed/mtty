@@ -15,6 +15,7 @@
 //   mtty-api dialog --text <question...>          ask for a typed answer; prints it
 //   mtty-api dialog --choice a,b,c <question...>  ask for one of up to 3 options; prints it
 //                                          dialog waits up to 5 minutes; no answer (or a swipe away) gives exit code 1
+//   mtty-api mcp                        run these calls as an MCP server on stdio (mcp-phone.mjs)
 // Exit code 0 on success, 1 when the app says no, 2 for a wrong command, 3 when mttyd or the app does not answer.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -25,6 +26,50 @@ const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws');
 
 const [cmd, ...rest] = process.argv.slice(2);
+if (cmd === 'mcp') { await mcp(); } else { await cli(); }
+
+/**
+ * One call through mttyd to the app: {ok, text?, data?, error?}. [from] names the agent that asks; mttyd adds the chat
+ * ($MTTY_SESSION), and the app shows both when the call asks the user or reads the location.
+ */
+function call(cmd, text, from) {
+  let token;
+  try { token = readFileSync(join(homedir(), '.config', 'mtty', 'token'), 'utf8').trim(); } catch {
+    return Promise.resolve({ ok: false, code: 3, error: 'no token in ~/.config/mtty/token. Open mtty first.' });
+  }
+  let port = process.env.MTTY_PORT;
+  if (!port) { try { port = readFileSync(join(homedir(), '.config', 'mtty/mttyd.port'), 'utf8').trim(); } catch {} }
+  port = port || 8767;
+  return new Promise(done => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
+    const end = r => { clearTimeout(timer); try { ws.close(); } catch {} done(r); };
+    // location waits up to 8 s for a fix; dialog waits up to 5 minutes for the user.
+    const timer = setTimeout(() => end({ ok: false, code: 3, error: 'the app did not answer' }), cmd === 'dialog' ? 320000 : 20000);
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'api', cmd, text, from, session: process.env.MTTY_SESSION || '' })));
+    ws.on('error', e => end({ ok: false, code: 3, error: `cannot reach mttyd on 127.0.0.1:${port}: ${e.message}` }));
+    ws.on('message', raw => {
+      let m;
+      try { m = JSON.parse(raw.toString()); } catch { return; }
+      if (m.t === 'api-res') end(m.ok ? m : { ...m, code: 1 });
+    });
+  });
+}
+
+/** The MCP server: one JSON-RPC message per line in, one answer per line out. */
+async function mcp() {
+  const { handle } = await import('./mcp-phone.mjs');
+  const { createInterface } = await import('node:readline');
+  const state = {};
+  for await (const line of createInterface({ input: process.stdin })) {
+    if (!line.trim()) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n'); continue; }
+    // A dialog waits for the user: other calls go on meanwhile.
+    handle(msg, call, state).then(r => { if (r) process.stdout.write(JSON.stringify(r) + '\n'); });
+  }
+}
+
+async function cli() {
 const COMMANDS = ['clipboard-get', 'clipboard-set', 'toast', 'vibrate', 'battery', 'open', 'notify', 'share', 'share-text', 'network', 'location', 'dialog'];
 if (!COMMANDS.includes(cmd)) {
   console.error(`usage: mtty-api ${COMMANDS.join(' | ')}`);
@@ -49,28 +94,9 @@ if (cmd === 'dialog') {
 // share: the app reads the file from the Linux system, so it needs the full path.
 if (cmd === 'share') text = resolve(text);
 
-let token;
-try { token = readFileSync(join(homedir(), '.config', 'mtty', 'token'), 'utf8').trim(); } catch {
-  console.error('mtty-api: no token in ~/.config/mtty/token. Open mtty first.');
-  process.exit(3);
+const r = await call(cmd, text, '');
+if (!r.ok) { console.error(`mtty-api: ${r.error}`); process.exit(r.code || 1); }
+if (r.text != null) process.stdout.write(r.text.endsWith('\n') ? r.text : `${r.text}\n`);
+else if (r.data) console.log(JSON.stringify(r.data, null, 2));
+process.exit(0);
 }
-let port = process.env.MTTY_PORT;
-if (!port) { try { port = readFileSync(join(homedir(), '.config', 'mtty/mttyd.port'), 'utf8').trim(); } catch {} }
-port = port || 8767;
-const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
-const stop = code => { try { ws.close(); } catch {} process.exit(code); };
-// location waits up to 8 s for a fix; dialog waits up to 5 minutes for the user.
-const timer = setTimeout(() => { console.error('mtty-api: the app did not answer'); stop(3); }, cmd === 'dialog' ? 320000 : 20000);
-
-ws.on('open', () => ws.send(JSON.stringify({ t: 'api', cmd, text })));
-ws.on('error', e => { console.error(`mtty-api: cannot reach mttyd on 127.0.0.1:${port}: ${e.message}`); stop(3); });
-ws.on('message', raw => {
-  let m;
-  try { m = JSON.parse(raw.toString()); } catch { return; }
-  if (m.t !== 'api-res') return;
-  clearTimeout(timer);
-  if (!m.ok) { console.error(`mtty-api: ${m.error}`); stop(1); return; }
-  if (m.text != null) process.stdout.write(m.text.endsWith('\n') ? m.text : `${m.text}\n`);
-  else if (m.data) console.log(JSON.stringify(m.data, null, 2));
-  stop(0);
-});

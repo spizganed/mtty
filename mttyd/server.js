@@ -6014,7 +6014,9 @@ function serve(key) {
           reply({ t: 'api-res', req, ok: false, error: 'The app did not answer. Open mtty and try again.' });
         }, m.cmd === 'dialog' ? 310000 : 18000); // location waits up to 8 s for a fix; dialog up to 5 minutes for the user
         apiWait.set(req, { reply, timer });
-        for (const c of clients) if (c !== reply) c({ t: 'api', req, cmd: m.cmd, text: m.text });
+        // from: the agent that asks (MCP); session: its chat. The app names both when the call asks the user or reads the location.
+        const from = String(m.from || '').slice(0, 40), session = /^[\w.-]{1,80}$/.test(m.session || '') ? m.session : '';
+        for (const c of clients) if (c !== reply) c({ t: 'api', req, cmd: m.cmd, text: m.text, from, session });
         return;
       }
       // mtty-run: the same way. The app streams lines back ({line}, then {done}); the CLI closing the link cancels it.
