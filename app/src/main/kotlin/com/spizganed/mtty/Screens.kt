@@ -234,7 +234,7 @@ private fun RestartMttydRow() {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var state by remember { mutableStateOf<String?>(null) }
-    GlassRow("Restart mttyd", detail = "The sessions keep running.", icon = Icons.Rounded.Refresh, value = state) {
+    GlassRow("Restart the Chat Service", detail = "mttyd, the service behind every chat. The sessions keep running.", icon = Icons.Rounded.Refresh, value = state) {
         if (state == "Restarting…") return@GlassRow
         state = "Restarting…"
         scope.launch {

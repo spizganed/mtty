@@ -21,15 +21,15 @@ No PC, no root and no unlocked phone are needed.
 2. Open the file and allow the install from your browser when Android asks.
 3. Open mtty. The setup guide installs the Linux system and then your first agent. Sign in to the agent with your own account.
 
-You need an arm64 Android phone with Android 9 or newer, free space for the Linux system and a network. mtty updates itself: it asks GitHub for a new release (About, Check for Updates; you can turn it off).
+You need an arm64 Android phone with Android 9 or newer, free space for the Linux system and a network. mtty updates itself: it asks GitHub for a new release (Settings, About mtty, Check Now; turn off Check for Updates on Start to stop it).
 
-Two channels: **Stable** (the default) gets tested releases. **Nightly** gets a build of each night with new work, and can break. Pick one in Settings, About, Update Channel. A nightly APK is on the [releases page](https://github.com/spizganed/mtty/releases) as a pre-release. Details: [docs/RELEASES.md](docs/RELEASES.md).
+Two channels: **Stable** (the default) gets tested releases. **Nightly** gets a build of each night with new work, and can break. Pick one in Settings, About mtty, Update Channel. Nightly builds show on the [releases page](https://github.com/spizganed/mtty/releases) as pre-releases. Details: [docs/RELEASES.md](docs/RELEASES.md).
 
 ## Is it private?
 
 mtty has no account and no telemetry. Your chats, logins and files stay on your phone. The agents talk to their own services with your own login. [docs/PRIVACY.md](docs/PRIVACY.md) lists everything that leaves the phone. Report a security problem as [SECURITY.md](SECURITY.md) says.
 
-Status: a working beta, used every day on a Nothing Phone 3a. [docs/HARNESSES.md](docs/HARNESSES.md) says what each agent can do.
+Status: version 1.0, used every day on a Nothing Phone 3a. [docs/HARNESSES.md](docs/HARNESSES.md) says what each agent can do.
 
 ## Why
 
@@ -47,22 +47,23 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 
 - **The Linux system** is a real ARM64 distribution in the app folder: `apt`, `git`, `node`, compilers. Nothing is faked.
 - **[fastroot](tools/fastroot/README.md)** makes the programs see that folder as `/`. It needs no root and no unlocked phone.
-  It patches the system calls instead of tracing them, so file work is many times faster than proot (`find` 86x, git 4 to 8x).
-- **mttyd** runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app.
-- **The app** draws the chat, the terminal (our own, libghostty-vt core) and the settings.
+  It patches the system calls instead of tracing them, so file work is many times faster than proot, the usual no-root tool, which traces each system call (`find` 86x, git 4 to 8x).
+- **mttyd** (the mtty service) runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app.
+- **The app** draws the chat, the terminal (our own) and the settings.
 
 ## What you can do
 
 - Chat with several agents at once. They keep working with the screen off. A notification says when one finishes or asks you something.
 - Switch any chat to its terminal and back. Reopen old chats from History.
-- Pick the model, effort and permission mode in the chat. Use free models, or small models on the phone with no internet.
+- Pick the model, effort and permission mode in the chat. Use free models, or small models on the phone with no internet (Settings, Models).
 - At a usage limit, continue the same chat on another Claude account with one tap.
 - Let the agent set up its own tools: "install Rust and set up a project" works, because the shell is real.
 - Let the agent use the phone: clipboard, notifications, questions to you, location, share (`mtty-api`).
 - Let the agent build an Android app and test it on this phone by tapping ([agentADB](https://github.com/spizganed/agentADB)).
 - Run servers and scripts in the background, with home screen widgets.
-- Install a Linux desktop (KDE Plasma or XFCE) with one tap ([docs/DESKTOP.md](docs/DESKTOP.md)).
+- Install a Linux desktop with one tap (KDE Plasma on Debian and Ubuntu, XFCE on all systems) ([docs/DESKTOP.md](docs/DESKTOP.md)).
 - Connect GitHub and GitLab, so agents can clone, push and open pull requests.
+- See what the agent changed: the Changes screen shows a diff of each file, and you can stage or revert a file or one change. The file viewer finds text, shows images and edits small files.
 
 ## Limits
 

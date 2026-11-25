@@ -234,7 +234,11 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     }
                 },
             contentAlignment = Alignment.Center,
-        ) { Text(if (isShell) "Start Shell" else "Start Chat", style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha)) }
+        ) {
+            // The button names the folder: the picked row can be far up the list.
+            val where = folderName(cwd)?.let { if (it == "/") " in the Linux System" else " in $it" }.orEmpty()
+            Text((if (isShell) "Start Shell" else "Start Chat") + where, Modifier.padding(horizontal = GlassTokens.margin), style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 
     if (branchOpen && branches != null) {

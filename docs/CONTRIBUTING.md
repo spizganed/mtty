@@ -6,8 +6,8 @@ Thanks for helping. Bug reports with logs help the most. Code is welcome too.
 
 Open an [issue](https://github.com/spizganed/mtty/issues) with the Bug form. Give:
 
-1. The mtty version (Settings, About), the phone and the Android version.
-2. The agent and the mode: chat only or terminal.
+1. The mtty version (Settings, About mtty), the phone and the Android version.
+2. The agent and the mode: chat only (no terminal), or a terminal window (the terminal button of the chat).
 3. What happens, and what you expected.
 4. The log: Settings, Errors and logs, Share Logs. The app removes keys and tokens from the file. Read it before you attach it: it can still hold file names and project names.
 
@@ -20,7 +20,7 @@ Open an [issue](https://github.com/spizganed/mtty/issues) with the Bug form. Giv
 - [ARCHITECTURE.md](ARCHITECTURE.md): the parts, how they connect, and why.
 - [CODEMAP.md](CODEMAP.md): where to change what in the big files.
 - [PROTOCOL.md](PROTOCOL.md): the messages between the app and mttyd.
-- [HARNESSES.md](HARNESSES.md): what each agent can do, and how to keep the agents level.
+- [HARNESSES.md](HARNESSES.md): what each agent can do, and how to give every agent the same features.
 - [DESIGN.md](DESIGN.md): the theme tokens and the UI rules.
 
 The terminal core (`term/`, [mtty-term](https://github.com/spizganed/mtty-term)) and fastroot (`tools/fastroot/`, [fastroot](https://github.com/spizganed/fastroot)) are separate repos. Send a change to them there.

@@ -5,13 +5,15 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 ## What leaves the phone
 
 - **Agents.** Claude Code, Codex and the other agents talk to their own services with your own logins. That traffic is between you and the maker of the agent.
-- **Updates.** "Check for Updates on Start" asks GitHub for the release list at most every 6 hours. It sends no other data. You can turn it off in About.
+- **Updates.** "Check for Updates on Start" asks GitHub for the release list at most every 6 hours. It sends no other data. You can turn it off in Settings, About mtty. The Nightly update channel reads the same list.
 - **Downloads.** Installing a Linux system, an agent or a tool downloads files from their public servers (for example GitHub, the Ubuntu mirrors, npm).
-- **Sync.** Syncthing and mtty sync send folders only to the devices that you pair. Sync runs on Wi-Fi by default.
+- **Sync.** Syncthing (any folder) and mtty sync (repos and agent data) send folders only to the devices that you pair. Sync runs on Wi-Fi by default.
+- **Tailscale.** When you turn it on, it talks to the Tailscale servers with your account.
+- **Voice input.** Android's speech service turns your voice into text. It can send the audio to its maker.
 
 ## What stays on the phone
 
-Chats, logins, keys and settings live in the app data. Android backup of the app is off. "Backup and restore" makes a file that you keep. Encrypt it with a password.
+Chats, logins, keys and settings live in the app data. Android backup of the app is off. "Backup and restore" makes a file that you keep. Give it a passphrase to encrypt it; a plain backup has none.
 
 ## Logs
 
