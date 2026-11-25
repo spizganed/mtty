@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addUsage, dayOf, lastDays, mergeDays, usageReader } from './usagehistory.js';
+import { addUsage, dayOf, lastDays, mergeDays, sumFacets, usageReader } from './usagehistory.js';
 
 const claudeLine = (id, at, out) => JSON.stringify({ type: 'assistant', timestamp: at, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 2, output_tokens: out, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } } });
 
@@ -44,4 +44,30 @@ test('addUsage, mergeDays and lastDays: totals by day and agent, empty days kept
   assert.deepEqual(l.map(d => d.day), ['2026-11-19', '2026-11-20', '2026-11-21']);
   assert.deepEqual(l[0].agents, {});
   assert.equal(l[2].agents.pi.cost, 0.5);
+});
+
+test('facets: model, folder and hour of each record, summed from a first day on', () => {
+  const r = usageReader('codex');
+  r.feed(JSON.stringify({ timestamp: '2026-11-20T09:00:00Z', type: 'turn_context', payload: { model: 'gpt-x', cwd: '/root/projects/a' } }));
+  const rec = r.feed(JSON.stringify({ timestamp: '2026-11-20T09:01:00Z', type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 2 }, total_token_usage: { total_tokens: 12 } } } }));
+  assert.equal(rec.project, '/root/projects/a');
+  assert.equal(rec.hour, new Date('2026-11-20T09:01:00Z').getHours());
+  const days = {}, facets = {};
+  addUsage(days, 'codex', rec, facets);
+  addUsage(days, 'codex', { ...rec, day: '2026-11-10' }, facets);
+  const s = sumFacets([facets], '2026-11-15');
+  assert.equal(s.models['gpt-x'].input, 6);
+  assert.equal(s.models['gpt-x'].turns, 1);
+  assert.equal(s.projects['/root/projects/a'].cacheRead, 4);
+  assert.equal(Object.keys(s.hours).length, 1);
+  const pi = usageReader('pi');
+  pi.feed(JSON.stringify({ type: 'session', cwd: '/root/x', timestamp: '2026-11-20T09:00:00Z' }));
+  assert.equal(pi.feed(JSON.stringify({ type: 'message', timestamp: '2026-11-20T09:00:01Z', message: { role: 'assistant', model: 'm', usage: { input: 1, output: 1 } } })).project, '/root/x');
+});
+
+test('usageReader agy: a PLANNER_RESPONSE line of Antigravity', () => {
+  const r = usageReader('agy', { cwd: '/root/p' });
+  const rec = r.feed(JSON.stringify({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-20T20:50:36Z', model: 'gemini-3.8-flash-low', input_tokens: 2173, cache_read_tokens: 8185, output_tokens: 6 }));
+  assert.deepEqual([rec.model, rec.input, rec.output, rec.cacheRead, rec.project], ['gemini-3.8-flash-low', 2173, 6, 8185, '/root/p']);
+  assert.equal(r.feed(JSON.stringify({ type: 'USER_INPUT', created_at: '2026-11-20T20:50:36Z' })), null);
 });

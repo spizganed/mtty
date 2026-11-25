@@ -39,7 +39,7 @@ import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
 import { searchLines, snippet } from './search.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
-import { addUsage, lastDays, mergeDays, usageReader, dayOf } from './usagehistory.js';
+import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
 import { cleanSchedule, isDue, nextRun } from './schedules.js';
 import { open as openFile } from 'node:fs/promises';
 import { acpListedChats, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
@@ -1791,6 +1791,9 @@ function usageFiles() {
   const walk = (d, depth) => { for (const f of safeList(d)) { const p = join(d, f); if (f.endsWith('.jsonl')) add(p, 'codex', 'codex'); else if (depth < 3) walk(p, depth + 1); } };
   walk(join(HOME, '.codex', 'sessions'), 0);
   for (const [dir, agent] of [[PI_HISTORY, 'pi'], [piHistory('pimono'), 'pimono']]) for (const f of piFiles(dir)) add(f, 'pi', agent);
+  // Antigravity: one transcript for each conversation; its folder comes from conversation_summaries.db (agyConversationFolders).
+  const brain = join(HOME, '.gemini', 'antigravity-cli', 'brain');
+  for (const id of safeList(brain)) add(join(brain, id, '.system_generated', 'logs', 'transcript.jsonl'), 'agy', 'antigravity');
   return out;
 }
 async function readNew(entry, f) {
@@ -1811,33 +1814,63 @@ async function readNew(entry, f) {
       }
       const whole = cut < 0 ? '' : text.slice(0, cut);
       rest = cut < 0 ? text : text.slice(cut + 1);
-      for (const line of whole.split('\n')) { const r = line && reader.feed(line); if (r) addUsage(entry.days, f.agent, r); }
+      for (const line of whole.split('\n')) { const r = line && reader.feed(line); if (r) addUsage(entry.days, f.agent, r, entry.facets); }
       entry.offset += bytesRead - Buffer.byteLength(rest);
       rest = '';
       await new Promise(r => setImmediate(r));
     }
   } finally { await fh.close(); }
 }
+// The folder of each Antigravity conversation (its first workspace), read once for each scan.
+let agyDirs = null;
+function agyConversationFolders() {
+  const out = new Map();
+  let db;
+  try {
+    db = new DatabaseSync(AGY_INDEX, { readOnly: true });
+    for (const r of db.prepare('SELECT conversation_id AS id, workspace_uris AS w FROM conversation_summaries').all()) {
+      const dir = agyFolders(r.w)[0];
+      if (dir) out.set(r.id, dir);
+    }
+  } catch {} finally { try { db?.close(); } catch {} }
+  return out;
+}
 function scanUsage() {
   usageScan ??= (async () => {
     const cache = readJson(USAGE_CACHE) || {}, files = cache.files || {}, next = {};
     for (const f of usageFiles()) {
       let entry = files[f.file];
-      if (!entry || entry.kind !== f.kind || f.size < entry.offset) entry = { kind: f.kind, offset: 0, state: {}, days: {} };
+      // v 2: the entry also has the facets (model, folder, hour); an older entry is read again from the start.
+      if (!entry || entry.kind !== f.kind || entry.v !== 2 || f.size < entry.offset) entry = { v: 2, kind: f.kind, offset: 0, state: {}, days: {}, facets: {} };
+      if (f.kind === 'agy' && !entry.state.cwd) entry.state.cwd = (agyDirs ??= agyConversationFolders()).get(basename(dirname(dirname(dirname(f.file))))) || '';
       if (f.size > entry.offset) { try { await readNew(entry, f); } catch {} }
       next[f.file] = entry;
     }
     try { mkdirSync(dirname(USAGE_CACHE), { recursive: true }); writeFileSync(USAGE_CACHE, JSON.stringify({ files: next })); } catch {}
     // OpenCode keeps the tokens and the cost of each reply in its database.
-    const oc = {};
+    agyDirs = null;
+    // Hermes keeps the tokens and the cost of each session and model in its database (no row for each reply): one record each.
+    const hermes = {}, hermesFacets = {};
+    for (const file of [join(HOME, '.hermes', 'state.db'), ...safeList(join(HOME, '.hermes', 'profiles')).map(p => join(HOME, '.hermes', 'profiles', p, 'state.db'))]) {
+      if (!existsSync(file)) continue;
+      let h;
+      try {
+        h = new DatabaseSync(file, { readOnly: true });
+        for (const r of h.prepare('SELECT u.model, u.last_seen AS at, u.input_tokens AS i, u.output_tokens AS o, u.cache_read_tokens AS cr, u.cache_write_tokens AS cw, u.estimated_cost_usd AS est, u.actual_cost_usd AS act, u.api_call_count AS n, s.cwd FROM session_model_usage u LEFT JOIN sessions s ON s.id = u.session_id WHERE u.last_seen >= ?').all((Date.now() - USAGE_DAYS * 86400_000) / 1000)) {
+          const at = r.at * 1000;
+          addUsage(hermes, 'hermes', { day: dayOf(at), hour: new Date(at).getHours(), model: r.model || '', project: r.cwd && r.cwd !== '/' ? r.cwd : '', input: r.i || 0, output: r.o || 0, cacheRead: r.cr || 0, cacheWrite: r.cw || 0, cost: r.act > 0 ? r.act : r.est || 0, turns: r.n || 1 }, hermesFacets);
+        }
+      } catch (e) { logError('usage hermes', e); } finally { try { h?.close(); } catch {} }
+    }
+    const oc = {}, ocFacets = {};
     let db;
     try {
       db = ocDb();
-      for (const r of db.prepare("SELECT time_created AS at, json_extract(data, '$.tokens.input') AS i, json_extract(data, '$.tokens.output') AS o, json_extract(data, '$.tokens.cache.read') AS cr, json_extract(data, '$.tokens.cache.write') AS cw, json_extract(data, '$.cost') AS c FROM session_message WHERE type = 'assistant' AND time_created >= ?").all(Date.now() - USAGE_DAYS * 86400_000)) {
-        addUsage(oc, 'opencode', { day: dayOf(r.at), input: r.i || 0, output: r.o || 0, cacheRead: r.cr || 0, cacheWrite: r.cw || 0, cost: r.c || 0 });
+      for (const r of db.prepare(`SELECT m.time_created AS at, json_extract(m.data, '$.tokens.input') AS i, json_extract(m.data, '$.tokens.output') AS o, json_extract(m.data, '$.tokens.cache.read') AS cr, json_extract(m.data, '$.tokens.cache.write') AS cw, json_extract(m.data, '$.cost') AS c, COALESCE(json_extract(m.data, '$.model.id'), json_extract(m.data, '$.modelID')) AS model, s.directory AS dir FROM session_message m LEFT JOIN ${ocSessionTable(db)} s ON s.id = m.session_id WHERE m.type = 'assistant' AND m.time_created >= ?`).all(Date.now() - USAGE_DAYS * 86400_000)) {
+        addUsage(oc, 'opencode', { day: dayOf(r.at), hour: new Date(r.at).getHours(), model: r.model || '', project: r.dir || '', input: r.i || 0, output: r.o || 0, cacheRead: r.cr || 0, cacheWrite: r.cw || 0, cost: r.c || 0 }, ocFacets);
       }
-    } catch {} finally { try { db?.close(); } catch {} }
-    return mergeDays(...Object.values(next).map(e => e.days), oc);
+    } catch (e) { if (existsSync(join(HOME, '.local', 'share', 'opencode'))) logError('usage opencode', e); } finally { try { db?.close(); } catch {} }
+    return { days: mergeDays(...Object.values(next).map(e => e.days), oc, hermes), facets: [...Object.values(next).map(e => e.facets), ocFacets, hermesFacets] };
   })().finally(() => { usageScan = null; });
   return usageScan;
 }
@@ -5790,7 +5823,9 @@ function serve(key) {
       'schedule-run': async m => { const s = schedules().find(x => x.id === m.id); if (!s) throw new Error('No such schedule'); await runSchedule(s); },
       'usage-history': async m => {
         const n = Math.min(Math.max(Number(m.days) || 14, 1), USAGE_DAYS);
-        reply({ t: 'usage-history', days: lastDays(await scanUsage(), n, dayOf(Date.now())) });
+        const { days, facets } = await scanUsage();
+        const list = lastDays(days, n, dayOf(Date.now()));
+        reply({ t: 'usage-history', days: list, ...sumFacets(facets, list[0].day) });
       },
       // The size of a saved chat before a resume: the app warns about a big one.
       'chat-size': m => reply({ t: 'chat-size', id: m.id, harness: m.harness, ...chatSize(String(m.harness || ''), String(m.id || '')) }),
