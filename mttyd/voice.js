@@ -63,7 +63,7 @@ export function createVoice(dir, say) {
   const modelReady = id => STT_MODELS[id] && Object.values(STT_MODELS[id].files).every(f => existsSync(join(modelDir(id), f)));
 
   const status = () => ({
-    t: 'voice-status', ready: packageReady() && modelReady('en-20M'), installing,
+    t: 'voice-status', ready: packageReady() && modelReady('en-20M'), installing, bytes: size(),
     models: Object.entries(STT_MODELS).map(([id, m]) => ({ id, label: m.label, size: m.size, installed: modelReady(id) })),
   });
 
@@ -193,5 +193,5 @@ export function createVoice(dir, say) {
     return total;
   }
 
-  return { status: () => ({ ...status(), bytes: size() }), install, remove, dictation, speak };
+  return { status, install, remove, dictation, speak };
 }

@@ -1,6 +1,7 @@
 package com.spizganed.mtty
 
 import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DataUsage
@@ -207,8 +208,10 @@ fun GlassChat(
     // Voice input (Settings, Appearance): a microphone button in the box. Dictation with no dialog: the words go into the box while
     // the user speaks, after the text already there.
     val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, false) }
-    val dictation = remember { Dictation(context) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { dictation.destroy() } }
+    // Settings, Voice: offline dictation with sherpa-onnx in the Linux system, else the speech service of the phone.
+    val offlineVoice = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, VoicePrefs.OFFLINE) { it.getBoolean(VoicePrefs.OFFLINE, false) }
+    val dictation: SpeechInput = remember(offlineVoice) { if (offlineVoice) OfflineDictation(mttyd) else Dictation(context) }
+    androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation.destroy() } }
     val listening by dictation.listening.collectAsState()
     val voiceLevel by dictation.level.collectAsState()
     fun listen() {
@@ -792,6 +795,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             // The copy button and the time, under a finished reply.
             if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 GlassCopy(item.text, p)
+                GlassReadAloud(item.key, item.text, p)
                 item.ts?.let { Text(formatTime(it), style = GlassTokens.caption1, color = p.secondary) }
             }
         }
@@ -810,6 +814,28 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             Text(item.text, style = GlassTokens.subhead, color = p.secondary)
         } }
         is ChatItem.Image -> GlassUserImages(listOf(item.src), p, mttyd)
+    }
+}
+
+/** Read Aloud under a reply, when Settings, Voice has a voice folder: mttyd speaks it offline; a second tap stops it. */
+@Composable
+private fun GlassReadAloud(key: String, text: String, p: GlassTokens.Palette) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    val dir = rememberPref(prefs, VoicePrefs.TTS_DIR) { it.getString(VoicePrefs.TTS_DIR, "").orEmpty() }
+    if (!dir.startsWith("/")) return
+    val speaker = (context.applicationContext as App).speaker
+    val playing = speaker.speaking.collectAsState().value == key
+    val label = if (playing) "Stop reading" else "Read aloud"
+    Box(
+        Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+            if (playing) speaker.stop() else speaker.say(key, text, dir, prefs.getFloat(VoicePrefs.TTS_SPEED, 1f))
+        }.semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.animation.Crossfade(playing, label = "readAloud") { on ->
+            Icon(if (on) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(16.dp), tint = p.secondary)
+        }
     }
 }
 

@@ -22,6 +22,8 @@ private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
 
 class App : Application() {
     val mttyd by lazy { Mttyd(MTTYD_URL) }
+    /** Read Aloud of replies (Settings, Voice). One player for the app and the bubbles. */
+    val speaker by lazy { Speaker(this, mttyd) }
     val userland by lazy { Userland(this) }
     /** Always-on ADB setup (Settings, Always-on ADB). */
     val adb by lazy { AdbSetup(this) }

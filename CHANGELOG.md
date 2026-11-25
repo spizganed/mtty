@@ -12,6 +12,13 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 - Edit cards in a chat show their change as a diff.
 - Update channels: Stable and Nightly.
 - Fixed: a scheduled chat-only chat never got its prompt.
+- Code colours for about 17 languages in files, diffs and chat code blocks.
+- Markdown files show full GitHub Markdown: tables, task lists, alerts.
+- Diffs mark changed words only where two lines are one edit.
+- Agents can use the phone as MCP tools (clipboard, notify, ask you, location and more). A question names the agent and the chat that asks.
+- Scheduled chats run also when mtty is closed (allow "Alarms and reminders" in Settings, Scheduled Chats).
+- Usage: weeks, busiest hours, cache share, and totals by agent, model and folder. Hermes and Antigravity count too. A limit tells when it runs out at the current pace.
+- Voice: offline dictation with no internet, and Read Aloud of replies with a voice you pick (Settings, Appearance, Offline Speech).
 
 ## 1.0.1
 

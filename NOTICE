@@ -51,3 +51,8 @@ License 2.0, for the Markdown view of the file viewer.
 The limits of the word marks in diffs (DiffText.kt) follow the intraline diff of
 Happy by slopus (https://github.com/slopus/happy), under the MIT License.
 Copyright (c) 2026 Happy Coder Contributors. The code is our own.
+
+Settings, Voice installs sherpa-onnx by k2-fsa (https://github.com/k2-fsa/sherpa-onnx),
+under the Apache License 2.0, into the Linux system on request. The app does not
+ship it. The default speech model is a streaming Zipformer model of the sherpa-onnx
+project, under the Apache License 2.0.

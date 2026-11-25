@@ -381,6 +381,11 @@ class Mttyd(private val url: String) {
     /** The answer to chat-size: the tokens of a saved chat before a resume. */
     val chatSize = MutableStateFlow<ChatSize?>(null)
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
+    /** Offline speech (mttyd/voice.js): the state of the install, and the listeners of a dictation and of Read Aloud. */
+    val voiceStatus = MutableStateFlow<VoiceStatus?>(null)
+    @Volatile var onVoiceText: ((String, Boolean) -> Unit)? = null
+    @Volatile var onVoiceError: ((String) -> Unit)? = null
+    @Volatile var onVoiceSpeech: ((JSONObject) -> Unit)? = null
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until mttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
@@ -671,6 +676,13 @@ class Mttyd(private val url: String) {
                 }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
             }
             "schedules" -> Schedules.list.value = Schedule.list(m.getJSONArray("list"))
+            "voice-status" -> voiceStatus.value = VoiceStatus(
+                m.optBoolean("ready"), m.optString("installing").takeIf { !m.isNull("installing") && it.isNotEmpty() }, m.optLong("bytes"),
+                m.optString("error").ifEmpty { null },
+                m.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> VoiceModel(o.getString("id"), o.optString("label"), o.optString("size"), o.optBoolean("installed")) } } } ?: emptyList(),
+            )
+            "voice-text" -> if (m.has("error")) onVoiceError?.invoke(m.getString("error")) else onVoiceText?.invoke(m.optString("text"), m.optBoolean("final"))
+            "voice-speech" -> onVoiceSpeech?.invoke(m)
             "usage-history" -> {
                 val list = m.getJSONArray("days")
                 fun totals(a: JSONObject?) = a?.keys()?.asSequence()?.associateWith { k ->

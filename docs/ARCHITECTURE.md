@@ -85,6 +85,11 @@ Output and keys travel as binary frames. `Term.kt` feeds the bytes to `TermCore`
 
 `GlassUsage.kt` shows the limits of the chat (`usageBars` in `Chat.kt`). A 5-hour or 7-day limit has a pace mark and a forecast: at the rate of the window so far, the time it runs out, when that comes before the reset (`runsOutAt`). Under the limits, the history of all chats (`usage-history`, 56 days, `usagehistory.js`): new tokens by day (last 14) and by week, the cache share, the replies by hour of the day, and the top 5 by agent, model and folder.
 
+### Voice
+
+Dictation has two engines behind `SpeechInput` (`Voice.kt`): `Dictation` (the speech service of the phone) and `OfflineDictation`. The offline one records 16 kHz mono audio with `AudioRecord` and sends 100 ms parts to mttyd (`voice-audio`); `mttyd/voice.js` feeds them to a streaming sherpa-onnx model and answers the words so far (`voice-text`). Read Aloud (`Speaker`, one for the app in `App.speaker`) sends `voice-say`; mttyd speaks one sentence at a time with the VITS or Piper voice of Settings, Voice, and the app plays the parts with `AudioTrack`.
+Nothing ships in the APK: Settings, Voice runs `voice-install`, which puts the sherpa-onnx Node package (1.13.8, the last line with the espeak-ng frontend for Piper) and the small English model (42 MB, Hugging Face) into `~/.local/share/mtty/voice`. A voice for Read Aloud is a folder the user picks, so a voice the user trained plugs in with no code change.
+
 ### mtty-api
 
 The CLI sends `{t:'api', cmd, text}`. mttyd gives it to the app links with a request number. The main link runs `ApiCommand.run` and answers once, then mttyd sends `api-res` to the CLI.

@@ -5956,7 +5956,7 @@ function serve(key) {
       'voice-status': () => reply(voice.status()),
       'voice-install': m => { voice.install(m.model || undefined); },
       'voice-remove': () => voice.remove(),
-      'voice-start': m => dictation.start(m.model || undefined),
+      'voice-start': m => { try { dictation.start(m.model || undefined); } catch (e) { reply({ t: 'voice-text', text: '', final: true, error: e.message }); } },
       'voice-audio': m => dictation.audio(m.pcm),
       'voice-stop': () => dictation.stop(),
       'voice-say': async m => {

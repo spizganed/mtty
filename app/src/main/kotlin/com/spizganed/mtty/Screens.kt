@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gavel
@@ -209,11 +210,13 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
     ) { launch.setTerminalView(it) }
 }
 
-/** The voice option: a microphone button in the message box, in the app and in the bubble. */
-@Composable
-private fun VoiceSettings(launch: LaunchPrefs) {
-    val on by launch.voice.collectAsState()
-    GlassToggleRow("Voice input", "A microphone button in the message box.", on, icon = androidx.compose.material.icons.Icons.Rounded.Mic) { launch.setVoice(it) }
+/** The voice options: a microphone button in the message box (in the app and in the bubble), and the Voice page. */
+private fun GlassGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
+    row {
+        val on by launch.voice.collectAsState()
+        GlassToggleRow("Voice input", "A microphone button in the message box.", on, icon = androidx.compose.material.icons.Icons.Rounded.Mic) { launch.setVoice(it) }
+    }
+    row { GlassRow("Offline Speech and Read Aloud", icon = Icons.Rounded.RecordVoiceOver, chevron = true, onClick = onOpen) }
 }
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
@@ -225,7 +228,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
-    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
+    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy), Voice("Voice", Icons.Rounded.RecordVoiceOver),
 }
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
@@ -382,7 +385,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Appearance -> {
-                    AppearancePanel { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
+                    AppearancePanel { row { InterfaceSettings(launch) }; voiceRows(launch) { page = SettingsPage.Voice } }
                 }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
@@ -451,7 +454,8 @@ fun SettingsScreen(
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
-                SettingsPage.Chat -> GlassGroup { row { InterfaceSettings(launch) }; row { VoiceSettings(launch) } }
+                SettingsPage.Voice -> VoiceSettingsPage(mttyd)
+                SettingsPage.Chat -> GlassGroup { row { InterfaceSettings(launch) }; voiceRows(launch) { page = SettingsPage.Voice } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
                     // The same items as the setup guide.
