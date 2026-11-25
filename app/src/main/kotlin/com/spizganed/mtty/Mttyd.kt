@@ -211,6 +211,9 @@ data class UsageTotals(val input: Long, val output: Long, val cacheRead: Long, v
 /** One day of the usage history: [day] is YYYY-MM-DD, [agents] the totals of each agent that ran. */
 data class UsageDay(val day: String, val agents: Map<String, UsageTotals>)
 
+/** The usage history: the days, and the totals of the same days by model, by folder and by hour of the day ("0" to "23"). */
+data class UsageHistory(val days: List<UsageDay>, val models: Map<String, UsageTotals>, val projects: Map<String, UsageTotals>, val hours: Map<String, UsageTotals>)
+
 /** A hit of the History search: a chat whose messages hold the query, with a quote around the first hit. */
 data class SearchHit(val entry: HistoryEntry, val snippet: String, val count: Int)
 
@@ -377,7 +380,7 @@ class Mttyd(private val url: String) {
     val search = MutableStateFlow<ChatSearch?>(null)
     /** The answer to chat-size: the tokens of a saved chat before a resume. */
     val chatSize = MutableStateFlow<ChatSize?>(null)
-    val usageHistory = MutableStateFlow<List<UsageDay>?>(null)
+    val usageHistory = MutableStateFlow<UsageHistory?>(null)
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until mttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
@@ -670,14 +673,14 @@ class Mttyd(private val url: String) {
             "schedules" -> Schedules.list.value = Schedule.list(m.getJSONArray("list"))
             "usage-history" -> {
                 val list = m.getJSONArray("days")
-                usageHistory.value = (0 until list.length()).map { i ->
-                    val d = list.getJSONObject(i)
-                    val a = d.getJSONObject("agents")
-                    UsageDay(d.getString("day"), a.keys().asSequence().associateWith { k ->
-                        val t = a.getJSONObject(k)
-                        UsageTotals(t.optLong("input"), t.optLong("output"), t.optLong("cacheRead"), t.optLong("cacheWrite"), t.optDouble("cost", 0.0), t.optInt("turns"))
-                    })
-                }
+                fun totals(a: JSONObject?) = a?.keys()?.asSequence()?.associateWith { k ->
+                    val t = a.getJSONObject(k)
+                    UsageTotals(t.optLong("input"), t.optLong("output"), t.optLong("cacheRead"), t.optLong("cacheWrite"), t.optDouble("cost", 0.0), t.optInt("turns"))
+                } ?: emptyMap()
+                usageHistory.value = UsageHistory(
+                    (0 until list.length()).map { i -> list.getJSONObject(i).let { d -> UsageDay(d.getString("day"), totals(d.getJSONObject("agents"))) } },
+                    totals(m.optJSONObject("models")), totals(m.optJSONObject("projects")), totals(m.optJSONObject("hours")),
+                )
             }
             "chat-size" -> chatSize.value = ChatSize(m.optString("id"), m.optString("harness"), if (m.isNull("tokens") || !m.has("tokens")) null else m.getLong("tokens"), m.optBoolean("exact"), m.optLong("window").takeIf { it > 0 })
             "history-search" -> {

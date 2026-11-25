@@ -35,6 +35,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 | Context and tokens in the usage | yes | yes | yes (the window from the models.dev catalog) | yes | yes | Antigravity yes (`usage_update`), Grok yes (`response_completed`), Cursor no (its ACP sends no usage) | yes (`usage_update`) |
 | Usage limit card, continues by itself | yes (plan limits, limit line) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) |
+| Usage history (all chats: days, weeks, hours, models, folders) | yes | yes | yes | yes | yes (its database, one record for each session and model) | Antigravity yes (its transcripts), Grok, Cursor no | no |
 
 Images: see Attachments in `PROTOCOL-CHAT.md`. A terminal agent with no hook gets a done alert only when it sends a desktop notification (OSC 9, 99 or 777; `hostEvent` in `server.js`).
 

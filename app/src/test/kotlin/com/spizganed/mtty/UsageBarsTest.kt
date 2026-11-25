@@ -16,4 +16,14 @@ class UsageBarsTest {
         val u = Usage.EMPTY.copy(model = "m", fiveHour = Limit(30f, resetsAt = 1_000 + 4 * 3600))
         assertEquals(20f, usageBars(u, now = 1_000).first { it.key == "5h" }.pace!!, 0.01f)
     }
+
+    @Test fun forecastOfALimit() {
+        // 1 hour of 5 over, 30 % used: 100 % after 3 h 20 min, before the reset in 4 h.
+        assertEquals(1_000L + 3600 + 8400, runsOutAt(30f, 1_000L + 3600 + 4 * 3600, 5 * 3600L, 1_000L + 3600))
+        // 10 % used after 1 hour: it lasts until the reset.
+        assertEquals(null, runsOutAt(10f, 1_000L + 3600 + 4 * 3600, 5 * 3600L, 1_000L + 3600))
+        // Too early to tell, and nothing used.
+        assertEquals(null, runsOutAt(50f, 1_000L + 5 * 3600 - 60, 5 * 3600L, 1_000L))
+        assertEquals(null, runsOutAt(0f, 1_000L + 4 * 3600, 5 * 3600L, 1_000L + 3600))
+    }
 }

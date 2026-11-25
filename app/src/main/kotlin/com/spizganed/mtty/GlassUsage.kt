@@ -2,6 +2,9 @@ package com.spizganed.mtty
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.Icons
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
@@ -92,7 +95,7 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
  * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
  */
 @Composable
-fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), window: String? = null, history: List<UsageDay>? = null, onClose: (() -> Unit)? = null) {
+fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null) {
     val p = glassPaletteOf()
     val now by rememberNow(true)
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -176,7 +179,7 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
                                     ahead > 5 -> "${ahead.toInt()} % ahead of an even rate"
                                     ahead < -5 -> "${(-ahead).toInt()} % under an even rate"
                                     else -> "On an even rate"
-                                } + " · ${pace.toInt()} % of the time is over",
+                                } + " · ${pace.toInt()} % of the time is over" + (b.runsOut?.let { " · at this rate it runs out ${forecastClock(it, now)}" } ?: ""),
                                 Modifier.padding(top = 4.dp), style = GlassTokens.footnote, color = if (ahead > 5) p.label else p.secondary,
                             )
                         }
@@ -190,7 +193,7 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
             row { GlassRow("Speed", icon = Icons.Rounded.Speed, detail = "tokens/s", value = "read ${"%.0f".format(stats.promptTps)} · write ${"%.1f".format(stats.genTps)}") }
             row { GlassRow("RAM", icon = Icons.Rounded.Memory, value = "${stats.rssMb} MB") }
         }
-        history?.let { UsageHistory(it) }
+        history?.let { UsageStats(it) }
         usage?.cost?.let { cost ->
             GlassGroup(header = "This chat") {
                 row {
@@ -228,61 +231,119 @@ private fun OnButtonPill() {
     }
 }
 
-/** The days of usage history that the Usage page asks for. */
-const val USAGE_HISTORY_DAYS = 14
+/** The days of usage history that the Usage page asks for: 8 weeks, for the week chart. The day chart shows the last 14. */
+const val USAGE_HISTORY_DAYS = 56
+private const val CHART_DAYS = 14
+private const val TOP_ROWS = 5
+
+/** The height of a bar chart of the usage history. */
+private val ChartHeight = 96.dp
 
 /**
- * The usage of all chats in the last days: one bar for each day (the new tokens), a tap on a bar shows that day, and one row for
- * each agent with its totals. One series, so one color and no legend; the rows give the numbers as text.
+ * The usage of all chats: new tokens by day and by week, the busiest hours, the cache share, and the totals by agent, model
+ * and folder. A tap on a bar shows its numbers. One series in each chart, so one color and no legend; rows give the numbers.
  */
 @Composable
-private fun UsageHistory(days: List<UsageDay>) {
+private fun UsageStats(h: UsageHistory) {
     val p = glassPaletteOf()
-    val fresh = days.map { d -> d.agents.values.sumOf { it.fresh } }
-    val top = fresh.maxOrNull()?.takeIf { it > 0 } ?: return
-    var picked by remember(days) { androidx.compose.runtime.mutableIntStateOf(days.lastIndex) }
-    val label = { day: String -> runCatching { java.time.LocalDate.parse(day).let { "${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${it.dayOfMonth}" } }.getOrDefault(day) }
-    GlassGroup(header = "Last ${days.size} Days", footer = "New tokens: input, output and cache writes. Cache reads cost much less and show apart. A cost shows only where the agent records it.") {
+    val days = h.days.takeLast(CHART_DAYS)
+    if (h.days.none { d -> d.agents.values.any { it.fresh > 0 } }) return
+    val dayLabel = { day: String -> runCatching { java.time.LocalDate.parse(day).let { "${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${it.dayOfMonth}" } }.getOrDefault(day) }
+    val sum = { list: Collection<UsageTotals> -> UsageTotals(list.sumOf { it.input }, list.sumOf { it.output }, list.sumOf { it.cacheRead }, list.sumOf { it.cacheWrite }, list.sumOf { it.cost }, list.sumOf { it.turns }) }
+    GlassGroup(header = "Last $CHART_DAYS Days", footer = "New tokens: input, output and cache writes. Cache reads cost much less and show apart. A cost shows only where the agent records it.") {
         row {
-            Column(Modifier.padding(GlassTokens.margin)) {
-                val d = days[picked]
-                val turns = d.agents.values.sumOf { it.turns }
-                Text("${label(d.day)}: ${tokens(fresh[picked])} new tokens", style = GlassTokens.headline, color = p.label)
-                Text("$turns replies · ${tokens(d.agents.values.sumOf { it.cacheRead })} cache reads", style = GlassTokens.footnote, color = p.secondary)
-                Spacer(Modifier.height(GlassTokens.gap))
-                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.Bottom) {
-                    days.forEachIndexed { i, _ ->
-                        val h = (fresh[i].toFloat() / top).coerceIn(0f, 1f)
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClickLabel = label(days[i].day)) { picked = i }
-                                .semantics { contentDescription = "${label(days[i].day)}: ${tokens(fresh[i])} new tokens" },
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            Box(
-                                Modifier.padding(horizontal = 2.dp).fillMaxWidth().fillMaxHeight(maxOf(h, 0.02f))
-                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                    .background(if (i == picked) p.label else p.label.copy(alpha = 0.35f)),
-                            )
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Text(label(days.first().day), Modifier.weight(1f), style = GlassTokens.caption1, color = p.secondary)
-                    Text(label(days.last().day), style = GlassTokens.caption1, color = p.secondary)
-                }
+            val fresh = days.map { d -> d.agents.values.sumOf { it.fresh } }
+            BarChart(fresh, days.map { dayLabel(it.day) }) { i ->
+                val d = days[i]
+                "${dayLabel(d.day)}: ${tokens(fresh[i])} new tokens" to "${d.agents.values.sumOf { it.turns }} replies · ${tokens(d.agents.values.sumOf { it.cacheRead })} cache reads"
             }
         }
-        // The totals of each agent over these days, the busiest first.
-        days.flatMap { it.agents.entries }.groupBy({ it.key }, { it.value })
-            .mapValues { (_, v) -> UsageTotals(v.sumOf { it.input }, v.sumOf { it.output }, v.sumOf { it.cacheRead }, v.sumOf { it.cacheWrite }, v.sumOf { it.cost }, v.sumOf { it.turns }) }
-            .entries.sortedByDescending { it.value.fresh }.forEach { (agent, t) ->
+    }
+    // Weeks of 7 days, the newest last. The first week can be short when the history is.
+    val weeks = h.days.reversed().chunked(7) { it.reversed() }.reversed()
+    GlassGroup(header = "Last ${weeks.size} Weeks", footer = "Usage from all chats of the last ${h.days.size} days.") {
+        row {
+            val fresh = weeks.map { w -> w.sumOf { d -> d.agents.values.sumOf { it.fresh } } }
+            BarChart(fresh, weeks.map { "from ${dayLabel(it.first().day)}" }) { i ->
+                val w = weeks[i]
+                "Week from ${dayLabel(w.first().day)}: ${tokens(fresh[i])} new tokens" to "${w.sumOf { d -> d.agents.values.sumOf { it.turns } }} replies"
+            }
+        }
+        // The share of input that came from the cache: high is cheap and fast.
+        val all = sum(h.days.flatMap { it.agents.values })
+        val read = all.input + all.cacheRead + all.cacheWrite
+        if (read > 0) row {
+            GlassRow("Cache share", icon = Icons.Rounded.Bolt, copy = false, detail = "${tokens(all.cacheRead)} of ${tokens(read)} input tokens came from the cache", value = "${(100 * all.cacheRead / read)} %")
+        }
+    }
+    if (h.hours.isNotEmpty()) GlassGroup(header = "Busiest Hours", footer = "Replies in each hour of the day, local time.") {
+        row {
+            val turns = (0 until 24).map { (h.hours[it.toString()]?.turns ?: 0).toLong() }
+            BarChart(turns, (0 until 24).map { "%02d:00".format(it) }, pickFirst = turns.indices.maxBy { turns[it] }) { i ->
+                "%02d:00 to %02d:00: ${turns[i]} replies".format(i, (i + 1) % 24) to "${tokens(h.hours[i.toString()]?.fresh ?: 0)} new tokens"
+            }
+        }
+    }
+    @Composable
+    fun Totals(header: String, rows: Map<String, UsageTotals>, title: (String) -> String, detail: (String) -> String?, leading: (String) -> (@Composable () -> Unit)?) {
+        if (rows.isEmpty()) return
+        GlassGroup(header = header) {
+            rows.entries.sortedByDescending { it.value.fresh }.take(TOP_ROWS).forEach { (k, t) ->
                 row {
                     GlassRow(
-                        agentLabel(agent), copy = false, detail = "${t.turns} replies · ${tokens(t.cacheRead)} cache reads" + if (t.cost > 0) " · $${"%.2f".format(t.cost)}" else "",
-                        value = tokens(t.fresh),
-                        leading = brandOfHarness(agent)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
+                        title(k), copy = false,
+                        detail = listOfNotNull(detail(k), "${t.turns} replies", "${tokens(t.cacheRead)} cache reads", if (t.cost > 0) "$${"%.2f".format(t.cost)}" else null).joinToString(" · "),
+                        value = tokens(t.fresh), leading = leading(k),
                     )
                 }
             }
+        }
+    }
+    Totals("By Agent", h.days.flatMap { it.agents.entries }.groupBy({ it.key }, { it.value }).mapValues { sum(it.value) }, { agentLabel(it) }, { null }) { agent ->
+        brandOfHarness(agent)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } }
+    }
+    Totals("By Model", h.models, { it }, { null }) { null }
+    Totals("By Folder", h.projects, { it.trimEnd('/').substringAfterLast('/').ifEmpty { it } }, { it.replace(Regex("^/root(?=/|$)"), "~") }) { null }
+}
+
+/**
+ * A bar chart of [values] with a headline for the picked bar ([info]: title and detail). A tap picks a bar; the picked bar
+ * has the full label color, the others are lighter. [labels] name the bars for TalkBack and the axis ends.
+ */
+@Composable
+private fun BarChart(values: List<Long>, labels: List<String>, pickFirst: Int = values.lastIndex, info: (Int) -> Pair<String, String>) {
+    val p = glassPaletteOf()
+    val top = values.maxOrNull()?.takeIf { it > 0 } ?: 1L
+    var picked by remember(values) { androidx.compose.runtime.mutableIntStateOf(pickFirst) }
+    Column(Modifier.padding(GlassTokens.margin)) {
+        val (title, detail) = info(picked)
+        val fade = GlassMotion.fade<Float>()
+        androidx.compose.animation.AnimatedContent(title to detail, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "chartPick") { (t, d) ->
+            Column {
+                Text(t, style = GlassTokens.headline, color = p.label)
+                Text(d, style = GlassTokens.footnote, color = p.secondary)
+            }
+        }
+        Spacer(Modifier.height(GlassTokens.gap))
+        Row(Modifier.fillMaxWidth().height(ChartHeight), verticalAlignment = Alignment.Bottom) {
+            values.forEachIndexed { i, v ->
+                val h by androidx.compose.animation.core.animateFloatAsState((v.toFloat() / top).coerceIn(0f, 1f), GlassMotion.settle(), label = "bar")
+                val color by androidx.compose.animation.animateColorAsState(if (i == picked) p.label else p.label.copy(alpha = 0.35f), label = "barColor")
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClickLabel = labels[i]) { picked = i }
+                        .semantics { contentDescription = info(i).first },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        Modifier.padding(horizontal = 2.dp).fillMaxWidth().fillMaxHeight(maxOf(h, 0.02f))
+                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(color),
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text(labels.first(), Modifier.weight(1f), style = GlassTokens.caption1, color = p.secondary)
+            Text(labels.last(), style = GlassTokens.caption1, color = p.secondary)
+        }
     }
 }

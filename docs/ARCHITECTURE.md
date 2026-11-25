@@ -81,6 +81,10 @@ Output and keys travel as binary frames. `Term.kt` feeds the bytes to `TermCore`
 
 `limitOf()` marks a Claude Code window at 100 % or with the limit line. The Glass card offers the other accounts. `account` runs `switchAccount()`: `--resume` of the same chat under the other config folder.
 
+### Usage screen
+
+`GlassUsage.kt` shows the limits of the chat (`usageBars` in `Chat.kt`). A 5-hour or 7-day limit has a pace mark and a forecast: at the rate of the window so far, the time it runs out, when that comes before the reset (`runsOutAt`). Under the limits, the history of all chats (`usage-history`, 56 days, `usagehistory.js`): new tokens by day (last 14) and by week, the cache share, the replies by hour of the day, and the top 5 by agent, model and folder.
+
 ### mtty-api
 
 The CLI sends `{t:'api', cmd, text}`. mttyd gives it to the app links with a request number. The main link runs `ApiCommand.run` and answers once, then mttyd sends `api-res` to the CLI.

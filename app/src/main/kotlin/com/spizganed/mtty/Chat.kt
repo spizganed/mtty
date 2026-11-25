@@ -828,6 +828,8 @@ internal fun CodeBlock(code: String, lang: String) {
  */
 internal data class UsageBar(
     val key: String, val label: String, val percent: Float, val detail: String, val value: String? = null, val warm: Boolean? = null, val pace: Float? = null,
+    /** When the limit is used up at the rate of this window so far (epoch s), if that comes before the reset. */
+    val runsOut: Long? = null,
 )
 
 /** The length of the limit windows of Claude Code and Codex, in seconds. */
@@ -844,8 +846,24 @@ private fun resetClock(at: Long, now: Long): String {
     return if (at - now < 86400) "at $clock" else t.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US) + " " + clock
 }
 
+/**
+ * When a limit of a [length] window that resets at [resetsAt] is used up, at the rate of the window so far ([percent] used at
+ * [now], all in s). Null when it lasts until the reset, or when too little of the window is over to tell (10 minutes).
+ */
+internal fun runsOutAt(percent: Float, resetsAt: Long, length: Long, now: Long): Long? {
+    val elapsed = length - (resetsAt - now)
+    if (percent <= 0f || elapsed < 600) return null
+    if (percent >= 100f) return now
+    val at = now + ((100f - percent) * elapsed / percent).toLong()
+    return at.takeIf { it < resetsAt }
+}
+
 private fun limitBar(key: String, label: String, l: Limit, length: Long?, now: Long) =
-    UsageBar(key, label, l.percent, "resets in ${left(l.resetsAt)} · ${resetClock(l.resetsAt, now)}", pace = length?.let { paceOf(l.resetsAt, it, now) })
+    UsageBar(key, label, l.percent, "resets in ${left(l.resetsAt)} · ${resetClock(l.resetsAt, now)}", pace = length?.let { paceOf(l.resetsAt, it, now) },
+        runsOut = length?.let { runsOutAt(l.percent, l.resetsAt, it, now) })
+
+/** The clock time of [at] (epoch s) for a forecast: "at 14:05" or "Mon 14:05". */
+internal fun forecastClock(at: Long, now: Long) = resetClock(at, now)
 
 internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): List<UsageBar> = buildList {
     u.fiveHour?.let { add(limitBar("5h", "5 hours", it, FIVE_HOURS, now)) }
