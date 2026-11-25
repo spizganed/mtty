@@ -1,0 +1,402 @@
+package com.spizganed.mtty
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.WrapText
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** The file names that the viewer shows as a picture (mttyd `image`, attachments.js IMAGE_MIME). */
+private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+
+/** Ours: the largest file that the editor opens. A bigger one stays read only: one text field with more text is slow. */
+private const val EDIT_MAX = 256 * 1024
+
+/** Ours: a pause in typing this long starts a new undo step. */
+private const val UNDO_PAUSE_MS = 800L
+
+/** Ours: the most undo steps the editor keeps. */
+private const val UNDO_MAX = 200
+
+/** The way a file shows. */
+private enum class ViewMode { Code, Rendered, Pretty }
+
+/**
+ * A file as a page: the name as the title, a path bar that stays, then the lines with numbers and code colors.
+ * Find in the file, go to a line, soft wrap, a Markdown and a JSON view, images, a line range to copy or to ask the agent
+ * about, and a small editor (edit, undo, save). Long files draw lazily; mttyd cuts a file at 1 MB.
+ */
+@Composable
+internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: () -> Unit, onDelete: () -> Unit) {
+    val p = glassPaletteOf()
+    val view = LocalView.current
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    fun copy(label: String, text: String) {
+        view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    }
+    val ext = f.path.substringAfterLast('.', "").lowercase()
+    val image = ext in IMAGE_EXT
+    val markdown = ext in setOf("md", "markdown")
+    val pretty = remember(f.text) { if (ext == "json" && !f.truncated) DiffText.prettyJson(f.text) else null }
+    var mode by remember(f.path) { mutableStateOf(if (markdown) ViewMode.Rendered else if (pretty != null) ViewMode.Pretty else ViewMode.Code) }
+    var wrap by remember { mutableStateOf(prefs.getBoolean("files_wrap", true)) }
+    var finding by remember(f.path) { mutableStateOf(false) }
+    var query by remember(f.path) { mutableStateOf("") }
+    var caseSensitive by remember { mutableStateOf(false) }
+    var hit by remember(f.path) { mutableIntStateOf(0) }
+    var goTo by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var editing by remember(f.path) { mutableStateOf(false) }
+    // A line range picked by taps on the line numbers: the first tap picks a line, a second tap ends the range there.
+    var rangeStart by remember(f.path) { mutableStateOf<Int?>(null) }
+    var rangeEnd by remember(f.path) { mutableStateOf<Int?>(null) }
+    val ask = LocalAskAgent.current
+    val shownText = if (mode == ViewMode.Pretty && pretty != null) pretty else f.text
+    val lines = remember(shownText) { DiffText.lines(shownText) }
+    val hits = remember(lines, query, caseSensitive) { DiffText.find(lines, query, caseSensitive) }
+    val list = rememberLazyListState()
+    LaunchedEffect(hits, hit) { hits.getOrNull(hit)?.let { list.animateScrollToItem((it.first - 3).coerceAtLeast(0)) } }
+    val canEditThis = canEdit && !f.binary && !f.truncated && f.size <= EDIT_MAX && mode == ViewMode.Code
+
+    if (editing) { FileEditor(mttyd, f, onDone = { editing = false }); return }
+
+    GlassFrame(
+        f.path.substringAfterLast('/'), copy = false,
+        subtitle = if (f.binary && !image) sizeText(f.size) else "${lineCount(f)} · ${sizeText(f.size)}",
+        actions = {
+            if (!f.binary) GlassIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", { finding = !finding; if (!finding) query = "" })
+            Box {
+                GlassIconButton(Icons.Rounded.MoreVert, "More actions", { menu = true })
+                DropdownMenu(menu, { menu = false }) {
+                    if (!f.binary && mode != ViewMode.Rendered) GlassMenuItem("Wrap Lines", Icons.AutoMirrored.Rounded.WrapText, trailing = if (wrap) ({ Icon(Icons.Rounded.Check, "On", tint = p.accent) }) else null) {
+                        menu = false; wrap = !wrap; prefs.edit().putBoolean("files_wrap", wrap).apply()
+                    }
+                    if (!f.binary && mode != ViewMode.Rendered) GlassMenuItem("Go to Line", Icons.Rounded.FormatListNumbered) { menu = false; goTo = true }
+                    GlassMenuItem("Copy Path", Icons.Rounded.ContentCopy) { menu = false; copy("Path", f.path) }
+                    if (!f.binary) GlassMenuItem("Copy All", Icons.Rounded.ContentCopy) { menu = false; copy("File", f.text) }
+                    if (ask != null) GlassMenuItem("Ask the Agent", Icons.Rounded.ChatBubbleOutline) { menu = false; ask("About ${shortPath(f.path)}: ") }
+                    if (canEditThis) GlassMenuItem("Edit", Icons.Rounded.Edit) { menu = false; editing = true }
+                    if (canEdit) GlassMenuItem("Export", Icons.Rounded.Download) { menu = false; onExport() }
+                    if (canEdit) GlassMenuItem("Delete", Icons.Rounded.Delete, destructive = true) { menu = false; onDelete() }
+                }
+            }
+        },
+    ) {
+        // The path bar stays at the top while the lines scroll. A tap copies the path.
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Copy the path") { copy("Path", f.path) }
+                .padding(horizontal = GlassTokens.margin, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(shortPath(f.path), Modifier.weight(1f), style = GlassTokens.caption1.copy(fontFamily = CodeStyle.fontFamily), color = p.secondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+            Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp), tint = p.secondary)
+        }
+        if ((markdown || pretty != null) && !f.binary) {
+            Box(Modifier.padding(horizontal = GlassTokens.margin, vertical = 4.dp)) {
+                val other = if (markdown) "Rendered" else "Pretty"
+                GlassSegmented(listOf(other, "Source"), if (mode == ViewMode.Code) "Source" else other) {
+                    mode = if (it == "Source") ViewMode.Code else if (markdown) ViewMode.Rendered else ViewMode.Pretty
+                    query = ""
+                }
+            }
+        }
+        AnimatedVisibility(finding, enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse())) {
+            FindBar(query, { query = it; hit = 0 }, hits.size, hit, caseSensitive, { caseSensitive = it; hit = 0 }, onMove = { d -> if (hits.isNotEmpty()) hit = (hit + d + hits.size) % hits.size })
+        }
+        when {
+            image -> ImagePreview(mttyd, f.path)
+            f.binary -> GlassNote("This file is not text: ${sizeText(f.size)}. Export it to open it in another app.")
+            mode == ViewMode.Rendered -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+                Markdown(f.text); Spacer(Modifier.height(ListFoot))
+            }
+            else -> {
+                val ext2 = if (mode == ViewMode.Pretty) "json" else ext
+                CodeLines(
+                    lines, ext2, wrap, list, hits, hit, query.length,
+                    range = rangeStart?.let { s -> val e = rangeEnd ?: s; minOf(s, e)..maxOf(s, e) },
+                    onNumber = { i ->
+                        when {
+                            rangeStart == null -> rangeStart = i
+                            rangeEnd == null && i != rangeStart -> rangeEnd = i
+                            else -> { rangeStart = i; rangeEnd = null }
+                        }
+                    },
+                    foot = if (f.truncated) "The file is cut at 1 MB of ${sizeText(f.size)}. Open it in a terminal for the rest." else null,
+                    modifier = Modifier.weight(1f),
+                )
+                val picked = rangeStart?.let { s -> val e = rangeEnd ?: s; minOf(s, e)..maxOf(s, e) }
+                AnimatedVisibility(picked != null, enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse())) {
+                    val r = picked ?: 0..0
+                    val label = if (r.first == r.last) "Line ${r.first + 1}" else "Lines ${r.first + 1}–${r.last + 1}"
+                    val text = lines.subList(r.first.coerceIn(0, lines.size), (r.last + 1).coerceIn(0, lines.size)).joinToString("\n")
+                    Row(
+                        Modifier.fillMaxWidth().padding(GlassTokens.margin).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(label, Modifier.weight(1f), style = GlassTokens.subhead, color = p.label)
+                        TextButton({ copy("Lines", text) }) { Text("Copy", color = p.label) }
+                        if (ask != null) TextButton({ ask("About ${shortPath(f.path)}:${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}\n```\n$text\n```\n") }) { Text("Ask", color = p.accent) }
+                        IconButton({ rangeStart = null; rangeEnd = null }) { Icon(Icons.Rounded.Close, "Clear the lines", tint = p.secondary) }
+                    }
+                }
+            }
+        }
+    }
+    if (goTo) GoToLine(lines.size, onDismiss = { goTo = false }) { n -> goTo = false; rangeStart = n - 1; rangeEnd = null }
+    LaunchedEffect(rangeStart) { rangeStart?.takeIf { rangeEnd == null }?.let { s -> if (list.layoutInfo.visibleItemsInfo.none { it.index == s }) list.animateScrollToItem((s - 3).coerceAtLeast(0)) } }
+}
+
+/** The find bar: the field, the count ("3 of 12"), Aa for the case, and the previous and next hit. */
+@Composable
+private fun FindBar(query: String, onQuery: (String) -> Unit, count: Int, at: Int, caseSensitive: Boolean, onCase: (Boolean) -> Unit, onMove: (Int) -> Unit) {
+    val p = glassPaletteOf()
+    Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        GlassSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Find in the file")
+        Text(
+            when { query.isEmpty() -> ""; count == 0 -> "None"; else -> "${at + 1} of ${if (count >= DiffText.FIND_MAX) "${DiffText.FIND_MAX}+" else count}" },
+            style = GlassTokens.footnote, color = if (query.isNotEmpty() && count == 0) MaterialTheme.colorScheme.error else p.secondary,
+        )
+        val caseInk by androidx.compose.animation.animateColorAsState(if (caseSensitive) p.accent else p.secondary, GlassMotion.fade(), label = "caseInk")
+        TextButton({ onCase(!caseSensitive) }, Modifier.heightIn(min = 48.dp)) { Text("Aa", style = GlassTokens.headline, color = caseInk) }
+        IconButton({ onMove(-1) }, enabled = count > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous match", tint = p.label) }
+        IconButton({ onMove(1) }, enabled = count > 0) { Icon(Icons.Rounded.KeyboardArrowDown, "Next match", tint = p.label) }
+    }
+}
+
+/**
+ * The lines of a text with their numbers. One lazy row for each line, so a long file stays smooth. [hits] are the places of
+ * the find; [hit] is the current one. A tap on a number picks the line for [range]. With no wrap, the list scrolls sideways
+ * as one block (the width of the longest line).
+ */
+@Composable
+private fun CodeLines(
+    lines: List<String>, ext: String, wrap: Boolean, list: androidx.compose.foundation.lazy.LazyListState,
+    hits: List<Pair<Int, Int>>, hit: Int, len: Int, range: IntRange?, onNumber: (Int) -> Unit, foot: String?, modifier: Modifier,
+) {
+    val p = glassPaletteOf()
+    val style = CodeStyle
+    val colors = syntaxColors()
+    val byLine = remember(hits) { hits.withIndex().groupBy({ it.value.first }, { it.index to it.value.second }) }
+    val gutter = monoWidth(lines.size.toString().length, style) + 12.dp
+    val widest = remember(lines) { lines.maxOfOrNull { it.length } ?: 0 }
+    val textWidth = monoWidth(widest + 2, style)
+    val found = p.accent.copy(alpha = 0.28f)
+    val current = p.accent.copy(alpha = 0.6f)
+    val picked = p.accent.copy(alpha = 0.12f)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val width = if (wrap) maxWidth else maxOf(maxWidth, gutter + textWidth + GlassTokens.margin * 2)
+        SelectionContainer {
+            LazyColumn(
+                Modifier.fillMaxSize().let { if (wrap) it else it.horizontalScroll(rememberScrollState()).width(width) },
+                state = list,
+            ) {
+                items(lines.size, key = { it }) { i ->
+                    val line = lines[i]
+                    val marks = byLine[i]
+                    val text = remember(line, ext, colors, marks, hit) {
+                        val base = highlight(line, ext, colors)
+                        if (marks == null) base else buildAnnotatedString {
+                            append(base)
+                            marks.forEach { (idx, col) -> if (col < line.length) addStyle(SpanStyle(background = if (idx == hit) current else found), col, minOf(col + len, line.length)) }
+                        }
+                    }
+                    val inRange = range != null && i in range
+                    val ground by androidx.compose.animation.animateColorAsState(if (inRange) picked else Color.Transparent, GlassMotion.fade(), label = "lineGround")
+                    Row(Modifier.fillMaxWidth().background(ground)) {
+                        Text(
+                            "${i + 1}",
+                            Modifier.width(gutter).clickable(role = Role.Button, onClickLabel = "Pick line ${i + 1}") { onNumber(i) }.padding(end = 8.dp),
+                            style = style, color = if (inRange) p.accent else p.secondary.copy(alpha = 0.6f), textAlign = TextAlign.End,
+                        )
+                        Text(if (text.isEmpty()) androidx.compose.ui.text.AnnotatedString(" ") else text, Modifier.weight(1f).padding(end = GlassTokens.margin), style = style, color = p.label, softWrap = wrap)
+                    }
+                }
+                foot?.let { item(key = "foot") { GlassNote(it) } }
+                item(key = "end") { Spacer(Modifier.height(ListFoot)) }
+            }
+        }
+    }
+}
+
+/** An image file: fit to the width. A tap opens the full screen viewer (zoom, save). */
+@Composable
+private fun ImagePreview(mttyd: Mttyd, path: String) {
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(path) { mttyd.image(path) }
+    val pic = mttyd.images[path] ?: Pic.Loading
+    androidx.compose.animation.Crossfade(pic, animationSpec = GlassMotion.fade(), label = "imagePreview") { state ->
+        when (state) {
+            Pic.Loading -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { GlassSpinner() }
+            is Pic.Failed -> GlassNote("Cannot show the image: ${state.error}", error = true)
+            is Pic.Ready -> androidx.compose.foundation.Image(
+                state.bitmap, "The image ${path.substringAfterLast('/')}",
+                Modifier.fillMaxWidth().padding(GlassTokens.margin).clip(RoundedCornerShape(GlassTokens.groupRadius))
+                    .clickable(role = Role.Button, onClickLabel = "Open the image") { open = true },
+                contentScale = ContentScale.Fit,
+            )
+        }
+    }
+    if (open) CompositionLocalProvider(LocalMttyd provides mttyd) { ImageViewer(listOf(path), 0) { open = false } }
+}
+
+/** Asks for a line number, 1 to [count]. */
+@Composable
+private fun GoToLine(count: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val n = text.toIntOrNull()?.takeIf { it in 1..count }
+    GlassAlert(
+        onDismiss, title = { Text("Go to Line") },
+        text = {
+            OutlinedTextField(
+                text, { t -> text = t.filter { it.isDigit() }.take(9) }, singleLine = true, label = { Text("Line, 1 to $count") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = text.isNotEmpty() && n == null,
+            )
+        },
+        confirm = { TextButton({ n?.let(onGo) }, enabled = n != null) { Text("Go") } },
+        dismiss = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+/**
+ * The small editor: one text field with the whole file, undo and redo, and Save. mttyd refuses the save when the file
+ * changed on disk after it was opened (an agent wrote it). Back with changes asks first.
+ */
+@Composable
+private fun FileEditor(mttyd: Mttyd, f: FileView, onDone: () -> Unit) {
+    val p = glassPaletteOf()
+    var value by remember(f.path) { mutableStateOf(TextFieldValue(f.text)) }
+    val undo = remember(f.path) { mutableStateListOf<TextFieldValue>() }
+    val redo = remember(f.path) { mutableStateListOf<TextFieldValue>() }
+    var lastEdit by remember { mutableStateOf(0L) }
+    var saving by remember { mutableStateOf(false) }
+    var leave by remember { mutableStateOf(false) }
+    val changed = value.text != f.text
+    val saveError by mttyd.files.saveError.collectAsState()
+    val saved by mttyd.files.saved.collectAsState()
+    LaunchedEffect(Unit) { mttyd.files.saveError.value = null; mttyd.files.saved.value = null }
+    LaunchedEffect(saved) {
+        if (saved?.first == f.path && saving) {
+            saving = false
+            mttyd.send("cat", "path" to f.path) // the viewer shows the saved text
+            onDone()
+        }
+    }
+    LaunchedEffect(saveError) { if (saveError != null) saving = false }
+    BackHandler { if (changed) leave = true else onDone() }
+    GlassFrame(
+        f.path.substringAfterLast('/'), copy = false, subtitle = if (changed) "Edited" else "No changes",
+        actions = {
+            GlassIconButton(Icons.AutoMirrored.Rounded.Undo, "Undo", {
+                undo.removeLastOrNull()?.let { redo += value; value = it }
+            })
+            GlassIconButton(Icons.AutoMirrored.Rounded.Redo, "Redo", {
+                redo.removeLastOrNull()?.let { undo += value; value = it }
+            })
+            if (saving) GlassSpinner()
+            TextButton({ saving = true; mttyd.files.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }, enabled = changed && !saving) {
+                Text("Save", style = GlassTokens.headline, color = if (changed) p.accent else p.secondary)
+            }
+        },
+    ) {
+        saveError?.let { GlassNote(it, error = true) }
+        BasicTextField(
+            value,
+            { next ->
+                if (next.text != value.text) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastEdit > UNDO_PAUSE_MS || undo.isEmpty()) { undo += value; if (undo.size > UNDO_MAX) undo.removeAt(0) }
+                    lastEdit = now
+                    redo.clear()
+                }
+                value = next
+            },
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = GlassTokens.margin),
+            textStyle = CodeStyle.copy(color = p.label),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+        )
+    }
+    if (leave) GlassAlert(
+        { leave = false }, title = { Text("Discard Changes?") }, text = { Text("Your edits of ${f.path.substringAfterLast('/')} are not saved.") },
+        confirm = { TextButton({ leave = false; onDone() }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+        dismiss = { TextButton({ leave = false }) { Text("Keep Editing") } },
+    )
+}

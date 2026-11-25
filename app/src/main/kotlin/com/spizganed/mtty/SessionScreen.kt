@@ -161,6 +161,9 @@ interface SessionHost {
     /** The agent or a link named a path: open it in Files. */
     fun openPath(opened: Event.Opened)
 
+    /** Open the Changes screen on a folder, at a file when it is not null. */
+    fun openChanges(path: String, file: String?)
+
     /** Open a page of Settings ("opencode": the OpenCode accounts). */
     fun openSettings(page: String)
 }
@@ -334,4 +337,7 @@ internal fun SessionSheets(link: Mttyd, window: SessionWindow, name: String?) {
 /** The intent extras of a bubble that asks the app to open a path in Files or a page of Settings. */
 internal const val EXTRA_OPEN_PATH = "openPath"
 internal const val EXTRA_OPEN_DIR = "openDir"
+/** A bubble asks the app to open the Changes screen on this folder, at the file of EXTRA_CHANGES_FILE (relative to the repo, or absolute). */
+internal const val EXTRA_CHANGES = "openChanges"
+internal const val EXTRA_CHANGES_FILE = "openChangesFile"
 internal const val EXTRA_SETTINGS_PAGE = "settingsPage"

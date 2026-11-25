@@ -288,6 +288,7 @@ class MainActivity : ComponentActivity() {
                             Main(
                                 mttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false },
                                 wantFiles = wantFiles, filesOpened = { wantFiles = null }, wantSettings = wantSettings, settingsOpened = { wantSettings = null },
+                                wantChanges = wantChanges, changesOpened = { wantChanges = null },
                             )
                         }
                         else -> SetupScreen(
@@ -327,6 +328,8 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(EXTRA_OPEN_PATH)?.takeIf { it.startsWith("/") && it.length <= 4096 && '\u0000' !in it }
             ?.let { wantFiles = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false)) }
         intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.takeIf { it.length <= 64 }?.let { wantSettings = it }
+        intent?.getStringExtra(EXTRA_CHANGES)?.takeIf { it.startsWith("/") && it.length <= 4096 && '\u0000' !in it }
+            ?.let { wantChanges = it to intent.getStringExtra(EXTRA_CHANGES_FILE)?.takeIf { f -> f.length <= 4096 && '\u0000' !in f } }
     }
 
     private companion object { val SESSION_NAME = Regex("[\\w.-]{1,64}") }
@@ -334,6 +337,8 @@ class MainActivity : ComponentActivity() {
     /** Set by a bubble: the next frame opens Files on this path, or Settings on this page. */
     private var wantFiles by mutableStateOf<Event.Opened?>(null)
     private var wantSettings by mutableStateOf<String?>(null)
+    /** Set by a bubble: the next frame opens the Changes screen on (folder, file). */
+    private var wantChanges by mutableStateOf<Pair<String, String?>?>(null)
 
     /** Set by the services notification: the next frame opens the Services screen. */
     private var wantServices by mutableStateOf(false)
@@ -382,6 +387,7 @@ private fun Main(
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
     wantFiles: Event.Opened? = null, filesOpened: () -> Unit = {},
     wantSettings: String? = null, settingsOpened: () -> Unit = {},
+    wantChanges: Pair<String, String?>? = null, changesOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by mttyd.connected.collectAsState()
@@ -417,6 +423,9 @@ private fun Main(
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
     var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
+    // The Changes screen: the folder, the file to open first, and the screen that Back returns to.
+    var changesTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var changesReturn by remember { mutableStateOf(Screen.Glass) }
     // The tab that opened a Settings page: Back from that page goes there.
     var settingsReturn by remember { mutableStateOf<Int?>(null) }
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
@@ -455,6 +464,10 @@ private fun Main(
                 if (next != null) mttyd.attach(next) else mttyd.wanted.value = null
             }
             override fun openPath(opened: Event.Opened) { filesTarget = opened; screen = Screen.Files }
+            override fun openChanges(path: String, file: String?) {
+                if (screen != Screen.Changes) changesReturn = screen
+                changesTarget = path to file; screen = Screen.Changes
+            }
             override fun openSettings(page: String) { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
         }
     }
@@ -465,6 +478,7 @@ private fun Main(
     // A path from a bubble or another window: Files opens it. A Settings page from a bubble: Settings opens it.
     LaunchedEffect(wantFiles) { wantFiles?.let { host.openPath(it); filesOpened() } }
     LaunchedEffect(wantSettings) { wantSettings?.let { host.openSettings(it); settingsOpened() } }
+    LaunchedEffect(wantChanges) { wantChanges?.let { host.openChanges(it.first, it.second); changesOpened() } }
     LaunchedEffect(sessions, connected) {
         if (connected && wanted == null && sessions.isNotEmpty()) mttyd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
@@ -568,6 +582,11 @@ private fun Main(
     // The tapped switch button, while the change between a Glass chat and its terminal runs. Reduce Motion keeps the fade.
     val switchOrigin = window.switch.tapped.takeIf { !reducedMotion && setOf(screens.currentState, screens.targetState) == setOf(Screen.Glass, Screen.Main) }
     LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) window.switch.tapped = null }
+    // The Changes screen and the chat box are open to every screen: a diff card, Files, and the file viewer use them.
+    val askAgent: ((String) -> Unit)? = wanted?.takeIf { w -> sessions.any { it.name == w && it.window != "shell" } }?.let { w ->
+        { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); glassChat = w; filesTarget = null; screen = Screen.Glass }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenChanges provides host::openChanges, LocalAskAgent provides askAgent) {
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
         if (covered) Modifier.background(MaterialTheme.colorScheme.background) else Modifier,
@@ -609,6 +628,13 @@ private fun Main(
             Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })
             Screen.Guides -> GuidesScreen(onBack = { screen = home })
+            Screen.Changes -> changesTarget?.let { (path, file) ->
+                ChangesScreen(
+                    mttyd, path, file,
+                    onOpenFile = { f -> filesTarget = Event.Opened(f, false); screen = Screen.Files },
+                    onBack = { changesTarget = null; screen = changesReturn },
+                )
+            }
             Screen.Files -> {
                 val t = filesTarget
                 // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
@@ -623,6 +649,7 @@ private fun Main(
             }
         }
         }
+    }
     }
 }
 

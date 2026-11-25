@@ -427,6 +427,8 @@ class Mttyd(private val url: String) {
 
     /** The file browser. */
     val files = FilesClient(this)
+    /** The Changes screen: git status, diffs and hunk actions. */
+    val git = GitClient(this)
 
     /** The Hugging Face search: results, the files of one repo, and the last error. */
     val hf = HuggingFaceClient(this)
@@ -597,7 +599,7 @@ class Mttyd(private val url: String) {
             settling = null
         }
         if (storage.handle(type, m) || hf.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
-            accountSetup.handle(type, m) || localAi.handle(type, m) || files.handle(type, m)
+            accountSetup.handle(type, m) || localAi.handle(type, m) || files.handle(type, m) || git.handle(type, m)
         ) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir")))

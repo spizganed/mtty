@@ -92,6 +92,13 @@ After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble l
 `Backup.kt` writes one `.mttybak` file with each Linux system, the fonts and the settings: AES-256-GCM with a passphrase, or plain (`MTTYPLN1`) when the user turns the passphrase off. `BackupScreen.kt` draws the page; `BackupJob` runs the backup or restore in the app scope, so it goes on when the user leaves the page. A restore into the other app moves the link2symlink files to its folder (`Backup.moveLink`). Android backup is off (`allowBackup="false"`): the app data holds the agent logins, and Android would copy them to the cloud account.
 toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each system and the restore puts them back (`Owners.kt`).
 
+### Files and Changes
+
+- Files (`Files.kt`, `GlassStorage.kt`): mttyd lists a folder (`ls`, with size and mtime) and reads a file (`cat`, up to 1 MB). The app sorts, filters and hides dot files itself. Breadcrumbs, the recent files (a preference, the last 10) and a git mark per row (from `git-status` of the folder) need no extra message. `FilesOps.kt` writes to the app storage of the Linux system: new file, import, export, delete.
+- The file viewer (`FileViewer.kt`) draws one lazy row for each line, so a 1 MB file scrolls smoothly. Find, the JSON pretty view and the word marks are pure functions in `DiffText.kt` (unit tests in `DiffTextTest.kt`). Code colors come from `Highlight.kt`, one line at a time. A tap on a line number picks a line range to copy or to put into the chat box (`LocalAskAgent`). The editor sends `save` with the mtime of the loaded file; mttyd refuses the save when an agent wrote the file since.
+- Changes (`Changes.kt`, `GitClient.kt`, mttyd `git.js`): `git-status` lists the files, `git-diff` sends the parsed hunks of one file (1 MB cap; `full` gives the whole file as context), `git-apply` stages, unstages or reverts a file or one hunk. A hunk goes through `git apply` with the `@@` line the app saw, so a hunk that changed since is refused. The screen opens from the chat bar (the button shows when the repo of the chat has changes; mttyd asks again at each turn end), from Files, and from the Edit and Write cards of a chat (`LocalOpenChanges`; a bubble opens the app with `EXTRA_CHANGES`).
+- Why: git and the files live in the Linux system, so mttyd does the work and the app only draws. The diff of an Edit card comes from the two texts in the tool call (`DiffText.lineDiff`), so it shows even after more edits; the Changes screen shows the state on disk now.
+
 ### Updates and releases
 
 - The version is in `VERSION` (x.y.z). `app/build.gradle.kts` reads it: the version name is the file, the version code is x * 10000 + y * 100 + z.

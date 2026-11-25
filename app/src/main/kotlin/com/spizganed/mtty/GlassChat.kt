@@ -62,6 +62,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
@@ -282,6 +283,25 @@ fun GlassChat(
             ) {
                 // A bubble: the cat opens the app on this chat.
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
+                // The changes of the repo of this chat: the button shows when files changed. Each turn end looks again.
+                val openChanges = LocalOpenChanges.current
+                val folder = session?.path
+                val gitNow = folder?.let { mttyd.git.status.collectAsState().value[it] }
+                LaunchedEffect(folder, session?.busy) { if (folder != null && openChanges != null) mttyd.git.refresh(folder) }
+                val changed = gitNow?.takeIf { it.repo }?.files?.size ?: 0
+                androidx.compose.animation.AnimatedVisibility(
+                    openChanges != null && changed > 0,
+                    enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), 0.6f),
+                    exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.scaleOut(GlassMotion.fade(), 0.6f),
+                ) {
+                    Box {
+                        GlassIconButton(Icons.Rounded.Difference, "Changes: $changed ${if (changed == 1) "file" else "files"}", { folder?.let { openChanges?.invoke(it, null) } })
+                        Text(
+                            if (changed > 99) "99+" else "$changed", Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(p.label).padding(horizontal = 5.dp),
+                            style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.content,
+                        )
+                    }
+                }
                 // The caps say if this chat has a terminal (canOpenTerminal).
                 if (canOpenTerminal(session)) GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onTerminal)
                 // The usage ring comes last, after the terminal button.
@@ -1251,13 +1271,22 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             StatusDot(if (item.error) error else if (running) p.accent else p.green, breathe)
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             if (!open) Text(summary(item, null), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+            if (!open) editTexts(item)?.let { (a, b) ->
+                val d = remember(a, b) { DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) }
+                Text("+${d.count { it.k == '+' }}", style = GlassTokens.footnote, color = p.green)
+                Text("−${d.count { it.k == '-' }}", style = GlassTokens.footnote, color = error)
+            }
         }
         if (open) {
             val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            // An edit shows its change as a diff; the other fields stay as text.
+            val edit = editTexts(item)
             item.input.forEach { (k, v) ->
+                if (edit != null && k in EDIT_FIELDS) return@forEach
                 Text(k, Modifier.padding(top = 8.dp), style = GlassTokens.caption1, color = p.secondary)
                 Text(v.take(TOOL_TEXT_MAX), style = mono, color = p.label)
             }
+            if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
             Text("Result", Modifier.padding(top = 8.dp), style = GlassTokens.caption1, color = p.secondary)
             Text(
                 item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", Modifier.padding(bottom = 4.dp),
@@ -1266,6 +1295,50 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             // A subagent has its own steps: they open as a chat of their own.
             if (item.subagent) GlassButton("Show Steps", Modifier.padding(top = 8.dp, bottom = 4.dp)) { steps = true }
         }
+    }
+}
+
+/** The input fields that the diff of an edit card replaces. */
+private val EDIT_FIELDS = setOf("old_string", "new_string", "content")
+
+/** The old and new text of an Edit or Write call (the Claude Code field names; tools.js maps the other agents to them). */
+internal fun editTexts(t: ChatItem.Tool): Pair<String, String>? = when (t.name) {
+    "Edit" -> t.input["new_string"]?.let { (t.input["old_string"] ?: "") to it }
+    "Write" -> t.input["content"]?.let { "" to it }
+    else -> null
+}
+
+/** Ours: the most lines that the diff of an edit card shows. The Changes screen shows the rest. */
+private const val EDIT_LINES = 60
+
+/** The change of an edit card: removed lines red, added lines green, with word marks. A button opens the file in Changes. */
+@Composable
+private fun EditDiff(old: String, new: String, file: String) {
+    val p = glassPaletteOf()
+    val app = LocalAppColors.current
+    val colors = syntaxColors()
+    val ext = file.substringAfterLast('.', "").lowercase()
+    val lines = remember(old, new) { DiffText.lineDiff(if (old.isEmpty()) emptyList() else DiffText.lines(old), DiffText.lines(new)) }
+    val marks = remember(lines) { DiffText.hunkMarks(lines) }
+    val style = CodeStyle
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) {
+        lines.take(EDIT_LINES).forEachIndexed { i, l ->
+            val ground = when (l.k) { '+' -> app.diffAdd; '-' -> app.diffRemove; else -> Color.Transparent }
+            val mark = if (l.k == '+') p.green.copy(alpha = 0.35f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+            val text = remember(l, colors) {
+                val base = highlight(l.t, ext, colors)
+                marks[i]?.let { ms -> androidx.compose.ui.text.buildAnnotatedString { append(base); ms.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(background = mark), r.first, minOf(r.last + 1, l.t.length)) } } } ?: base
+            }
+            Row(Modifier.fillMaxWidth().background(ground).padding(horizontal = 6.dp)) {
+                Text(if (l.k == ' ') " " else l.k.toString(), Modifier.width(14.dp), style = style, color = when (l.k) { '+' -> p.green; '-' -> MaterialTheme.colorScheme.error; else -> p.secondary })
+                Text(if (text.isEmpty()) androidx.compose.ui.text.AnnotatedString(" ") else text, style = style, color = p.label)
+            }
+        }
+        if (lines.size > EDIT_LINES) Text("${lines.size - EDIT_LINES} more lines", Modifier.padding(6.dp), style = GlassTokens.caption1, color = p.secondary)
+    }
+    val openChanges = LocalOpenChanges.current
+    if (openChanges != null && file.startsWith("/")) GlassButton("Show in Changes", Modifier.padding(top = 8.dp), icon = Icons.Rounded.Difference) {
+        openChanges(file.substringBeforeLast('/').ifEmpty { "/" }, file)
     }
 }
 

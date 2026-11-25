@@ -80,6 +80,7 @@ class BubbleActivity : ComponentActivity() {
                         override fun onGone() = closeBubble()
                         override fun openPath(opened: Event.Opened) = openApp { it.putExtra(EXTRA_OPEN_PATH, opened.path).putExtra(EXTRA_OPEN_DIR, opened.dir) }
                         override fun openSettings(page: String) = openApp { it.putExtra(EXTRA_SETTINGS_PAGE, page) }
+                        override fun openChanges(path: String, file: String?) = openApp { it.putExtra(EXTRA_CHANGES, path).putExtra(EXTRA_CHANGES_FILE, file) }
                     }
                 }
                 // A bubble opens no bubbles for other sessions: it has no New button, and each bubble saw every new session.
@@ -98,7 +99,7 @@ class BubbleActivity : ComponentActivity() {
                 androidx.activity.compose.BackHandler(enabled = terminalView && sessionWindow.terminalWanted) { sessionWindow.terminalWanted = false }
                 if (!terminal) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
-                    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null)) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null), LocalOpenChanges provides host::openChanges) {
                         GlassChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
                             if (openTerminal(mttyd, session, current)) sessionWindow.terminalWanted = true
                         }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })

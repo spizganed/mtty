@@ -136,7 +136,7 @@ import kotlinx.coroutines.delay
 
 /** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
 /** The screens of the app. Main is the terminal screen; Glass is the home (the tab shell). */
-enum class Screen(val depth: Int) { Main(0), Glass(1), Files(1), About(2), Keys(2), Guides(2), Services(2) }
+enum class Screen(val depth: Int) { Main(0), Glass(1), Files(1), Changes(2), About(2), Keys(2), Guides(2), Services(2) }
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable

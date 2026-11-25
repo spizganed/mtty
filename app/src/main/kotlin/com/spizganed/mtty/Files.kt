@@ -70,6 +70,9 @@ internal fun lineCount(f: FileView): String {
     return "$n${if (f.truncated) "+" else ""} ${if (n == 1) "line" else "lines"}"
 }
 
+/** The preference with the recent files of the Files screen, one path a line. */
+private const val RECENT_FILES = "files_recent"
+
 /** The projects folder inside the Linux system. */
 internal const val PROJECTS_ROOT = "projects"
 
@@ -154,14 +157,23 @@ fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, fromLink
     }
 
     if (distro != null) listing?.let { FileDialogs(it, ::hostOf, context, newFile, { newFile = it }, deleting, { deleting = it }, incoming, { incoming = it }, ::work) }
+    // The recent files: the last 10 that opened, newest first.
+    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    var recent by remember { mutableStateOf(prefs.getString(RECENT_FILES, "").orEmpty().split('\n').filter { it.isNotBlank() }) }
+    fun showFile(path: String) {
+        recent = (listOf(path) + recent.filter { it != path }).take(10)
+        prefs.edit().putString(RECENT_FILES, recent.joinToString("\n")).apply()
+        mttyd.files.file.value = null; viewing = true; mttyd.send("cat", "path" to path)
+    }
     GlassStorage(
         tab, { tab = it }, mttyd, listing, system, { sys -> system = sys; mttyd.send("ls", "path" to if (sys) "/" else PROJECTS_ROOT) },
         open, onOpen = { e ->
             val path = listing!!.path.trimEnd('/') + "/" + e.name
-            if (e.dir) mttyd.files.list(path) else { mttyd.files.file.value = null; viewing = true; mttyd.send("cat", "path" to path) }
+            if (e.dir) mttyd.files.list(path) else showFile(path)
         },
         busy, message, canEdit = distro != null, onNewFile = { newFile = true }, onImport = { importPicker.launch(arrayOf("*/*")) },
         onExport = { e -> exporting = e; exportPicker.launch(if (e.dir) e.name + ".tar" else e.name) }, onDelete = { deleting = it },
+        recent = recent, onOpenPath = ::showFile,
     )
 }
 
@@ -237,54 +249,6 @@ private fun FileDialogs(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.FileViewer(f: FileView) {
-    Row(Modifier.fillMaxWidth().padding(start = Space.lg), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            f.path.replace(Regex("^/root"), "~"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        CopyText("Copy path", f.path)
-        if (!f.binary) CopyText("Copy all", f.text)
-    }
-    when {
-        f.binary -> Text("Binary file, ${sizeText(f.size)}.", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> {
-            val markdown = f.path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown")
-            // A Markdown file opens rendered. A tap on the chip shows the source.
-            var source by remember(f.path) { mutableStateOf(!markdown) }
-            if (markdown) Row(Modifier.padding(horizontal = Space.lg, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Chip("Rendered", !source) { source = false }
-                Chip("Source", source) { source = true }
-            }
-            if (source) {
-                val colors = syntaxColors()
-                val text = f.text + if (f.truncated) "\n\n[Cut at 256 KB of ${sizeText(f.size)}]" else ""
-                val styled = remember(text, f.path, colors) { highlight(text, f.path.substringAfterLast('.', "").lowercase(), colors) }
-                // The line numbers sit in their own column, so a copy of the code has none. Both scroll up and down together.
-                val lines = (text.count { it == '\n' } + if (text.endsWith("\n")) 0 else 1).coerceAtLeast(1)
-                Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = Space.lg)) {
-                    Text(
-                        (1..lines).joinToString("\n"),
-                        Modifier.padding(start = Space.md, end = 10.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                    )
-                    SelectionContainer {
-                        Text(
-                            styled,
-                            Modifier.horizontalScroll(rememberScrollState()).padding(end = Space.lg),
-                            color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = TextSize.caption, lineHeight = 17.sp, softWrap = false,
-                        )
-                    }
-                }
-            } else {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.lg)) { Markdown(f.text) }
-            }
-        }
     }
 }
 

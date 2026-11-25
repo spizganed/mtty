@@ -47,10 +47,10 @@ Go serves some models on its Anthropic route, so Claude Code uses them with no p
 - **Main:** top bar (one pill with the folder and, under it, the agent icon and the chat title; terminal or chat switch; usage ring), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
 - **Chat:** bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
 - **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
-- **Others:** image viewer, Files, History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
+- **Others:** image viewer, Files (viewer with find, editor), Changes (git diff, stage and revert per hunk), History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
 - **Guides:** each has a "Copy prompt" button (a prompt for a coding agent on the user's PC that does the setup), then the manual steps. Guides: always-on ADB and Tailscale with SSH and Syncthing between PC and phone.
 
-Planned: a diff viewer for `git diff`, share into mtty from other apps, a Files explorer for `/sdcard`, a tree of subagents.
+Planned: share into mtty from other apps, a Files explorer for `/sdcard`, a tree of subagents.
 
 ## Projects and sessions
 

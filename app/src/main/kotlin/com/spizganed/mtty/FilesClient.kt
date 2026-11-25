@@ -4,13 +4,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
 /** One row of a folder listing in the Files screen. */
-data class FileEntry(val name: String, val dir: Boolean, val size: Long)
+data class FileEntry(val name: String, val dir: Boolean, val size: Long, val mtime: Long = 0)
 
 /** A folder as mttyd lists it. [parent] is null at the root. */
 data class DirListing(val path: String, val parent: String?, val entries: List<FileEntry>)
 
-/** A text file for the viewer. [text] is empty for a binary file; [truncated] means mttyd cut it at 256 KB. */
-data class FileView(val path: String, val size: Long, val binary: Boolean, val truncated: Boolean, val text: String)
+/** A text file for the viewer. [text] is empty for a binary file; [truncated] means mttyd cut it at 1 MB. [mtime]: epoch ms, for the save check. */
+data class FileView(val path: String, val size: Long, val binary: Boolean, val truncated: Boolean, val text: String, val mtime: Long = 0)
 
 /**
  * The file browser: the listing of a folder and the view of a file. The screen asks with [list];
@@ -19,6 +19,9 @@ data class FileView(val path: String, val size: Long, val binary: Boolean, val t
 class FilesClient(private val mttyd: Mttyd) {
     val dir = MutableStateFlow<DirListing?>(null)
     val file = MutableStateFlow<FileView?>(null)
+    /** The answer to a save of the editor: (path, new mtime). */
+    val saved = MutableStateFlow<Pair<String, Long>?>(null)
+    val saveError = MutableStateFlow<String?>(null)
 
     fun list(path: String) = mttyd.send("ls", "path" to path)
 
@@ -31,13 +34,15 @@ class FilesClient(private val mttyd: Mttyd) {
                     m.getString("path"), m.text("parent"),
                     (0 until list.length()).map {
                         val o = list.getJSONObject(it)
-                        FileEntry(o.getString("name"), o.getBoolean("dir"), o.getLong("size"))
+                        FileEntry(o.getString("name"), o.getBoolean("dir"), o.getLong("size"), o.optLong("mtime"))
                     },
                 )
             }
             "file" -> file.value = FileView(
-                m.getString("path"), m.getLong("size"), m.getBoolean("binary"), m.optBoolean("truncated"), m.getString("text"),
+                m.getString("path"), m.getLong("size"), m.getBoolean("binary"), m.optBoolean("truncated"), m.getString("text"), m.optLong("mtime"),
             )
+            "saved" -> saved.value = m.getString("path") to m.optLong("mtime")
+            "save-error" -> saveError.value = m.optString("error")
             else -> return false
         }
         return true
