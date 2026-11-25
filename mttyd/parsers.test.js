@@ -428,3 +428,48 @@ test('codexItems: update_plan is a TodoWrite checklist', () => {
 test('codexItems: a line that is not an object gives no items', () => {
   for (const line of ['null', '7', '"x"', 'true']) assert.deepEqual(codexItems(line), []);
 });
+
+// The screens of `hermes model` (Hermes Agent 0.23.4), captured in the sign-in window of the Dev app on 2026-11-25. Before
+// this, a key prompt and a typed choice showed as "Working" for ever (user report: the Hermes sign-in had issues).
+test('loginScreenState: the line prompts of the Hermes wizard', async () => {
+  const { loginScreenState: l } = await import('./parsers.js');
+  const head = '  Current model:    inclusionai/ling-3.2-flash:free\n  Active provider:  OpenRouter\n';
+  assert.deepEqual(l(`${head}No DeepSeek API key configured.\nDEEPSEEK_API_KEY (or Enter to cancel):\n\n`),
+    { kind: 'text', title: 'DEEPSEEK_API_KEY (or Enter to cancel)', secret: true, optional: false });
+  // A default in brackets: an empty answer keeps it. Its link is no sign-in page.
+  assert.deepEqual(l(`${head}API key saved.\nBase URL [https://api.deepseek.com/v1]: `),
+    { kind: 'text', title: 'Base URL [https://api.deepseek.com/v1]', secret: false, optional: true });
+  // A key prompt under a "get a key" link: the key field, not the link.
+  assert.equal(l('  Get an API key at: https://platform.claude.com/settings/keys\n\n  API key (sk-ant-...): ').secret, true);
+  // Numbered rows and "Choice [1/2/3]": a choice that types the number of the row.
+  assert.deepEqual(l('\n  Choose authentication method:\n\n    1. Claude Pro/Max subscription (OAuth login)\n    2. Anthropic API key (pay-per-token)\n    3. Cancel\n\n  Choice [1/2/3]: '),
+    { kind: 'choice', title: 'Choose authentication method', options: ['Claude Pro/Max subscription (OAuth login)', 'Anthropic API key (pay-per-token)', 'Cancel'], keys: ['1', '2', '3'], selected: 0 });
+  assert.deepEqual(l('  DeepSeek API key: sk-test-... ✓\n  [K]eep / [R]eplace / [C]lear (default K): '),
+    { kind: 'choice', title: '[K]eep / [R]eplace / [C]lear (default K)', options: ['Keep', 'Replace', 'Clear'], keys: ['k', 'r', 'c'], selected: 0 });
+  assert.deepEqual(l('  Add /v1? [Y/n]: '), { kind: 'choice', title: 'Add /v1?', options: ['Yes', 'No'], keys: ['y', 'n'], selected: 0 });
+  // The radio list of credentials names the login that "Use existing credentials" takes.
+  const cc = l('  Claude Code credentials: ✓ (auto-detected)\n\nAnthropic credentials:\n  ↑↓ navigate\n → (●) Use existing credentials\n   (○) Reauthenticate (new OAuth login)\n   (○) Cancel');
+  assert.equal(cc.title, 'Anthropic credentials. Claude Code credentials: ✓ (auto-detected)');
+  assert.equal(cc.keys, undefined);
+  // The device code of Nous Portal: the link of the code, with the code.
+  const nous = l('Portal: https://portal.nousresearch.com\nTo continue:\n  1. Open: https://portal.nousresearch.com/manage-subscription?user_code=YT84-APMZ\n  2. If prompted, enter code: YT84-APMZ\nWaiting for approval (polling every 1s)...');
+  assert.equal(nous.kind, 'link');
+  assert.equal(nous.code, 'YT84-APMZ');
+  // The end names the model and the provider that Hermes uses now. A wizard that the user left is no sign-in.
+  assert.deepEqual(l(`${head}  Found 4 model(s) from models.dev registry\nDefault model set to: deepseek-flash (via DeepSeek)\n[exit 0]`),
+    { kind: 'done', text: 'Hermes uses deepseek-flash through DeepSeek', input: null });
+  assert.deepEqual(l(`${head}No DeepSeek API key configured.\nDEEPSEEK_API_KEY (or Enter to cancel):\nCancelled.\n[exit 0]`),
+    { kind: 'error', text: 'Cancelled. Nothing changed.', input: null });
+  assert.deepEqual(l('  [K]eep / [R]eplace / [C]lear (default K): c\n  API key cleared.  Re-run `hermes setup` to configure DeepSeek again.\n[exit 0]'),
+    { kind: 'error', text: 'The API key is removed. Sign in again to pick a provider.', input: null });
+  // A model list that fills the 70 rows of the window scrolls: mttyd walks it, so "Skip" and the custom model row can be picked.
+  const rows = Array.from({ length: 66 }, (_, i) => `${i ? '   (○)' : ' → (●)'} vendor/model-${i}${i % 2 ? '                 $0.20      $1.15' : ''}`);
+  const long = l(['Select default model:', '  ↑↓ navigate  ENTER/SPACE select', '', ...rows, ''].join('\n'));
+  assert.equal(long.more, true);
+  assert.equal(l(['Select default model:', '  ↑↓ navigate', '', ...rows, '', ''].join('\n')).more, true); // tmux adds an empty line
+  assert.equal(long.options[1], 'vendor/model-1 · $0.20 · $1.15');
+  assert.equal(l('Select provider:\n  ↑↓ navigate\n → (●) A\n   (○) B\n\n\n\n').more, false);
+  // Not a prompt: progress lines and a line that only names a link.
+  assert.equal(l('Starting Hermes login via Nous Portal...').kind, 'wait');
+  assert.equal(l('Portal: https://portal.nousresearch.com').kind, 'link');
+});

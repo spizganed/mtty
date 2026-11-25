@@ -921,20 +921,27 @@ async function wholeList(state) {
     let at = state.options[state.selected], steps = 0;
     for (; steps < 250; steps++) {
       await tmux('send-keys', '-t', LOGIN_WIN, 'Down');
-      await new Promise(r => setTimeout(r, 60));
-      const st = loginScreenState(await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN).catch(() => ''));
-      const now = st.kind === 'choice' ? st.options[st.selected] : null;
+      // A slow screen (Hermes, Python curses on a phone) draws the move late: wait up to 1.5 s for the cursor row to change.
+      let now = null;
+      for (let w = 0; w < 25; w++) {
+        await new Promise(r => setTimeout(r, 60));
+        const st = loginScreenState(await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN).catch(() => ''));
+        now = st.kind === 'choice' ? st.options[st.selected] : null;
+        if (now !== at) break;
+      }
       if (!now || now === at || (options.includes(now) && options.indexOf(now) < options.indexOf(at))) { steps++; break; } // the end, or a wrap to the top
       if (!options.includes(now)) options.push(now);
       at = now;
     }
     // Back to the row where the cursor was: Up until that row is under the cursor (a list can wrap, so count no steps).
     const start = state.options[state.selected];
+    const row = async () => { const st = loginScreenState(await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN).catch(() => '')); return st.kind === 'choice' ? st.options[st.selected] : null; };
     for (let i = 0; i < steps + 2; i++) {
-      const st = loginScreenState(await tmux('capture-pane', '-p', '-J', '-t', LOGIN_WIN).catch(() => ''));
-      if (st.kind !== 'choice' || st.options[st.selected] === start) break;
+      const was = await row();
+      if (was === null || was === start) break;
       await tmux('send-keys', '-t', LOGIN_WIN, 'Up');
-      await new Promise(r => setTimeout(r, 120));
+      // Each Up waits for its redraw (up to 1.5 s), so a slow screen gets no extra Up past the start row.
+      for (let w = 0; w < 25 && (await row()) === was; w++) await new Promise(r => setTimeout(r, 60));
     }
     loginList = { title: state.title, options };
   }
@@ -3261,7 +3268,7 @@ const AGENTS = {
     remove: `${NPM} uninstall -g @openai/codex`,
   },
   hermes: {
-    name: 'Hermes', about: 'The self-improving agent of Nous Research. Chat or terminal. Set its provider with `hermes model` in a Hermes terminal.',
+    name: 'Hermes', about: 'The self-improving agent of Nous Research. Chat or terminal. Sign In sets its provider.',
     check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
     // A failed earlier install leaves a broken venv ("unable to read METADATA"), uv cache and pnpm store: drop them, so the install builds new ones.
     // No cua-driver: it is a desktop tool (Computer Use) and needs libX11.
@@ -5816,6 +5823,8 @@ function serve(key) {
       'agent-login-choose': async m => {
         const st = await agentLoginRead();
         if (st.kind !== 'choice' || !(m.index >= 0 && m.index < st.options.length)) throw new Error('no such option');
+        // A typed choice (a line wizard: "Choice [1/2/3]:", "[K]eep / [R]eplace"): the key of the row, then Enter.
+        if (st.keys) { await tmux('send-keys', '-t', LOGIN_WIN, '-l', st.keys[m.index]); return tmux('send-keys', '-t', LOGIN_WIN, 'Enter'); }
         const moves = m.index - st.selected;
         for (let i = 0; i < Math.abs(moves); i++) await tmux('send-keys', '-t', LOGIN_WIN, moves > 0 ? 'Down' : 'Up');
         await tmux('send-keys', '-t', LOGIN_WIN, 'Enter');

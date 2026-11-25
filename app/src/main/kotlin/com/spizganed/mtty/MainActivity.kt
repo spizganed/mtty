@@ -167,6 +167,8 @@ internal object Motion {
     const val VIEW = 420 // the switch between the chat and the terminal
     const val PAGE = 380 // a screen in or out (a push)
     const val SEARCH_DEBOUNCE_MS = 300L // the pause in typing before a search goes to mttyd
+    const val SIGNED_IN_MS = 1000L // a finished sign-in sheet stays this long, then closes
+    const val SIGNED_IN_READ_MS = 3500L // the same, when it names what the agent uses now: time to read it
     /** True when the system animations are off. The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {

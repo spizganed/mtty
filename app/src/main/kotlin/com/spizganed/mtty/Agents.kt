@@ -85,6 +85,7 @@ private fun signInHint(id: String) = when (id) {
     "antigravity" -> "Sign In above opens the Google sign-in page. Or use a Google Gemini key in Oh My Pi accounts."
     "cursor" -> "Sign In above opens the Cursor sign-in page."
     "grok" -> "Sign In above opens the sign-in page of xAI. Or put XAI_API_KEY in ~/.config/mtty/omp.env."
+    "hermes" -> "Sign In above runs the provider wizard of Hermes: pick a provider, then its key, sign-in page or model."
     "deepseek" -> "Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
     else -> "This agent has no account page. Sign in from a shell session."
 }

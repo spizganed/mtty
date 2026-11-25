@@ -10,10 +10,10 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
 | `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (its harness: `claude`, `claude_<id>`) in a hidden window, then sends `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
-| `agent-login-choose` | `index` | Picks a row of the list on the screen (arrow keys, then Enter). |
+| `agent-login-choose` | `index` | Picks a row of the list on the screen: arrow keys, then Enter. A list with `keys` (a line prompt) types the key of the row, then Enter. |
 | `agent-login-state` | `id` | Sends `agent-login`. |
 | `agent-login-cancel` | | Ends the sign-in window. |
-| `agent-login-text` | `text` | Types a text into the sign-in window and presses Enter: a key, or the code of a page. |
+| `agent-login-text` | `text` | Types a text into the sign-in window and presses Enter: a key, an answer, or the code of a page. An empty text presses only Enter (it keeps the default of an `optional` prompt). |
 | `account-login` | `id` | GitHub only: starts the browser code flow. Other ids give an error. |
 | `account-token` | `id`, `token` | Signs in with a token for a host. |
 | `account-logout` | `id` | Signs out of one host. |
@@ -44,7 +44,7 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | --- | --- |
 | `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
-| `agent-login` | `id`, `kind` (`wait`, `choice`, `text`, `link`, `done`, `error`, `none`), `title`, `options` and `selected` (a choice), `secret` (a text that is a key), `url`, `code` (null when the agent shows only a link), `input` (`code`: the window waits for a code from the page), `text` (done or error) |
+| `agent-login` | `id`, `kind` (`wait`, `choice`, `text`, `link`, `done`, `error`, `none`), `title`, `options` and `selected` (a choice), `keys` (a choice that a typed key picks: the key of each row), `secret` (a text that is a key), `optional` (a text with a default: an empty answer keeps it), `url`, `code` (null when the agent shows only a link), `input` (`code`: the window waits for a code from the page), `text` (done or error; Hermes done: "Hermes uses <model> through <provider>") |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
 | `local-stats` | `model`, `running`, `promptTps`, `genTps`, `busy`, `rssMb` |
 | `local-gone` | `model`: a custom model that was removed |

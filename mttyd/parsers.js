@@ -133,9 +133,16 @@ export function deviceLoginState(text) {
   const lines = text.split('\n').map(l => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+$/, ''));
   const exit = lines.findLast(l => /^\[exit \d+\]$/.test(l));
   if (exit) {
-    const ok = exit === '[exit 0]';
-    const why = lines.filter(l => l.trim() && !/^\[exit/.test(l)).slice(-2).join(' ').trim();
-    return { kind: ok ? 'done' : 'error', text: ok ? 'Signed in' : (why || 'The sign-in did not finish') };
+    const said = lines.filter(l => l.trim() && !/^\[exit/.test(l));
+    const why = said.slice(-2).join(' ').trim();
+    // A wizard that the user left (Hermes: an empty key, Cancel, Skip) ends with code 0 too: nothing changed.
+    if (exit === '[exit 0]' && /^\s*(Cancelled|Canceled|No change)\.?\s*$/i.test(said.at(-1) || '')) return { kind: 'error', text: 'Cancelled. Nothing changed.' };
+    // [C]lear of a saved key: the key is gone, and no provider is set up.
+    if (exit === '[exit 0]' && /^\s*API key cleared\./.test(said.at(-1) || '')) return { kind: 'error', text: 'The API key is removed. Sign in again to pick a provider.' };
+    // Hermes names the model and the provider that it uses now: the page shows them.
+    const set = said.findLast(l => /Default model set to: /.test(l))?.trim().match(/Default model set to: (.+?) \(via (.+)\)\s*$/);
+    if (exit === '[exit 0]') return { kind: 'done', text: set ? `Hermes uses ${set[1]} through ${set[2]}` : 'Signed in' };
+    return { kind: 'error', text: why || 'The sign-in did not finish' };
   }
   const at = lines.findIndex(l => /https:\/\//.test(l));
   if (at < 0) return { kind: 'wait' };
@@ -678,6 +685,43 @@ export function outputLog(max) {
 }
 
 /**
+ * A prompt of a line-based wizard (Hermes `hermes model`): the last line of the screen ends in ":" and waits for typed input.
+ * - Keys in brackets ("[K]eep / [R]eplace / [C]lear (default K):", "[Y/n]:") and numbered rows above "Choice [1/2/3]:" are a
+ *   choice; [keys] are what a pick types.
+ * - Anything else is a text: [secret] for a key, token or password; [optional] when the prompt shows a default in brackets,
+ *   so an empty answer (Enter) keeps it.
+ * Null when the last line is no prompt.
+ */
+export function typedPrompt(lines) {
+  const at = lines.findLastIndex(l => l.trim());
+  const last = at < 0 ? '' : lines[at].trim();
+  if (!/:$/.test(last) || last.length > 160 || /https?:\/\//.test(last.replace(/\[[^\]]*\]/g, ''))) return null;
+  const title = last.replace(/:$/, '').trim();
+  const lettered = [...last.matchAll(/\[([A-Za-z])\]([A-Za-z]+)/g)];
+  if (lettered.length >= 2) {
+    const def = last.match(/default ([A-Za-z])\b/i)?.[1]?.toLowerCase();
+    const keys = lettered.map(m => m[1].toLowerCase());
+    return { kind: 'choice', title, options: lettered.map(m => m[1] + m[2]), keys, selected: Math.max(0, keys.indexOf(def)) };
+  }
+  const yn = last.match(/\[(Y\/n|y\/N)\]/);
+  if (yn) return { kind: 'choice', title: title.replace(/\s*\[(Y\/n|y\/N)\]/, ''), options: ['Yes', 'No'], keys: ['y', 'n'], selected: yn[1] === 'Y/n' ? 0 : 1 };
+  if (/\[\d+([/-]\d+)+\]/.test(last)) {
+    const rows = [];
+    for (let i = at - 1; i >= 0; i--) {
+      const m = lines[i].match(/^\s*\[?(\d+)[.)\]]\s+(\S.*)$/);
+      if (m) rows.unshift({ key: m[1], text: m[2].trim() });
+      else if (lines[i].trim() || rows.length) break;
+    }
+    if (rows.length >= 2) {
+      const head = lines.slice(0, at).findLast((l, i) => i < at && /:\s*$/.test(l) && !/^\s*\[?\d+[.)\]]/.test(l));
+      const def = last.match(/\((\d+)\)\s*:$/)?.[1];
+      return { kind: 'choice', title: head?.trim().replace(/:$/, '') || title, options: rows.map(r => r.text), keys: rows.map(r => r.key), selected: Math.max(0, rows.findIndex(r => r.key === def)) };
+    }
+  }
+  return { kind: 'text', title, secret: /key|token|secret|password/i.test(title), optional: /\[[^\]]+\]/.test(title) };
+}
+
+/**
  * The state of any sign-in screen (the hidden window of AGENT_LOGIN): a list to pick from, a text or key to type, a link with a
  * code, the end, or a wait. It knows four list styles: the box of Oh My Pi ("│ ❯ item"), the radio rows of Hermes ("→ (●) item"),
  * the prompts of OpenCode (clack, ocAuthState) and the arrow rows of pi ("→ item" under "Select ...:").
@@ -705,9 +749,15 @@ export function loginScreenState(text) {
   // Hermes: radio rows under a title line that ends in ":".
   const radio = lines.map((l, i) => ({ i, m: l.match(/^\s*(→)?\s*\(([○●])\)\s+(\S.*)$/) })).filter(x => x.m);
   if (radio.length >= 2) {
-    const title = lines.slice(0, radio[0].i).findLast(l => /:\s*$/.test(l))?.trim().replace(/:$/, '') || 'Choose';
-    const c = choice(title, radio.map(x => ({ on: !!x.m[1], text: x.m[3].replace(/\s+←.*$/, '').trim() })));
-    if (c) return c;
+    const ti = lines.slice(0, radio[0].i).findLastIndex(l => /:\s*$/.test(l));
+    // A found login above the title ("Claude Code credentials: ✓ (auto-detected)") says whose login "Use existing" takes.
+    const found = ti < 0 ? [] : lines.slice(Math.max(0, ti - 3), ti).filter(l => /✓/.test(l)).map(l => l.trim());
+    const title = [ti < 0 ? 'Choose' : lines[ti].trim().replace(/:$/, ''), ...found].join('. ');
+    // Columns (the prices of a model list) lose their padding: "model · $0.20 · $1.15".
+    const c = choice(title, radio.map(x => ({ on: !!x.m[1], text: x.m[3].replace(/\s+←.*$/, '').trim().replace(/\s{2,}/g, ' · ') })));
+    // more: the rows fill the sign-in window (70 rows, LOGIN_WIN in server.js) to its end, so the list scrolls (a model list of
+    // OpenRouter has 300 rows). The provider list (45 rows) fits.
+    if (c) return { ...c, more: radio.at(-1).i >= 64 && !lines.slice(radio.at(-1).i + 1).some(l => l.trim()) };
   }
   const oc = ocAuthState(text);
   if (oc.kind === 'choice' || oc.kind === 'text') return oc;
@@ -724,11 +774,16 @@ export function loginScreenState(text) {
     const count = lines.slice(sel + 1).map(l => l.match(/^\s*\((\d+)\/(\d+)\)/)).find(Boolean);
     if (c) return { ...c, more: !!count && Number(count[2]) > rows.length };
   }
+  // A wizard prompt on the last line: a choice, a key or an answer with a default beats a link above it ("Get a key at
+  // https://...", "Base URL [https://...]:"). A plain answer keeps the link: it is the code of the page ("Paste the code:").
+  const typed = typedPrompt(lines);
+  if (typed && (typed.kind === 'choice' || typed.secret || typed.optional)) return typed;
   // A link, also inside a box: the box lines lose their frame first.
   const link = deviceLoginState(lines.map(l => l.replace(/^│ ?/, '').replace(/\s*[│█]$/, '')).join('\n'));
   if (link.kind === 'link') return link;
   const ask = lines.findLast(l => /^\s*(enter|paste|type)\b.*\b(api key|key|token)\b/i.test(l));
   if (ask) return { kind: 'text', title: ask.trim().replace(/[:>]\s*$/, ''), secret: true };
+  if (typed) return typed;
   if (/logged in to|login successful|successfully (logged|signed) in|signed in as|credentials saved/i.test(text)) return { kind: 'done', text: 'Signed in' };
   return { kind: 'wait' };
 }

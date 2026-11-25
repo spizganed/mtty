@@ -72,9 +72,10 @@ internal sealed interface SignInStep {
     data object Starting : SignInStep
     data class Link(val url: String, val code: String?, val field: String? = null, val secret: Boolean = false) : SignInStep
     data class Choice(val title: String?, val options: List<String>) : SignInStep
-    data class Text(val title: String?, val secret: Boolean) : SignInStep
+    data class Text(val title: String?, val secret: Boolean, val optional: Boolean = false) : SignInStep
     data class Key(val name: String, val error: String? = null, val saving: Boolean = false) : SignInStep
-    data class Done(val signedOut: Boolean = false) : SignInStep
+    /** [text]: what the agent uses now, when its login names it (Hermes: the model and the provider). */
+    data class Done(val signedOut: Boolean = false, val text: String? = null) : SignInStep
     data class Failed(val text: String) : SignInStep
 }
 
@@ -82,9 +83,9 @@ internal sealed interface SignInStep {
 internal fun signInStepOf(login: AgentLogin?, signingOut: Boolean): SignInStep? = when (login?.kind) {
     null -> null
     "choice" -> SignInStep.Choice(login.title, login.options)
-    "text" -> SignInStep.Text(login.title, login.secret)
+    "text" -> SignInStep.Text(login.title, login.secret, login.optional)
     "link" -> login.url?.let { SignInStep.Link(it, login.code, if (login.input == "code") "Code from the page, if it shows one" else null) } ?: SignInStep.Starting
-    "done" -> SignInStep.Done(signingOut)
+    "done" -> SignInStep.Done(signingOut, login.text?.takeIf { it != "Signed in" && it != "Connected" })
     "error" -> SignInStep.Failed(login.text ?: "The sign-in did not finish.")
     else -> SignInStep.Starting
 }
@@ -196,7 +197,7 @@ private fun StepBody(s: SignInStep, p: GlassTokens.Palette, onOpen: (SignInStep.
         }
         is SignInStep.Text -> {
             s.title?.let { Text(it, style = GlassTokens.subhead, color = p.label) }
-            SignInField(if (s.secret) "Key" else "Answer", s.secret, onSend)
+            SignInField(if (s.optional) "Empty keeps the value in brackets" else if (s.secret) "Key" else "Answer", s.secret, onSend, allowEmpty = s.optional)
             if (s.secret) Text("The key goes to the agent only. mtty does not keep a copy.", style = GlassTokens.footnote, color = p.secondary)
         }
         is SignInStep.Key -> {
@@ -211,6 +212,7 @@ private fun StepBody(s: SignInStep, p: GlassTokens.Palette, onOpen: (SignInStep.
         is SignInStep.Done -> Column(Modifier.fillMaxWidth().padding(vertical = Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.CheckCircle, null, Modifier.size(48.dp), tint = p.green)
             Text(if (s.signedOut) "Signed Out" else "Signed In", style = GlassTokens.headline, color = p.label)
+            s.text?.let { Text(it, style = GlassTokens.subhead, color = p.secondary, textAlign = TextAlign.Center) }
         }
         is SignInStep.Failed -> {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -225,7 +227,7 @@ private fun StepBody(s: SignInStep, p: GlassTokens.Palette, onOpen: (SignInStep.
 /**
  * The sign-in of an agent in the sheet: mttyd runs its login command in a hidden window and reads its screen (`agent-login-*`).
  * An agent with no sign-in ([Agent.key]) asks for its API key instead. [target] and [action]: an OpenCode service, and
- * "login" or "logout". The sheet closes by itself 1 s after the end.
+ * "login" or "logout". The sheet closes by itself 1 s after the end (3.5 s when it names what the agent uses now).
  */
 @Composable
 internal fun AgentSignInSheet(
@@ -251,7 +253,7 @@ internal fun AgentSignInSheet(
         else -> signInStepOf(all?.takeIf { it.id == id }, out) ?: SignInStep.Starting
     }
     LaunchedEffect(step) {
-        if (step is SignInStep.Done) { running = false; onDone(); delay(1000); onDismiss() }
+        if (step is SignInStep.Done) { running = false; onDone(); delay(if (step.text != null) Motion.SIGNED_IN_READ_MS else Motion.SIGNED_IN_MS); onDismiss() }
         if (step is SignInStep.Failed) running = false
     }
     // A sheet that closes while the sign-in waits ends its window: no login command stays behind.
@@ -286,15 +288,15 @@ internal fun ChatSignInSheet(mttyd: Mttyd, session: Session?) {
     )
 }
 
-/** A field with a Send button: a key ([secret]), an answer, or the code of a page. */
+/** A field with a Send button: a key ([secret]), an answer, or the code of a page. [allowEmpty]: an empty Send keeps a default. */
 @Composable
-internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) -> Unit) {
+internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) -> Unit, allowEmpty: Boolean = false) {
     var typed by rememberSaveable { mutableStateOf("") }
     OutlinedTextField(
         typed, { typed = it }, Modifier.fillMaxWidth(),
         placeholder = { Text(placeholder) }, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        trailingIcon = { TextButton({ onSend(typed.trim()); typed = "" }, enabled = typed.isNotBlank()) { Text(if (secret) "Save" else "Send") } },
+        trailingIcon = { TextButton({ onSend(typed.trim()); typed = "" }, enabled = allowEmpty || typed.isNotBlank()) { Text(if (secret) "Save" else "Send") } },
     )
 }
 

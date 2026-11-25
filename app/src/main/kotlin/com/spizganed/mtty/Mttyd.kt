@@ -330,7 +330,7 @@ fun harnessHint(id: String) = when (id) {
     "pi" -> "Pi with tools built in: LSP, subagents, web search. Cloud models need a key in Settings."
     "pimono" -> "The small agent that Oh My Pi forks. Cloud models need a key in Settings."
     "local" -> "Oh My Pi on a model that runs on this phone. No account. Small models struggle with long tasks."
-    "hermes" -> "The self-improving agent of Nous Research. Chat or terminal. Set its provider with hermes model in a Hermes terminal."
+    "hermes" -> "The self-improving agent of Nous Research. Chat or terminal. Sign In sets its provider."
     "antigravity" -> "Google's terminal coding agent. It replaced Gemini CLI. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts."
     "cursor" -> "Cursor's coding agent. Chat or terminal. Needs a Cursor account: run cursor-agent login in a Cursor terminal."
     "grok" -> "xAI's coding agent (Grok Build). Chat or terminal. Sign in once in a Grok terminal, or set XAI_API_KEY."

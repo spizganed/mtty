@@ -16,6 +16,8 @@ data class Agent(val id: String, val name: String, val about: String, val instal
 data class AgentLogin(
     val id: String, val kind: String, val url: String?, val code: String?, val text: String?, val input: String? = null,
     val title: String? = null, val options: List<String> = emptyList(), val selected: Int = 0, val secret: Boolean = false,
+    /** A text prompt with a default: an empty answer keeps it. */
+    val optional: Boolean = false,
 )
 
 /** One limit of a model group of Antigravity: [pct] is what remains; [note] is the reset time or "Quota available". */
@@ -80,6 +82,7 @@ class AgentSetupClient(private val mttyd: Mttyd) {
             "agent-login" -> login.value = AgentLogin(
                 m.getString("id"), m.getString("kind"), m.text("url"), m.text("code"), m.text("text"), m.text("input"),
                 m.text("title"), m.optJSONArray("options")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), m.optInt("selected"), m.optBoolean("secret"),
+                m.optBoolean("optional"),
             )
             "agy-usage" -> {
                 agyLoading.value = false
