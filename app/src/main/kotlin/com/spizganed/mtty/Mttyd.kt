@@ -403,6 +403,12 @@ class Mttyd(private val url: String) {
     /** The OpenCode sign-in and the accounts OpenCode lists. */
     val ocAuth = OpenCodeAuthClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
+    /**
+     * False while no screen shows this link (the app left the screen): mttyd then reads its chat and status less often.
+     * Alerts do not depend on it. A bubble link stays visible.
+     */
+    var visible = true
+        set(v) { if (field != v) { field = v; if (connected.value) send("visible", "on" to v) } }
     /** True while an agent of any session works, from mttyd (`wake`). LinkService holds its wake lock then. True until known. */
     val agentsBusy = MutableStateFlow(true)
     /** The text of a prompt that a Stop gave back to the chat box. The screen takes it and clears it. */
@@ -559,6 +565,7 @@ class Mttyd(private val url: String) {
                 if (webSocket !== ws) return@post
                 connected.value = true
                 refused = false
+                if (!visible) send("visible", "on" to false)
                 send("list")
                 // The schedules set the alarm for a run with the app closed (ScheduleAlarm); an alarm that started the app wakes them.
                 send("schedules")
@@ -729,8 +736,10 @@ class Mttyd(private val url: String) {
                 val list = m.getJSONArray("items")
                 // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
                 if (m.optBoolean("reset")) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.length()} items)") }
+                val mergeStart = System.nanoTime()
                 var items = if (m.optBoolean("reset")) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
+                if (BuildConfig.DEBUG && list.length() > 20) android.util.Log.d("Perf", "chat merge: ${list.length()} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")
                 chat.value = items
                 wanted.value?.let { w -> chatCache[w] = items.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) } }
                 showQueued()

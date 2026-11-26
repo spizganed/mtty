@@ -352,8 +352,14 @@ class MainActivity : ComponentActivity() {
         if (ChildLimit.takeUnseen(this)) wantSettings = ChildLimit.PAGE
     }
 
+    override fun onStart() {
+        super.onStart()
+        mttyd.visible = true
+    }
+
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) mttyd.visible = false
         // The app left the screen (Home, another app), not a rotation: the open sessions float as bubbles.
         if (!isChangingConfigurations && !isFinishing && Build.VERSION.SDK_INT >= 30 &&
             getSharedPreferences("mtty", MODE_PRIVATE).getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)

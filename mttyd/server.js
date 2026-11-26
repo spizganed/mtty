@@ -5457,24 +5457,33 @@ const { storageScan, storageCaches, storageDelete } = createStorage({ home: HOME
 
 // A model server runs only while a window uses it. Two empty checks in a row stop it: the server starts before its window does.
 const idleLocal = new Map();
-const alive = async pattern => { try { await run('pgrep', ['-f', '--', pattern]); return true; } catch { return false; } };
-async function reapLocal(force) {
+// The command lines of all processes, from one read of /proc. A pgrep for each local model every 15 s spawned a process
+// that scanned /proc each time: the biggest part of the CPU time of an idle mttyd.
+function procLines() {
+  const out = [];
+  for (const pid of safeList('/proc')) {
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) continue;
+    try { out.push(readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ')); } catch {}
+  }
+  return out;
+}
+async function reapLocal(force, lines = procLines()) {
+  const alive = pattern => lines.some(l => l.includes(pattern));
   for (const [id] of LOCAL_ENTRIES) {
-    if (!(await alive(`--alias ${id} `))) { idleLocal.delete(id); continue; }
-    if (await alive(`--provider local-${id} `)) { idleLocal.delete(id); continue; }
+    if (!alive(`--alias ${id} `)) { idleLocal.delete(id); continue; }
+    if (alive(`--provider local-${id} `)) { idleLocal.delete(id); continue; }
     if (force || idleLocal.get(id)) { idleLocal.delete(id); run('pkill', ['-f', '--', `--alias ${id} `]).catch(() => {}); } else idleLocal.set(id, true);
   }
 }
 // OpenCode starts a background service of its own. It stops when no window runs OpenCode.
-async function reapOpenCode(force) {
-  let list = '';
-  try { list = await run('pgrep', ['-af', 'opencode']); } catch { idleLocal.delete('opencode'); return; }
-  const lines = list.split('\n').filter(l => l && !/pgrep/.test(l));
+async function reapOpenCode(force, all = procLines()) {
+  const lines = all.filter(l => l.includes('opencode'));
+  if (!lines.length) { idleLocal.delete('opencode'); return; }
   if (!lines.some(l => /opencode serve --service/.test(l))) return idleLocal.delete('opencode');
   if (lines.some(l => !/opencode serve --service/.test(l))) return idleLocal.delete('opencode');
   if (force || idleLocal.get('opencode')) { idleLocal.delete('opencode'); run('opencode', ['service', 'stop'], { env: ocEnv() }).catch(() => {}); } else idleLocal.set('opencode', true);
 }
-const reapAll = force => Promise.all([reapLocal(force), reapOpenCode(force)]).catch(() => {});
+const reapAll = force => { const lines = procLines(); return Promise.all([reapLocal(force, lines), reapOpenCode(force, lines)]).catch(() => {}); };
 setInterval(() => reapAll(), 15_000).unref();
 
 // Branch and the count of changed files, from one `git status` call.
@@ -5756,13 +5765,16 @@ function serve(key) {
       const status = JSON.stringify(s || null);
       if (status !== lastStatus) { lastStatus = status; reply({ t: 'status', session: s || null }); }
     };
-    const tick = setInterval(statusTick, 1000);
+    // A client that no screen shows (visible false) reads its status every 5 s and its chat every 2 s, not every 1 s and 200 ms.
+    let visible = true, statusSkip = 0, chatSkip = 0;
+    const tick = setInterval(() => { if (visible || ++statusSkip % 5 === 0) statusTick(); }, 1000);
     pokes.add(statusTick);
 
     // The transcript changes fast while Claude works: check it more often than the session status.
     const images = new Map(); // image blocks of this connection's transcript, by id
     const readChat = reader(reply, images);
     const chatTick = setInterval(() => {
+      if (!visible && ++chatSkip % 10) return;
       // A throw here would end the daemon: a file that a restart removes must not.
       try { if (session && window) Promise.resolve(readChat(session, window, cwd)).catch(() => {}); } catch {}
     }, 200);
@@ -5786,6 +5798,7 @@ function serve(key) {
 
     const dictation = voice.dictation(reply);
     const handlers = {
+      visible: m => { visible = m.on !== false; if (visible) { statusTick().catch(() => {}); } },
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
       // [text]: a first message (a chat moved from another agent). It goes in when the window is ready.
       new: async m => {

@@ -847,6 +847,9 @@ class Userland(private val context: Context) {
         return problem
     }
 
+    /** The SHA-1 of the packed mttyd tar, once per process (startMttydOnce). */
+    @Volatile private var packedTarSha: ByteArray? = null
+
     /** True after mttyd ended by itself (a crash, a kill), until App starts it again. */
     val mttydDied = java.util.concurrent.atomic.AtomicBoolean(false)
     private val ownStops: MutableSet<Process> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
@@ -919,20 +922,29 @@ class Userland(private val context: Context) {
         Logs.tryLog("Userland", "mode of /") { fixRootMode(root(d)) }
         Logs.tryLog("Userland", "move of old names") { Migration.moveOldNames(root(d)) }
         syncTimeZone(root(d))
+        val t0 = android.os.SystemClock.elapsedRealtime()
         if (!portOpen() && selfTest(d) != null) return@withContext null
+        val tTest = android.os.SystemClock.elapsedRealtime()
         val tokenFile = File(root(d), "root/.config/mtty/token")
         val versionFile = File(files, "mttyd.version")
         // The daemon keeps one version file and one log here. Others are from its older name: they go.
         files.listFiles()?.filter { it.isFile && (it.name.endsWith(".version") || it.name.endsWith(".log")) && it.name != "mttyd.version" }?.forEach { it.delete() }
         try {
-            val tarBytes = context.assets.open("mttyd.tar").use { it.readBytes() }
+            // The packed tar cannot change while the app runs: it is read and hashed once in each process, not at each start
+            // check (the watchdog asks every 10 s while the link is down).
+            val tarSha = packedTarSha ?: context.assets.open("mttyd.tar").use { inp ->
+                val md = java.security.MessageDigest.getInstance("SHA-1")
+                val buf = ByteArray(64 * 1024)
+                while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+                md.digest()
+            }.also { packedTarSha = it }
             // A folder ~/.config/mtty/mttyd in the userland overrides the packed files, so mttyd changes with no
             // reinstall: edit the files there, then `pkill -f "node server.js"`; the app starts mttyd again within 10 s.
             // The tmux sessions keep running. node_modules stays the packed one.
             val overlay = File(root(d), "root/.config/mtty/mttyd")
             val overlayFiles = if (overlay.isDirectory) overlay.walkTopDown().filter { it.isFile && "node_modules" !in it.path }.toList() else emptyList()
             val sha = java.security.MessageDigest.getInstance("SHA-1").apply {
-                update(tarBytes)
+                update(tarSha)
                 overlayFiles.sortedBy { it.path }.forEach { update("${it.path}:${it.length()}:${it.lastModified()}".toByteArray()) }
             }
             val version = sha.digest().joinToString("") { "%02x".format(it) }
@@ -953,7 +965,7 @@ class Userland(private val context: Context) {
                 // /opt/mtty holds only the daemon: a folder of an older name (before the rename to mttyd) goes.
                 dir.parentFile?.listFiles()?.filter { it.name != dir.name }?.forEach { it.deleteRecursively() }
                 val tar = File(context.cacheDir, "mttyd.tar")
-                tar.writeBytes(tarBytes)
+                context.assets.open("mttyd.tar").use { inp -> tar.outputStream().use { inp.copyTo(it) } }
                 val rc = ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).redirectErrorStream(true)
                     .redirectOutput(File("/dev/null")).start().waitFor()
                 tar.delete()
@@ -977,9 +989,15 @@ class Userland(private val context: Context) {
             return@withContext null
         }
         // The token file is there before the new node listens: the port is the sign that mttyd is ready.
-        repeat(30) {
-            if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) return@withContext tokenFile.readText().trim()
-            Thread.sleep(500)
+        val tSpawn = android.os.SystemClock.elapsedRealtime()
+        // Checked every 100 ms for up to 15 s: a check every 500 ms lost up to half a second of each start.
+        repeat(150) {
+            if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - tSpawn > 100) Logs.i("Mttyd", "start: self test ${tTest - t0} ms, unpack and spawn ${tSpawn - tTest} ms, until it listens ${now - tSpawn} ms")
+                return@withContext tokenFile.readText().trim()
+            }
+            Thread.sleep(100)
         }
         null
     }

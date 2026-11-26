@@ -1,0 +1,5 @@
+# The baseline profile of mtty's own code. ART compiles these methods ahead of time when the app is installed (with the
+# profiles of the libraries). Without it the first frames of a chat ran in the interpreter: one frame of the chat open took
+# about 550 ms in a debug build. The app is small, so all of its code and the terminal core go in.
+HSPLcom/spizganed/mtty/**;->**(**)**
+Lcom/spizganed/mtty/**;
