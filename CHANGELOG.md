@@ -6,8 +6,11 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+## 1.0.5
+
 - Two windows on one chat (the app and a bubble) read the chat once, not twice.
 - Less battery use when no agent works: mttyd looks at the sessions each 15 s, not each 1.5 s. Done alerts still come at once.
+- Fixed: a touch on the screen right after a tap on a tab could stop on a tab between, for example Tools in place of Settings.
 
 ## 1.0.4
 

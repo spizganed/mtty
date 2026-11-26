@@ -503,7 +503,20 @@ fun GlassShell(
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = tab) { GLASS_TABS.size }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val reduced = Motion.reduced()
-    fun go(i: Int) { scope.launch { if (reduced) pager.scrollToPage(i) else pager.animateScrollToPage(i, animationSpec = GlassMotion.tab()) } }
+    // A tap on a tab moves the pages with priority over a touch. Was: a touch during the move (a scroll of the list) stopped it, and
+    // the pager stopped on a page between the two tabs.
+    fun go(i: Int) {
+        scope.launch {
+            if (!reduced) pager.scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) {
+                val page = pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing
+                var moved = 0f
+                androidx.compose.animation.core.animate(0f, (i - pager.currentPage - pager.currentPageOffsetFraction) * page, animationSpec = GlassMotion.tab()) { v, _ ->
+                    scrollBy(v - moved); moved = v
+                }
+            }
+            pager.scrollToPage(i) // the exact page edge: the float steps can leave a part of a pixel
+        }
+    }
     LaunchedEffect(pager.settledPage) {
         onTab(pager.settledPage)
         // History asks again each time it shows: a chat that ended since then joins the list. The old list stays until the new one comes.
