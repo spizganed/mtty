@@ -3,9 +3,9 @@
 # The reload gave the transcript line a new row key; the old row faded out while the list scrolled.
 A=ghost-a; B=ghost-b; D=/root/projects/sandbox; MSG="Reply with one word: pear."
 trap 'pt kill $A >/dev/null 2>&1; pt kill $B >/dev/null 2>&1' EXIT
-step "two OpenCode chats, one message in the first"
-pt new $B $D opencode >/dev/null || fail "pt new $B"
-pt new $A $D opencode >/dev/null || fail "pt new $A"
+step "two chat-only OpenCode chats, one message in the first"
+PT_HEADLESS=1 pt new $B $D opencode >/dev/null || fail "pt new $B"
+PT_HEADLESS=1 pt new $A $D opencode >/dev/null || fail "pt new $A"
 sleep 15
 tap "$A"; sleep 3
 pt send $A "$MSG" >/dev/null || fail "pt send"

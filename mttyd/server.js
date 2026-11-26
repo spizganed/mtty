@@ -738,6 +738,8 @@ function tmux(...args) {
   if (args.some(a => TMUX_CHANGES.has(a))) { sessionsCache = null; tmuxEmptyAt = 0; }
   const t = args.indexOf('-t');
   const target = t >= 0 ? String(args[t + 1]).replace(/^=/, '').split(':')[0] : null;
+  // A closed session leaves the open-sessions file at once: a kill of the app in the next second must not open it again.
+  if (target && args.includes('kill-session')) forgetOpen(target);
   if (target && isHosted(target)) return hostTmux(target, args);
   return new Promise((resolve, reject) => {
     execFile('tmux', ['-L', SOCK, ...exactTargets(args)], (err, out, errOut) =>
@@ -5347,6 +5349,12 @@ async function saveOpenSessions(all) {
   }
   saveOpen(OPEN_FILE, entries);
 }
+function forgetOpen(name) {
+  const saved = readOpen(OPEN_FILE);
+  if (!saved.some(e => e.name === name)) return;
+  openSig = '';
+  try { saveOpen(OPEN_FILE, saved.filter(e => e.name !== name)); } catch (e) { logError('open sessions save', e); }
+}
 async function restoreOpenSessions() {
   try {
     for (const e of toRestore(readOpen(OPEN_FILE), await sessions())) {
@@ -6203,6 +6211,7 @@ function serve(key) {
       kill: async m => {
         if (await hostedNow(m.session)) { await (await host()).request('kill', { id: m.session }).catch(() => {}); sessionsCache = null; }
         else await tmux('kill-session', '-t', `=${m.session}`).catch(() => {});
+        forgetOpen(m.session);
         forgetSession(m.session);
         respawned(m.session);
         reply({ t: 'killed', session: m.session }); setTimeout(() => reapAll(true), 1500); },

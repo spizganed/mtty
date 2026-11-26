@@ -6,6 +6,22 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+## 1.0.4
+
+- Your open chats come back after Android ends the whole app. Each chat starts again on its saved conversation, in its folder.
+- The app starts faster: after a full stop, the chats are back in about 3 s, not 6 s.
+- Fixed: a first message with screenshots did not start the chat. A large message now waits until the agent reads it.
+- Fixed: after a switch between chat tabs, a message of the tab before could show in the new tab.
+- Fixed: two messages with the same words could replace the wrong bubble.
+- Fixed: two quick messages could mix, and a retry could send a message two times.
+- A queued message is no longer lost when the app stops during its send. The files of a queued message stay after a restart.
+- Settings files of mtty are written so that a stop of the app can never leave a broken file.
+- The app finds a mttyd that stopped and starts it again at once, not after 10 s. A mttyd that does not answer for 30 s starts again.
+- When Linux cannot start after an Android update, the app tells you the cause.
+- Less battery: the app keeps the phone awake only while an agent works, a service runs or the link is down. It also checks less often when it is not on the screen.
+- The phone tools (clipboard, notify, ask, location and more) reach Claude Code, OpenCode and other agents through mttyd. Each chat no longer starts its own helper program.
+- The code of the app is compiled when it is installed, so the first frames of a chat are smoother.
+
 ## 1.0.3
 
 - The chat options sheet no longer has the model and effort rows. Tap the model text over the message box to change them.
