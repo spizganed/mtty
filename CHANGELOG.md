@@ -4,6 +4,8 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Nightly builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## Next
+
 ## 1.0.3
 
 - The chat options sheet no longer has the model and effort rows. Tap the model text over the message box to change them.
