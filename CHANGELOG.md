@@ -6,6 +6,9 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+- Two windows on one chat (the app and a bubble) read the chat once, not twice.
+- Less battery use when no agent works: mttyd looks at the sessions each 15 s, not each 1.5 s. Done alerts still come at once.
+
 ## 1.0.4
 
 - Your open chats come back after Android ends the whole app. Each chat starts again on its saved conversation, in its folder.

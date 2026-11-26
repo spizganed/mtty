@@ -53,6 +53,7 @@ import { lastContext, estimate as estimateTokens } from './chatsize.js';
 import { writeAtomic } from './atomic.js';
 import { StringDecoder } from 'node:string_decoder';
 import { entryOf, readOpen, saveOpen, toRestore } from './opensessions.js';
+import { createFeed } from './chatfeed.js';
 
 // The output of mttyd goes to files/logs/mttyd.log of the app (docs/LOGS.md). Each line gets the time, the level and the part,
 // as the other logs of the app: "<UTC time> <I|W|E> mttyd: <text>". A stack keeps its own lines.
@@ -729,13 +730,14 @@ const pokes = new Set(); // the status checks of the open links
 const POKE_MS = 150;
 let pokeTimer = null;
 function poke() {
+  watchActive();
   if (pokeTimer) return;
   pokeTimer = setTimeout(() => { pokeTimer = null; sessionsCache = null; for (const p of pokes) p().catch(() => {}); }, POKE_MS);
 }
 const TMUX_CHANGES = new Set(['new-session', 'kill-session', 'new-window', 'kill-window', 'respawn-window', 'rename-session', 'rename-window', 'select-window']);
 let tmuxEmptyAt = 0; // when tmux last listed no session (sessionsNow); 0: it has some, or a change came since
 function tmux(...args) {
-  if (args.some(a => TMUX_CHANGES.has(a))) { sessionsCache = null; tmuxEmptyAt = 0; }
+  if (args.some(a => TMUX_CHANGES.has(a))) { sessionsCache = null; tmuxEmptyAt = 0; watchActive(); }
   const t = args.indexOf('-t');
   const target = t >= 0 ? String(args[t + 1]).replace(/^=/, '').split(':')[0] : null;
   // A closed session leaves the open-sessions file at once: a kill of the app in the next second must not open it again.
@@ -4968,6 +4970,23 @@ function reader(out, images) {
 
 }
 
+// The chat feed of each session that a link shows (chatfeed.js): one reader for all links of a session.
+const chatFeeds = new Map();
+function chatFeedJoin(session, reply, state) {
+  let f = chatFeeds.get(session);
+  if (!f) {
+    const images = new Map(); // the image blocks of the transcript of this feed, by id
+    f = { ...createFeed(out => reader(out, images)), images };
+    chatFeeds.set(session, f);
+  }
+  f.join(reply, state);
+  return f;
+}
+function chatFeedLeave(session, reply) {
+  const f = chatFeeds.get(session);
+  if (f?.leave(reply)) chatFeeds.delete(session);
+}
+
 // Slash commands for the chat box hints: the Claude Code built-ins, then skills and command files.
 const BUILTIN = [
   ['clear', 'Start a new conversation'], ['compact', 'Summarise the conversation to free context'],
@@ -5370,13 +5389,39 @@ async function restoreOpenSessions() {
 
 let wakeSentAt = 0;
 let wakeBusy = true; // an agent of some session works (watchSessions); true until the first look
+// The watcher looks at the sessions each WATCH_FAST while an agent works and for WATCH_AWAKE after an action (a message, a key in
+// a terminal, a session that starts or ends, a hook file). Else it looks each WATCH_SLOW: an idle phone spawns and reads less.
+// No done alert waits for the slow look: an agent works when a turn ends, and a hook file (Stop, a permission) pokes it.
+const WATCH_FAST = 1500, WATCH_SLOW = 15_000, WATCH_AWAKE = 30_000;
+let watchActiveAt = Date.now(), watchNext = null, watchPass = null;
+/** An action came: the watcher looks fast again, from its next look. */
+function watchActive() {
+  watchActiveAt = Date.now();
+  if (watchNext && watchNext.slow) { clearTimeout(watchNext.t); watchNext = { t: setTimeout(() => watchPass?.(), WATCH_FAST), slow: false }; }
+}
 function watchSessions() {
   const missing = missingPolls;
   const last = new Map(); // session name -> { events, prompt, busy }
   let shape = null;
   // The first look runs at once: a session that starts before the first timer tick is a change too.
   sessions().then(all => { if (shape === null) shape = all.map(s => `${s.name}:${s.window}`).sort().join(','); }, () => {});
-  setInterval(async () => {
+  // One look at a time: a poke during a look runs one more look after it.
+  let running = false, again = false;
+  watchPass = async () => {
+    if (running) { again = true; return; }
+    running = true;
+    clearTimeout(watchNext?.t);
+    let busy = true;
+    try { busy = await look(); } catch (e) { logError('session watcher', e); }
+    running = false;
+    if (again) { again = false; return watchPass(); }
+    const slow = !busy && Date.now() - watchActiveAt > WATCH_AWAKE;
+    watchNext = { t: setTimeout(() => watchPass(), slow ? WATCH_SLOW : WATCH_FAST), slow };
+  };
+  pokes.add(() => watchPass());
+  watchNext = { t: setTimeout(() => watchPass(), WATCH_FAST), slow: false };
+  // Returns true while an agent of some session works.
+  async function look() {
     const all = await sessions();
     // A session that another client started or ended (an agent, another device) must reach every open app.
     const now = all.map(s => `${s.name}:${s.window}`).sort().join(',');
@@ -5430,7 +5475,8 @@ function watchSessions() {
       claudeQueueCheck(s.name).catch(() => {});
       last.set(s.name, { events, prompt, busy: s.busy, turns });
     }
-  }, 1500);
+    return busy;
+  }
 }
 
 // Plan limits come only from the status line of Claude Code (rate_limits). mttyd reads no login file of an agent.
@@ -5774,23 +5820,24 @@ function serve(key) {
       if (status !== lastStatus) { lastStatus = status; reply({ t: 'status', session: s || null }); }
     };
     // A client that no screen shows (visible false) reads its status every 5 s and its chat every 2 s, not every 1 s and 200 ms.
-    let visible = true, statusSkip = 0, chatSkip = 0;
+    let visible = true, statusSkip = 0;
     const tick = setInterval(() => { if (visible || ++statusSkip % 5 === 0) statusTick(); }, 1000);
     pokes.add(statusTick);
 
-    // The transcript changes fast while Claude works: check it more often than the session status.
-    const images = new Map(); // image blocks of this connection's transcript, by id
-    const readChat = reader(reply, images);
-    const chatTick = setInterval(() => {
-      if (!visible && ++chatSkip % 10) return;
-      // A throw here would end the daemon: a file that a restart removes must not.
-      try { if (session && window) Promise.resolve(readChat(session, window, cwd)).catch(() => {}); } catch {}
-    }, 200);
+    // The chat of the session comes from its shared feed (chatFeedJoin). The image blocks of its transcript, by id, belong to
+    // the feed; a link with no session has its own empty map.
+    let feed = null;
+    const noImages = new Map();
+    const images = () => feed?.images || noImages;
+    const linkState = () => ({ session, window, cwd, visible });
 
     const follow = m => {
       detach();
-      // The app drops its chat and usage on a switch: the reader sends them again, even when it still follows this window.
-      if (m.session !== session) readChat.forget();
+      // The app drops its chat and usage on a switch: the feed of the new session sends them again (its replay or a first read).
+      if (m.session !== session) {
+        if (feed) chatFeedLeave(session, reply);
+        feed = m.session ? chatFeedJoin(m.session, reply, linkState) : null;
+      }
       session = m.session;
       if (session) { if (!sessionReply.has(session)) sessionReply.set(session, new Set()); sessionReply.get(session).add(reply); }
       lastStatus = '';
@@ -5800,7 +5847,7 @@ function serve(key) {
       if (session) {
         reply({ t: 'queue', session, list: queueList(session) });
         const s = session;
-        statusTick().then(() => { if (session === s && window) return readChat(session, window, cwd); }).catch(() => {});
+        statusTick().then(() => { if (session === s && window) feed?.read(); }).catch(() => {});
       }
     };
 
@@ -6008,7 +6055,7 @@ function serve(key) {
       'history-search': m => { const q = String(m.q || '').trim(); if (q.length >= 2 && q.length <= 200) reply({ t: 'history-search', ...searchChats(q) }); },
       subagent: async m => {
         const s = (await sessions()).find(x => x.name === (m.session || session));
-        reply({ t: 'subagent', tool: m.tool, ...(s ? subagentsOf(s, m.tool, images) : NO_STEPS) });
+        reply({ t: 'subagent', tool: m.tool, ...(s ? subagentsOf(s, m.tool, images()) : NO_STEPS) });
       },
       repos: async () => reply({
         t: 'repos',
@@ -6088,7 +6135,7 @@ function serve(key) {
       },
       commands: async () => { const hl = session ? await headlessOf(session) : null; reply({ t: 'commands', list: commands(session ? await sessionPath(session) : null, window, !!hl, hl?.parser.state.commands) }); },
       image: async m => {
-        try { reply({ t: 'image', src: m.src, ...(await image(m.src, images, session)) }); }
+        try { reply({ t: 'image', src: m.src, ...(await image(m.src, images(), session)) }); }
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
       },
       'local-status': () => LOCAL_ENTRIES.forEach(([id]) => reply({ t: 'local', ...localStatus(id) })),
@@ -6218,7 +6265,7 @@ function serve(key) {
     };
 
     ws.on('message', async (raw, isBinary) => {
-      if (isBinary) return term?.write(raw.toString('utf8')); // keys from the terminal view
+      if (isBinary) { watchActive(); return term?.write(raw.toString('utf8')); } // keys from the terminal view
       let m;
       try { m = JSON.parse(raw); } catch { return reply({ t: 'error', error: 'bad json' }); }
       if (!m || typeof m !== 'object' || Array.isArray(m)) return reply({ t: 'error', error: 'bad message' });
@@ -6290,7 +6337,7 @@ function serve(key) {
       try { await h(m); } catch (e) { logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
       if (ACTIONS.has(m.t)) poke();
     });
-    ws.on('close', () => { dictation.end(); clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); clearInterval(chatTick); detach(); });
+    ws.on('close', () => { dictation.end(); clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); detach(); if (feed) chatFeedLeave(session, reply); feed = null; });
   });
   ensureNpmPrefix();
   ensureGitDefaults();
