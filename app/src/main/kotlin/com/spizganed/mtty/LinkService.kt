@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -52,9 +53,20 @@ class LinkService : Service() {
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID, n)
         running = true
-        if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtty:agents").apply {
-            setReferenceCounted(false)
-            acquire()
+        if (lock == null) {
+            val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtty:agents").apply { setReferenceCounted(false) }
+            lock = wake
+            // The CPU stays on while it has work: an agent works, a service runs (Tailscale, Syncthing, a server), or the link
+            // is down (mttyd starts). With all idle for WAKE_GRACE_MS the lock goes, so an idle phone can sleep.
+            val app = application as App
+            wakeJob = app.scope.launch {
+                kotlinx.coroutines.flow.combine(app.mttyd.agentsBusy, app.mttyd.connected, app.services.states) { busy, up, st ->
+                    busy || !up || st.values.any { it == SvcState.Running || it == SvcState.Starting }
+                }.collectLatest { need ->
+                    if (need) { if (!wake.isHeld) wake.acquire() }
+                    else { kotlinx.coroutines.delay(WAKE_GRACE_MS); if (wake.isHeld) wake.release() }
+                }
+            }
         }
         // Without it Android drops multicast packets: Syncthing could not find devices on the Wi-Fi, and .local names fail.
         if (multicast == null) multicast = getSystemService(android.net.wifi.WifiManager::class.java)?.createMulticastLock("mtty")?.apply {
@@ -81,13 +93,15 @@ class LinkService : Service() {
 
     private var nightly: Thread? = null
     private var lock: PowerManager.WakeLock? = null
+    private var wakeJob: kotlinx.coroutines.Job? = null
     private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
 
     override fun onDestroy() {
         running = false
         alive = false
         nightly?.interrupt()
-        lock?.release()
+        wakeJob?.cancel()
+        lock?.let { if (it.isHeld) it.release() }
         multicast?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }
@@ -97,5 +111,7 @@ class LinkService : Service() {
         @Volatile var running = false
         private const val ID = 1
         private const val ACTION_EXIT = "exit"
+        /** How long all must stay idle before the wake lock goes: a short pause between two turns keeps it. */
+        private const val WAKE_GRACE_MS = 2 * 60 * 1000L
     }
 }

@@ -4,6 +4,8 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
+import { handle as phoneMcpHandle } from './mcp-phone.mjs';
 import { homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +31,7 @@ import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, hea
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
-import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile, createSendChain } from './sessionstate.js';
+import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile, createSendChain, createCidMatcher, createDurableMaps } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
 import { closePipe, pipeReady, writePipe } from './fifo.js';
 import * as gitWork from './git.js';
@@ -49,6 +51,8 @@ import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 import { lastContext, estimate as estimateTokens } from './chatsize.js';
 import { writeAtomic } from './atomic.js';
+import { StringDecoder } from 'node:string_decoder';
+import { entryOf, readOpen, saveOpen, toRestore } from './opensessions.js';
 
 // The output of mttyd goes to files/logs/mttyd.log of the app (docs/LOGS.md). Each line gets the time, the level and the part,
 // as the other logs of the app: "<UTC time> <I|W|E> mttyd: <text>". A stack keeps its own lines.
@@ -136,6 +140,9 @@ const PROJECT_NAME = /^[\w][\w.-]{0,63}$/;
 const REPO = /^\w[\w.-]*\/[\w.-]+$/; // no leading "-": the name goes to gh as an argument
 // The Maps of per-session state come from one place, so a session that ends is forgotten in one call.
 const sessionStores = createSessionStores();
+// Per-session state that must live on after a restart of mttyd (Android kills it): the sent message ids, the last prompt,
+// the limit waits, the first message of a new chat and the models picked in the app.
+const durable = createDurableMaps(join(CONF, 'session-state.json'), { read: readJson, write: writeAtomic });
 // The file system for resolveNamed: the open of a path that an agent named in a reply.
 const OPEN_FS = {
   exists: p => existsSync(p),
@@ -243,7 +250,7 @@ function logError(what, e) {
   console.error(text);
   try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} ${text}\n`); } catch {}
 }
-process.on('uncaughtException', e => { logError('uncaught exception', e); console.error(e.stack || e); process.exit(1); });
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.on('uncaughtException', e => { logError('uncaught exception', e); console.error(e.stack || e); process.exit(1); });
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
@@ -612,7 +619,7 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   writeFileSync(prompt, envNotes(noteFacts(), 'claude', !!headless) + (reactionsOn() ? REACT_NOTES : ''));
   // A chat-only run names itself, as T3 Code does (t3code PR 28410): the entrypoint is `mtty`, not the SDK default `sdk-cli`.
   const entry = headless ? 'CLAUDE_CODE_ENTRYPOINT=mtty ' : '';
-  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${toolsMcp()}${flags ? ' ' + flags : ''}`;
+  const line = `${sandbox}${entry}${cmd} --settings ${file} --append-system-prompt-file ${prompt}${claudeToolsMcp()}${flags ? ' ' + flags : ''}`;
   if (!headless) return line;
   // Headless: JSON lines in through a pipe, JSON lines out to a file. mttyd writes the pipe and follows the file (see `headlessFor`).
   // A new chat names its session id, so the app can resume it later in the terminal.
@@ -634,6 +641,15 @@ function mttyMcpServers() {
 function toolsMcp() {
   try { writeAtomic(TOOLS_MCP, JSON.stringify({ mcpServers: mttyMcpServers() })); } catch { return ''; }
   return ` --mcp-config ${TOOLS_MCP}`;
+}
+// Claude Code takes the phone over HTTP from mttyd (phoneMcpHttp): no node process for each chat. It puts the chat of its
+// window in the header (Claude Code expands ${VAR} in an MCP config). The file holds the token: only root reads it.
+const CLAUDE_MCP = join(CONF, 'tools-mcp-claude.json');
+function claudeToolsMcp() {
+  if (!toolsMcp()) return '';
+  const servers = { ...mttyMcpServers(), phone: { type: 'http', url: `http://127.0.0.1:${PORT}/mcp`, headers: { 'X-Mtty-Token': token(), 'X-Mtty-Session': '${MTTY_SESSION}' } } };
+  try { writeAtomic(CLAUDE_MCP, JSON.stringify({ mcpServers: servers }), { mode: 0o600 }); } catch { return ''; }
+  return ` --mcp-config ${CLAUDE_MCP}`;
 }
 
 // A new run keeps the end of the old stream and the old errors as `.prev`: a hang can be traced after the restart of the chat.
@@ -717,8 +733,9 @@ function poke() {
   pokeTimer = setTimeout(() => { pokeTimer = null; sessionsCache = null; for (const p of pokes) p().catch(() => {}); }, POKE_MS);
 }
 const TMUX_CHANGES = new Set(['new-session', 'kill-session', 'new-window', 'kill-window', 'respawn-window', 'rename-session', 'rename-window', 'select-window']);
+let tmuxEmptyAt = 0; // when tmux last listed no session (sessionsNow); 0: it has some, or a change came since
 function tmux(...args) {
-  if (args.some(a => TMUX_CHANGES.has(a))) sessionsCache = null;
+  if (args.some(a => TMUX_CHANGES.has(a))) { sessionsCache = null; tmuxEmptyAt = 0; }
   const t = args.indexOf('-t');
   const target = t >= 0 ? String(args[t + 1]).replace(/^=/, '').split(':')[0] : null;
   if (target && isHosted(target)) return hostTmux(target, args);
@@ -1102,17 +1119,21 @@ function headlessFor(sf) {
   return run;
 }
 // Reads what the process has written since the last call and updates its state.
+const STREAM_CHUNK = 4 * 1024 * 1024;
 function headlessSync(run) {
   let size;
   try { size = statSync(`${run.sf}.stream`).size; } catch { return run; }
-  if (size < run.offset) { run.offset = 0; run.rest = ''; run.parser = streamParser(() => []); }
+  if (size < run.offset) { run.offset = 0; run.rest = ''; run.decoder = null; run.parser = streamParser(() => []); }
   if (size === run.offset) return run;
   let fd;
   try { fd = openSync(`${run.sf}.stream`, 'r'); } catch { return run; } // a restart removed the file
-  const buf = Buffer.alloc(size - run.offset);
+  // At most STREAM_CHUNK in one call: after a restart of mttyd the stream of a long chat is read from its start, and one read
+  // of all of it held the event loop of every client (and a file over the string limit threw). The next calls read on.
+  const buf = Buffer.alloc(Math.min(size - run.offset, STREAM_CHUNK));
   try { readSync(fd, buf, 0, buf.length, run.offset); } finally { closeSync(fd); }
-  run.offset = size;
-  const lines = (run.rest + buf.toString('utf8')).split('\n');
+  run.offset += buf.length;
+  // A UTF-8 character can lie across two reads: the decoder keeps its first bytes for the next read.
+  const lines = (run.rest + (run.decoder ??= new StringDecoder('utf8')).write(buf)).split('\n');
   run.rest = lines.pop();
   for (const line of lines) run.parser.feed(line);
   return run;
@@ -1209,7 +1230,12 @@ function sessions() {
 }
 async function sessionsNow() {
   let out = '';
-  try { out = await tmux('list-sessions', '-F', FMT); } catch {} // no server yet
+  // The PTY host runs the sessions; tmux is only the fallback and is mostly empty. An empty tmux is asked again only after
+  // mttyd changed it, or after 30 s (a `tmux -L mtty` from a shell): a spawn of tmux twice a second cost battery for nothing.
+  if (!(tmuxEmptyAt && Date.now() - tmuxEmptyAt < 30_000)) {
+    try { out = await tmux('list-sessions', '-F', FMT); } catch {} // no server yet
+    tmuxEmptyAt = out.trim() ? 0 : Date.now();
+  }
   // A host session gives the same fields as a line of list-sessions.
   const hosted = (await hostSessions()).map(x => [x.id, x.cwd || HOME, x.name || 'shell', x.title || '', String(x.clients), String(Math.floor(x.created / 1000))].join('\t'));
   // A hidden window of mttyd (OpenCode accounts, agent sign-in, Antigravity usage) has a name that starts with "_": it is no session.
@@ -1971,7 +1997,7 @@ function titleShown(plain, chat) {
 // - The agents with no title of their own (TITLE_KINDS): a made title from the first message of a new chat (`queueTitles`).
 const LIVE_TITLE_MS = 5000;
 const liveTitles = new Map(); // chat id -> { at, title }
-const firstMessages = sessionStores.store(); // session -> the first message of a new chat (not a resume): the source of a made title
+const firstMessages = durable.map('firstMessages', sessionStores.store()); // session -> the first message of a new chat (not a resume): the source of a made title
 function liveTitle(name, window, path, chat) {
   if (!chat || window === 'shell') return '';
   const kind = kindOf(window);
@@ -2266,10 +2292,10 @@ function saveQueues() {
   try { writeAtomic(QUEUE_FILE, JSON.stringify(queueFileData(queues))); } catch (e) { logError('queue save', e); }
 }
 const queueOf = session => queues.get(session) || [];
-const lastSent = sessionStores.store(); // session -> the text of its newest prompt, for a Stop that gives it back
+const lastSent = durable.map('lastSent', sessionStores.store()); // session -> the text of its newest prompt, for a Stop that gives it back
 // session -> the reset (s since 1970) of the plan limit that stops it. The user asked on the limit card to go on then:
 // LIMIT_WAIT_SLACK after the reset, the last message goes again. A new message of the user ends the wait.
-const limitWaits = sessionStores.store();
+const limitWaits = durable.map('limitWaits', sessionStores.store());
 const LIMIT_WAIT_SLACK = 60;
 // A limit with no reset time: try again after this long, and again after each new limit.
 const LIMIT_RETRY_S = 15 * 60;
@@ -2319,7 +2345,7 @@ function tellQueue(session) {
 const sendQueued = (session, x) => (x.files?.length ? sendWithFiles(session, x.text, x.files) : send(session, x.text));
 
 // The message ids (cid) that went to an agent, and whether each went to a queue. A retry of one is answered, not typed again.
-const sentCids = new Map();
+const sentCids = durable.map('sentCids', new Map());
 const SENT_CIDS_MAX = 500;
 function rememberCid(cid, queued) {
   if (!cid) return;
@@ -2351,6 +2377,7 @@ async function sendMessage(s, m, cid, reply) {
   }
   // Chat only: the message has a uuid, so the chip can withdraw it with cancel_async_message and the stream says when it starts.
   const uuid = isClaude(win) && (await headlessOf(s)) ? randomUUID() : undefined;
+  cidMatcher.sent(s, cid, text);
   if (files.length) await sendWithFiles(s, text, files, uuid); else await send(s, text, uuid);
   // Claude Code queues it: a chip shows it until Claude Code takes it, and the chip can take it back.
   if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true, ...(uuid ? { uuid } : {}) }]); tellQueue(s); }
@@ -2359,6 +2386,8 @@ async function sendMessage(s, m, cid, reply) {
 
 // The sends of one session go one after the other: two quick sends both saw "not busy" and mixed their writes.
 // A retry of a message (the same cid) that is still on its way waits for it and is not typed again.
+// The user lines of a transcript carry the cid of the app message that made them (createCidMatcher).
+const cidMatcher = createCidMatcher();
 const sendChain = createSendChain(sessionStores.store(), (s, cid, m, reply) => sendMessage(s, m, cid, reply));
 const sendInOrder = (s, m, cid, reply) => sendChain.send(s, cid, m, reply);
 
@@ -2412,6 +2441,7 @@ async function drainQueue(session) {
   if (!next) return; // Claude Code sends its own queue
   next.sending = true;
   tellQueue(session);
+  cidMatcher.sent(session, next.cid, next.text);
   // A queued message that cannot go in is not lost in silence: its bubble turns red.
   await sendQueued(session, next).catch(e => {
     logError('queued send failed', e);
@@ -2522,7 +2552,7 @@ async function tryLocalCommand(session, hl, text) {
   });
   if (reply == null) return false;
   const stamp = Date.now();
-  toSession(session, { t: 'chat', items: [{ id: `local-${stamp}-u`, kind: 'user', text: text.trim() }, { id: `local-${stamp}`, kind: 'text', text: reply }] });
+  toSession(session, { t: 'chat', session, items: [{ id: `local-${stamp}-u`, kind: 'user', text: text.trim() }, { id: `local-${stamp}`, kind: 'text', text: reply }] });
   return true;
 }
 
@@ -3031,7 +3061,7 @@ function piBridge(path) {
           piThinkText.set(path, cur);
           piThinkPending.set(path, cur);
           const session = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '').split('.')[0];
-          toSession(session, { t: 'chat', items: [{ id: 'live-think', kind: 'thinking', text: cur }] });
+          toSession(session, { t: 'chat', session, items: [{ id: 'live-think', kind: 'thinking', text: cur }] });
         } else if (m.t === 'delta' && typeof m.delta === 'string') {
           const cur = (piLiveText.get(path) || '') + m.delta;
           piLiveText.set(path, cur);
@@ -3041,7 +3071,7 @@ function piBridge(path) {
           const mid = piUsage.get(path)?.modelId;
           const st = mid ? localStatsCache.get(mid) : null;
           const speed = st && st.running ? st.genTps : null;
-          toSession(session, { t: 'chat', items: [{ id: 'live', kind: 'text', text: cur, speed }] });
+          toSession(session, { t: 'chat', session, items: [{ id: 'live', kind: 'text', text: cur, speed }] });
         }
         if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); piThinkText.delete(path); piThinkPending.delete(path); }
         // A run that ended with no retry to follow is a turn end: the done alert of watchSessions, with the last text reply.
@@ -3703,7 +3733,7 @@ function opencodeHeadlessCommand(model, effort, resume, mode) {
 
 // Switch the model and the effort of a running Codex window through its `/model` screens. "s" applies the choice for this session only.
 const CODEX_LEVEL_LABEL = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
-const cxChosen = sessionStores.store(); // session -> the model and effort picked in the app, until a new turn reports its own
+const cxChosen = durable.map('cxChosen', sessionStores.store()); // session -> the model and effort picked in the app, until a new turn reports its own
 const cxLast = sessionStores.store(); // session -> the usage of the window that the app last saw
 const cxSleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -4470,7 +4500,7 @@ const OC_GROUPS = { 'opencode-go': 'Go plan', opencode: 'OpenCode Zen' };
 // The effort levels of OpenCode are "variants". Not every model has them.
 const OC_VARIANTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ocModelNames = new Map(); // "provider/model" -> the name on the screen
-const ocChosen = sessionStores.store(); // session -> the model and effort picked in the app, until OpenCode reports its own
+const ocChosen = durable.map('ocChosen', sessionStores.store()); // session -> the model and effort picked in the app, until OpenCode reports its own
 const ocSleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** Opens one of the OpenCode lists (`/models`, `/variants`) in the window and waits until its title shows. */
@@ -4660,6 +4690,10 @@ setInterval(() => pollPlanAll(false), 5000).unref();
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(out, images) {
   let key = '', statusMtime = 0, sentUsage;
+  // The chat, usage and working messages name the session that they belong to. The app drops a message of a session that
+  // it no longer shows: after a tab switch, a message of the tab before can still be on the way (ghost bubbles).
+  let keySession = null;
+  const emit = m => out(m.t === 'chat' || m.t === 'usage' || m.t === 'working' ? { ...m, session: keySession } : m);
   // Every chat message passes the sent images layer (attachments.js): the pictures the user sent show for every agent.
   let shownCwd = null, sentSt = { used: new Set(), prevImage: false };
   const notesTail = createTail(); // chat only, an agent with its own store: the notes of its bridge (readNotes)
@@ -4673,14 +4707,15 @@ function reader(out, images) {
   const sendPlanUsage = () => {
     const usage = usageHarness && isClaude(usageHarness) ? overlayUsage(usageBase, usageBaseAt, planPoll.get(usageHarness)) : usageBase;
     const sig = JSON.stringify(usage);
-    if (sig !== usageOut) { usageOut = sig; out({ t: 'usage', usage }); }
+    if (sig !== usageOut) { usageOut = sig; emit({ t: 'usage', usage }); }
   };
   const send = msg => {
     if (msg.t === 'usage') { usageBase = msg.usage; usageBaseAt = usageSrcAt; return sendPlanUsage(); }
-    if (msg.t !== 'chat' || !msg.items) return out(msg);
+    if (msg.t !== 'chat' || !msg.items) return emit(msg);
     if (msg.reset) sentSt = { used: new Set(), prevImage: false };
     const items = (msg.reset ? mergeByTime(msg.items, turnError ? [...notes, turnError] : notes) : msg.items).map(shownText);
-    return out({ ...msg, items: withSubagentMarks(withSentImages(items, SENT.records(), shownCwd, sentSt)) });
+    for (const [n, i] of items.entries()) if (i.kind === 'user' && !i.cid) { const cid = cidMatcher.cidOf(keySession, i.id, i.text); if (cid) items[n] = { ...i, cid }; }
+    return emit({ ...msg, items: withSubagentMarks(withSentImages(items, SENT.records(), shownCwd, sentSt)) });
   };
   const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
@@ -4700,6 +4735,7 @@ function reader(out, images) {
     const shown = await screen(session);
     const busy = screenState(shown, 'claude').busy;
     const status = busy ? { detail: retryLine(shown) } : null; // the retry line of Claude Code, if any
+    if (session !== keySession) return; // the app shows another session now
     for (const msg of liveStep(st, { busy, status })) send(msg);
   }
   // The usage message is sent again only when it changed.
@@ -4786,12 +4822,12 @@ function reader(out, images) {
       notesTail.switchTo(path);
       aliases.clear();
       notes = path ? notesTail.read(noteItems) : [];
-      if (notes.length) out({ t: 'chat', items: notes });
+      if (notes.length) emit({ t: 'chat', items: notes });
       return;
     }
     if (!path) return;
     const more = notesTail.read(noteItems);
-    if (more.length) { notes.push(...more); out({ t: 'chat', items: more }); }
+    if (more.length) { notes.push(...more); emit({ t: 'chat', items: more }); }
   }
   // Claude Code in a terminal window: the status line JSON gives usage and the transcript path, the screen gives the live text.
   function readClaude(session, harness, cwd, sf) {
@@ -4868,6 +4904,7 @@ function reader(out, images) {
 
   let headless = false; // the window that this reader shows runs chat only
   function check(session, harness, cwd) {
+    keySession = session || null;
     shownCwd = cwd;
     usageHarness = harness;
     if (planSeen !== planVersion) { planSeen = planVersion; if (usageBase) sendPlanUsage(); } // a new poll answer
@@ -5280,8 +5317,9 @@ const missingPolls = new Map();
 // Drops all that mttyd keeps for the session [name]: a new session with this name is a new instance and starts empty.
 // A session that is killed and started again must not get the queue, the chosen model or the last prompt of the old one.
 function forgetSession(name) {
+  mcpStates.delete(name);
   missingPolls.delete(name);
-  sessionStores.forget(name);
+  sessionStores.forget(name); cidMatcher.forget(name);
   restoredQueues.delete(name);
   saveQueues();
   busyHold.forget(name);
@@ -5290,6 +5328,40 @@ function forgetSession(name) {
 
 // Alerts for the app notifications: a session that finished its work, or one that waits for an answer.
 // "Finished" comes from the Stop hook, which adds a line to `<status file>.events`.
+// The open sessions in a file (opensessions.js): the next start of mttyd after the end of the whole app opens them again.
+const OPEN_FILE = join(CONF, 'open-sessions.json');
+let openReady = false; // false until the start has opened the saved sessions: an empty first list must not clear the file
+let openSig = '', openAt = 0;
+async function saveOpenSessions(all) {
+  const sig = all.map(s => `${s.name}:${s.window}:${s.chat}:${s.headless}`).sort().join(',');
+  if (!openReady || (sig === openSig && Date.now() - openAt < 60_000)) return;
+  openSig = sig; openAt = Date.now();
+  const entries = [];
+  for (const s of all) {
+    if (s.external) continue; // a chat of another process is not ours to start
+    const hl = s.headless ? headlessFor(statusFile(s.name, s.window)) : null;
+    const st = hl ? headlessSync(hl).parser.state : null;
+    let id = s.chat;
+    if (!id && !hl && s.window !== 'shell') id = (await terminalConversation(s.name, s.window, kindOf(s.window), s.path, statusFile(s.name, s.window)).catch(() => ({}))).id;
+    entries.push(entryOf(s, id, st ? { ...(st.model ? { model: st.model } : {}), ...(st.effort ? { effort: st.effort } : {}) } : {}));
+  }
+  saveOpen(OPEN_FILE, entries);
+}
+async function restoreOpenSessions() {
+  try {
+    for (const e of toRestore(readOpen(OPEN_FILE), await sessions())) {
+      await newSession({ name: e.name, cwd: e.cwd, harness: e.harness, headless: e.headless, resume: e.resume, mode: e.mode, bypass: e.mode === 'bypassPermissions', model: e.model, effort: e.effort })
+        .catch(err => logError(`reopen ${e.name}`, err));
+    }
+  } finally { openReady = true; }
+  // The saved state of a session that ended while mttyd was down goes.
+  const list = await sessions().catch(() => null);
+  const live = new Set(list?.map(s => s.name) || []);
+  if (list) for (const m of [firstMessages, lastSent, limitWaits, cxChosen, ocChosen]) for (const k of [...m.keys()]) if (!live.has(String(k).split('.')[0])) m.delete(k);
+}
+
+let wakeSentAt = 0;
+let wakeBusy = true; // an agent of some session works (watchSessions); true until the first look
 function watchSessions() {
   const missing = missingPolls;
   const last = new Map(); // session name -> { events, prompt, busy }
@@ -5302,6 +5374,11 @@ function watchSessions() {
     const now = all.map(s => `${s.name}:${s.window}`).sort().join(',');
     if (shape !== null && now !== shape && clients.size) for (const reply of clients) reply({ t: 'sessions', list: all, harness: harnessList() });
     shape = now;
+    // The app holds its wake lock only while an agent works (wake): an idle phone can sleep.
+    const busy = all.some(x => x.busy);
+    // Sent again each minute: the app sets it to true by itself for a schedule alarm.
+    if (busy !== wakeBusy || Date.now() - wakeSentAt > 60_000) { wakeBusy = busy; wakeSentAt = Date.now(); for (const reply of clients) reply({ t: 'wake', busy }); }
+    saveOpenSessions(all).catch(e => logError('open sessions save', e));
     // A session that is gone for 3 polls in a row has ended: forget its state. This holds when the last session ended too.
     const names = new Set(all.map(s => s.name));
     // A queue from the file for a chat that no longer exists has nowhere to go.
@@ -5581,20 +5658,67 @@ function watchStatus() {
   try { mkdirSync(STATUS, { recursive: true }); watch(STATUS, (_e, f) => { if (f && POKE_FILE.test(f)) poke(); }).on('error', () => {}); } catch {}
 }
 
+// One call of the phone through the app (the same way as `mtty-api`): { ok, text?, data?, error? }.
+function phoneApi(cmd, text, from, session) {
+  return new Promise(done => {
+    const req = ++apiSeq;
+    const timer = setTimeout(() => { apiWait.delete(req); done({ ok: false, error: 'The app did not answer. Open mtty and try again.' }); }, cmd === 'dialog' ? 310000 : 18000);
+    apiWait.set(req, { reply: m => done(m), timer });
+    for (const c of clients) c({ t: 'api', req, cmd, text, from: String(from || '').slice(0, 40), session });
+  });
+}
+
+// The phone tools (mcp-phone.mjs) as an MCP server over HTTP: POST /mcp, one JSON-RPC message, a JSON answer (MCP streamable
+// HTTP with no event stream). An agent session gives its chat in X-Mtty-Session and the token of mttyd in X-Mtty-Token.
+// It replaces one `mtty-api mcp` node process for each chat (27 to 64 MB each; Android allows 32 child processes in all).
+const mcpStates = new Map(); // chat -> the MCP state of its agent (its name from initialize)
+function phoneMcpHttp(req, res, goodToken) {
+  const end = (code, body) => { res.writeHead(code, body ? { 'content-type': 'application/json' } : {}); res.end(body ? JSON.stringify(body) : undefined); };
+  let url;
+  try { url = new URL(req.url, 'http://x'); } catch { return end(400); }
+  if (url.pathname !== '/mcp') return end(404);
+  if (req.headers.origin || !goodToken(req.headers['x-mtty-token'])) return end(403);
+  if (req.method === 'DELETE') return end(200);
+  if (req.method !== 'POST') return end(405);
+  const session = /^[\w.-]{1,80}$/.test(req.headers['x-mtty-session'] || '') ? req.headers['x-mtty-session'] : '';
+  const chunks = [];
+  let size = 0;
+  req.on('data', c => { size += c.length; if (size > 1 << 20) req.destroy(); else chunks.push(c); });
+  req.on('end', async () => {
+    let msg;
+    try { msg = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return end(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+    if (!mcpStates.has(session)) mcpStates.set(session, {});
+    const state = mcpStates.get(session);
+    const api = (cmd, text, from) => phoneApi(cmd, text, from, session);
+    try {
+      const out = Array.isArray(msg) ? (await Promise.all(msg.map(m => phoneMcpHandle(m, api, state)))).filter(Boolean) : await phoneMcpHandle(msg, api, state);
+      if (!out || (Array.isArray(out) && !out.length)) return end(202);
+      end(200, out);
+    } catch (e) { end(500, { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32603, message: e.message } }); }
+  });
+}
+
 function serve(key) {
   watchStatus();
   // Any app on the phone, and a web page in a browser, can reach a loopback port: the token is the gate. A browser always sends
   // Origin and our clients (the app, pt, the mtty-* commands) never do, so a request with Origin is refused before the upgrade.
   // The token compare takes the same time for every wrong token.
   const goodToken = t => { const a = Buffer.from(String(t ?? '')), b = Buffer.from(key); return a.length === b.length && timingSafeEqual(a, b); };
+  // One HTTP server: the WebSocket link of the clients, and the phone tools for the agents as an MCP server (POST /mcp).
+  const http = createHttpServer((req, res) => phoneMcpHttp(req, res, goodToken));
   const wss = new WebSocketServer({
-    host: '127.0.0.1', port: PORT,
+    server: http,
     verifyClient: ({ req }) => {
       // A bad URL must refuse the request, not throw: a throw here ends the daemon.
       try { return !req.headers.origin && goodToken(new URL(req.url, 'http://x').searchParams.get('token')); } catch { return false; }
     },
   });
   // A node that finds the port taken is a second copy: it can never serve, and it holds the userland open.
+  http.listen(PORT, '127.0.0.1');
+  http.on('error', e => {
+    console.error(`mttyd: ${e.message}. Another node holds the port: this copy stops.`);
+    process.exit(1);
+  });
   wss.on('error', e => {
     console.error(`mttyd: ${e.message}. Another node holds the port: this copy stops.`);
     process.exit(1);
@@ -5609,7 +5733,18 @@ function serve(key) {
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
     const storageRun = { n: 0 }, cacheRun = { n: 0 }, fileSearchRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
+    reply({ t: 'wake', busy: wakeBusy });
     replayAlerts(reply);
+    // A client that Android froze (the app in the background) or a link that died answers no ping: it goes after 2 pings,
+    // so its send buffer does not grow without end. The app pings too, and opens a new link when mttyd does not answer.
+    let alive = true;
+    ws.on('pong', () => { alive = true; });
+    const pinger = setInterval(() => {
+      if (!alive) { clearInterval(pinger); return ws.terminate(); }
+      alive = false;
+      try { ws.ping(); } catch {}
+    }, 30_000);
+    ws.on('close', () => clearInterval(pinger));
     let attachGen = 0; // a newer attach or a detach ends an attach that still waits
     const detach = () => { attachGen++; if (term) { term.removeAllListeners?.(); term.kill(); term = null; } if (session) sessionReply.get(session)?.delete(reply); };
 
@@ -6143,13 +6278,20 @@ function serve(key) {
   wss.on('listening', () => console.log(`mttyd on ws://127.0.0.1:${PORT}, token in ${join(CONF, 'token')}`));
 }
 
-installSvcCli();
-installModuleCli();
-await setup();
-// The services CLI finds mttyd by this file: a shell may have no MTTY_PORT.
-writeFileSync(join(CONF, 'mttyd.port'), String(PORT));
-// One port file: a file of the older daemon name goes (the mtty-* commands read this one).
-for (const f of safeList(CONF)) if (f.endsWith('.port') && f !== 'mttyd.port') rmSync(join(CONF, f), { force: true });
-watchProjects();
-watchSessions();
-serve(token());
+// The daemon starts only when node runs this file. A test imports it (in a HOME of its own) for its functions.
+const MAIN = !!process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+if (MAIN) {
+  installSvcCli();
+  installModuleCli();
+  await setup();
+  // The services CLI finds mttyd by this file: a shell may have no MTTY_PORT.
+  writeFileSync(join(CONF, 'mttyd.port'), String(PORT));
+  // One port file: a file of the older daemon name goes (the mtty-* commands read this one).
+  for (const f of safeList(CONF)) if (f.endsWith('.port') && f !== 'mttyd.port') rmSync(join(CONF, f), { force: true });
+  watchProjects();
+  watchSessions();
+  serve(token());
+  restoreOpenSessions();
+}
+
+export { headlessFor, headlessSync };

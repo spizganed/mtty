@@ -120,3 +120,27 @@ test('a failed send does not stop the next send of the session', async () => {
   await assert.rejects(chain.send('s', 'c1', 'bad'), /no/);
   assert.equal(await chain.send('s', 'c2', 'good'), 'good');
 });
+
+test('a user line takes the cid of the message with its words, a reload gets the same cid', async () => {
+  const { createCidMatcher } = await import('./sessionstate.js');
+  const m = createCidMatcher();
+  m.sent('s', 'c1', 'Hello   there');
+  m.sent('s', 'c2', 'look at this');
+  assert.equal(m.cidOf('s', 'u9', 'something else'), undefined);
+  assert.equal(m.cidOf('s', 'u1', 'hello there'), 'c1');
+  assert.equal(m.cidOf('s', 'u1', 'hello there'), 'c1');
+  assert.equal(m.cidOf('s', 'u2', 'look at this @/tmp/mtty-attach/a.png'), 'c2');
+  assert.equal(m.cidOf('t', 'u1', 'hello there'), undefined);
+});
+
+test('a durable map comes back after a restart', async () => {
+  const { createDurableMaps } = await import('./sessionstate.js');
+  const disk = new Map();
+  const io = { read: f => JSON.parse(disk.get(f) ?? '{}'), write: (f, t) => disk.set(f, t) };
+  const a = createDurableMaps('f', io);
+  const cids = a.map('cids', new Map());
+  cids.set('c1', false); cids.set('c2', true); cids.delete('c1');
+  a.flush();
+  const b = createDurableMaps('f', io);
+  assert.deepEqual([...b.map('cids', new Map())], [['c2', true]]);
+});

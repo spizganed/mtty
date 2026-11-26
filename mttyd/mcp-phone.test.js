@@ -42,4 +42,6 @@ test('Codex and OpenCode get the MCP servers of mtty in their own config form', 
   assert.equal(env.mcp.phone.type, 'remote'); // the user's own server wins
   assert.deepEqual(JSON.parse(opencodeMcpEnv(cfg, '').OPENCODE_CONFIG_CONTENT).mcp.phone, { type: 'local', command: ['mtty-api', 'mcp'], enabled: true });
   assert.deepEqual(opencodeMcpEnv(null, ''), {});
+  const phone = { url: 'http://127.0.0.1:8767/mcp', headers: { 'X-Mtty-Token': 't', 'X-Mtty-Session': 's' } };
+  assert.deepEqual(JSON.parse(opencodeMcpEnv(cfg, '', phone).OPENCODE_CONFIG_CONTENT).mcp.phone, { type: 'remote', ...phone, enabled: true });
 });

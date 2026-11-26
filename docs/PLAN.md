@@ -59,7 +59,7 @@ Planned: share into mtty from other apps, a Files explorer for `/sdcard`, a tree
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
 - The Chats page of Glass has a row for each session (title, agent, folder, state; swipe or hold to close), the recent chats, and the New chat and New shell buttons.
 - Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `mttyd`, same protocol). Claude Remote Control in the official app is a separate path; mtty does not use its private protocol.
-- `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock and has the action "Stop mtty".
+- `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock while there is work and has the action "Stop mtty".
 
 ## Subagents across harnesses (idea)
 

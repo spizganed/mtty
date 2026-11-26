@@ -24,7 +24,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 
 ## The parts
 
-- **App** (`app/`, package `com.spizganed.mtty`). `App.kt` owns the mttyd link and the userland. `LinkService.kt` is the foreground service (wakelock) that keeps the process alive.
+- **App** (`app/`, package `com.spizganed.mtty`). `App.kt` owns the mttyd link and the userland. `LinkService.kt` is the foreground service that keeps the process alive. It holds a wake lock while an agent works (mttyd sends `wake`), a service runs or the link is down; with all idle for 2 minutes the lock goes, so an idle phone can sleep. A schedule alarm sets the busy state until mttyd answers.
 - **Userland** (`Userland.kt`) installs a distro into `files/<distro>/`: Ubuntu 26.04 (default, `cdimage.ubuntu.com`), Debian 13 and Fedora 45 (Docker images), Arch (LXC image server). `Pgp.kt` checks the signed sums.
   - The unpack keeps the file modes and non-root owners of the tarball (`Owners.kt`) and marks the system (`var/lib/fastroot/modes-kept`). fastroot then checks the rights of fake users (`FR_DAC=1`).
   - Every program runs under fastroot (`libfastroot-launch.so`). The app ships no proot.
@@ -42,9 +42,13 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 1. `App.kt` starts `LinkService`. With no distro installed, `Setup.kt` shows the install screen.
 2. `Userland.startMttyd()` hashes `assets/mttyd.tar` with the files of the overlay `~/.config/mtty/mttyd`. When the hash changed, it stops the old mttyd and waits until the port is free.
 3. It unpacks the tar to `/opt/mtty/mttyd`, copies the overlay on top and runs `node server.js` under fastroot. The log goes to `files/logs/mttyd.log` (`docs/LOGS.md`).
-4. It waits up to 15 s for the port and the token file. Then `Mttyd.kt` connects. A dropped link connects again after 2 s. Before mttyd starts, the app sets `/` to 0755 and `/etc/localtime` to the zone of the phone; a `TIMEZONE_CHANGED` broadcast sets the zone again (`App`).
+4. Before the first start in an app process, `Userland.selfTest` runs `/bin/true` under fastroot. When it fails (an Android update can change SELinux or seccomp), the main screen names the cause (`startProblem`) and mttyd does not start.
+   It waits up to 15 s for the port and the token file. Then `Mttyd.kt` connects. A dropped link connects again after 2 s. The app pings the link every 15 s, and mttyd pings each client every 30 s: a side that answers no ping is cut off.
+   When the mttyd process ends by itself, `App` starts it again at once (`mttydDied`). After 10 s with no link it tries again; after 30 s it stops a mttyd that holds the port but does not answer, then starts a new one. Before mttyd starts, the app sets `/` to 0755 and `/etc/localtime` to the zone of the phone; a `TIMEZONE_CHANGED` broadcast sets the zone again (`App`).
 5. mttyd installs `mtty-svc` and `mtty-module`, sets the tmux options, opens the port, sets the npm prefix and git defaults, and installs missing agent tools (`ensureTools`).
-6. When mttyd ends by a SIGKILL that the app did not send, and the child process limit of Android 12 or later is on, `Userland.phantomKill` records it and posts a notice. `onResume` then opens Settings, Permissions, Child process limit (`ChildLimit.kt`).
+6. mttyd opens again the sessions of `~/.config/mtty/open-sessions.json` when no session runs (`opensessions.js`). Android ends the PTY host and tmux when it ends the whole app; each chat then resumes its conversation in its folder. mttyd writes the file when the session list changes, and once a minute.
+   Per-session state that must live on after a restart of mttyd is in `session-state.json` (`createDurableMaps`): the sent `cid`s, the last prompt, the limit waits, the first message and the models picked in the app. All state files are written through a temporary file and a rename (`atomic.js`), so a kill never leaves a cut file.
+7. When mttyd ends by a SIGKILL that the app did not send, and the child process limit of Android 12 or later is on, `Userland.phantomKill` records it and posts a notice. `onResume` then opens Settings, Permissions, Child process limit (`ChildLimit.kt`).
 
 ### A new session
 
@@ -54,10 +58,12 @@ For Claude Code it writes a settings file with a `statusLine` command that write
 ### A message
 
 The app shows the bubble at once and sends `send` with a `cid` (`Mttyd.sendMessage`). If the window is idle, mttyd pastes the text (bracketed paste), then sends Enter.
+- **Order:** the sends of one session go one after the other (`createSendChain`). A retry of a `cid` that is still on its way waits for it.
+- **The line of a message:** mttyd notes the words of each message with its `cid` (`createCidMatcher`). The first user line of the transcript with those words carries the `cid`, and the app replaces the bubble of that `cid`.
 - **The answer:** mttyd answers `sent` (the message is in the window or a queue) or `send-failed` with the cause. The app also fails a message when the link is down or no answer comes in 20 s. A failed bubble is red with the cause, and a tap sends the same `cid` again: mttyd types a `cid` only once. The transcript line replaces the bubble.
 - **The queue and the bubbles:** a queue item keeps the `cid` of its message, so the app ties a bubble to its queue item by id, never by text. A queued message of another window (no bubble here) gets its own bubble until it leaves the queue.
 - **Claude Code, busy:** the text goes in at once and Claude Code queues it. mttyd lists it in `queue` (`claude: true`) until the screen shows no queued message. A tap takes it back (`claudeUnqueue`): Up moves the queued messages into the input box, Ctrl+U clears it, and the others go in again.
-- **Other harnesses:** the mttyd queue (`drainQueue`) holds the text and sends it when the turn ends. The queue is also in `~/.config/mtty/queue.json` (`queueFileData`, `queuesFromFile`): when mttyd starts again (the app died), each chat sends its first restored message when it is idle, and a restored queue of a closed chat goes. The queue of Claude Code is not in the file: Claude Code holds it.
+- **Other harnesses:** the mttyd queue (`drainQueue`) holds the text and sends it when the turn ends. A message stays in the queue file (marked `sending`) until its write is done, so a kill of mttyd does not lose it. The queue is also in `~/.config/mtty/queue.json` (`queueFileData`, `queuesFromFile`): when mttyd starts again (the app died), each chat sends its first restored message when it is idle, and a restored queue of a closed chat goes. The queue of Claude Code is not in the file: Claude Code holds it.
 
 ### The chat
 
@@ -94,7 +100,7 @@ Nothing ships in the APK: Settings, Voice runs `voice-install`, which puts the s
 
 The CLI sends `{t:'api', cmd, text}`. mttyd gives it to the app links with a request number. The main link runs `ApiCommand.run` and answers once, then mttyd sends `api-res` to the CLI.
 After 18 s with no answer (5 min for `dialog`) the CLI gets an error. A bubble link stays silent.
-`mtty-api mcp` runs the same calls as an MCP server on stdio (`mttyd/mcp-phone.mjs`, 10 tools). The CLI also sends `from` (the agent name of the MCP `initialize`) and `session` ($MTTY_SESSION); the app makes a label of the agent and the chat title (`Mttyd.asker`). A question shows "<label> asks", and each location read posts "<label> read your location".
+`mtty-api mcp` runs the same calls as an MCP server on stdio (`mttyd/mcp-phone.mjs`, 10 tools). mttyd also serves them over HTTP on its own port (`POST /mcp`, `phoneMcpHttp`): the agent gives the token in `X-Mtty-Token` and its chat in `X-Mtty-Session`. Claude Code (`tools-mcp-claude.json`, the chat as `${MTTY_SESSION}`), chat-only OpenCode (type `remote`) and the ACP agents that take HTTP servers (`mcpCapabilities.http`, `withHttpPhone`) use HTTP. So a chat needs no node process for the phone; Android allows 32 child processes in all. Chat-only Codex keeps the stdio server. The CLI also sends `from` (the agent name of the MCP `initialize`) and `session` ($MTTY_SESSION); the app makes a label of the agent and the chat title (`Mttyd.asker`). A question shows "<label> asks", and each location read posts "<label> read your location".
 mttyd writes `~/.config/mtty/tools-mcp.json` (the phone server, and the browser of mtty-browser once installed) and gives it to Claude Code (`--mcp-config`, both modes), the ACP agents (`MTTY_AGY_MCP`), chat-only Codex (`-c mcp_servers.*`, `codexMcpArgs`) and chat-only OpenCode (`OPENCODE_CONFIG_CONTENT`, `opencodeMcpEnv`). pi and Oh My Pi have no MCP.
 
 ### Scheduled chats

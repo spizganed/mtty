@@ -54,4 +54,25 @@ class MttydChatTest {
         link.handle(userLine("u3").put("reset", true))
         assertEquals(listOf(key), link.chat.value.map { it.key })
     }
+
+    /** A chat message names its session: one of the tab before, still on the way after a switch, is dropped. */
+    @Test fun aChatMessageOfAnotherSessionIsDropped() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "b"
+        link.handle(chat(JSONObject().put("id", "x1").put("kind", "text").put("text", "old tab")).put("session", "a"))
+        link.handle(chat(JSONObject().put("id", "y1").put("kind", "text").put("text", "this tab")).put("session", "b"))
+        assertEquals(listOf("y1"), link.chat.value.map { it.id })
+    }
+
+    /** Two bubbles with the same words: the line takes the bubble of its cid, not the first one. */
+    @Test fun aLineWithACidReplacesTheBubbleOfThatCid() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "s"
+        link.chat.value = listOf(
+            ChatItem.User("${PENDING}c1", "go", 1, cid = "c1", send = Send.Sent),
+            ChatItem.User("${PENDING}c2", "go", 2, cid = "c2", send = Send.Sent),
+        )
+        link.handle(chat(JSONObject().put("id", "u2").put("kind", "user").put("text", "go").put("cid", "c2")).put("session", "s"))
+        assertEquals(listOf("${PENDING}c1", "u2"), link.chat.value.map { it.id })
+    }
 }

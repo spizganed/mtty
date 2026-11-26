@@ -823,6 +823,32 @@ class Userland(private val context: Context) {
 
     private var mttyd: Process? = null
     /** The mttyd processes that the app ends itself: their SIGKILL is no sign of Android's child process limit. */
+    /** Why Linux does not start on this phone (the fastroot self test failed), or null. The main screen shows it. */
+    val startProblem = MutableStateFlow<String?>(null)
+    private var selfTested = false
+
+    /**
+     * Runs /bin/true under fastroot, once in each app process and before the first mttyd start. An Android update can change
+     * SELinux or seccomp so that the launcher cannot run: mttyd then never listens, and the app waited 15 s and named no cause.
+     * Null: Linux runs. Else the reason, also in [startProblem].
+     */
+    private fun selfTest(d: Distro): String? {
+        if (selfTested) return null
+        val problem = try {
+            val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/true"))).redirectErrorStream(true).start()
+            val out = StringBuilder()
+            val reader = Thread { runCatching { out.append(p.inputStream.bufferedReader().readText().take(400)) } }.apply { start() }
+            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); "Linux did not answer in 5 s." }
+            else { reader.join(500); if (p.exitValue() == 0) null else "Linux stopped with code ${p.exitValue()}. ${out.toString().trim().lineSequence().lastOrNull().orEmpty()}".trim() }
+        } catch (e: Exception) { "Linux did not start: ${e.message}" }
+        if (problem != null) Logs.e("Userland", "fastroot self test failed: $problem")
+        else selfTested = true
+        startProblem.value = problem
+        return problem
+    }
+
+    /** True after mttyd ended by itself (a crash, a kill), until App starts it again. */
+    val mttydDied = java.util.concurrent.atomic.AtomicBoolean(false)
     private val ownStops: MutableSet<Process> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
     /**
@@ -893,6 +919,7 @@ class Userland(private val context: Context) {
         Logs.tryLog("Userland", "mode of /") { fixRootMode(root(d)) }
         Logs.tryLog("Userland", "move of old names") { Migration.moveOldNames(root(d)) }
         syncTimeZone(root(d))
+        if (!portOpen() && selfTest(d) != null) return@withContext null
         val tokenFile = File(root(d), "root/.config/mtty/token")
         val versionFile = File(files, "mttyd.version")
         // The daemon keeps one version file and one log here. Others are from its older name: they go.
@@ -935,7 +962,15 @@ class Userland(private val context: Context) {
                 overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
                 mttyd = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "cd /opt/mtty/mttyd && exec node server.js")))
                     .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(Logs.file(context, "mttyd.log"))).start()
-                    .also { pr -> Thread { val c = pr.waitFor(); Logs.w("Mttyd", "mttyd ended with code $c"); if (c == 137 && !ownStops.remove(pr)) phantomKill(context) }.start() }
+                    .also { pr ->
+                        Thread {
+                            val c = pr.waitFor()
+                            Logs.w("Mttyd", "mttyd ended with code $c")
+                            val own = ownStops.remove(pr)
+                            if (c == 137 && !own) phantomKill(context)
+                            if (!own) mttydDied.set(true) // App starts it again at once, not after its 10 s wait
+                        }.start()
+                    }
             }
         } catch (e: Exception) {
             Logs.e("Mttyd", "mttyd did not start", e)

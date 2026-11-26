@@ -430,3 +430,13 @@ test('isPlanToggle: the calls that only enter or leave plan mode (Grok) get no c
   assert.ok(isPlanToggle({ title: 'Plan mode entered' }));
   assert.ok(!isPlanToggle({ title: 'Run echo', rawInput: { command: 'echo' } }));
 });
+
+test('the phone goes over HTTP only to an agent that takes HTTP MCP servers', async () => {
+  const { withHttpPhone } = await import('./acp-bridge.mjs');
+  const list = [{ name: 'phone', command: '/usr/local/bin/mtty-api', args: ['mcp'], env: [] }, { name: 'browser', command: 'b', args: [], env: [] }];
+  const phone = { url: 'http://127.0.0.1:8767/mcp', headers: { 'X-Mtty-Token': 't', 'X-Mtty-Session': 's' } };
+  assert.deepEqual(withHttpPhone(list, false, phone), list);
+  assert.deepEqual(withHttpPhone(list, true, null), list);
+  assert.deepEqual(withHttpPhone(list, true, phone)[0], { type: 'http', name: 'phone', url: phone.url, headers: [{ name: 'X-Mtty-Token', value: 't' }, { name: 'X-Mtty-Session', value: 's' }] });
+  assert.equal(withHttpPhone(list, true, phone)[1], list[1]);
+});

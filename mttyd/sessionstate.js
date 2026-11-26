@@ -90,3 +90,64 @@ export function createSendChain(chains, sendFn) {
     inflight: cid => inflight.has(cid),
   };
 }
+
+/**
+ * Gives a user line of a transcript the message id (cid) of the app message that made it. mttyd notes each message that
+ * goes to an agent ([sent]). The first user line that holds its words takes its cid; a later read of the same line (a reload,
+ * a second connection) gets the same cid. The app then replaces the bubble by its cid, not by its text.
+ */
+export function createCidMatcher(maxLines = 2000) {
+  const pending = new Map(); // session -> [{ cid, words }]
+  const byLine = new Map(); // `${session}\n${line id}` -> cid
+  const words = t => String(t || '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  return {
+    sent(session, cid, text) {
+      if (!cid) return;
+      const list = pending.get(session) || [];
+      list.push({ cid, words: words(text) });
+      pending.set(session, list.slice(-50));
+    },
+    /** The cid of the user line [id] with [text], or undefined. */
+    cidOf(session, id, text) {
+      const k = `${session}\n${id}`;
+      if (byLine.has(k)) return byLine.get(k);
+      const list = pending.get(session);
+      const w = words(text);
+      const i = list ? list.findIndex(p => p.words && (w === p.words || w.startsWith(`${p.words} `))) : -1;
+      if (i < 0) return undefined;
+      const [p] = list.splice(i, 1);
+      byLine.set(k, p.cid);
+      if (byLine.size > maxLines) byLine.delete(byLine.keys().next().value);
+      return p.cid;
+    },
+    forget(session) { pending.delete(session); },
+  };
+}
+
+/**
+ * Maps that live on in [file] after a restart of mttyd. [map(name, m)] loads the saved entries into Map [m] and saves the file
+ * a short time after each set, delete or clear of it. One write (atomic) holds all maps.
+ */
+export function createDurableMaps(file, { read, write, delayMs = 500 }) {
+  const maps = new Map();
+  let saved = {};
+  try { saved = read(file) || {}; } catch {}
+  let timer = null;
+  const save = () => {
+    timer = null;
+    try { write(file, JSON.stringify(Object.fromEntries([...maps].map(([n, m]) => [n, [...m]])))); } catch {}
+  };
+  const later = () => { if (!timer) { timer = setTimeout(save, delayMs); timer.unref?.(); } };
+  return {
+    map(name, m) {
+      for (const [k, v] of Array.isArray(saved[name]) ? saved[name] : []) m.set(k, v);
+      maps.set(name, m);
+      for (const op of ['set', 'delete', 'clear']) {
+        const real = m[op].bind(m);
+        m[op] = (...a) => { const r = real(...a); later(); return r; };
+      }
+      return m;
+    },
+    flush() { if (timer) { clearTimeout(timer); save(); } },
+  };
+}

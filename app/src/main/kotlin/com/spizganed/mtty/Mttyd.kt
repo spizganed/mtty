@@ -403,6 +403,8 @@ class Mttyd(private val url: String) {
     /** The OpenCode sign-in and the accounts OpenCode lists. */
     val ocAuth = OpenCodeAuthClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
+    /** True while an agent of any session works, from mttyd (`wake`). LinkService holds its wake lock then. True until known. */
+    val agentsBusy = MutableStateFlow(true)
     /** The text of a prompt that a Stop gave back to the chat box. The screen takes it and clears it. */
     val takenBack = MutableStateFlow<String?>(null)
     /** The text of the bubble that moved back to the chat box: a late transcript line of it is not shown. */
@@ -506,7 +508,9 @@ class Mttyd(private val url: String) {
             ?: JSONObject().put("ok", false).put("error", "The services command failed")
         ws?.send(answer.put("t", "svc").put("req", req).toString())
     }
-    private val http = OkHttpClient()
+    // A ping every 15 s: a mttyd whose event loop hangs keeps the socket open but sends no pong. OkHttp then fails the link,
+    // and the app connects again (and App starts mttyd again when the link stays down).
+    private val http = OkHttpClient.Builder().pingInterval(15, java.util.concurrent.TimeUnit.SECONDS).build()
     @Volatile private var ws: WebSocket? = null
     private var token = ""
     @Volatile private var closed = true
@@ -619,9 +623,15 @@ class Mttyd(private val url: String) {
     /** One message of mttyd. Internal for the tests (MttydChatTest). */
     internal fun handle(m: JSONObject) {
         val type = m.optString("t")
-        if (settling != null && (type == "chat" || type == "usage" || type == "working")) {
-            if (System.currentTimeMillis() < settleUntil) return
-            settling = null
+        if (type == "chat" || type == "usage" || type == "working") {
+            // mttyd names the session of each such message: one of a session that this screen no longer shows is dropped.
+            if (m.has("session")) {
+                if (m.optString("session") != wanted.value) return
+            } else if (settling != null) {
+                // An older mttyd names no session: wait until it answers the attach, or until SETTLE_MS pass.
+                if (System.currentTimeMillis() < settleUntil) return
+                settling = null
+            }
         }
         if (storage.handle(type, m) || hf.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
             accountSetup.handle(type, m) || localAi.handle(type, m) || files.handle(type, m) || git.handle(type, m)
@@ -726,6 +736,7 @@ class Mttyd(private val url: String) {
                 showQueued()
                 if (m.has("available")) chatAvailable.value = m.getBoolean("available")
             }
+            "wake" -> agentsBusy.value = m.optBoolean("busy", true)
             "taken-back" -> takenBack.value = m.getString("text")
             "queue" -> {
                 if (m.optString("session") == settling) settling = null
@@ -826,7 +837,10 @@ class Mttyd(private val url: String) {
                 // queue. A failed bubble stays: the agent did not get it. A queued bubble stays too: the queue shows it again, and
                 // the line that took its key made a second row with that key (a crash of the list).
                 val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) && it.send != Send.Failed }
-                val sent = pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) }
+                // mttyd names the cid of the message that made the line: that bubble, and no guess. An older mttyd names none.
+                val cid = o.text("cid")
+                val sent = if (cid != null) pending.firstOrNull { (it as ChatItem.User).cid == cid }
+                else pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) }
                     ?: pending.firstOrNull { queuedOf(it) == null }
                 when {
                     same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }

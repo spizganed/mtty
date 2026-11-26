@@ -121,15 +121,21 @@ class App : Application() {
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // Scheduled chats run with the app closed: each new list of mttyd sets the alarm to the next run.
         scope.launch { Schedules.list.collect { it?.let { l -> ScheduleAlarm.arm(this@App, l) } } }
-        // mttyd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts mttyd. Start it again
-        // after 10 s with no link. startMttyd does nothing while a mttyd still holds the port.
+        // mttyd stopped (a crash, a kill): the link tries again every 2 s, but nothing starts mttyd. Start it again at once
+        // when its process ended, else after 10 s with no link. startMttyd does nothing while a mttyd still holds the port:
+        // after 30 s with no link a mttyd that holds the port but does not answer (a hung event loop) is stopped first.
         scope.launch {
             mttyd.connected.collectLatest { up ->
                 if (up) return@collectLatest
+                var waited = 0L
                 while (true) {
-                    kotlinx.coroutines.delay(10_000)
+                    kotlinx.coroutines.delay(500)
+                    waited += 500
+                    val died = userland.mttydDied.getAndSet(false)
+                    if (!died && waited % 10_000 != 0L) continue
                     // A closed link (Exit in the notification) stays closed.
                     if (!mttyd.linkWanted || userland.installed.value == null || userland.running.value) continue
+                    if (waited >= 30_000 && waited % 30_000 == 0L) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { userland.stopMttyd() }
                     userland.startMttyd()?.let { mttyd.open(it) }
                 }
             }

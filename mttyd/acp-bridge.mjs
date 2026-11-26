@@ -139,6 +139,15 @@ export function acpMcpServers(config, which = c => c) {
   }));
 }
 
+/**
+ * Pure: [list] with the phone server over HTTP from mttyd ([phone]: { url, headers }) when the agent takes HTTP MCP servers
+ * ([http]: agentCapabilities.mcpCapabilities.http). Else the list stays: the phone runs as a stdio server.
+ */
+export function withHttpPhone(list, http, phone) {
+  if (!http || !phone) return list;
+  return list.map(s => (s.name === 'phone' ? { type: 'http', name: 'phone', url: phone.url, headers: Object.entries(phone.headers).map(([name, value]) => ({ name, value })) } : s));
+}
+
 /** Pure: the todos of TodoWrite (Claude Code) from the entries of an ACP plan update. */
 export const planTodos = entries => (Array.isArray(entries) ? entries : []).filter(e => typeof e?.content === 'string')
   .map(e => ({ content: e.content, status: ['pending', 'in_progress', 'completed'].includes(e.status) ? e.status : 'pending' }));
@@ -317,6 +326,14 @@ function main() {
       return acpMcpServers(JSON.parse(readFileSync(process.env.MTTY_AGY_MCP, 'utf8')), c => (c.includes('/') || !existsSync(`/usr/local/bin/${c}`) ? c : `/usr/local/bin/${c}`));
     } catch { return []; }
   })();
+  // The phone tools of mttyd over HTTP for this chat, when the agent takes HTTP MCP servers (withHttpPhone).
+  const phone = (() => {
+    try {
+      const token = readFileSync(join(process.env.HOME || '/root', '.config', 'mtty', 'token'), 'utf8').trim();
+      return process.env.MTTY_SESSION && token ? { url: `http://127.0.0.1:${process.env.MTTY_PORT || '8767'}/mcp`, headers: { 'X-Mtty-Token': token, 'X-Mtty-Session': process.env.MTTY_SESSION } } : null;
+    } catch { return null; }
+  })();
+  const servers = () => withHttpPhone(mcpServers, !!state.caps?.mcpHttp, phone);
   const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
@@ -424,7 +441,7 @@ function main() {
       // MTTY_AGY_REPLAY=1 (a switch from the terminal): the transcript misses the turns of the terminal, so the replay replaces it.
       state.replay = notesOnly || (had && process.env.MTTY_AGY_REPLAY !== '1') ? null : [];
       // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
-      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers, ...dirParams() }); } finally { state.loading = false; }
+      try { r = await call(state.caps?.loadSession === false && state.caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load', { sessionId: resume, cwd, mcpServers: servers(), ...dirParams() }); } finally { state.loading = false; }
       state.session = resume;
       if (state.replay?.length) writeFileSync(file, replayLines(state.replay, line).map(l => JSON.stringify(l) + '\n').join(''));
       state.replay = null;
@@ -432,7 +449,7 @@ function main() {
       state.open.clear(); // the tabs of the old conversation stay as they are
       // /new: the agent frees the old session (session/close, where the agent has it: Antigravity, DeepSeek Harness).
       if (state.session && state.caps?.sessionCapabilities?.close) await call('session/close', { sessionId: state.session }).catch(() => {});
-      r = await call('session/new', { cwd, mcpServers, ...dirParams() });
+      r = await call('session/new', { cwd, mcpServers: servers(), ...dirParams() });
       state.session = r.sessionId;
     }
     state.modes = modesOf(r);
@@ -802,7 +819,7 @@ function main() {
   });
 
   call('initialize', { protocolVersion: 1, clientCapabilities: { terminal: true } })
-    .then(r => { state.authMethods = r?.authMethods || []; state.caps = { loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities, prompt: r?.agentCapabilities?.promptCapabilities || {} }; })
+    .then(r => { state.authMethods = r?.authMethods || []; state.caps = { mcpHttp: !!r?.agentCapabilities?.mcpCapabilities?.http, loadSession: !!r?.agentCapabilities?.loadSession, sessionCapabilities: r?.agentCapabilities?.sessionCapabilities, prompt: r?.agentCapabilities?.promptCapabilities || {} }; })
     .then(() => startSession(process.env.MTTY_AGY_RESUME || null).catch(async e => {
       // ACP: -32000 is "authentication required". The agent signs in over ACP where it can, then the session starts.
       if ((e.code === -32000 || /auth|sign.?in|log.?in|api key/i.test(String(e.message))) && await signIn(agentName())) return startSession(process.env.MTTY_AGY_RESUME || null);

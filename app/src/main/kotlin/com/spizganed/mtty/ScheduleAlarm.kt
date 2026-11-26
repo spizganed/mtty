@@ -47,6 +47,8 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val at = intent.getLongExtra(ScheduleAlarm.EXTRA_AT, System.currentTimeMillis())
         val app = context.applicationContext as App
+        // The CPU stays on until mttyd says that no agent works: the scheduled chat must start before the phone sleeps again.
+        app.mttyd.agentsBusy.value = true
         if (app.mttyd.connected.value) app.mttyd.send("schedule-wake", "at" to at)
         else ScheduleAlarm.wakeAt = at
         if (!LinkService.running) Logs.tryLog("Schedules", "start the service from the alarm") {

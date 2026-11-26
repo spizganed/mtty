@@ -415,9 +415,20 @@ private fun Main(
     if (killedNotice) AlertDialog(
         onDismissRequest = { killedNotice = false },
         title = { Text("Android stopped mtty") },
-        text = { Text("The phone ran low on memory and ended the app. Your chats are saved. Open a chat from History to go on. Close other apps to avoid this.") },
+        text = { Text("The phone ran low on memory and ended the app. Your open chats start again on their saved conversations. Close other apps to avoid this.") },
         confirmButton = { androidx.compose.material3.TextButton({ killedNotice = false }) { Text("OK") } },
     )
+    // Linux does not start on this phone (the fastroot self test, Userland.selfTest): say why, and how to get the logs.
+    val userland = (appContext as App).userland
+    val startProblem by userland.startProblem.collectAsState()
+    startProblem?.let { problem ->
+        AlertDialog(
+            onDismissRequest = { userland.startProblem.value = null },
+            title = { Text("Linux did not start") },
+            text = { Text("$problem\n\nAn Android update can cause this. Send the logs from Settings, Errors and logs, so it can be fixed.") },
+            confirmButton = { androidx.compose.material3.TextButton({ userland.startProblem.value = null }) { Text("Close") } },
+        )
+    }
     // A newer release on GitHub: offered once, at most every 6 hours (AppUpdate). The Dev build does not check.
     AppUpdateOnStart()
     // The place in the Settings list: it stays while About or another screen covers Settings.
