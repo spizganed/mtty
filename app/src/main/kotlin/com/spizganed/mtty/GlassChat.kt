@@ -286,20 +286,21 @@ fun GlassChat(
             ) {
                 // A bubble: the cat opens the app on this chat.
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
-                // The changes of the repo of this chat: the button shows when files changed. Each turn end looks again.
+                // The changes of the repo of this chat: the button shows in each git repo, the count when files changed (the user
+                // asked: a clean repo hid it, and the button looked missing). Each turn end looks again.
                 val openChanges = LocalOpenChanges.current
                 val folder = session?.path
                 val gitNow = folder?.let { mttyd.git.status.collectAsState().value[it] }
                 LaunchedEffect(folder, session?.busy) { if (folder != null && openChanges != null) mttyd.git.refresh(folder) }
                 val changed = gitNow?.takeIf { it.repo }?.files?.size ?: 0
                 androidx.compose.animation.AnimatedVisibility(
-                    openChanges != null && changed > 0,
+                    openChanges != null && gitNow?.repo == true,
                     enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), 0.6f),
                     exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.scaleOut(GlassMotion.fade(), 0.6f),
                 ) {
                     Box {
-                        GlassIconButton(Icons.Rounded.Difference, "Changes: $changed ${if (changed == 1) "file" else "files"}", { folder?.let { openChanges?.invoke(it, null) } })
-                        Text(
+                        GlassIconButton(Icons.Rounded.Difference, if (changed == 0) "Changes: none" else "Changes: $changed ${if (changed == 1) "file" else "files"}", { folder?.let { openChanges?.invoke(it, null) } })
+                        if (changed > 0) Text(
                             if (changed > 99) "99+" else "$changed", Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(p.label).padding(horizontal = 5.dp),
                             style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.content,
                         )
@@ -396,19 +397,24 @@ fun GlassChat(
             val effortLabel = usage?.effort?.let { "$it effort" }
                 ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default effort" else null
             val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model ?: agentName(w), effortLabel).joinToString(" · ") }
+            // The model line is a glass pill on its own row, so it reads over any bubble (the user asked). The shell and subagent
+            // chips get the row under it when they appear: the two never fight for one row.
             GlassReveal(modelLabel != null || subagents.isNotEmpty() || shells.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Small accent text, not a chip: the model is a setting of the chat, not a running thing (the user asked).
+                Column(Modifier.animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     modelLabel?.let {
                         Box(
-                            Modifier.heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50))
+                            Modifier.heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
                                 .clickable(role = Role.Button, onClickLabel = "Change the model") { modelFocus = "model"; modelOpen = true }
-                                .padding(horizontal = Space.xs),
+                                .padding(horizontal = Space.md),
                             contentAlignment = Alignment.CenterStart,
                         ) { Text(it, style = GlassTokens.footnote, color = p.accentText, maxLines = 1) }
                     }
-                    if (shells.isNotEmpty()) GlassChip(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", false, null, Icons.Rounded.Terminal) { shellsOpen = true }
-                    subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
+                    GlassReveal(subagents.isNotEmpty() || shells.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (shells.isNotEmpty()) GlassChip(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", false, null, Icons.Rounded.Terminal) { shellsOpen = true }
+                            subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
+                        }
+                    }
                 }
             }
             // Attachments: one chip each; the cross removes it.
@@ -513,7 +519,7 @@ fun GlassChat(
         GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())) }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(
-                mttyd, session?.window.orEmpty(), usage, models[session?.window.orEmpty()], sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
+                mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
                 chats = if (onSwitch != null && chats.size > 1) chats else emptyList(), current = name, onPick = { modelOpen = false; switchTo(it) },
                 onClose = { modelOpen = false; mttyd.kill(name); onClosed() },
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
@@ -1173,7 +1179,7 @@ private fun GlassModels(
     var query by remember { mutableStateOf("") }
     // The model text over the message box opens a short sheet: only the model and the effort (the user asked).
     val quick = focus == "model"
-    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         if (!quick) session?.let { ChatSheetHead(it, usage, onUsage) }
         // The open chats come first: a tap goes to that chat. Empty in a bubble and with one chat.
         if (chats.isNotEmpty() && !quick) {
@@ -1468,7 +1474,7 @@ internal fun backgroundShells(items: List<ChatItem>, running: Int, ids: Collecti
 private fun GlassShells(shells: List<ChatItem.Tool>) {
     val p = glassPalette()
     val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         Text("Shells in the Background", style = GlassTokens.headline, color = p.label)
         Text(
             if (shells.size == 1) "1 runs now. Tap it for the whole command." else "${shells.size} run now. Tap one for the whole command.",

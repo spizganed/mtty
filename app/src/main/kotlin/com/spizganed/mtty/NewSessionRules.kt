@@ -28,8 +28,15 @@ internal fun realHarness(chip: String, model: String?, models: Map<String, Model
 }
 
 /** The effort levels that a harness takes for a model at the start. Claude Code takes them for Claude models only. */
+/**
+ * The model list of [harness]. Each Claude Code account ("claude_b") has the list of Claude Code: the app asks with the window
+ * name, New chat asks for "claude". A bubble had only the first and its sheet showed no effort (user bug, 2026-11-26).
+ */
+internal fun modelsFor(models: Map<String, Models>, harness: String?): Models? =
+    harness?.let { models[it] ?: if (it.startsWith("claude_")) models["claude"] else if (it == "claude") models.entries.firstOrNull { e -> e.key.startsWith("claude_") }?.value else null }
+
 internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
-    "claude" -> if (takesEffort(model)) models["claude"]?.efforts.orEmpty() else emptyList()
+    "claude" -> if (takesEffort(model)) modelsFor(models, harness)?.efforts.orEmpty() else emptyList()
     "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
     // pi, OpenCode and the ACP agents (Grok, Antigravity): the levels of their list. OpenRouter models through Claude Code and the
     // local models list none.
@@ -48,8 +55,7 @@ internal fun newChatEfforts(harness: String, model: String?, models: Map<String,
  */
 internal fun sessionEfforts(window: String?, caps: Caps?, modelId: String?, models: Map<String, Models>): List<String> {
     if (window == null || caps?.has("effort") == false) return emptyList()
-    val key = if (window.startsWith("claude_")) "claude" else window
-    val id = models[key]?.list?.firstOrNull { selected(it, modelId) }?.id ?: modelId
+    val id = modelsFor(models, window)?.list?.firstOrNull { selected(it, modelId) }?.id ?: modelId
     return effortsFor(window, id, models)
 }
 

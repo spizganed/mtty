@@ -837,7 +837,8 @@ class Mttyd(private val url: String) {
                         userKeys[user.id] = (sent as ChatItem.User).key
                         items.map { if (it === sent) user.copy(key = sent.key, cid = sent.cid) else it }
                     }
-                    else -> items + user.copy(key = userKeys[user.id] ?: user.key)
+                    // The old key only while no row has it: a queued bubble that came back holds it (two rows with one key crash the list).
+                    else -> items + user.copy(key = userKeys[user.id]?.takeIf { k -> items.none { it.key == k } } ?: user.key)
                 }
             }
         }
@@ -1093,7 +1094,7 @@ class Mttyd(private val url: String) {
         val o = JSONObject().put("t", type)
         for ((k, v) in fields) o.put(k, v)
         val text = o.toString()
-        if (!connected.value && pending.keep(type, o.optString("harness").ifEmpty { null }, text)) return true
+        if (!connected.value && pending.keep(type, o.optString("harness").ifEmpty { o.optString("path") }.ifEmpty { null }, text)) return true
         if (connected.value && ws?.send(text) == true) return true
         if (type !in QUIET) noLink()
         return false
@@ -1148,7 +1149,7 @@ internal class PendingRequests {
     /** Keeps [text] when [type] is a request for state. False: the caller sends it as it is. */
     @Synchronized fun keep(type: String, harness: String?, text: String): Boolean {
         if (type !in KEPT) return false
-        val key = if (type == "models") "models:${harness.orEmpty()}" else type
+        val key = if (type == "models" || type == "git-status") "$type:${harness.orEmpty()}" else type
         waiting.remove(key)
         waiting[key] = text
         return true
@@ -1158,7 +1159,7 @@ internal class PendingRequests {
     @Synchronized fun drain(): List<String> = waiting.values.toList().also { waiting.clear() }
 
     companion object {
-        val KEPT = setOf("commands", "models", "follow", "list", "history", "agents")
+        val KEPT = setOf("commands", "models", "follow", "list", "history", "agents", "git-status")
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -75,7 +76,8 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
                 Modifier.align(Alignment.BottomCenter)
                     .animateEnterExit(enter = slideInVertically(GlassMotion.settle()) { it }, exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it })
                     .padding(horizontal = 8.dp).navigationBarsPadding().padding(bottom = 8.dp)
-                    .fillMaxWidth().height(height)
+                    // The sheet is as tall as its content, up to the detent: a short sheet leaves no empty glass (the user asked).
+                    .fillMaxWidth().heightIn(max = height).animateContentSize(GlassMotion.settle())
                     .glass(RoundedCornerShape(32.dp)).background(Color.Black.copy(alpha = opaque)),
             ) {
                 // The grabber and its drag area.

@@ -11,6 +11,11 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 - Shells in the Background: a clear card for each shell, with its name, folder and command. Tap a card for the whole command and the output file.
 - Your message shows its text first and its pictures and files under it.
 - The image viewer buttons use the accent colour, so they show on each image.
+- The model and effort line over the message box is a glass pill, so it shows over any message. Shell and subagent chips get their own row under it.
+- Sheets are as tall as their content.
+- The Changes button shows in each git repo. The count shows when files changed.
+- Fixed: in a bubble, the model sheet of a chat on a second Claude Code account had no effort row.
+- Fixed: in a bubble, the Changes button came only after the first reply.
 - Fixed: after a switch between chat tabs, a copy of your last message stayed on the screen over the chat.
 - Fixed: a chat with many pictures showed only its last few messages (in a bubble, or after a restart). It now loads up to 400 messages.
 - Attached pictures get smaller before they go to the agent (long edge 1568 px). The upload is faster and the chat file stays small. This works for every agent.

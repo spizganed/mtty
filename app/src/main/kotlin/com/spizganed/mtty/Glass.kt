@@ -624,7 +624,7 @@ fun GlassShell(
 @Composable
 private fun GlassFailedRun(e: HistoryEntry) {
     val p = glassPaletteOf()
-    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
         Text("Failed", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = MaterialTheme.colorScheme.error)
         GlassGroup(footer = "The agent stopped before its first turn. Fix the cause, then start a new chat.") {
             row { GlassRow(e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd} · ${ago(e.modified)}", copy = false) }
