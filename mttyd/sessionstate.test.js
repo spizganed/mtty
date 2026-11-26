@@ -94,3 +94,29 @@ test('a message that was in the write when mttyd stopped comes back as a normal 
   assert.deepEqual(back.list, [['s', [{ id: 'q4', text: 'hi', cid: 'c1' }, { id: 'q5', text: 'two' }]]]);
   assert.equal(back.seq, 5);
 });
+
+test('the sends of one session go one after the other, a retry of a cid on its way waits for it', async () => {
+  const { createSendChain } = await import('./sessionstate.js');
+  const log = [];
+  let busy = false;
+  const chain = createSendChain(new Map(), async (s, cid, text, ms) => {
+    log.push(`${s}:${text}:${busy ? 'saw busy' : 'idle'}`);
+    busy = true;
+    await new Promise(r => setTimeout(r, ms));
+  });
+  const a = chain.send('s', 'c1', 'one', 50);
+  const b = chain.send('s', 'c2', 'two', 1);
+  const retry = chain.send('s', 'c1', 'one again', 1);
+  assert.equal(retry, a);
+  assert.ok(chain.inflight('c1'));
+  await Promise.all([a, b, retry]);
+  assert.deepEqual(log, ['s:one:idle', 's:two:saw busy']);
+  assert.equal(chain.inflight('c1'), false);
+});
+
+test('a failed send does not stop the next send of the session', async () => {
+  const { createSendChain } = await import('./sessionstate.js');
+  const chain = createSendChain(new Map(), async (s, cid, text) => { if (text === 'bad') throw new Error('no'); return text; });
+  await assert.rejects(chain.send('s', 'c1', 'bad'), /no/);
+  assert.equal(await chain.send('s', 'c2', 'good'), 'good');
+});

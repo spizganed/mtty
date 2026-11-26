@@ -71,3 +71,22 @@ export function queuesFromFile(data) {
 export function pipeFresh(sf, since, fs = { statSync, existsSync }) {
   try { return fs.statSync(`${sf}.in`).mtimeMs >= since - 1000 && fs.existsSync(`${sf}.stream`); } catch { return false; }
 }
+
+/**
+ * Runs the sends of one session one after the other. [chains] is a Map of the session stores: a session that ends
+ * forgets its chain. A call with a message id (cid) that is still on its way gives the same promise: a retry of the app
+ * waits for the first send and does not type the message again.
+ */
+export function createSendChain(chains, sendFn) {
+  const inflight = new Map();
+  return {
+    send(session, cid, ...args) {
+      if (cid && inflight.has(cid)) return inflight.get(cid);
+      const run = (chains.get(session) || Promise.resolve()).then(() => sendFn(session, cid, ...args));
+      chains.set(session, run.catch(() => {}));
+      if (cid) { inflight.set(cid, run); run.catch(() => {}).finally(() => inflight.delete(cid)); }
+      return run;
+    },
+    inflight: cid => inflight.has(cid),
+  };
+}

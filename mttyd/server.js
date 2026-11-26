@@ -29,7 +29,7 @@ import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, hea
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
-import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile } from './sessionstate.js';
+import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile, createSendChain } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
 import { closePipe, pipeReady, writePipe } from './fifo.js';
 import * as gitWork from './git.js';
@@ -2356,6 +2356,11 @@ async function sendMessage(s, m, cid, reply) {
   if (isClaude(win) && busy) { queues.set(s, [...queueOf(s), { ...queued, claude: true, ...(uuid ? { uuid } : {}) }]); tellQueue(s); }
   done(isClaude(win) && busy);
 }
+
+// The sends of one session go one after the other: two quick sends both saw "not busy" and mixed their writes.
+// A retry of a message (the same cid) that is still on its way waits for it and is not typed again.
+const sendChain = createSendChain(sessionStores.store(), (s, cid, m, reply) => sendMessage(s, m, cid, reply));
+const sendInOrder = (s, m, cid, reply) => sendChain.send(s, cid, m, reply);
 
 // Offline speech (voice.js): sherpa-onnx in ~/.local/share/mtty/voice, installed from Settings, Voice.
 const voice = createVoice(join(HOME, '.local', 'share', 'mtty', 'voice'), m => { for (const c of clients) c(m); });
@@ -5654,7 +5659,7 @@ function serve(key) {
         reply({ t: 'created', session: s });
         if (m.resume) firstMessages.delete(s); else firstMessages.set(s, ''); // '': a new chat that waits for its first message
         const text = typeof m.text === 'string' ? m.text.slice(0, 200_000) : '';
-        if (text.trim() && await readySoon(s, undefined, created)) await sendMessage(s, { text }, undefined, reply).catch(e => reply({ t: 'error', session: s, message: e.message }));
+        if (text.trim() && await readySoon(s, undefined, created)) await sendInOrder(s, { text }, undefined, reply).catch(e => reply({ t: 'error', session: s, message: e.message }));
       },
       // A chat view follows a session with no terminal: the status, the chat and the usage, but no tmux client. So it never
       // resizes the window. The first status comes at once, not after the next tick: the chat waits for it.
@@ -5734,7 +5739,10 @@ function serve(key) {
         limitDeclined.delete(s); // a new message of the user: the next limit waits by itself again
         const cid = m.cid ? String(m.cid) : undefined;
         if (cid && sentCids.has(cid)) return reply({ t: 'sent', session: s, cid, queued: sentCids.get(cid) });
-        try { await sendMessage(s, m, cid, reply); }
+        try {
+          if (cid && sendChain.inflight(cid)) { await sendInOrder(s, m, cid, reply); return reply({ t: 'sent', session: s, cid, queued: sentCids.get(cid) ?? false }); }
+          await sendInOrder(s, m, cid, reply);
+        }
         catch (e) {
           if (!cid) throw e;
           logError('send failed', e);
