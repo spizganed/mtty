@@ -56,7 +56,8 @@ export function queuesFromFile(data) {
   for (const [s, q] of Object.entries(data && typeof data === 'object' ? data : {})) {
     const own = (Array.isArray(q) ? q : []).filter(x => x && typeof x.text === 'string' && typeof x.id === 'string' && !x.claude);
     if (!own.length) continue;
-    list.push([s, own]);
+    // A message that was in the write when mttyd stopped goes again after the restart.
+    list.push([s, own.map(({ sending, ...x }) => x)]);
     for (const x of own) seq = Math.max(seq, Number(x.id.slice(1)) || 0);
   }
   return { list, seq };

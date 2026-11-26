@@ -86,3 +86,11 @@ test('a chat-only send marks the turn busy only after the write to the pipe', as
     assert.match(after, /markSent\(hl\)/);
   }
 });
+
+test('a message that was in the write when mttyd stopped comes back as a normal queued message', async () => {
+  const { queueFileData, queuesFromFile } = await import('./sessionstate.js');
+  const queues = new Map([['s', [{ id: 'q4', text: 'hi', cid: 'c1', sending: true }, { id: 'q5', text: 'two' }]]]);
+  const back = queuesFromFile(JSON.parse(JSON.stringify(queueFileData(queues))));
+  assert.deepEqual(back.list, [['s', [{ id: 'q4', text: 'hi', cid: 'c1' }, { id: 'q5', text: 'two' }]]]);
+  assert.equal(back.seq, 5);
+});

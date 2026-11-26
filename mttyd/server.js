@@ -2310,7 +2310,7 @@ setInterval(() => {
 
 // Only the connection that shows the session gets its queue: another session's queue is not its news.
 // A message with files only shows the file names on its chip.
-const queueList = session => queueOf(session).map(x => ({ ...x, text: x.text || (x.files || []).map(f => basename(f)).join(' ') }));
+const queueList = session => queueOf(session).filter(x => !x.sending).map(x => ({ ...x, text: x.text || (x.files || []).map(f => basename(f)).join(' ') }));
 function tellQueue(session) {
   saveQueues();
   toSession(session, { t: 'queue', session, list: queueList(session) });
@@ -2399,18 +2399,22 @@ async function readySoon(session, ms = 90_000, since = Date.now()) {
 }
 
 // Sends the next queued message of a session that stopped working.
+// The message stays in the queue file (marked "sending") until the write is done: a kill of mttyd during a long write
+// does not lose it. After a restart it goes again.
 async function drainQueue(session) {
   const q = queues.get(session);
-  const i = q?.findIndex(x => !x.claude) ?? -1;
-  if (i < 0) return; // Claude Code sends its own queue
-  const next = q.splice(i, 1)[0];
-  if (!q.length) queues.delete(session);
+  const next = q?.find(x => !x.claude && !x.sending);
+  if (!next) return; // Claude Code sends its own queue
+  next.sending = true;
   tellQueue(session);
   // A queued message that cannot go in is not lost in silence: its bubble turns red.
   await sendQueued(session, next).catch(e => {
     logError('queued send failed', e);
     if (next.cid) toSession(session, { t: 'send-failed', session, cid: next.cid, error: e.message || String(e) });
   });
+  const rest = queueOf(session).filter(x => x !== next);
+  if (rest.length) queues.set(session, rest); else queues.delete(session);
+  tellQueue(session);
 }
 
 // Claude Code shows a queued message under the prompt and "Press up to edit queued messages" in its input box.
@@ -2618,7 +2622,8 @@ function sweepAttachments() {
     }
   } catch {}
 }
-rmSync(ATTACH_DIR, { recursive: true, force: true });
+// The files of a queue that came back from queue.json stay: the sweep keeps the files of queued messages.
+sweepAttachments();
 setInterval(sweepAttachments, 60 * 1000).unref();
 
 async function upload(session, name, b64) {
