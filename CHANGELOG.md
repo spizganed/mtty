@@ -20,7 +20,6 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 - When Linux cannot start after an Android update, the app tells you the cause.
 - Less battery: the app keeps the phone awake only while an agent works, a service runs or the link is down. It also checks less often when it is not on the screen.
 - The phone tools (clipboard, notify, ask, location and more) reach Claude Code, OpenCode and other agents through mttyd. Each chat no longer starts its own helper program.
-- The code of the app is compiled when it is installed, so the first frames of a chat are smoother.
 
 ## 1.0.3
 
