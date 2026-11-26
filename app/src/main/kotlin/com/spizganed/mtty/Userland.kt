@@ -834,6 +834,10 @@ class Userland(private val context: Context) {
      */
     private fun selfTest(d: Distro): String? {
         if (selfTested) return null
+        // An Android update is what breaks the launcher: the test runs once for each Android build (200 to 350 ms), and
+        // again after a start that failed.
+        val mark = File(files, "selftest.fingerprint")
+        if (runCatching { mark.readText() }.getOrNull() == Build.FINGERPRINT) { selfTested = true; return null }
         val problem = try {
             val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/true"))).redirectErrorStream(true).start()
             val out = StringBuilder()
@@ -841,8 +845,8 @@ class Userland(private val context: Context) {
             if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); "Linux did not answer in 5 s." }
             else { reader.join(500); if (p.exitValue() == 0) null else "Linux stopped with code ${p.exitValue()}. ${out.toString().trim().lineSequence().lastOrNull().orEmpty()}".trim() }
         } catch (e: Exception) { "Linux did not start: ${e.message}" }
-        if (problem != null) Logs.e("Userland", "fastroot self test failed: $problem")
-        else selfTested = true
+        if (problem != null) { Logs.e("Userland", "fastroot self test failed: $problem"); mark.delete() }
+        else { selfTested = true; Logs.tryLog("Userland", "self test mark") { mark.writeText(Build.FINGERPRINT) } }
         startProblem.value = problem
         return problem
     }
@@ -990,6 +994,7 @@ class Userland(private val context: Context) {
         }
         // The token file is there before the new node listens: the port is the sign that mttyd is ready.
         val tSpawn = android.os.SystemClock.elapsedRealtime()
+        // A start that never listens tests Linux again at the next start (selfTest).
         // Checked every 100 ms for up to 15 s: a check every 500 ms lost up to half a second of each start.
         repeat(150) {
             if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) {
@@ -999,6 +1004,7 @@ class Userland(private val context: Context) {
             }
             Thread.sleep(100)
         }
+        File(files, "selftest.fingerprint").delete(); selfTested = false
         null
     }
 
