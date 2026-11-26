@@ -1,9 +1,10 @@
 // Workspaces: folders that hold a git repo, saved in a list. A chat starts in one.
 // This file has the list and the branch work. server.js has the messages.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { writeAtomic } from './atomic.js';
 
 const exec = promisify(execFile);
 const git = async (cwd, ...args) => (await exec('git', ['-C', cwd, ...args], { timeout: 30000 })).stdout.trim();
@@ -18,7 +19,7 @@ export function loadWorkspaces(file) {
 
 export function saveWorkspaces(file, list) {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify([...new Set(list)], null, 1));
+  writeAtomic(file, JSON.stringify([...new Set(list)], null, 1));
 }
 
 const isDir = p => { try { return statSync(p).isDirectory(); } catch { return false; } };

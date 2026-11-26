@@ -1,9 +1,10 @@
 // Attachments are part of the message, for every agent.
 // mttyd keeps a copy of each sent image and a record of the message. The chat layer then adds the image items before the
 // matching user item for every agent: the picture shows whether the agent's own store keeps it or not.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { writeAtomic } from './atomic.js';
 
 export const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
 const MAX_RECORDS = 500;
@@ -45,7 +46,7 @@ export function createSentStore(dir, now = () => Date.now()) {
   const index = join(dir, 'sent.json');
   let list = null;
   const load = () => { if (!list) { try { list = JSON.parse(readFileSync(index, 'utf8')); } catch { list = []; } } return list; };
-  const save = () => { try { mkdirSync(dir, { recursive: true }); writeFileSync(index, JSON.stringify(list)); } catch {} };
+  const save = () => { try { mkdirSync(dir, { recursive: true }); writeAtomic(index, JSON.stringify(list)); } catch {} };
   return {
     /** A copy of the image that stays (the upload folder is swept after 10 min). Same bytes, same copy. Returns its path. */
     keep(abs) {

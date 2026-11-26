@@ -1,7 +1,8 @@
 // Storage: the size of folders, the build caches and deletes. Used by the storage page of the app.
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { writeAtomic } from './atomic.js';
 
 /** [home] and [conf] are folders. [fast] and [run] come from mttyd: the single-core wrapper and the command runner. */
 export function createStorage({ home: HOME, conf: CONF, fast, run }) {
@@ -14,7 +15,7 @@ export function createStorage({ home: HOME, conf: CONF, fast, run }) {
   function saveDu() {
     clearTimeout(duSave);
     duSave = setTimeout(() => {
-      try { mkdirSync(dirname(DU_FILE), { recursive: true }); writeFileSync(DU_FILE, JSON.stringify(Object.fromEntries(duCache))); } catch {}
+      try { mkdirSync(dirname(DU_FILE), { recursive: true }); writeAtomic(DU_FILE, JSON.stringify(Object.fromEntries(duCache))); } catch {}
     }, 2000);
   }
   function duBytes(p, fresh) {

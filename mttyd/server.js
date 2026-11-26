@@ -48,6 +48,7 @@ import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 import { lastContext, estimate as estimateTokens } from './chatsize.js';
+import { writeAtomic } from './atomic.js';
 
 // The output of mttyd goes to files/logs/mttyd.log of the app (docs/LOGS.md). Each line gets the time, the level and the part,
 // as the other logs of the app: "<UTC time> <I|W|E> mttyd: <text>". A stack keeps its own lines.
@@ -605,7 +606,7 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
     PostToolUse: [{ hooks: [release] }], PostToolUseFailure: [{ hooks: [release] }], UserPromptSubmit: [{ hooks: [release] }],
   };
   // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
-  writeFileSync(file, JSON.stringify(headless ? { hooks: { SessionStart: hooks.SessionStart, Stop: hooks.Stop } } : { statusLine, hooks }));
+  writeAtomic(file, JSON.stringify(headless ? { hooks: { SessionStart: hooks.SessionStart, Stop: hooks.Stop } } : { statusLine, hooks }));
   // The notes say if this session has a terminal: chat only and the terminal mode each get their own file.
   const prompt = join(CONF, headless ? 'claude-prompt-headless.md' : 'claude-prompt.md');
   writeFileSync(prompt, envNotes(noteFacts(), 'claude', !!headless) + (reactionsOn() ? REACT_NOTES : ''));
@@ -631,7 +632,7 @@ function mttyMcpServers() {
   return servers;
 }
 function toolsMcp() {
-  try { writeFileSync(TOOLS_MCP, JSON.stringify({ mcpServers: mttyMcpServers() })); } catch { return ''; }
+  try { writeAtomic(TOOLS_MCP, JSON.stringify({ mcpServers: mttyMcpServers() })); } catch { return ''; }
   return ` --mcp-config ${TOOLS_MCP}`;
 }
 
@@ -1443,11 +1444,11 @@ function watchCommand(outside) {
 // the model and the effort: the reader of a terminal window then follows the chat with no Claude Code process.
 function markExternal(session, harness, cwd, id, outside, wanted) {
   const sf = statusFile(session, harness);
-  writeFileSync(`${sf}.external`, JSON.stringify({ ...outside, procStart: outside.pid ? procStart(outside.pid) : null, id, harness, cwd, wanted }));
+  writeAtomic(`${sf}.external`, JSON.stringify({ ...outside, procStart: outside.pid ? procStart(outside.pid) : null, id, harness, cwd, wanted }));
   if (isClaude(harness)) {
     const name = claudeModels(harness).find(m => m.id === wanted.model)?.name || wanted.model || null;
     const transcript = join(CONFIG_DIR(harness), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
-    writeFileSync(sf, JSON.stringify({ session_id: id, transcript_path: transcript, ...(wanted.model ? { model: { id: wanted.model, display_name: name } } : {}), ...(wanted.effort ? { effort: { level: wanted.effort } } : {}) }));
+    writeAtomic(sf, JSON.stringify({ session_id: id, transcript_path: transcript, ...(wanted.model ? { model: { id: wanted.model, display_name: name } } : {}), ...(wanted.effort ? { effort: { level: wanted.effort } } : {}) }));
   }
   sessionsCache = null;
 }
@@ -1495,7 +1496,7 @@ async function takeOver(session, harness, x) {
 // The environment of a new window. A headless window also gets its marker file: the sign for the readers that it has no screen.
 function fresh(session, harness, restore, sessionId, mode, model, effort) {
   const env = freshStatus(session, harness, restore);
-  if (sessionId) writeFileSync(`${statusFile(session, harness)}.headless`, JSON.stringify({ sessionId, mode: mode || null, model: model || null, effort: effort || null, at: Date.now() }));
+  if (sessionId) writeAtomic(`${statusFile(session, harness)}.headless`, JSON.stringify({ sessionId, mode: mode || null, model: model || null, effort: effort || null, at: Date.now() }));
   return env;
 }
 
@@ -1669,7 +1670,7 @@ function chatHistory(limit = 60) {
     if (!h.entry) index[key] = entry;
     if (entry.e) list.push({ id: h.id, harness: (h.text === claudeText && owners.get(h.id)) || h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });
   }
-  try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeFileSync(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
+  try { mkdirSync(dirname(HISTORY_INDEX), { recursive: true }); writeAtomic(HISTORY_INDEX, JSON.stringify(index)); historyIndexMem = index; } catch {}
   queueTitles(list);
   return list;
 }
@@ -1704,7 +1705,7 @@ function queueTitles(list) {
       if (t) {
         const titles = savedTitles();
         titles[h.id] = t;
-        try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeFileSync(TITLES_FILE, JSON.stringify(titles)); } catch {}
+        try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeAtomic(TITLES_FILE, JSON.stringify(titles)); } catch {}
       }
       next();
     });
@@ -1847,7 +1848,7 @@ function scanUsage() {
       if (f.size > entry.offset) { try { await readNew(entry, f); } catch {} }
       next[f.file] = entry;
     }
-    try { mkdirSync(dirname(USAGE_CACHE), { recursive: true }); writeFileSync(USAGE_CACHE, JSON.stringify({ files: next })); } catch {}
+    try { mkdirSync(dirname(USAGE_CACHE), { recursive: true }); writeAtomic(USAGE_CACHE, JSON.stringify({ files: next })); } catch {}
     // OpenCode keeps the tokens and the cost of each reply in its database.
     agyDirs = null;
     // Hermes keeps the tokens and the cost of each session and model in its database (no row for each reply): one record each.
@@ -1949,7 +1950,7 @@ function rememberTitle(s) {
   titleSeen.set(s.name, title);
   const titles = savedTitles();
   titles[basename(file, '.jsonl')] = title;
-  try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeFileSync(TITLES_FILE, JSON.stringify(titles)); } catch {}
+  try { mkdirSync(dirname(TITLES_FILE), { recursive: true }); writeAtomic(TITLES_FILE, JSON.stringify(titles)); } catch {}
 }
 
 // The title that the app shows for a window title. A shell sets the host name, and Claude Code sets its plain name while it has
@@ -2262,7 +2263,7 @@ const restoredQueues = new Set();
   queueSeq = saved.seq;
 }
 function saveQueues() {
-  try { writeFileSync(QUEUE_FILE, JSON.stringify(queueFileData(queues))); } catch (e) { logError('queue save', e); }
+  try { writeAtomic(QUEUE_FILE, JSON.stringify(queueFileData(queues))); } catch (e) { logError('queue save', e); }
 }
 const queueOf = session => queues.get(session) || [];
 const lastSent = sessionStores.store(); // session -> the text of its newest prompt, for a Stop that gives it back
@@ -2366,7 +2367,7 @@ const voice = createVoice(join(HOME, '.local', 'share', 'mtty', 'voice'), m => {
 const SCHEDULES_FILE = join(CONF, 'schedules.json');
 const mttydStart = Date.now();
 const schedules = () => (readJson(SCHEDULES_FILE).list || []).map(cleanSchedule).filter(Boolean);
-const saveSchedules = list => { mkdirSync(dirname(SCHEDULES_FILE), { recursive: true }); writeFileSync(SCHEDULES_FILE, JSON.stringify({ list }, null, 1)); };
+const saveSchedules = list => { mkdirSync(dirname(SCHEDULES_FILE), { recursive: true }); writeAtomic(SCHEDULES_FILE, JSON.stringify({ list }, null, 1)); };
 const scheduleView = () => schedules().map(s => ({ ...s, next: nextRun(s, s.last || Math.max(Date.now(), mttydStart)) }));
 // Every client gets each change of the list: the app sets its alarm from it (ScheduleAlarm.kt), also for a change by a CLI.
 const tellSchedules = () => { for (const c of clients) c({ t: 'schedules', list: scheduleView() }); };
@@ -3144,7 +3145,7 @@ function claudeAccountAdd(name) {
   if (['main', 'go', 'or'].includes(id) || HARNESS[accountHarness(id)] || list.some(a => a.name.toLowerCase() === name.toLowerCase())) throw new Error('An account has that name already');
   const a = { id, name, dir: `$HOME/.claude-${id}` };
   mkdirSync(CONF, { recursive: true });
-  writeFileSync(CLAUDE_ACCOUNTS, JSON.stringify({ accounts: [...list, a] }, null, 2));
+  writeAtomic(CLAUDE_ACCOUNTS, JSON.stringify({ accounts: [...list, a] }, null, 2));
   HARNESS[accountHarness(id)] = `CLAUDE_CONFIG_DIR=${a.dir} claude`;
   mkdirSync(CONFIG_DIR(accountHarness(id)), { recursive: true });
   shareClaudeConfig(accountHarness(id));
@@ -3159,7 +3160,7 @@ async function claudeAccountRemove(id) {
   // Only a folder made for an account goes. The links in it go as links: the shared files stay.
   if (dirname(dir) === HOME && basename(dir).startsWith('.claude-')) rmSync(dir, { recursive: true, force: true });
   delete HARNESS[h];
-  writeFileSync(CLAUDE_ACCOUNTS, JSON.stringify({ accounts: list.filter(a => a.id !== id) }, null, 2));
+  writeAtomic(CLAUDE_ACCOUNTS, JSON.stringify({ accounts: list.filter(a => a.id !== id) }, null, 2));
 }
 
 /**
@@ -3182,13 +3183,13 @@ function claudeOnboard(harness, cwd) {
       cfg.projects = { ...(cfg.projects || {}), [cwd]: { ...(known || {}), hasTrustDialogAccepted: true } };
       changed = true;
     }
-    if (changed) writeFileSync(path, JSON.stringify(cfg, null, 2));
+    if (changed) writeAtomic(path, JSON.stringify(cfg, null, 2));
     // The theme lives in settings.json, which the picker asks for at a window with no theme.
     const settingsPath = join(dir, 'settings.json');
     const settings = readJson(settingsPath);
     // A second account takes the bypass consent of the main one, so its first window does not ask again.
     const consent = readJson(join(HOME, '.claude', 'settings.json')).skipDangerousModePermissionPrompt === true && !settings.skipDangerousModePermissionPrompt;
-    if (!settings.theme || consent) writeFileSync(settingsPath, JSON.stringify({ ...settings, theme: settings.theme || 'dark', ...(consent && { skipDangerousModePermissionPrompt: true }) }, null, 2) + '\n', { mode: 0o600 });
+    if (!settings.theme || consent) writeAtomic(settingsPath, JSON.stringify({ ...settings, theme: settings.theme || 'dark', ...(consent && { skipDangerousModePermissionPrompt: true }) }, null, 2) + '\n', { mode: 0o600 });
   } catch (e) { console.error(`claude onboarding: ${e.message}`); }
 }
 
@@ -3263,7 +3264,7 @@ async function goModels() {
     const list = [...all.values()].sort((a, b) => (a.group === b.group ? 0 : a.group === 'Go plan' ? -1 : 1) || b.usable - a.usable);
     if (list.length) {
       goCache = { at: Date.now(), list };
-      try { mkdirSync(dirname(GO_CACHE_FILE), { recursive: true }); writeFileSync(GO_CACHE_FILE, JSON.stringify(goCache)); } catch {}
+      try { mkdirSync(dirname(GO_CACHE_FILE), { recursive: true }); writeAtomic(GO_CACHE_FILE, JSON.stringify(goCache)); } catch {}
     }
   } catch {}
   return seed(goCache.list) || GO_MODELS;
@@ -3562,7 +3563,7 @@ async function refreshAcpLists() {
       const sessions = await acpSessionList(join(HOME, '.local', 'bin', a.program), (a.args || 'acp').split(' '), a.env).catch(e => { logError(`session list of ${harness}`, e); return null; });
       acpLists.data.set(harness, { at: Date.now(), sessions: sessions || acpLists.data.get(harness)?.sessions || [] });
     }
-    writeFileSync(ACP_LISTS, JSON.stringify(Object.fromEntries(acpLists.data)));
+    writeAtomic(ACP_LISTS, JSON.stringify(Object.fromEntries(acpLists.data)));
   } catch (e) { logError('acp session lists', e); } finally { acpLists.busy = false; }
 }
 /** Starts an ACP agent, asks session/list (up to 5 pages) and ends it. Rejects after 30 s. */
@@ -4200,7 +4201,7 @@ function hfAdd(repo, file, size) {
     const entry = hfEntry(repo, file, size, port);
     const custom = readCustomLocal();
     custom[id] = entry;
-    writeFileSync(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
+    writeAtomic(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
     LOCAL_MODELS[id] = entry;
     LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
     setupLocal();
@@ -4219,7 +4220,7 @@ function localRemove(id) {
   if (!BUILTIN_LOCAL.has(id)) {
     const custom = readCustomLocal();
     delete custom[id];
-    writeFileSync(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
+    writeAtomic(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
     delete LOCAL_MODELS[id];
     LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
     setupLocal();
@@ -4412,7 +4413,7 @@ function saveOrKey(key) {
       CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1', // other models refuse the Claude beta options
     };
   } else delete settings.env;
-  writeFileSync(orSettingsPath(), JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+  writeAtomic(orSettingsPath(), JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
   savePiKey('openrouter', key);
 }
 
@@ -4582,7 +4583,7 @@ function rememberLimits(harness, fiveHour, sevenDay, at) {
   const old = all[harness];
   if (old && (at <= (old.at || 0))) return;
   all[harness] = { fiveHour: fiveHour || null, sevenDay: sevenDay || null, at };
-  try { writeFileSync(LIMITS_FILE, JSON.stringify(all)); } catch {}
+  try { writeAtomic(LIMITS_FILE, JSON.stringify(all)); } catch {}
 }
 // The context window of each model, from the last turn end that named it. A chat-only session learns its window only at the
 // end of a turn: until then this file gives it, so the context ring shows from the first reply.
@@ -4593,7 +4594,7 @@ function seedWindows(pairs) {
   knownWindows ??= readJson(WINDOWS_FILE);
   let changed = false;
   for (const [id, size] of pairs) if (size > 0 && !knownWindows[id]) { knownWindows[id] = { contextWindow: size }; changed = true; }
-  if (changed) try { writeFileSync(WINDOWS_FILE, JSON.stringify(knownWindows)); } catch {}
+  if (changed) try { writeAtomic(WINDOWS_FILE, JSON.stringify(knownWindows)); } catch {}
 }
 function modelWindows(modelUsage) {
   knownWindows ??= readJson(WINDOWS_FILE);
@@ -4601,7 +4602,7 @@ function modelWindows(modelUsage) {
   for (const [id, m] of Object.entries(modelUsage || {})) {
     if (m?.contextWindow && knownWindows[id]?.contextWindow !== m.contextWindow) { knownWindows[id] = { contextWindow: m.contextWindow }; changed = true; }
   }
-  if (changed) try { writeFileSync(WINDOWS_FILE, JSON.stringify(knownWindows)); } catch {}
+  if (changed) try { writeAtomic(WINDOWS_FILE, JSON.stringify(knownWindows)); } catch {}
   return { ...knownWindows, ...modelUsage };
 }
 // Load the catalog once at start: the windows of the OpenCode models are known before the first chat.
@@ -5125,7 +5126,7 @@ function probeClaudeCommands(key, configDir, cwd) {
     done = true; probing.delete(key); clearTimeout(timer); child.kill();
     if (!names?.length) return;
     claudeCommandCache.set(key, { at: Date.now(), names });
-    try { writeFileSync(COMMANDS_FILE, JSON.stringify(Object.fromEntries(claudeCommandCache))); } catch {}
+    try { writeAtomic(COMMANDS_FILE, JSON.stringify(Object.fromEntries(claudeCommandCache))); } catch {}
   };
   const timer = setTimeout(() => finish(null), 90_000);
   child.on('error', () => finish(null));
@@ -5226,12 +5227,12 @@ async function answer(session, index, answers, typed) {
     const out = answers && typeof answers === 'object'
       ? { behavior: 'allow', updatedInput: { ...perm.input, answers } }
       : { behavior: 'deny', message: 'The user closed the questions without an answer' };
-    return writeFileSync(`${perm.base}.answer`, JSON.stringify(out));
+    return writeAtomic(`${perm.base}.answer`, JSON.stringify(out));
   }
   if (perm) {
     const choice = perm.choices[index];
     if (!choice) throw new Error('no such option');
-    return writeFileSync(`${perm.base}.answer`, JSON.stringify(choice.answer));
+    return writeAtomic(`${perm.base}.answer`, JSON.stringify(choice.answer));
   }
   const prompt = parsePrompt(text) || opencodeNews(text);
   if (!prompt) throw new Error('no question on the screen');
