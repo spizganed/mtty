@@ -1,4 +1,4 @@
-# Fast checks on each push: the mttyd tests (about 5 s) and the docs lint. No submodules, no Gradle:
+# Fast checks on each push: the mttyd packages, the mttyd tests (about 15 s) and the docs lint. No submodules, no Gradle:
 # the Kotlin tests need the libghostty host library (7 minutes) and run on the phone. The job takes under
 # 1 minute, and a new push cancels the old run.
 name: check
@@ -20,6 +20,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: mttyd/package-lock.json
+      # server.test.js loads server.js, which needs ws and node-pty.
+      - name: mttyd packages
+        run: npm ci --prefix mttyd
       - name: mttyd tests
         run: node --test mttyd/*.test.js
       - name: docs lint
