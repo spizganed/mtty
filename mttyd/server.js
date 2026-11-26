@@ -1124,7 +1124,7 @@ function markSent(run) {
 }
 // Writes one JSON line into the input pipe of a chat-only run (fifo.js): never into a pipe with no reader or an old FIFO.
 function headlessWrite(run, message) {
-  writePipe(run, Buffer.from(jsonLine(message)));
+  return writePipe(run, Buffer.from(jsonLine(message)));
 }
 // Closes the pipe of a headless run and forgets the run.
 function dropHeadless(sf) {
@@ -2472,7 +2472,7 @@ async function tryCodexSlash(session, hl, text) {
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const own = win === 'codex' ? CODEX_SLASH : win === 'opencode' ? OPENCODE_SLASH : ACP_CHAT[win] ? AGY_SLASH : null;
   if (!own || !own.some(c => c.name === m[1].toLowerCase())) return false;
-  headlessWrite(hl, controlRequest(`slash-${Date.now()}`, { subtype: 'slash', command: m[1].toLowerCase(), args: (m[2] || '').trim() }));
+  await headlessWrite(hl, controlRequest(`slash-${Date.now()}`, { subtype: 'slash', command: m[1].toLowerCase(), args: (m[2] || '').trim() }));
   return true;
 }
 
@@ -2543,7 +2543,7 @@ async function sendWithFiles(session, text, files, uuid) {
     if (!how.chat) names.push(...images.map(i => `@${i.path}`));
     SENT.record(cwd, text, images.map(i => i.path));
     await pipeReady(hl);
-    headlessWrite(hl, userMessage([text, ...names].filter(x => x.trim()).join(' '), blocks, uuid));
+    await headlessWrite(hl, userMessage([text, ...names].filter(x => x.trim()).join(' '), blocks, uuid));
     markSent(hl);
     lastSent.set(session, text);
     return;
@@ -2590,7 +2590,7 @@ async function send(session, text, uuid) {
     if (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text)) return;
     // Busy only after a good write: a write that fails leaves no turn that waits for ever ("No answer from the service").
     await pipeReady(hl);
-    headlessWrite(hl, userMessage(text, [], uuid));
+    await headlessWrite(hl, userMessage(text, [], uuid));
     markSent(hl);
     lastSent.set(session, text);
     return;
@@ -4564,7 +4564,7 @@ async function switchModel(session, model) {
   const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const hl = await headlessOf(session);
   const how = need(kindOf(window), 'setModel', modeOf(hl));
-  if (how === 'control') { headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model })); hl.parser.state.model = model; return; }
+  if (how === 'control') { await headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model })); hl.parser.state.model = model; return; }
   if (how === 'opencode-tui') return ocSwitchModel(session, model);
   if (how === 'codex-tui') return codexSwitch(session, model, null);
   return send(session, `/model ${model}`); // slash
@@ -5220,7 +5220,7 @@ async function answer(session, index, answers, typed) {
       out = choice.answer.behavior === 'allow' ? { ...choice.answer, updatedInput: perm.input } : choice.answer;
     }
     perm.headless.parser.state.pending.delete(perm.requestId);
-    return headlessWrite(perm.headless, permissionAnswer(perm.requestId, out));
+    return await headlessWrite(perm.headless, permissionAnswer(perm.requestId, out));
   }
   if (perm?.tool === 'AskUserQuestion') {
     const out = answers && typeof answers === 'object'
@@ -5250,7 +5250,7 @@ async function setMode(session, mode) {
   const hl = await headlessOf(session);
   if (hl) {
     const sdk = mode === 'manual' ? 'default' : mode;
-    headlessWrite(hl, controlRequest(`mode-${Date.now()}`, { subtype: 'set_permission_mode', mode: sdk }));
+    await headlessWrite(hl, controlRequest(`mode-${Date.now()}`, { subtype: 'set_permission_mode', mode: sdk }));
     hl.parser.state.permissionMode = sdk;
     return;
   }
@@ -5742,7 +5742,7 @@ function serve(key) {
           const hl = await headlessOf(s);
           if (hl) {
             // Chat only: Claude Code withdraws the waiting message itself. The chip goes at once; the app has the text for its box.
-            headlessWrite(hl, controlRequest(`cancel-${Date.now()}`, { subtype: 'cancel_async_message', message_uuid: item.uuid }));
+            await headlessWrite(hl, controlRequest(`cancel-${Date.now()}`, { subtype: 'cancel_async_message', message_uuid: item.uuid }));
             const rest = queueOf(s).filter(x => x.id !== m.id);
             if (rest.length) queues.set(s, rest); else queues.delete(s);
             return tellQueue(s);
@@ -5756,7 +5756,7 @@ function serve(key) {
       stop: async m => {
         const s = m.session || session;
         const hl = await headlessOf(s);
-        if (hl) return headlessWrite(hl, controlRequest(`stop-${Date.now()}`, { subtype: 'interrupt' }));
+        if (hl) return await headlessWrite(hl, controlRequest(`stop-${Date.now()}`, { subtype: 'interrupt' }));
         // Esc stops the turn; the queued messages go in after it.
         await tmux('send-keys', '-t', s, 'Escape');
         // A cancel that comes before the turn ran puts the prompt back in the input box of Claude Code.
@@ -6012,7 +6012,7 @@ function serve(key) {
         if (how === 'codex-tui') return codexSwitch(s, null, m.level);
         if (how === 'control') {
           hl.parser.state.effort = m.level; // the bridge takes it for the next turn
-          return headlessWrite(hl, controlRequest(`effort-${Date.now()}`, { subtype: 'set_effort', effort: m.level }));
+          return await headlessWrite(hl, controlRequest(`effort-${Date.now()}`, { subtype: 'set_effort', effort: m.level }));
         }
         if (how === 'pi') {
           if (!PI_EFFORTS.includes(m.level)) throw new Error(`unknown thinking level: ${m.level}`);

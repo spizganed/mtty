@@ -26,17 +26,25 @@ export function closePipe(run) {
 }
 
 /**
- * Writes [data] (a Buffer) into the pipe. Non-blocking: a full pipe (an agent that does not read) fails after [waitMs]
- * instead of freezing mttyd. A reader that went away fails with GONE.
+ * Writes [data] (a Buffer) into the pipe. Resolves when all bytes are in the pipe. The writes of one run go in order.
+ * A message with pictures is larger than the pipe buffer (64 KiB), and the agent reads its input only after its start.
+ * So the write continues while the agent reads. It fails only after [stallMs] with no progress. It never blocks mttyd.
+ * A reader that went away fails with GONE.
  */
-export function writePipe(run, data, waitMs = 2000) {
+export function writePipe(run, data, stallMs = 30_000) {
+  const job = (run.writing || Promise.resolve()).catch(() => {}).then(() => writeAll(run, data, stallMs));
+  run.writing = job;
+  return job;
+}
+
+async function writeAll(run, data, stallMs) {
   const fd = pipeFd(run);
-  const until = Date.now() + waitMs;
+  let last = Date.now();
   for (let at = 0; at < data.length;) {
-    try { at += writeSync(fd, data, at); } catch (e) {
+    try { at += writeSync(fd, data, at); last = Date.now(); } catch (e) {
       if (e.code === 'EPIPE') { closePipe(run); throw new Error(GONE); }
-      if (e.code !== 'EAGAIN' || Date.now() > until) throw new Error('The agent does not read its input. Close the chat and resume it from History.');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      if (e.code !== 'EAGAIN' || Date.now() - last > stallMs) throw new Error('The agent does not read its input. Close the chat and resume it from History.');
+      await new Promise(r => setTimeout(r, 20));
     }
   }
 }
