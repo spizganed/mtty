@@ -58,7 +58,9 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 - Pick the model, effort and permission mode in the chat. Use free models, or small models on the phone with no internet (Settings, Models).
 - At a usage limit, continue the same chat on another Claude account with one tap.
 - Let the agent set up its own tools: "install Rust and set up a project" works, because the shell is real.
-- Let the agent use the phone: clipboard, notifications, questions to you, location, share (`mtty-api`).
+- Let the agent use the phone: clipboard, notifications, questions to you, location, share (`mtty-api`, also as an MCP server).
+- Dictate a message and have replies read aloud, offline (Settings, Voice).
+- Schedule a chat: it runs at the set time, also when the app is closed.
 - Let the agent build an Android app and test it on this phone by tapping ([agentADB](https://github.com/spizganed/agentADB)).
 - Run servers and scripts in the background, with home screen widgets.
 - Install a Linux desktop with one tap (KDE Plasma on Debian and Ubuntu, XFCE on all systems) ([docs/DESKTOP.md](docs/DESKTOP.md)).
@@ -96,6 +98,7 @@ mtty ships these programs. Each keeps its own license.
 - **[libghostty-vt](https://github.com/ghostty-org/ghostty)** (MIT), the VT core of the terminal.
 - **[Xvfb](https://gitlab.freedesktop.org/xorg/xserver)** (MIT/X11), the X server of the desktop, built by [mtty-xvfb](https://github.com/spizganed/mtty-xvfb).
 - **[Cascadia Mono](https://github.com/microsoft/cascadia-code)** (SIL OFL 1.1, by Microsoft), the default terminal font.
+- **[multiplatform-markdown-renderer](https://github.com/mikepenz/multiplatform-markdown-renderer)** (Apache-2.0), the Markdown view of the file viewer.
 - **[Highlights](https://github.com/SnipMeDev/Highlights)** (Apache-2.0), the code colours of the file viewer, the diffs and the chat.
 
 ## License

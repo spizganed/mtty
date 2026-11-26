@@ -18,7 +18,6 @@ So each nightly is above the stable release before it and under the stable relea
 
 Examples: 1.0.1 = 100,019,999. 1.0.2-nightly.20261126 = 100,020,329. 1.0.2 = 100,029,999.
 
-- The releases before the channels (1.0.0 and 1.0.1) had x * 10000 + y * 100 + z (1.0.1 was 10001). Every new code is higher, so they update normally. Their updater reads stable releases only.
 - The highest code that Android takes is 2,100,000,000: versions up to 20.99.99 fit, with y and z under 100.
 - `app/build.gradle.kts` computes the code of the build. `AppUpdate.versionCode` computes the same number from a tag. `AppUpdateTest` checks the order.
 

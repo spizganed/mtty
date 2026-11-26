@@ -83,7 +83,7 @@ Output and keys travel as binary frames. `Term.kt` feeds the bytes to `TermCore`
 
 ### Usage screen
 
-`GlassUsage.kt` shows the limits of the chat (`usageBars` in `Chat.kt`). A 5-hour or 7-day limit has a pace mark and a forecast: at the rate of the window so far, the time it runs out, when that comes before the reset (`runsOutAt`). Under the limits, the history of all chats (`usage-history`, 56 days, `usagehistory.js`): new tokens by day (last 14) and by week, the cache share, the replies by hour of the day, and the top 5 by agent, model and folder.
+`GlassUsage.kt` shows the limits of the chat (`usageBars` in `Chat.kt`). A 5-hour or 7-day limit has a pace mark and a forecast: at the rate of the window so far, the time it runs out, when that comes before the reset (`runsOutAt`). Under the limits, the history of all chats (`usage-history`, 60 days, `usagehistory.js`): new tokens by day (last 14) and by week, the cache share, the replies by hour of the day, and the top 5 by agent, model and folder.
 
 ### Voice
 

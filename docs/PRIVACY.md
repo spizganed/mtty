@@ -9,7 +9,8 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 - **Downloads.** Installing a Linux system, an agent or a tool downloads files from their public servers (for example GitHub, the Ubuntu mirrors, npm).
 - **Sync.** Syncthing (any folder) and mtty sync (repos and agent data) send folders only to the devices that you pair. Sync runs on Wi-Fi by default.
 - **Tailscale.** When you turn it on, it talks to the Tailscale servers with your account.
-- **Voice input.** Android's speech service turns your voice into text. It can send the audio to its maker.
+- **Voice input.** The default engine is the speech service of Android. It turns your voice into text and can send the audio to its maker.
+- **Offline voice.** Settings, Voice downloads the sherpa-onnx package from npm and a speech model from Hugging Face. After that, dictation and Read Aloud run in the Linux system, and the audio does not leave the phone.
 
 ## What stays on the phone
 
