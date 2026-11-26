@@ -1,0 +1,22 @@
+# A switch between chat tabs leaves no copy of the last message on the screen.
+# Bug of 2026-11-26: after a switch, a fading copy of the last sent bubble stayed over the chat.
+# The reload gave the transcript line a new row key; the old row faded out while the list scrolled.
+A=ghost-a; B=ghost-b; D=/root/projects/sandbox; MSG="Reply with one word: pear."
+trap 'pt kill $A >/dev/null 2>&1; pt kill $B >/dev/null 2>&1' EXIT
+step "two OpenCode chats, one message in the first"
+pt new $B $D opencode >/dev/null || fail "pt new $B"
+pt new $A $D opencode >/dev/null || fail "pt new $A"
+sleep 15
+tap "$A"; sleep 3
+pt send $A "$MSG" >/dev/null || fail "pt send"
+see "$MSG" 30
+sleep 30 # the reply and the title
+title() { pt sessions | awk -F '\t' -v n="$1" '$1 == n { print $4 }' | cut -c1-24; }
+for i in 1 2 3; do
+  step "switch $i"
+  tap "$(title $B | grep . || echo $B)"; sleep 2
+  tap "$(title $A | grep . || echo $A)"; sleep 3
+  n=$(pp texts | grep -cxF "$MSG")
+  [ "$n" -le 1 ] || fail "the message shows $n times after switch $i"
+done
+alive

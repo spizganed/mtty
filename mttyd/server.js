@@ -2528,6 +2528,7 @@ async function sendWithFiles(session, text, files, uuid) {
   const win = (await tmux('display-message', '-p', '-t', session, '#{window_name}').catch(() => '')).trim();
   const hl = await headlessOf(session);
   if (hl && !files.length && (await tryLocalCommand(session, hl, text) || await tryCodexSlash(session, hl, text))) return;
+  // The file mentions go after the text: the bubble shows the message first and its files under it (the user asked).
   const images = [], names = [];
   for (const f of files) {
     const abs = resolve(cwd, String(f));
@@ -2542,7 +2543,7 @@ async function sendWithFiles(session, text, files, uuid) {
     if (!how.chat) names.push(...images.map(i => `@${i.path}`));
     SENT.record(cwd, text, images.map(i => i.path));
     await pipeReady(hl);
-    headlessWrite(hl, userMessage([...names, text].filter(x => x.trim()).join(' '), blocks, uuid));
+    headlessWrite(hl, userMessage([text, ...names].filter(x => x.trim()).join(' '), blocks, uuid));
     markSent(hl);
     lastSent.set(session, text);
     return;
@@ -2554,7 +2555,7 @@ async function sendWithFiles(session, text, files, uuid) {
       await new Promise(r => setTimeout(r, 400)); // the agent reads the file and shows [Image #n]
     } else if (how.terminal === 'mention') names.push(`@${i.path}`);
   }
-  await send(session, [...names, text].filter(x => x.trim()).join(' '));
+  await send(session, [text, ...names].filter(x => x.trim()).join(' '));
 }
 
 // A "Press Enter to continue" screen (login done) takes the Enter of a message and drops its text.
@@ -4903,7 +4904,7 @@ function reader(out, images) {
     if (want === null && tail.file) return;
     if (want !== tail.file) {
       tail.switchTo(want);
-      const items = tail.file ? tail.read(parse, fromEnd) : [];
+      const items = tail.file ? tail.read(parse, fromEnd, MAX_HISTORY) : [];
       send({ t: 'chat', reset: true, items: items.slice(-MAX_HISTORY), available: true });
       return;
     }

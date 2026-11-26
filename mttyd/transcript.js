@@ -2,10 +2,12 @@
 // It keeps the file, how far it read and the part line at the end. A test needs only a temp file.
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 
-/** A new window of a big chat shows the end of it: it reads the last 3 MB only. */
+/** A new window of a big chat shows the end of it: it reads the last 3 MB first. */
 export const TAIL_BYTES = 3 * 1024 * 1024;
+/** The most that the first read of a big chat takes from its end (pictures make a chat big with few messages). */
+export const TAIL_MAX_BYTES = 48 * 1024 * 1024;
 
-export function createTail(tailBytes = TAIL_BYTES) {
+export function createTail(tailBytes = TAIL_BYTES, maxBytes = TAIL_MAX_BYTES) {
   let file, offset = 0, rest = '';
   return {
     /** The file now followed. undefined: none chosen yet. null: the window has none. */
@@ -17,24 +19,38 @@ export function createTail(tailBytes = TAIL_BYTES) {
     /**
      * Reads the bytes after the offset and returns the items of the whole lines. A part line waits for the next read.
      * With [tail], the first read of a file bigger than [tailBytes] starts near its end and drops the part line at the cut.
+     * It reads twice as far back each time until it has [want] items, the whole file or [maxBytes]. A chat with pictures
+     * holds few messages in 3 MB: the bubble showed only the last few (user bug, 2026-11-26).
      */
-    read(parse, tail = false) {
+    read(parse, tail = false, want = 0) {
       let size;
       try { size = statSync(file).size; } catch { return []; }
       if (size < offset) { offset = 0; rest = ''; }
       if (size === offset) return [];
-      const cut = tail && offset === 0 && size > tailBytes;
-      if (cut) offset = size - tailBytes;
-      const fd = openSync(file, 'r');
-      const buf = Buffer.alloc(size - offset);
-      try { readSync(fd, buf, 0, buf.length, offset); } finally { closeSync(fd); }
-      offset = size;
-      const lines = (rest + buf.toString('utf8')).split('\n');
-      if (cut) lines.shift();
-      rest = lines.pop();
-      return lines.flatMap(parse);
+      if (!(tail && offset === 0 && size > tailBytes)) {
+        const lines = (rest + readRange(file, offset, size)).split('\n');
+        offset = size;
+        rest = lines.pop();
+        return lines.flatMap(parse);
+      }
+      for (let bytes = tailBytes; ; bytes *= 2) {
+        const from = Math.max(0, size - bytes);
+        const lines = readRange(file, from, size).split('\n');
+        if (from > 0) lines.shift(); // the part line at the cut
+        const last = lines.pop();
+        const items = lines.flatMap(parse);
+        if (items.length >= want || from === 0 || bytes >= maxBytes) { offset = size; rest = last; return items; }
+      }
     },
   };
+}
+
+/** The text of the bytes [from] to [to] of [file]. */
+function readRange(file, from, to) {
+  const fd = openSync(file, 'r');
+  const buf = Buffer.alloc(to - from);
+  try { readSync(fd, buf, 0, buf.length, from); } finally { closeSync(fd); }
+  return buf.toString('utf8');
 }
 
 /**

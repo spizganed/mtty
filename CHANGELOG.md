@@ -4,7 +4,16 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Nightly builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 1.0.3
+
+- The chat options sheet no longer has the model and effort rows. Tap the model text over the message box to change them.
+- The model sheet opens before the first reply of a chat. It showed "Loading" until then.
+- Shells in the Background: a clear card for each shell, with its name, folder and command. Tap a card for the whole command and the output file.
+- Your message shows its text first and its pictures and files under it.
+- The image viewer buttons use the accent colour, so they show on each image.
+- Fixed: after a switch between chat tabs, a copy of your last message stayed on the screen over the chat.
+- Fixed: a chat with many pictures showed only its last few messages (in a bubble, or after a restart). It now loads up to 400 messages.
+- Attached pictures get smaller before they go to the agent (long edge 1568 px). The upload is faster and the chat file stays small. This works for every agent.
 
 ## 1.0.2
 

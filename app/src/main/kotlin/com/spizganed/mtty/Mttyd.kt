@@ -407,6 +407,12 @@ class Mttyd(private val url: String) {
     val takenBack = MutableStateFlow<String?>(null)
     /** The text of the bubble that moved back to the chat box: a late transcript line of it is not shown. */
     private var takenBackText: String? = null
+    /**
+     * The row key that a transcript line took from the bubble shown at send time (line id to key). A reload of the chat (a tab
+     * switch, a reset) gives the line again: it keeps that key. A new key made the list fade the old row out while it scrolled
+     * to the end, and the fading row stayed on the screen as a ghost bubble (user bug, 2026-11-26).
+     */
+    private val userKeys = HashMap<String, String>()
     /** The spinner of a working window: the flavour text, the time and the tokens. Null when no window works. */
     val working = MutableStateFlow<Working?>(null)
     /** The messages that wait for the running turn to end, in the order they go in. */
@@ -827,8 +833,11 @@ class Mttyd(private val url: String) {
                     // The line keeps the cid of the bubble it replaces: a queue message that comes after it still names that
                     // cid, and showQueued must not add the message again.
                     // Its pictures came as image items before it: the bubble shows those.
-                    sent != null -> items.map { if (it === sent) user.copy(key = (sent as ChatItem.User).key, cid = sent.cid) else it }
-                    else -> items + user
+                    sent != null -> {
+                        userKeys[user.id] = (sent as ChatItem.User).key
+                        items.map { if (it === sent) user.copy(key = sent.key, cid = sent.cid) else it }
+                    }
+                    else -> items + user.copy(key = userKeys[user.id] ?: user.key)
                 }
             }
         }

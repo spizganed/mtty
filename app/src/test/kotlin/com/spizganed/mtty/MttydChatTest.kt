@@ -43,4 +43,15 @@ class MttydChatTest {
         link.handle(chat(image("u1.img0", "/sent/a.png")))
         assertEquals(listOf("u1.img0"), link.chat.value.map { it.id })
     }
+
+    /** User bug (2026-11-26): after a tab switch the reload gave a sent line a new row key; the old row stayed as a ghost bubble. */
+    @Test fun aSentLineKeepsItsRowKeyAfterAReload() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.chat.value = listOf(ChatItem.User("${PENDING}c3", "say banana", 1, cid = "c3", send = Send.Sent))
+        link.handle(userLine("u3"))
+        val key = link.chat.value.single().key
+        link.chat.value = emptyList() // another chat in front
+        link.handle(userLine("u3").put("reset", true))
+        assertEquals(listOf(key), link.chat.value.map { it.key })
+    }
 }

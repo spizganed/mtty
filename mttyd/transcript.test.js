@@ -84,3 +84,23 @@ test('runFailure: a run with only a synthetic error failed; a real reply means i
   assert.equal(runFailure([user, real].join('\n')), null);
   assert.equal(runFailure(user), null);
 });
+
+test('with tail, the read goes further back until it has the wanted items', () => {
+  const t = setup();
+  const tail = createTail(20, 1000);
+  writeFileSync(t.file, 'aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc\ndddddddddd\n'); // 44 bytes
+  tail.switchTo(t.file);
+  assert.deepEqual(tail.read(parse, true, 3), ['bbbbbbbbbb', 'cccccccccc', 'dddddddddd']); // 20 bytes: 1 item; 40 bytes: 3
+  appendFileSync(t.file, 'e\n');
+  assert.deepEqual(tail.read(parse), ['e']);
+  t.done();
+});
+
+test('with tail, the read stops at the byte limit', () => {
+  const t = setup();
+  const tail = createTail(20, 20);
+  writeFileSync(t.file, 'aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc\ndddddddddd\n');
+  tail.switchTo(t.file);
+  assert.deepEqual(tail.read(parse, true, 400), ['dddddddddd']);
+  t.done();
+});

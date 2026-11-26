@@ -23,6 +23,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Switch terminal and chat only | both ways | both ways | both ways | both ways | both ways | both ways (Antigravity), no (Cursor) | no |
 | Image attach | yes | yes | yes | yes (terminal: an `@path` mention; chat: base64) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes | yes | yes | yes (chat) |
+| Background shells chip and sheet | yes (the terminal: the footer count; chat only: `task_started` events) | no (no background shell event) | no (no background shell) | no | no | no (ACP client terminals end with their tool call) | no |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
 | Permission modes (plan, accept edits, auto) | yes | yes (plan: chat only, `collaborationMode`) | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
 | Plan approval card | yes | chat only (not run live) | no (OpenCode 2 has no plan-exit event: the plan agent ends with text; the mode pill moves it to build) | no | no | yes (Antigravity, chat only) | no |

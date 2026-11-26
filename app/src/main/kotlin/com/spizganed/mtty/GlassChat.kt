@@ -197,7 +197,7 @@ fun GlassChat(
                         val file = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
                         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(UPLOAD_MAX + 1) }
-                        if (bytes == null || bytes.size > UPLOAD_MAX) null else file to Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        if (bytes == null || bytes.size > UPLOAD_MAX) null else optimizedAttachment(file, bytes).let { (n, b) -> n to Base64.encodeToString(b, Base64.NO_WRAP) }
                     }.getOrNull()
                 }
                 if (sent == null) android.widget.Toast.makeText(context, "The file could not be attached (20 MB at most).", android.widget.Toast.LENGTH_SHORT).show()
@@ -496,7 +496,7 @@ fun GlassChat(
                                 if (stop) mttyd.send("stop") else {
                                     // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
                                     // pictures in it (the user asked): the image items of the transcript take their place later.
-                                    val shown = (attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" } + draft.trim()).filter { it.isNotBlank() }.joinToString(" ")
+                                    val shown = (listOf(draft.trim()) + attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
                                     pinned = true
                                     mttyd.sendMessage(draft.trim(), attachments.toList(), shown, attachments.filter { GLASS_IMAGE.containsMatchIn(it) })
                                     draft = ""; attachments.clear()
@@ -730,13 +730,14 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
                 // The reaction of the agent overlaps the lower right corner of the bubble, as a messenger shows it.
                 Box(Modifier.padding(bottom = if (reaction != null) 16.dp else 0.dp)) {
                     Column(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).animateContentSize(GlassMotion.settle()), horizontalAlignment = Alignment.End) {
-                        if (pics.isNotEmpty()) Box(Modifier.padding(BUBBLE_INSET)) { GlassImageRow(pics, mttyd, inBubble = true) }
+                        // The text first, the pictures under it (the user asked).
                         if (text.isNotBlank()) SelectionContainer {
                             Text(
                                 text, Modifier.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
                                 style = GlassTokens.subhead, color = Color.Black, // the size of a reply
                             )
                         }
+                        if (pics.isNotEmpty()) Box(Modifier.padding(BUBBLE_INSET)) { GlassImageRow(pics, mttyd, inBubble = true) }
                     }
                     if (reaction != null) Text(
                         reaction,
@@ -1153,7 +1154,9 @@ private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?) {
 }
 
 /**
- * The model, the effort and the permission mode of the chat in a sheet, as grouped lists (Apple). Hidden models stay out, a long list gets a search field, effort shows only where the harness has it.
+ * Two sheets of the chat. [focus] "model" (the model text over the message box): the model and the effort only. Hidden models stay
+ * out, a long list gets a search field, effort shows only where the harness has it. Else the chat options: the head, the open chats,
+ * the account, the permission mode and the chat actions; the model and the effort stay in their own sheet (the user asked).
  */
 @Composable
 private fun GlassModels(
@@ -1187,13 +1190,13 @@ private fun GlassModels(
                 }
             }
         }
-        if (models == null || usage == null) { GlassNote("Loading"); return@Column }
-        val choices = models.list.filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage.modelId)) }
-        val shown = choices.filter { query.isBlank() || selected(it, usage.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
+        if (quick && models == null) { GlassNote("Loading"); return@Column }
+        val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage?.modelId)) }
+        val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
-        val hasEffort = levels.isNotEmpty()
+        val hasEffort = quick && levels.isNotEmpty()
         // No effort set: the agent uses its own default, as the bar says ("default effort").
-        val effort = usage.effort ?: "default"
+        val effort = usage?.effort ?: "default"
         // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
         var part by remember(focus) { mutableStateOf(focus) }
         fun toggle(k: String) { part = if (part == k) null else k }
@@ -1205,15 +1208,17 @@ private fun GlassModels(
         val accounts by mttyd.accountSetup.claudeAccounts.collectAsState()
         val claude = window == "claude" || window.startsWith("claude_")
         if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
-        GlassGroup(header = if (quick) null else "This chat", footer = footer) {
-            row {
-                GlassExpandRow("Model", choices.firstOrNull { selected(it, usage.modelId) }?.name ?: usage.model, part == "model", { toggle("model") }, Icons.Rounded.Psychology) {
+        val showAccount = claude && accounts.size > 1 && !quick
+        val showMode = mode != null && !quick
+        if (quick || showAccount || showMode) GlassGroup(header = if (quick) null else "This chat", footer = footer) {
+            if (quick) row {
+                GlassExpandRow("Model", choices.firstOrNull { selected(it, usage?.modelId) }?.name ?: usage?.model, part == "model", { toggle("model") }, Icons.Rounded.Psychology) {
                     // A long list (pi lists every OpenRouter model) gets a search field. The model in use stays in the list.
                     if (choices.size > 10) GlassTheme {
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), label = { Text("Search models") }, singleLine = true)
                     }
                     shown.forEach { m ->
-                        val on = selected(m, usage.modelId)
+                        val on = selected(m, usage?.modelId)
                         GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (!on) { mttyd.send("model", "model" to m.id); onDone() }
                         }
@@ -1228,7 +1233,7 @@ private fun GlassModels(
                 }
             }
             // Claude Code with more than one account: the same chat goes on under another account (mttyd switchAccount).
-            if (claude && accounts.size > 1 && !quick) row {
+            if (showAccount) row {
                 GlassExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }, Icons.Rounded.Person) {
                     accounts.forEach { a ->
                         val on = a.harness == window
@@ -1238,7 +1243,7 @@ private fun GlassModels(
                     }
                 }
             }
-            if (mode != null && !quick) row {
+            if (showMode) row {
                 GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }, Icons.Rounded.Shield) {
                     PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
                         GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
@@ -1291,9 +1296,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // The dot of a running call breathes; a call that ends stops it.
             val running = toolRunning(item)
-            val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolDot").animateFloat(
-                1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "toolDotAlpha",
-            ).value else 1f
+            val breathe = breathing(running)
             StatusDot(if (item.error) error else if (running) p.accent else p.green, breathe)
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             if (!open) Text(summary(item, null), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
@@ -1430,9 +1433,21 @@ internal fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
 }
 
 
-/** The command of a Bash tool in one line, for the chip and the sheet. */
+/** The name of a Bash tool in one line, for the chip and the sheet: its description, else its command without a leading `cd`. */
 internal fun shellName(t: ChatItem.Tool) =
-    (t.input["description"] ?: t.input["command"] ?: "").lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "Bash" }
+    (t.input["description"] ?: shellParts(t.input["command"].orEmpty()).second).lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "Bash" }
+
+private val LEADING_CD = Regex("""^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&]+)\s*(?:;|&&)\s*""")
+
+/** A shell command split into the folder of a leading `cd DIR;` or `cd DIR &&` (null when it has none) and the rest. */
+internal fun shellParts(command: String): Pair<String?, String> {
+    val m = LEADING_CD.find(command) ?: return null to command.trim()
+    return m.groupValues[1].trim('"', '\'') to command.substring(m.range.last + 1).trim()
+}
+
+/** The output file that Claude Code names in the result of a background command, or null for any other result. */
+internal fun shellOutputFile(result: String?): String? =
+    result?.let { Regex("""Output is being written to: (\S+?)\.?(?:\s|$)""").find(it)?.groupValues?.get(1) }
 
 /**
  * The shells that run in the background now. [running] is the count of the Claude Code footer; [ids] are the calls that chat only
@@ -1444,27 +1459,74 @@ internal fun backgroundShells(items: List<ChatItem>, running: Int, ids: Collecti
     return if (ids.isNotEmpty()) all.filter { it.id in ids } else all.takeLast(running)
 }
 
-/** The shells in the background, in a sheet: the command, its state and the last output. */
+/**
+ * The shells in the background, in a sheet. Each one: a breathing dot (it runs), its name, its folder, and the command in a
+ * code box without the leading `cd`. A tap opens the whole command and the output file. The note of Claude Code ("Command
+ * running in background with ID ...") does not show: the output file is the part of it that helps.
+ */
 @Composable
 private fun GlassShells(shells: List<ChatItem.Tool>) {
     val p = glassPalette()
+    val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState())) {
-        Text("Shells in the Background", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
+        Text("Shells in the Background", style = GlassTokens.headline, color = p.label)
+        Text(
+            if (shells.size == 1) "1 runs now. Tap it for the whole command." else "${shells.size} run now. Tap one for the whole command.",
+            Modifier.padding(top = Space.xxs, bottom = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary,
+        )
         if (shells.isEmpty()) GlassNote("No shell runs in the background.")
-        GlassGroup {
+        else GlassGroup {
             shells.forEach { t ->
                 row {
-                    Column(Modifier.fillMaxWidth().padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(shellName(t), style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (t.result == null) "Running" else "In the background", style = GlassTokens.footnote, color = if (t.result == null) p.accent else p.secondary)
-                        Text("$ ${t.input["command"].orEmpty()}", style = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = p.label, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                        t.result?.let { Text(it, style = GlassTokens.footnote, color = p.secondary, maxLines = 6, overflow = TextOverflow.Ellipsis) }
+                    var open by remember(t.id) { mutableStateOf(false) }
+                    val (dir, command) = shellParts(t.input["command"].orEmpty())
+                    val file = shellOutputFile(t.result)
+                    val output = t.result?.takeIf { file == null && it.isNotBlank() }
+                    Column(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole command") { open = !open }
+                            .animateContentSize(GlassMotion.settle()).padding(GlassTokens.margin),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            StatusDot(p.accent, breathing(true))
+                            Column(Modifier.weight(1f)) {
+                                Text(shellName(t), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(dir?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { dir }, "Running").joinToString(" · "),
+                                    style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (command.isNotBlank()) Text(
+                            command, Modifier.fillMaxWidth().clip(RoundedCornerShape(Space.sm)).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.md, vertical = Space.sm),
+                            style = mono, color = p.label, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (open) {
+                            dir?.let { ShellFact("Folder", it, mono, p) }
+                            file?.let { ShellFact("Output file", it, mono, p) }
+                            output?.let { ShellFact("Output", it.lines().takeLast(12).joinToString("\n"), mono, p) }
+                        } else output?.let { Text(it.lines().last { l -> l.isNotBlank() }, style = mono, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
         }
     }
 }
+
+/** A labeled fact of a background shell (folder, output file), selectable. */
+@Composable
+private fun ShellFact(label: String, value: String, mono: androidx.compose.ui.text.TextStyle, p: GlassTokens.Palette) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+        Text(label, style = GlassTokens.caption1, color = p.secondary)
+        SelectionContainer { Text(value, style = mono, color = p.label) }
+    }
+}
+
+/** The alpha of a dot that breathes while a thing runs (1 when it does not run, or with reduced motion). */
+@Composable
+private fun breathing(on: Boolean): Float = if (on && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "dot").animateFloat(
+    1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "dotAlpha",
+).value else 1f
 
 /** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
 internal fun toolRunning(t: ChatItem.Tool) = t.result == null || (t.running && !t.subagent)

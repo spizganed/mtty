@@ -773,15 +773,16 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
     )
 }
 
-/** A round 48 dp button on a dark disc, so it shows on light and dark images. */
+/** A round 48 dp button on an accent disc, as the Send button: it shows on light and dark images (the user asked). */
 @Composable
 private fun ViewerButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val accent = glassPalette().accent
     IconButton(
         onClick,
-        Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+        Modifier.size(48.dp).clip(CircleShape).background(if (enabled) accent else accent.copy(alpha = 0.35f)),
         enabled = enabled,
     ) {
-        Icon(icon, label, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
+        Icon(icon, label, tint = if (enabled) Color.Black else Color.Black.copy(alpha = 0.5f))
     }
 }
 

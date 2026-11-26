@@ -31,7 +31,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `capture` | `lines` (2000) | Replies `capture` with clean text |
 | `screen` | `session`, `history` (rows, 10000 max) | Replies `screen`: the active pane as data |
 | `shell-commands` | `session`, `count` (20), `outputs` (1) | Replies `shell-commands`: the commands that the shell hooks logged, with the output of the last `outputs` ones |
-| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<temp>/mtty-attach/<id>-<name>`; a sweep removes it after 10 min. Replies `uploaded` with the absolute path |
+| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<temp>/mtty-attach/<id>-<name>`; a sweep removes it after 10 min. Replies `uploaded` with the absolute path. The app makes a picture smaller first (long edge 1568 px, JPEG; `AttachImage.kt`) |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
 | `scrollbar` | `session` (optional) | Replies `scrollbar`: `mode` (tmux copy mode), `pos` (lines up from the bottom), `hist`, `rows` |
