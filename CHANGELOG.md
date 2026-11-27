@@ -6,6 +6,14 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+## 1.0.7
+
+- The top bar of a chat is one row: the sessions button, the title, the usage ring and a More button. The row of session tabs is gone.
+- The sessions button opens a side panel with all open sessions. A tap shows a session. A swipe on the title still goes to the next or the previous session.
+- More holds Changes (with the count of changed files) and Open the Terminal. In the terminal, More holds Show Chat, Continue in Chat and Open in the Terminal.
+- In a bubble, the cat button (open the app) is at the start of the bar.
+- The arrow of the title sits at the end of the title. A long title ends in "…".
+
 ## 1.0.6
 
 - Fixed: a reply with a quick reaction and text showed "[react: 👍]" as text. The reaction now goes on your message.
