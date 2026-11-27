@@ -6,6 +6,15 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+## 1.0.8
+
+- Fixed: after a switch to another chat, the rows went away, came back one by one and the list jumped. The chat now shows at once.
+- The sessions panel can start a new chat or a new shell, close a session (tap the X, then tap Close) and open All Chats, History, Storage, Tools and Settings.
+- The sessions panel is a floating glass panel.
+- In a bubble, the cat button is on the right, before the usage ring.
+- The pictures that you send show under your message, not in its bubble. One picture fits in a fixed box. More pictures show as one row of thumbnails, and the last one shows "+3" for the rest. A tap opens the viewer.
+- Fixed: a quick reaction of the agent to a finished background task showed alone. It now sits on the line of that task.
+
 ## 1.0.7
 
 - The top bar of a chat is one row: the sessions button, the title, the usage ring and a More button. The row of session tabs is gone.
