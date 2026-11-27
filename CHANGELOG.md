@@ -8,12 +8,13 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 - Fixed: a reply with a quick reaction and text showed "[react: 👍]" as text. The reaction now goes on your message.
 - Images of an agent reply show in their own row, not in the text bubble.
-- The quick reaction sits on the upper left corner of your bubble. It does not cover a short message.
+- The quick reaction hangs from the lower edge of your bubble, near its right corner. It does not cover the text.
 - The agent picks any emoji for a quick reaction, not one from a fixed list.
 - A quick reaction after tool steps also goes on your message.
 - The shells pill sits next to the model line, in the same glass.
-- Running subagents: a glass circle with their count under the usage ring. A tap opens a screen with each subagent.
+- Running subagents: a glass button with the subagent icon under the usage ring, with a count when more than one runs. A tap opens a screen with each subagent.
 - The model sheet opens with every row closed.
+- The model pill shows only the effort level: "Opus 5.5 · medium".
 
 ## 1.0.5
 

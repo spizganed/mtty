@@ -319,15 +319,18 @@ fun GlassChat(
             }
             traceEnd()
         }
-        // The running subagents: a glass circle with their count under the bar, at the right below the usage ring (the user
-        // asked). A tap opens the list of them. No subagent runs: no circle.
+        // The running subagents: a glass button with the subagent icon under the bar, at the right below the usage ring (the user
+        // asked). A tap opens the list of them. No subagent runs: no button.
         var subagentsOpen by remember { mutableStateOf(false) }
         GlassReveal(subagents.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = topBar, end = GlassTokens.margin)) {
-            Box(
-                Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Show the subagents") { subagentsOpen = true }
-                    .semantics { contentDescription = "Subagents: ${subagents.size}" },
-                contentAlignment = Alignment.Center,
-            ) { Text("${subagents.size}", style = GlassTokens.headline, color = p.label) }
+            // The subagent icon; a small count only when more than one runs.
+            Box {
+                GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Subagent: 1" else "Subagents: ${subagents.size}", { subagentsOpen = true })
+                if (subagents.size > 1) Text(
+                    if (subagents.size > 99) "99+" else "${subagents.size}", Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(p.label).padding(horizontal = 5.dp),
+                    style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.content,
+                )
+            }
         }
         if (subagentsOpen) SubagentsScreen(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
@@ -405,9 +408,10 @@ fun GlassChat(
             ) { lastPrompt?.let { PermissionCard(it, mttyd, onTerminal) } }
             val shells = backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())
             // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The effort shows always
-            // where the agent has efforts: "default effort" when none is set (the agent's own default).
-            val effortLabel = usage?.effort?.let { "$it effort" }
-                ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default effort" else null
+            // where the agent has efforts: "default" when none is set (the agent's own default). The level alone, with no word
+            // "effort" (the user asked): "Opus 5.5 · medium".
+            val effortLabel = usage?.effort
+                ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default" else null
             val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model ?: agentName(w), effortLabel).joinToString(" · ") }
             // The model line is a glass pill, so it reads over any bubble (the user asked). The shells pill sits on its right in the
             // same glass.
@@ -725,8 +729,8 @@ internal fun GlassOpenAppButton(onOpenApp: () -> Unit) {
 @Composable
 internal fun glassPalette() = glassPaletteOf()
 
-/** How far the reaction mark stands out of the upper left corner of the bubble. */
-private val REACTION_LIFT = 14.dp
+/** How far the reaction mark hangs below the bubble. The mark is about 26 dp high: it overlaps the 10 dp edge padding by 8 dp. */
+private val REACTION_DROP = 18.dp
 
 @Composable
 internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList()) {
@@ -752,9 +756,9 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             val text = remember(item.text) { cleanPaste(item.text) }
             // On the accent bubble a selection is dark: the default wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
-                // The reaction of the agent sits on the upper left corner of the bubble, outside the text, as a messenger
-                // shows it. There it never covers the text, also on a bubble of one short word.
-                Box(Modifier.padding(top = if (reaction != null) REACTION_LIFT else 0.dp, start = if (reaction != null) REACTION_LIFT else 0.dp)) {
+                // The reaction of the agent hangs from the lower edge of the bubble, near its right corner, as WhatsApp and Slack
+                // show it. It covers only the edge padding of the bubble, never the text, also on a bubble of one short word.
+                Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
                     Column(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).animateContentSize(GlassMotion.settle()), horizontalAlignment = Alignment.End) {
                         // The text first, the pictures under it (the user asked).
                         if (text.isNotBlank()) SelectionContainer {
@@ -767,7 +771,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
                     }
                     if (reaction != null) Text(
                         reaction,
-                        Modifier.align(Alignment.TopStart).offset(x = -REACTION_LIFT, y = -REACTION_LIFT).popIn(true).clip(RoundedCornerShape(50))
+                        Modifier.align(Alignment.BottomEnd).offset(x = -GlassTokens.margin, y = REACTION_DROP).popIn(true).clip(RoundedCornerShape(50))
                             .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
                             .semantics { contentDescription = "The agent reacted $reaction" },
                         style = GlassTokens.subhead,
@@ -1230,7 +1234,7 @@ private fun GlassModels(
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
         val hasEffort = quick && levels.isNotEmpty()
-        // No effort set: the agent uses its own default, as the bar says ("default effort").
+        // No effort set: the agent uses its own default, as the bar says ("default").
         val effort = usage?.effort ?: "default"
         // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
         // Every row starts closed, also the model row of the short sheet (the user asked).
