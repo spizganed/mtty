@@ -132,6 +132,8 @@ object GlassTokens {
     val groupRadius: Dp = 20.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
+    /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
+    val onScrim = Color.White
     val fieldRadius: Dp = 12.dp
 
     /** Ours, from the look of iOS (Apple gives no numbers): the switch, and the width of an alert. */
@@ -461,6 +463,9 @@ internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window
     "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "grok" -> "Grok"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
 }
 
+/** The page of the home tab bar with the tab id [id] ("chats", "history", "storage", "tools", "settings"). */
+internal fun glassTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
+
 /** The shape of row [i] of [n] in one grouped list: the first and the last row carry the round corners. */
 internal fun groupShape(i: Int, n: Int) = when {
     n == 1 -> RoundedCornerShape(GlassTokens.groupRadius)
@@ -480,14 +485,16 @@ fun GlassShell(
     mttyd: Mttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onTerminal: (String) -> Unit, onDesktop: () -> Unit,
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
+    newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Set<String>?>,
     storage: @Composable (active: Boolean, onBack: () -> Unit) -> Unit,
     settings: @Composable (onDepth: (Boolean) -> Unit) -> Unit,
 ) {
     val p = glassPaletteOf()
     val hazeState = remember { HazeState() }
     val sessions by mttyd.sessions.collectAsState()
-    // The open chat lives in the caller: it stays open while the terminal screen covers Glass.
-    var newChat by remember { mutableStateOf(false) }
+    // The open chat lives in the caller: it stays open while the terminal screen covers Glass. The new chat page and the
+    // sessions that wait to open live there too: the sessions drawer starts them from any screen (SessionNav).
+    var newChat by newChatState
     // A resume that waits for the size of its chat, and a big chat that asks first.
     var sizing by remember { mutableStateOf<HistoryEntry?>(null) }
     var bigChat by remember { mutableStateOf<Pair<HistoryEntry, ChatSize>?>(null) }
@@ -526,7 +533,7 @@ fun GlassShell(
     val known by mttyd.sessionsKnown.collectAsState()
     SessionGoneEffect(mttyd, chat) { onChat(null) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
-    var before by remember { mutableStateOf<Set<String>?>(null) }
+    var before by opening
     // A shell has no chat: it opens in the terminal (the terminal screen). With no chat view of terminals (the default), an
     // agent in a terminal window does too. A chat-only agent opens its chat.
     val terminalView by launch.terminalView.collectAsState()

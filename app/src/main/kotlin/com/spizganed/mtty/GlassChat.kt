@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.mutableStateListOf
@@ -301,10 +302,10 @@ fun GlassChat(
                 titleLabel = "Chat options", onTitle = { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
-                // A bubble: the cat opens the app on this chat. It takes the place of the sessions button.
-                leading = { if (onOpenApp != null) GlassOpenAppButton(onOpenApp) },
             ) {
-                // The usage ring, then More: the actions with no button of their own.
+                // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Then the usage ring, then
+                // More: the actions with no button of their own.
+                if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
                 GlassUsageButton(usage, onClick = { usageOpen = true })
                 if (more) GlassMoreButton { close, fromHere ->
                     if (changes) GlassMenuItem(
@@ -584,7 +585,7 @@ private fun GlassChatRows(
     val compact = AppTheme.toolSteps == ToolSteps.Compact
     val runs = remember(items, compact) { toolRuns(items, compact) }
     // Images sent one after another show in one row. The first image of a run holds the whole run. The transcript puts the
-    // images of a message right before its line: that run goes into the bubble of the message ([bubbleImages]), not a row.
+    // images of a message right before its line: that run shows with the message, under its bubble ([bubbleImages]), not as a row.
     val (imageRuns, bubbleImages) = remember(items) {
         val runs = mutableMapOf<String, List<String>>()
         val inBubble = mutableMapOf<String, List<String>>()
@@ -599,11 +600,12 @@ private fun GlassChatRows(
     }
     // A quick reaction of the agent ("[react: 👍]") sits on the bubble of the message it answers, as in a messenger: the key of
     // that message to the emoji. The reaction gets no row of its own. Thinking steps and tool calls may sit between the message and the reaction.
+    // The agent also answers a system line (a background task that ended) with no message of yours: the reaction goes on that line.
     val reactions = remember(items) {
         val out = mutableMapOf<String, String>()
-        var last: ChatItem.User? = null
+        var last: ChatItem? = null
         for (item in items) when {
-            item is ChatItem.User -> last = item
+            item is ChatItem.User || item is ChatItem.Notice -> last = item
             item is ChatItem.Reply && item.id != "live" -> {
                 val r = splitReaction(item.text).first
                 if (r != null && last != null) out[last.key] = r
@@ -617,10 +619,10 @@ private fun GlassChatRows(
     val rows = remember(items, runs, imageRuns, reactions) {
         val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
         // imageRuns lists only the runs that show as their own row: the others are in a bubble.
-        var after: String? = null // the user message that the next reaction belongs to
+        var after: String? = null // the user message or system line that the next reaction belongs to
         items.filter { item ->
             val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && splitReaction(item.text).let { it.first != null && it.second.isBlank() }
-            if (item is ChatItem.User) after = item.key else if (item !is ChatItem.Thinking && item !is ChatItem.Tool) after = null
+            if (item is ChatItem.User || item is ChatItem.Notice) after = item.key else if (item !is ChatItem.Thinking && item !is ChatItem.Tool) after = null
             !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
         }
     }
@@ -666,7 +668,7 @@ private fun GlassChatRows(
                 ChatTextScale {
                 val run = runs[item.key]
                 val popped = item.id == items.lastOrNull()?.id
-                if (item is ChatItem.Image) GlassUserImages(imageRuns[item.key].orEmpty(), p, mttyd)
+                if (item is ChatItem.Image) GlassUserImages(imageRuns[item.key].orEmpty(), mttyd)
                 else if (item is ChatItem.Tool) {
                     // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:
                     // The pill updates in place.
@@ -747,32 +749,27 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
                 },
                 horizontalAlignment = Alignment.End,
             ) {
-            // The pictures sit in the bubble: those of the transcript, else those of a message on its way or queued.
+            // The pictures show under the bubble, with no bubble around them (the user asked): those of the transcript, else those of
+            // a message on its way or queued.
             val pics = images.ifEmpty { item.images }
             val text = remember(item.text) { cleanPaste(item.text) }
             // On the accent bubble a selection is dark: the default wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
                 // The reaction of the agent hangs from the lower edge of the bubble, near its right corner, as WhatsApp and Slack
                 // show it. It covers only the edge padding of the bubble, never the text, also on a bubble of one short word.
-                Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
-                    Column(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).animateContentSize(GlassMotion.settle()), horizontalAlignment = Alignment.End) {
-                        // The text first, the pictures under it (the user asked).
-                        if (text.isNotBlank()) SelectionContainer {
+                if (text.isNotBlank()) Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
+                    Box(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).animateContentSize(GlassMotion.settle())) {
+                        SelectionContainer {
                             Text(
                                 text, Modifier.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
                                 style = GlassTokens.subhead, color = Color.Black, // the size of a reply
                             )
                         }
-                        if (pics.isNotEmpty()) Box(Modifier.padding(BUBBLE_INSET)) { GlassImageRow(pics, mttyd, inBubble = true) }
                     }
-                    if (reaction != null) Text(
-                        reaction,
-                        Modifier.align(Alignment.BottomEnd).offset(x = -GlassTokens.margin, y = REACTION_DROP).popIn(true).clip(RoundedCornerShape(50))
-                            .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
-                            .semantics { contentDescription = "The agent reacted $reaction" },
-                        style = GlassTokens.subhead,
-                    )
+                    if (reaction != null) ReactionMark(reaction, p)
                 }
+                // The text first, the pictures under it (the user asked).
+                if (pics.isNotEmpty()) Box(Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp).popIn(popped)) { GlassImageRow(pics, mttyd) }
             }
             // A clock while the message is on its way, a check when the window or its queue has it, then the time.
             // A failed message is red and a tap sends it again.
@@ -844,12 +841,28 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
-        is ChatItem.Notice -> if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp), style = GlassTokens.caption1, color = p.secondary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        else Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-            Text(item.text, style = GlassTokens.subhead, color = p.secondary)
-        } }
-        is ChatItem.Image -> GlassUserImages(listOf(item.src), p, mttyd)
+        // A reaction of the agent to the line hangs from its lower edge, as on your bubble.
+        is ChatItem.Notice -> Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
+            if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp, vertical = if (reaction != null) 4.dp else 0.dp), style = GlassTokens.caption1, color = p.secondary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            else Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+                Text(item.text, style = GlassTokens.subhead, color = p.secondary)
+            } }
+            if (reaction != null) ReactionMark(reaction, p)
+        }
+        is ChatItem.Image -> GlassUserImages(listOf(item.src), mttyd)
     }
+}
+
+/** The reaction of the agent on a bubble: a small pill at the lower edge, near the right corner. Call it in the Box of the bubble. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: String, p: GlassTokens.Palette) {
+    Text(
+        reaction,
+        Modifier.align(Alignment.BottomEnd).offset(x = -GlassTokens.margin, y = REACTION_DROP).popIn(true).clip(RoundedCornerShape(50))
+            .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
+            .semantics { contentDescription = "The agent reacted $reaction" },
+        style = GlassTokens.subhead,
+    )
 }
 
 /** Read Aloud under a reply, when Settings, Voice has a voice folder: mttyd speaks it offline; a second tap stops it. */
@@ -1031,43 +1044,50 @@ internal fun promptLayout(options: List<String>): Pair<List<Pair<Int, String>>, 
     return buttons to all.filter { it !in buttons }
 }
 
-/** Ours: the margin between the bubble and a picture in it. The picture corners follow the bubble: its radius less this. */
-private val BUBBLE_INSET = 4.dp
-
-/** The pictures of a message with no words: a bubble that holds only them, at the right. */
+/** The pictures of a message with no words, at the right, with no bubble around them. */
 @Composable
-private fun GlassUserImages(srcs: List<String>, p: GlassTokens.Palette, mttyd: Mttyd) {
+private fun GlassUserImages(srcs: List<String>, mttyd: Mttyd) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Box(Modifier.widthIn(max = 300.dp).clip20().background(p.accent.copy(alpha = 0.92f)).padding(BUBBLE_INSET)) { GlassImageRow(srcs, mttyd, inBubble = true) }
+        GlassImageRow(srcs, mttyd)
     }
 }
 
 /**
- * The images of one message: one image up to 240 dp high, two or more as square thumbnails in a row at the right. A tap opens the
- * viewer. [inBubble]: inside the bubble of the message, as wide as the pictures, with the corners of the bubble. [start]: at the
- * left, for the images of an agent reply.
+ * The images of one message. One image fits in a box of [Sizes.image] on each side and keeps its shape. Two or more are square
+ * thumbnails ([Sizes.thumbnail]) in one row, as many as fit the width; when more are left, the last thumbnail shows "+N" for the
+ * rest. A tap opens the viewer (zoom and drag), which holds every image of the chat, so the rest are a swipe away there.
+ * [start]: at the left, for the images of an agent reply; else at the right.
  */
 @Composable
-private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, inBubble: Boolean = false, start: Boolean = false) {
+private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false) {
     val open = LocalOpenImage.current
-    val corner = RoundedCornerShape(if (inBubble) GlassTokens.groupRadius - BUBBLE_INSET else GlassTokens.groupRadius)
-    Row(
-        (if (inBubble) Modifier else Modifier.fillMaxWidth()).horizontalScroll(rememberScrollState(), reverseScrolling = !start),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, if (start) Alignment.Start else Alignment.End),
-    ) {
-        srcs.forEach { src ->
-            LaunchedEffect(src) { mttyd.image(src) }
-            val thumb = srcs.size > 1
-            val box = if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)
-            when (val pic = mttyd.images[src] ?: Pic.Loading) {
-                Pic.Loading -> Box(box.clip(corner).background(glassPalette().label.copy(alpha = 0.08f)))
-                is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = if (inBubble) Color.Black else glassPalette().secondary)
-                is Pic.Ready -> androidx.compose.foundation.Image(
-                    pic.bitmap, if (start) "Image from the agent" else "Image you sent",
-                    (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.heightIn(max = 240.dp)).clip(corner)
-                        .clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) },
-                    contentScale = if (thumb) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
-                )
+    val p = glassPalette()
+    val corner = RoundedCornerShape(GlassTokens.groupRadius)
+    val gap = 6.dp
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd) {
+        val fit = ((maxWidth + gap) / (Sizes.thumbnail + gap)).toInt().coerceAtLeast(1)
+        val shown = if (srcs.size > fit) srcs.take(fit) else srcs
+        val rest = srcs.size - shown.size
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            shown.forEachIndexed { i, src ->
+                LaunchedEffect(src) { mttyd.image(src) }
+                val thumb = srcs.size > 1
+                val more = if (i == shown.lastIndex && rest > 0) rest + 1 else 0
+                val label = when { more > 0 -> "Open the images, $more more"; start -> "Image from the agent"; else -> "Image you sent" }
+                val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) }.semantics { contentDescription = label }
+                Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = Sizes.image, maxHeight = Sizes.image), contentAlignment = Alignment.Center) {
+                    when (val pic = mttyd.images[src] ?: Pic.Loading) {
+                        Pic.Loading -> Box((if (thumb) Modifier.fillMaxSize() else Modifier.size(Sizes.image)).clip(corner).background(p.label.copy(alpha = 0.08f)))
+                        is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = p.secondary)
+                        is Pic.Ready -> androidx.compose.foundation.Image(
+                            pic.bitmap, null, (if (thumb) Modifier.fillMaxSize() else Modifier).then(tap),
+                            contentScale = if (thumb) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
+                        )
+                    }
+                    if (more > 0) Box(Modifier.matchParentSize().clip(corner).background(GlassTokens.scrim), contentAlignment = Alignment.Center) {
+                        Text("+$more", style = GlassTokens.title2, color = GlassTokens.onScrim)
+                    }
+                }
             }
         }
     }

@@ -183,7 +183,8 @@ internal fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
         is ChatItem.Image -> listOf(item.src)
         is ChatItem.Tool -> item.images
         is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { it.src }
-        is ChatItem.User, is ChatItem.Failure, is ChatItem.Notice, is ChatItem.Thinking -> emptyList()
+        is ChatItem.User -> item.images // a message on its way: the "+N" of its row leads to them
+        is ChatItem.Failure, is ChatItem.Notice, is ChatItem.Thinking -> emptyList()
     }
 }.distinct()
 

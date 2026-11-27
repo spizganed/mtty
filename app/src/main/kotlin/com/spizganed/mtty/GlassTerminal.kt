@@ -13,6 +13,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.ui.graphics.graphicsLayer
@@ -124,16 +132,31 @@ private val DRAWER_WIDTH = 320.dp
 private const val DRAWER_SHARE = 0.85f
 
 /**
- * The open sessions in a panel that slides in from the start edge over a dim screen. A tap on a session shows it and closes the
- * panel; a tap on the dim part or Back closes it.
+ * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, and a close for each session.
+ * The app gives it ([MainActivity]); a bubble has no drawer. [page] takes a tab id of the home ("chats", "history", "storage",
+ * "tools", "settings").
+ */
+internal class SessionNav(val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val close: (Session) -> Unit)
+
+internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf<SessionNav?> { null }
+
+/**
+ * The open sessions in a glass panel that slides in from the start edge over a dim screen. A tap on a session shows it and closes
+ * the panel; a tap on the dim part or Back closes it. The panel also starts a chat or a shell, closes a session (two taps: the
+ * first arms the button) and opens the pages of the home ([SessionNav]).
  */
 @Composable
 private fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Session) -> Unit, onClose: () -> Unit) {
+    val nav = LocalSessionNav.current
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
         val p = glassPaletteOf()
         val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
         val enter = GlassMotion.settle<Float>()
         androidx.compose.runtime.LaunchedEffect(Unit) { slide.animateTo(0f, enter) }
+        // The session whose close button waits for the second tap.
+        var armed by remember { mutableStateOf<String?>(null) }
+        // A floating panel, inset from the edges as the sidebar of iPadOS. Large glass (a sidebar) is more opaque (docs/LIQUID-GLASS.md).
+        val shape = RoundedCornerShape(GlassTokens.groupRadius)
         Box(Modifier.fillMaxSize()) {
             // The dim part: a tap closes the drawer.
             Box(
@@ -143,13 +166,18 @@ private fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessio
             )
             Column(
                 Modifier.fillMaxHeight().fillMaxWidth(DRAWER_SHARE).widthIn(max = DRAWER_WIDTH)
-                    .graphicsLayer { translationX = slide.value * size.width }
-                    .background(p.content)
-                    .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
+                    .graphicsLayer { translationX = slide.value * (size.width + GlassTokens.gap.toPx()) }
+                    .statusBarsPadding().navigationBarsPadding().padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+                    // A dialog window has no blur source: the ground of the app under a glass tint and edge.
+                    .clip(shape).background(p.content).glass(shape)
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = GlassTokens.margin),
                 verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
             ) {
-                Text("Open Sessions", Modifier.padding(horizontal = GlassTokens.margin), style = GlassTokens.title2, color = p.label)
+                Row(Modifier.padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sessions", Modifier.weight(1f), style = GlassTokens.title2, color = p.label)
+                    if (nav != null) GlassIconButton(Icons.Rounded.Add, "New Chat", { close(); nav.newChat() })
+                }
                 Box(Modifier.padding(horizontal = 8.dp)) {
                     GlassGroup {
                         tabs.forEach { s ->
@@ -157,21 +185,62 @@ private fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessio
                             // The chat title first: chats of one folder differ only by it. Then the folder and the state.
                             val state = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; else -> null }
                             val detail = listOfNotNull(shortPath(s.path).ifEmpty { null }, state).joinToString(" · ")
+                            val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
                             row {
                                 GlassRow(
-                                    if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }, detail = detail, copy = false,
+                                    title, detail = detail, copy = false,
                                     leading = {
                                         val brand = harness?.let(::brandOfHarness)
-                                        if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.secondary, 24.dp)
-                                        else Icon(Icons.Rounded.Terminal, null, Modifier.size(24.dp), tint = p.secondary)
+                                        if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, if (s.name == current) p.accent else p.secondary, 24.dp)
+                                        else Icon(Icons.Rounded.Terminal, null, Modifier.size(24.dp), tint = if (s.name == current) p.accent else p.secondary)
                                     },
-                                    trailing = if (s.name == current) ({ Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent) }) else null,
+                                    trailing = {
+                                        if (s.name == current) Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent)
+                                        if (nav != null) DrawerClose(title, armed == s.name) {
+                                            if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
+                                        }
+                                    },
                                 ) { close(); if (s.name != current) onTab(s) }
                             }
                         }
                     }
                 }
+                if (nav != null) Box(Modifier.padding(horizontal = 8.dp)) {
+                    GlassGroup {
+                        row { GlassRow("New Shell", icon = Icons.Rounded.Terminal) { close(); nav.newShell() } }
+                        row { GlassRow("All Chats", icon = Icons.Rounded.Forum, chevron = true) { close(); nav.page("chats") } }
+                        row { GlassRow("History", icon = Icons.Rounded.Schedule, chevron = true) { close(); nav.page("history") } }
+                        row { GlassRow("Storage", icon = Icons.Rounded.Storage, chevron = true) { close(); nav.page("storage") } }
+                        row { GlassRow("Tools", icon = Icons.Rounded.Extension, chevron = true) { close(); nav.page("tools") } }
+                        row { GlassRow("Settings", icon = Icons.Rounded.Settings, chevron = true) { close(); nav.page("settings") } }
+                    }
+                }
             }
+        }
+    }
+}
+
+/**
+ * The close button of a drawer row. The first tap arms it: it turns red and says "Close". The second tap closes the session, so
+ * a stray tap does not end a working agent.
+ */
+@Composable
+private fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    val ink by androidx.compose.animation.animateColorAsState(if (armed) MaterialTheme.colorScheme.error else p.secondary, GlassMotion.fade(), label = "closeInk")
+    Box(
+        Modifier.heightIn(min = GlassTokens.hit).widthIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (armed) "Tap again to close $title" else "Close $title" },
+        contentAlignment = Alignment.Center,
+    ) {
+        val inSpec = GlassMotion.fade<Float>()
+        val outSpec = GlassMotion.fade<Float>()
+        androidx.compose.animation.AnimatedContent(armed, label = "closeArm", transitionSpec = {
+            androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false)
+        }) { on ->
+            if (on) Text("Close", Modifier.padding(horizontal = 8.dp), style = GlassTokens.footnote, color = ink)
+            else Icon(Icons.Rounded.Close, null, Modifier.size(20.dp), tint = ink)
         }
     }
 }
@@ -240,9 +309,9 @@ internal fun GlassTerminalBar(
         brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
         tabs = sessions, current = session?.name, onTab = onTab,
         menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch, onChatOnly.takeUnless { switchButton }) },
-        // A bubble: the cat opens the app on this session (as in the bubble chat). It takes the place of the sessions button.
-        leading = { if (onOpenApp != null) GlassOpenAppButton(onOpenApp) },
     ) {
+        // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
+        if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
         // A shell window has no chat and no usage: no usage button.
         if (harness != null && (canChat || headless || usage != null)) GlassUsageButton(usage, onUsage)
         val terminal = headless && canOpenTerminal(session)

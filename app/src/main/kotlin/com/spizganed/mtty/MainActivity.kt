@@ -416,6 +416,9 @@ private fun Main(
     var glassChat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
+    // The new chat page of Glass, and the sessions before a start (the new one opens when it shows up).
+    val glassNewChat = remember { mutableStateOf(false) }
+    val glassOpening = remember { mutableStateOf<Set<String>?>(null) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
     if (killedNotice) AlertDialog(
@@ -520,6 +523,20 @@ private fun Main(
     val terminalOnScreen = terminal && wanted != null
     // The terminal screen of a chat or a shell. Back returns to Glass. Settings, Files and Glass cover it: TalkBack must not read it then.
     // The ground is the base theme ground, as the Glass shell over it.
+    // The sessions drawer of the chat and the terminal bars: a new chat or shell and the home pages open over any screen.
+    val sessionNav = remember(mttyd, launch) {
+        SessionNav(
+            newChat = { glassChat = null; glassNewChat.value = true; screen = Screen.Glass },
+            newShell = {
+                glassOpening.value = mttyd.sessions.value.map { it.name }.toSet()
+                mttyd.send("new", "harness" to "shell", *launch.fields())
+                glassChat = null; screen = Screen.Glass
+            },
+            page = { id -> glassChat = null; glassNewChat.value = false; glassTab = glassTabIndex(id); screen = Screen.Glass },
+            close = { s -> mttyd.kill(s.name) },
+        )
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {
     GlassTheme(keepAccent = true) {
     Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
         SessionColumnContent(
@@ -535,6 +552,7 @@ private fun Main(
             },
             covered = covered,
         )
+    }
     }
     }
     traceEnd()
@@ -603,7 +621,7 @@ private fun Main(
     val askAgent: ((String) -> Unit)? = wanted?.takeIf { w -> sessions.any { it.name == w && it.window != "shell" } }?.let { w ->
         { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); glassChat = w; filesTarget = null; screen = Screen.Glass }
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalOpenChanges provides host::openChanges, LocalAskAgent provides askAgent) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenChanges provides host::openChanges, LocalAskAgent provides askAgent, LocalSessionNav provides sessionNav) {
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
         if (covered) Modifier.background(MaterialTheme.colorScheme.background) else Modifier,
@@ -637,7 +655,7 @@ private fun Main(
                 },
                 onDesktop = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
-                window = window, snackbar = snackbar,
+                window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening,
                 storage = { active, back -> FilesScreen(mttyd, start = null, active = active, onBack = back) },
             ) { onDepth -> settingsScreen(onDepth) }
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })
