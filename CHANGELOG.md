@@ -10,6 +10,10 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 - Images of an agent reply show in their own row, not in the text bubble.
 - The quick reaction sits on the upper left corner of your bubble. It does not cover a short message.
 - The agent picks any emoji for a quick reaction, not one from a fixed list.
+- A quick reaction after tool steps also goes on your message.
+- The shells pill sits next to the model line, in the same glass.
+- Running subagents: a glass circle with their count under the usage ring. A tap opens a screen with each subagent.
+- The model sheet opens with every row closed.
 
 ## 1.0.5
 

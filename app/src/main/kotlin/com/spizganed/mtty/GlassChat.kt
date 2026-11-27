@@ -270,6 +270,12 @@ fun GlassChat(
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls). The top one covers the whole top bar, so no text shows above the title.
         Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
+        // The running subagents. A background subagent has its result at once (mttyd marks it running): it runs until a notice
+        // names its call.
+        val subagents = remember(items) {
+            val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
+            items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
+        }
         // The top: the title in a glass capsule, the buttons, the tabs. The terminal draws the same bar (GlassSessionTop).
         run {
             // The folder, then the agent mark and the title of the chat. The model and the effort are in the chip over the message
@@ -313,6 +319,17 @@ fun GlassChat(
             }
             traceEnd()
         }
+        // The running subagents: a glass circle with their count under the bar, at the right below the usage ring (the user
+        // asked). A tap opens the list of them. No subagent runs: no circle.
+        var subagentsOpen by remember { mutableStateOf(false) }
+        GlassReveal(subagents.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = topBar, end = GlassTokens.margin)) {
+            Box(
+                Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Show the subagents") { subagentsOpen = true }
+                    .semantics { contentDescription = "Subagents: ${subagents.size}" },
+                contentAlignment = Alignment.Center,
+            ) { Text("${subagents.size}", style = GlassTokens.headline, color = p.label) }
+        }
+        if (subagentsOpen) SubagentsScreen(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         traceBegin("GlassChat:bottom")
         Column(
@@ -386,33 +403,32 @@ fun GlassChat(
                 enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, mttyd, onTerminal) } }
-            // The running subagents as tabs over the message box: a tap opens the subagent as a chat of its own.
-            // In a bubble the row fell off the bottom of the window.
-            // A background subagent has its result at once (mttyd marks it running): it runs until a notice names its call.
-            val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
-            val subagents = items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
             val shells = backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())
             // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The effort shows always
             // where the agent has efforts: "default effort" when none is set (the agent's own default).
             val effortLabel = usage?.effort?.let { "$it effort" }
                 ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default effort" else null
             val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model ?: agentName(w), effortLabel).joinToString(" · ") }
-            // The model line is a glass pill on its own row, so it reads over any bubble (the user asked). The shell and subagent
-            // chips get the row under it when they appear: the two never fight for one row.
-            GlassReveal(modelLabel != null || subagents.isNotEmpty() || shells.isNotEmpty()) {
-                Column(Modifier.animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            // The model line is a glass pill, so it reads over any bubble (the user asked). The shells pill sits on its right in the
+            // same glass.
+            val pill = Modifier.heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
+            GlassReveal(modelLabel != null || shells.isNotEmpty()) {
+                Row(Modifier.animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     modelLabel?.let {
                         Box(
-                            Modifier.heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
+                            pill.weight(1f, fill = false)
                                 .clickable(role = Role.Button, onClickLabel = "Change the model") { modelFocus = "model"; modelOpen = true }
                                 .padding(horizontal = Space.md),
                             contentAlignment = Alignment.CenterStart,
-                        ) { Text(it, style = GlassTokens.footnote, color = p.accentText, maxLines = 1) }
+                        ) { Text(it, style = GlassTokens.footnote, color = p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
-                    GlassReveal(subagents.isNotEmpty() || shells.isNotEmpty()) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (shells.isNotEmpty()) GlassChip(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", false, null, Icons.Rounded.Terminal) { shellsOpen = true }
-                            subagents.forEach { t -> GlassChip(summary(t, null).ifBlank { "Subagent" }.take(SESSION_TAB_MAX), false, null, Icons.Rounded.AccountTree) { subagentOpen = t } }
+                    GlassReveal(shells.isNotEmpty()) {
+                        Row(
+                            pill.clickable(role = Role.Button, onClickLabel = "Show the shells") { shellsOpen = true }.padding(horizontal = Space.md),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                        ) {
+                            Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = p.label)
+                            Text(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", style = GlassTokens.footnote, color = p.label, maxLines = 1)
                         }
                     }
                 }
@@ -582,7 +598,7 @@ private fun GlassChatRows(
         runs to inBubble
     }
     // A quick reaction of the agent ("[react: 👍]") sits on the bubble of the message it answers, as in a messenger: the key of
-    // that message to the emoji. The reaction gets no row of its own. Only a thinking step may sit between the message and the reaction.
+    // that message to the emoji. The reaction gets no row of its own. Thinking steps and tool calls may sit between the message and the reaction.
     val reactions = remember(items) {
         val out = mutableMapOf<String, String>()
         var last: ChatItem.User? = null
@@ -593,7 +609,7 @@ private fun GlassChatRows(
                 if (r != null && last != null) out[last.key] = r
                 last = null
             }
-            item is ChatItem.Thinking -> {}
+            item is ChatItem.Thinking || item is ChatItem.Tool -> {}
             else -> last = null
         }
         out
@@ -604,7 +620,7 @@ private fun GlassChatRows(
         var after: String? = null // the user message that the next reaction belongs to
         items.filter { item ->
             val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && splitReaction(item.text).let { it.first != null && it.second.isBlank() }
-            if (item is ChatItem.User) after = item.key else if (item !is ChatItem.Thinking) after = null
+            if (item is ChatItem.User) after = item.key else if (item !is ChatItem.Thinking && item !is ChatItem.Tool) after = null
             !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
         }
     }
@@ -1217,7 +1233,8 @@ private fun GlassModels(
         // No effort set: the agent uses its own default, as the bar says ("default effort").
         val effort = usage?.effort ?: "default"
         // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
-        var part by remember(focus) { mutableStateOf(focus) }
+        // Every row starts closed, also the model row of the short sheet (the user asked).
+        var part by remember(focus) { mutableStateOf<String?>(null) }
         fun toggle(k: String) { part = if (part == k) null else k }
         val footer = listOfNotNull(
             "Claude Code also saves the model as the default for new chats.".takeIf { part == "model" && !pi && window != "opencode" && window != "codex" },

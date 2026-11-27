@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +61,41 @@ internal fun subagentWorking(tool: ChatItem.Tool, ended: Set<String>) = tool.sub
 
 /** How often the steps of a working subagent are read again. */
 private const val SUBAGENT_POLL_MS = 2000L
+
+/**
+ * The running subagents of a chat, full screen over the app: one row each, a tap opens it ([SubagentScreen]). The screen
+ * closes when the last one ends. Back closes it.
+ */
+@Composable
+fun SubagentsScreen(subagents: List<ChatItem.Tool>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
+    LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) onClose() }
+    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
+        val p = glassPaletteOf()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        var topBar by remember { mutableStateOf(104.dp) }
+        Box(Modifier.fillMaxSize().background(p.content)) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = GlassTokens.margin * 2),
+            ) {
+                item(key = "list") {
+                    GlassGroup {
+                        subagents.forEach { t ->
+                            row { GlassRow(summary(t, null).ifBlank { "Subagent" }, icon = Icons.Rounded.AccountTree, chevron = true, copy = false) { onPick(t) } }
+                        }
+                    }
+                }
+            }
+            GlassSessionTop(
+                title = "Subagents", sub = if (subagents.size == 1) "1 works now" else "${subagents.size} work now",
+                subColor = p.secondary, brand = null, titleLabel = "Subagents", onTitle = {},
+                tabs = emptyList(), current = null, onTab = null,
+                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
+                leading = { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close) },
+            )
+        }
+    }
+}
 
 /**
  * One subagent as a chat of its own, full screen over the app: the task of the main agent as the first bubble, then the
