@@ -86,7 +86,7 @@ internal fun GlassSessionTop(
         val swipe = with(LocalDensity.current) { GlassTokens.hit.toPx() }
         if (onTab != null && tabs.isNotEmpty()) GlassIconButton(Icons.Rounded.Menu, "Open sessions", { drawer = true })
         leading()
-        Column(
+        Row(
             Modifier.weight(1f).heightIn(min = GlassTokens.hit).glass(RoundedCornerShape(50))
                 .then(if (switches) Modifier.pointerInput(here, tabs.size) {
                     var dx = 0f
@@ -98,19 +98,21 @@ internal fun GlassSessionTop(
                     )
                 } else Modifier)
                 .sessionMenu(titleLabel, onTitle)
-                .padding(horizontal = GlassTokens.margin, vertical = 6.dp),
+                .padding(start = GlassTokens.margin, end = GlassTokens.gap, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            menu()
+            // The words take the free width and end in "…" when long. The chevron keeps its place at the end of the pill.
+            Column(Modifier.weight(1f)) {
+                menu()
+                FadeText(title, "title", active, Modifier) { Text(it, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
+                    val ink by androidx.compose.animation.animateColorAsState(subColor, GlassMotion.fade(), label = "subInk")
+                    FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
             // The chevron shows that the title opens the options.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FadeText(title, "title", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = p.secondary)
-            }
-            if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
-                val ink by androidx.compose.animation.animateColorAsState(subColor, GlassMotion.fade(), label = "subInk")
-                FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp), tint = p.secondary)
         }
         actions()
     }
