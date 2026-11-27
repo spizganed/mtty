@@ -27,7 +27,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
@@ -117,9 +116,8 @@ class SwitchMemory {
     /** The bottom of the session top bar ([GlassSessionTop]) in root pixels. The chat and the terminal draw the same bar: the hole leaves it. */
     var keepTop = 0f
 
-    /** What the session bar showed last: the labels of the next bar cross-fade from these words, and its tab pill slides from [pill]. */
+    /** What the session bar showed last: the labels of the next bar cross-fade from these words. */
     val words = mutableMapOf<String, String>()
-    var pill: Rect? = null
 
     /**
      * A switch between two terminal tabs (Glass): the picture of the old session's screen ([shot]) slides out while the one

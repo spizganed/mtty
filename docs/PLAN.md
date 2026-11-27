@@ -44,7 +44,7 @@ Go serves some models on its Anthropic route, so Claude Code uses them with no p
 
 ## Screens
 
-- **Main:** top bar (one pill with the folder and, under it, the agent icon and the chat title; terminal or chat switch; usage ring), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
+- **Main:** top bar (sessions button; one pill with the folder and, under it, the agent icon and the chat title; usage ring; More menu with Changes and the terminal or chat switch), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
 - **Chat:** bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
 - **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
 - **Others:** image viewer, Files (viewer with find, editor), Changes (git diff, stage and revert per hunk), History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.

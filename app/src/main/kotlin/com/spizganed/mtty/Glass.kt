@@ -195,14 +195,6 @@ object GlassMotion {
     /** The spring that moves the tab pages when a tab is tapped. */
     fun <T> tab(): androidx.compose.animation.core.AnimationSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
 
-    /**
-     * A push (a chat, a Settings page): the new screen slides in over the old one, which moves 30 % to the side and dims a little.
-     * A spring, not a fixed curve, so the motion stays smooth when it is cut short. [reduced]: a cross fade instead of a slide.
-     */
-    /** The edges of the tab pill: the leading edge moves fast, the trailing edge follows, so the pill stretches on the way. */
-    fun lensLead() = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 500f)
-    fun lensTrail() = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.85f, stiffness = 220f)
-
     /** The slide of a switch between two open chats: the content moves a full page, as a pager. [switchSlide] is shared, so the bar can cancel it. */
     val switchSlide = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
     fun switch(forward: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
@@ -212,6 +204,10 @@ object GlassMotion {
         return (enter togetherWith exit).apply { targetContentZIndex = 1f }
     }
 
+    /**
+     * A push (a chat, a Settings page): the new screen slides in over the old one, which moves 30 % to the side and dims a little.
+     * A spring, not a fixed curve, so the motion stays smooth when it is cut short. [reduced]: a cross fade instead of a slide.
+     */
     fun push(forward: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
         if (reduced) return androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.SMALL)) togetherWith
             androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(Motion.SMALL))

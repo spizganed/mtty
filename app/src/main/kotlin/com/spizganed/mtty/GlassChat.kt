@@ -276,7 +276,19 @@ fun GlassChat(
             val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
             items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
         }
-        // The top: the title in a glass capsule, the buttons, the tabs. The terminal draws the same bar (GlassSessionTop).
+        // The changes of the repo of this chat: the More menu has them in each git repo, with the count when files
+        // changed. Each turn end looks again.
+        val openChanges = LocalOpenChanges.current
+        val folder = session?.path
+        val gitNow = folder?.let { mttyd.git.status.collectAsState().value[it] }
+        LaunchedEffect(folder, session?.busy) { if (folder != null && openChanges != null) mttyd.git.refresh(folder) }
+        val changed = gitNow?.takeIf { it.repo }?.files?.size ?: 0
+        val changes = openChanges != null && folder != null && gitNow?.repo == true
+        // The caps say if this chat has a terminal (canOpenTerminal).
+        val terminal = canOpenTerminal(session)
+        // More shows when it has an item: the subagents button below keeps to the usage ring.
+        val more = changes || terminal
+        // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (GlassSessionTop).
         run {
             // The folder, then the agent mark and the title of the chat. The model and the effort are in the chip over the message
             // box, where they change. Only a question for you adds words.
@@ -289,40 +301,24 @@ fun GlassChat(
                 titleLabel = "Chat options", onTitle = { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
+                // A bubble: the cat opens the app on this chat. It takes the place of the sessions button.
+                leading = { if (onOpenApp != null) GlassOpenAppButton(onOpenApp) },
             ) {
-                // A bubble: the cat opens the app on this chat.
-                if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
-                // The changes of the repo of this chat: the button shows in each git repo, the count when files changed (the user
-                // asked: a clean repo hid it, and the button looked missing). Each turn end looks again.
-                val openChanges = LocalOpenChanges.current
-                val folder = session?.path
-                val gitNow = folder?.let { mttyd.git.status.collectAsState().value[it] }
-                LaunchedEffect(folder, session?.busy) { if (folder != null && openChanges != null) mttyd.git.refresh(folder) }
-                val changed = gitNow?.takeIf { it.repo }?.files?.size ?: 0
-                androidx.compose.animation.AnimatedVisibility(
-                    openChanges != null && gitNow?.repo == true,
-                    enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), 0.6f),
-                    exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.scaleOut(GlassMotion.fade(), 0.6f),
-                ) {
-                    Box {
-                        GlassIconButton(Icons.Rounded.Difference, if (changed == 0) "Changes: none" else "Changes: $changed ${if (changed == 1) "file" else "files"}", { folder?.let { openChanges?.invoke(it, null) } })
-                        if (changed > 0) Text(
-                            if (changed > 99) "99+" else "$changed", Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(p.label).padding(horizontal = 5.dp),
-                            style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.content,
-                        )
-                    }
-                }
-                // The caps say if this chat has a terminal (canOpenTerminal).
-                if (canOpenTerminal(session)) GlassSwitchButton(Icons.Rounded.Terminal, "Open the terminal", onTerminal)
-                // The usage ring comes last, after the terminal button.
+                // The usage ring, then More: the actions with no button of their own.
                 GlassUsageButton(usage, onClick = { usageOpen = true })
+                if (more) GlassMoreButton { close, fromHere ->
+                    if (changes) GlassMenuItem(
+                        if (changed == 0) "Changes" else "Changes ($changed ${if (changed == 1) "File" else "Files"})", Icons.Rounded.Difference,
+                    ) { close(); openChanges!!(folder!!, null) }
+                    if (terminal) GlassMenuItem("Open the Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
+                }
             }
             traceEnd()
         }
         // The running subagents: a glass button with the subagent icon under the bar, at the right below the usage ring (the user
         // asked). A tap opens the list of them. No subagent runs: no button.
         var subagentsOpen by remember { mutableStateOf(false) }
-        GlassReveal(subagents.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = topBar, end = GlassTokens.margin)) {
+        GlassReveal(subagents.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = topBar, end = GlassTokens.margin + if (more) GlassTokens.hit + GlassTokens.gap else 0.dp)) {
             // The subagent icon; a small count only when more than one runs.
             Box {
                 GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Subagent: 1" else "Subagents: ${subagents.size}", { subagentsOpen = true })

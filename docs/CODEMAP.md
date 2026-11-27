@@ -8,7 +8,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - **Prompt card, waiting card, background shells, voice**: `GlassChat.kt`, `PermissionCard` (`promptLayout`), `GlassShells` (`backgroundShells`), the mic in the composer; the voice settings page is in `Screens.kt`.
 - **Usage screen**: `GlassUsage.kt` (also `usageIcon`); `Chat.kt` has `usageBars` (with the pace of a limit) and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
 - **Usage that mttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
-- **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Terminal bar**: `GlassTerminal.kt`, `GlassTerminalBar`.
+- **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Session top bar** (chat and terminal): `GlassTerminal.kt`, `GlassSessionTop`, `SessionsDrawer`, `GlassMoreButton`; the terminal bar is `GlassTerminalBar`, the chat items are in `GlassChat`.
 - **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
 - **New chat screen**: `GlassNewChat.kt` (`AgentChoice`); rules (effort, model source) with tests in `NewSessionRules.kt`.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, one `...Settings` function for each page.
