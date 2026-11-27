@@ -1,8 +1,8 @@
 // One chat reader for each session, shared by every link that shows it (the app, a bubble, a second device). Before, each link
 // had its own reader: two windows on one chat read and parsed the same transcript twice.
 //
-// A link that joins a reader that already runs gets the messages that the reader sent since its last chat reset (the replay),
-// then the live messages. The app merges chat items by id, so the replay gives it the same chat as the other links.
+// A link that joins a reader that already runs gets the chat items that the reader sent since its last chat reset, in one reset
+// message (the replay), then the live messages. The app merges chat items by id, so the replay gives it the same chat as the other links.
 
 /** The ids of a chat message whose items are all live text (the live reply, the live thinking, the output of a running tool). */
 function liveIds(m) {
@@ -51,7 +51,9 @@ export function createFeed(makeReader, { maxItems = 2000, fastMs = 200, slowMs =
   return {
     join(reply, state) {
       if (links.size && log) {
-        for (const m of log) reply(m);
+        // One reset with every item of the log: the app merges the items in order, as it merges the messages, but draws the chat
+        // once. A message for each item made the rows go away and come back one by one.
+        reply({ ...log[0], items: log.flatMap(m => m.items) });
         for (const m of latest.values()) reply(m);
       } else if (links.size) read.forget(); // the replay is too long: the next read sends the whole chat to every link
       links.set(reply, state);
