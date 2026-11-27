@@ -589,8 +589,8 @@ private fun GlassChatRows(
         for (item in items) when {
             item is ChatItem.User -> last = item
             item is ChatItem.Reply && item.id != "live" -> {
-                val r = REACTION.matchEntire(item.text.trim())
-                if (r != null && last != null) out[last.key] = r.groupValues[1].trim()
+                val r = splitReaction(item.text).first
+                if (r != null && last != null) out[last.key] = r
                 last = null
             }
             item is ChatItem.Thinking -> {}
@@ -603,7 +603,7 @@ private fun GlassChatRows(
         // imageRuns lists only the runs that show as their own row: the others are in a bubble.
         var after: String? = null // the user message that the next reaction belongs to
         items.filter { item ->
-            val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && REACTION.matches(item.text.trim())
+            val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && splitReaction(item.text).let { it.first != null && it.second.isBlank() }
             if (item is ChatItem.User) after = item.key else if (item !is ChatItem.Thinking) after = null
             !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
         }
@@ -709,6 +709,9 @@ internal fun GlassOpenAppButton(onOpenApp: () -> Unit) {
 @Composable
 internal fun glassPalette() = glassPaletteOf()
 
+/** How far the reaction mark stands out of the upper left corner of the bubble. */
+private val REACTION_LIFT = 14.dp
+
 @Composable
 internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList()) {
     CountRedraws("GlassChatItem")
@@ -733,8 +736,9 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             val text = remember(item.text) { cleanPaste(item.text) }
             // On the accent bubble a selection is dark: the default wash would vanish.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
-                // The reaction of the agent overlaps the lower right corner of the bubble, as a messenger shows it.
-                Box(Modifier.padding(bottom = if (reaction != null) 16.dp else 0.dp)) {
+                // The reaction of the agent sits on the upper left corner of the bubble, outside the text, as a messenger
+                // shows it. There it never covers the text, also on a bubble of one short word.
+                Box(Modifier.padding(top = if (reaction != null) REACTION_LIFT else 0.dp, start = if (reaction != null) REACTION_LIFT else 0.dp)) {
                     Column(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).animateContentSize(GlassMotion.settle()), horizontalAlignment = Alignment.End) {
                         // The text first, the pictures under it (the user asked).
                         if (text.isNotBlank()) SelectionContainer {
@@ -747,7 +751,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
                     }
                     if (reaction != null) Text(
                         reaction,
-                        Modifier.align(Alignment.BottomEnd).offset(x = (-12).dp, y = 13.dp).popIn(true).clip(RoundedCornerShape(50))
+                        Modifier.align(Alignment.TopStart).offset(x = -REACTION_LIFT, y = -REACTION_LIFT).popIn(true).clip(RoundedCornerShape(50))
                             .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
                             .semantics { contentDescription = "The agent reacted $reaction" },
                         style = GlassTokens.subhead,
@@ -776,33 +780,41 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             }
             }
         }
-        is ChatItem.Reply -> REACTION.matchEntire(item.text.trim())?.let { r ->
+        is ChatItem.Reply -> splitReaction(item.text).takeIf { it.first != null && it.second.isBlank() }?.let { (r, _) ->
             // A quick reaction of the agent: a small pill under your bubble, on its side.
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                Text(r.groupValues[1].trim(), Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
+                Text(r!!, Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
             }
-        } ?: Column(Modifier.fillMaxWidth(0.94f)) {
-            // The bubble is as wide as its text, up to the column (a code block or a table fills it).
-            Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-                // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
-                // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
-                // One scheme while the theme and accent stay.
-                val base = MaterialTheme.colorScheme
-                val scheme = remember(base, p.accentText) { base.copy(primary = p.accentText) }
-                // MaterialTheme sets the selection colours from `primary`: keep the neutral selection of the app theme.
-                val selection = androidx.compose.foundation.text.selection.LocalTextSelectionColors.current
-                MaterialTheme(colorScheme = scheme) {
-                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) {
-                        // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
-                        val shown = smoothReveal(item.key, item.text, item.id == "live")
-                        SelectionContainer { Markdown(shown, live = item.id == "live" || shown.length < item.text.length, selectable = false) }
+        } ?: Column(Modifier.fillMaxWidth(0.94f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // A quick reaction before the text sits on your message, not in this bubble.
+            val body = splitReaction(item.text).second
+            // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
+            val shown = smoothReveal(item.key, body, item.id == "live")
+            val live = item.id == "live" || shown.length < body.length
+            // Text goes in bubbles. Images go in their own row between them, with no bubble around them.
+            val parts = remember(shown) { replyParts(shown) }
+            parts.forEachIndexed { i, part -> when (part) {
+                is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { GlassImageRow(part.srcs, mttyd, start = true) }
+                // The bubble is as wide as its text, up to the column (a code block or a table fills it).
+                is ReplyPart.Text -> Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+                    // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
+                    // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
+                    // One scheme while the theme and accent stay.
+                    val base = MaterialTheme.colorScheme
+                    val scheme = remember(base, p.accentText) { base.copy(primary = p.accentText) }
+                    // MaterialTheme sets the selection colours from `primary`: keep the neutral selection of the app theme.
+                    val selection = androidx.compose.foundation.text.selection.LocalTextSelectionColors.current
+                    MaterialTheme(colorScheme = scheme) {
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection) {
+                            SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false) }
+                        }
                     }
                 }
-            }
+            } }
             // The copy button and the time, under a finished reply.
             if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                GlassCopy(item.text, p)
-                GlassReadAloud(item.key, item.text, p)
+                GlassCopy(body, p)
+                GlassReadAloud(item.key, body, p)
                 item.ts?.let { Text(formatTime(it), style = GlassTokens.caption1, color = p.secondary) }
             }
         }
@@ -1016,15 +1028,16 @@ private fun GlassUserImages(srcs: List<String>, p: GlassTokens.Palette, mttyd: M
 
 /**
  * The images of one message: one image up to 240 dp high, two or more as square thumbnails in a row at the right. A tap opens the
- * viewer. [inBubble]: inside the bubble of the message, as wide as the pictures, with the corners of the bubble.
+ * viewer. [inBubble]: inside the bubble of the message, as wide as the pictures, with the corners of the bubble. [start]: at the
+ * left, for the images of an agent reply.
  */
 @Composable
-private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, inBubble: Boolean = false) {
+private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, inBubble: Boolean = false, start: Boolean = false) {
     val open = LocalOpenImage.current
     val corner = RoundedCornerShape(if (inBubble) GlassTokens.groupRadius - BUBBLE_INSET else GlassTokens.groupRadius)
     Row(
-        (if (inBubble) Modifier else Modifier.fillMaxWidth()).horizontalScroll(rememberScrollState(), reverseScrolling = true),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        (if (inBubble) Modifier else Modifier.fillMaxWidth()).horizontalScroll(rememberScrollState(), reverseScrolling = !start),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, if (start) Alignment.Start else Alignment.End),
     ) {
         srcs.forEach { src ->
             LaunchedEffect(src) { mttyd.image(src) }
@@ -1034,7 +1047,7 @@ private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, inBubble: Boolean = 
                 Pic.Loading -> Box(box.clip(corner).background(glassPalette().label.copy(alpha = 0.08f)))
                 is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = if (inBubble) Color.Black else glassPalette().secondary)
                 is Pic.Ready -> androidx.compose.foundation.Image(
-                    pic.bitmap, "Image you sent",
+                    pic.bitmap, if (start) "Image from the agent" else "Image you sent",
                     (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.heightIn(max = 240.dp)).clip(corner)
                         .clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) },
                     contentScale = if (thumb) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,

@@ -6,6 +6,11 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+- Fixed: a reply with a quick reaction and text showed "[react: 👍]" as text. The reaction now goes on your message.
+- Images of an agent reply show in their own row, not in the text bubble.
+- The quick reaction sits on the upper left corner of your bubble. It does not cover a short message.
+- The agent picks any emoji for a quick reaction, not one from a fixed list.
+
 ## 1.0.5
 
 - Two windows on one chat (the app and a bubble) read the chat once, not twice.

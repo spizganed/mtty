@@ -299,7 +299,14 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
 }
 
 /** The agent answers "[react: 👍]" when a message needs no full answer (Settings, Appearance, Quick reactions). */
-internal val REACTION = Regex("""\[react:([^\]]{1,16})]""")
+private val REACTION = Regex("""^\s*\[react:([^\]]{1,16})]\s*""")
+
+/**
+ * A reply split into its leading quick reaction and the text after it. An agent can send the reaction alone or
+ * put text after it in the same reply: the reaction goes on the message, the text stays a bubble.
+ */
+internal fun splitReaction(text: String): Pair<String?, String> =
+    REACTION.find(text)?.let { it.groupValues[1].trim() to text.substring(it.range.last + 1) } ?: (null to text)
 
 /** Claude Code wraps a long paste in `<pasted_content id=...>` tags. The chat shows the text only, with no blank edge lines. */
 private val PASTE_TAG = Regex("</?pasted_content[^>]*>")
@@ -371,6 +378,36 @@ internal fun table(lines: List<String>): Block {
     val header = if (separator != null) rows[0] else null
     val body = if (separator != null) rows.drop(2) else rows
     return Block.Table(header, body, separator?.map { it.endsWith(":") && !it.startsWith(":") } ?: emptyList())
+}
+
+/** A part of a reply: text for a bubble, or the images of one or more image lines next to each other, for their own row. */
+internal sealed interface ReplyPart {
+    data class Text(val md: String) : ReplyPart
+    data class Pictures(val srcs: List<String>) : ReplyPart
+}
+
+/** The reply cut at its image lines ("![alt](src)" alone on a line, not in a code block). Blank lines between images join them. */
+internal fun replyParts(md: String): List<ReplyPart> {
+    val out = mutableListOf<ReplyPart>()
+    val text = StringBuilder()
+    var fence = false
+    for (line in md.lines()) {
+        val t = line.trim()
+        if (t.startsWith("```")) fence = !fence
+        val pic = if (fence) null else PICTURE.find(t)
+        when {
+            pic != null -> {
+                if (text.isNotBlank()) out += ReplyPart.Text(text.toString().trim('\n'))
+                text.clear()
+                val last = out.lastOrNull()
+                if (last is ReplyPart.Pictures) out[out.lastIndex] = ReplyPart.Pictures(last.srcs + pic.groupValues[2])
+                else out += ReplyPart.Pictures(listOf(pic.groupValues[2]))
+            }
+            else -> text.appendLine(line)
+        }
+    }
+    if (text.isNotBlank()) out += ReplyPart.Text(text.toString().trim('\n'))
+    return out
 }
 
 private fun blocks(md: String): List<Block> {

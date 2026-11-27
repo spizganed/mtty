@@ -73,8 +73,8 @@ export function envNotes(facts, kind, headless = null) {
 /** Quick reactions (Settings, Appearance; off by default, it costs tokens). Claude Code only. */
 export const REACT_NOTES = `
 Quick reactions
-- If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: <emoji>], or with one short sentence. The app shows it as a mark on the message.
-- Pick the emoji that fits the message, as a friend in a messenger does: ❤️ thanks, 😂 a joke, 🎉 good news, ✅ a confirmed step, 👀 something to look at, 😮 a surprise, 🙏 help, 👍 a plain ok. Do not use 👍 for all.
+- If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: <emoji>], as the first and only text of the reply. The app shows it as a mark on the message. If a short sentence must follow, put it after the mark.
+- Pick any one emoji that fits the message, as a friend in a messenger does. Do not use the same emoji for all.
 - Never use a reaction for a question, a task or a request for an opinion.
 `;
 
