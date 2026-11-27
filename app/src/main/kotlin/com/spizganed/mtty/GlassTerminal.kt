@@ -46,7 +46,9 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -130,11 +132,17 @@ private fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessio
         val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
         val enter = GlassMotion.settle<Float>()
         androidx.compose.runtime.LaunchedEffect(Unit) { slide.animateTo(0f, enter) }
-        Box(Modifier.fillMaxSize().background(GlassTokens.scrim).clickable(remember { MutableInteractionSource() }, null, onClick = close)) {
+        Box(Modifier.fillMaxSize()) {
+            // The dim part: a tap closes the drawer.
+            Box(
+                Modifier.fillMaxSize().background(GlassTokens.scrim)
+                    .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = close)
+                    .semantics { contentDescription = "Close Sessions" },
+            )
             Column(
                 Modifier.fillMaxHeight().fillMaxWidth(DRAWER_SHARE).widthIn(max = DRAWER_WIDTH)
                     .graphicsLayer { translationX = slide.value * size.width }
-                    .background(p.content).clickable(remember { MutableInteractionSource() }, null) {}
+                    .background(p.content)
                     .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
                     .padding(vertical = GlassTokens.margin),
                 verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
