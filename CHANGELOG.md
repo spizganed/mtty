@@ -6,6 +6,8 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+## 1.0.6
+
 - Fixed: a reply with a quick reaction and text showed "[react: 👍]" as text. The reaction now goes on your message.
 - Images of an agent reply show in their own row, not in the text bubble.
 - The quick reaction hangs from the lower edge of your bubble, near its right corner. It does not cover the text.
@@ -15,9 +17,7 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 - Running subagents: a glass button with the subagent icon under the usage ring, with a count when more than one runs. A tap opens a screen with each subagent.
 - The model sheet opens with every row closed.
 - The model pill shows only the effort level: "Opus 5.5 · medium".
-
-## 1.0.5
-
+- The usage button has no outline ring: a soft disc holds the pie.
 - Two windows on one chat (the app and a bubble) read the chat once, not twice.
 - Less battery use when no agent works: mttyd looks at the sessions each 15 s, not each 1.5 s. Done alerts still come at once.
 - Fixed: a touch on the screen right after a tap on a tab could stop on a tab between, for example Tools in place of Settings.

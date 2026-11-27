@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -80,10 +79,9 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(28.dp)) {
-            val edge = 1.5.dp.toPx()
-            val outer = size.minDimension / 2
-            drawCircle(p.separator, outer - edge / 2, style = Stroke(edge))
-            val r = outer - edge * 2
+            // No outline ring (the user asked): a faint full disc is the track, the pie of the use fills it.
+            val r = size.minDimension / 2
+            drawCircle(p.separator, r)
             val corner = androidx.compose.ui.geometry.Offset(center.x - r, center.y - r)
             if (fill > 0f) drawArc(color, -90f, 360f * fill, useCenter = true, topLeft = corner, size = androidx.compose.ui.geometry.Size(r * 2, r * 2))
         }
