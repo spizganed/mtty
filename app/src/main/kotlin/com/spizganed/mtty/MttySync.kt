@@ -179,9 +179,10 @@ class SyncProgress {
         }
     }
 
-    /** 0 to 1, or null when the folder needs nothing. */
+    /** 0 to 1, or null when the folder needs nothing or less than 1 MB (a live transcript: a percent near 0 says nothing). */
     fun done(f: SyncFolderState): Float? {
         val (b, n) = peaks[f.id] ?: return null
+        if (b < 1L shl 20) return null
         val d = if (b > 0) 1f - f.needBytes.toFloat() / b else if (n > 0) 1f - f.need.toFloat() / n else 0f
         return d.coerceIn(0f, 1f)
     }
