@@ -47,7 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** The one segmented control of Storage: the files of the projects folder, the files of the whole system, the overview, the cleanup. */
-private val STORAGE_PARTS = listOf("Projects", "System", "Overview", "Cleanup")
+private val STORAGE_PARTS = listOf("Projects", "Linux", "Space", "Cleanup")
 
 /**
  * Storage in the Glass style: a large title, one segmented control ([STORAGE_PARTS]), and grouped lists. [onMenu] (the top page of the
@@ -110,11 +110,11 @@ internal fun GlassStorage(
                 }
             }) else null,
         ) {
-            val part = when (tab) { 0 -> if (system) "System" else "Projects"; 1 -> "Overview"; else -> "Cleanup" }
+            val part = when (tab) { 0 -> if (system) "Linux" else "Projects"; 1 -> "Space"; else -> "Cleanup" }
             GlassSegmented(STORAGE_PARTS, part, copy = false) {
                 when (it) {
-                    "Projects", "System" -> { onTab(0); if ((it == "System") != system) onSystem(it == "System") }
-                    "Overview" -> onTab(1)
+                    "Projects", "Linux" -> { onTab(0); if ((it == "Linux") != system) onSystem(it == "Linux") }
+                    "Space" -> onTab(1)
                     else -> onTab(2)
                 }
             }

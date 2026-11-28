@@ -88,7 +88,7 @@ internal fun sizeText(bytes: Long) = when {
  */
 @Composable
 fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, openLine: Int? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, menu: (() -> Unit)? = null, onBack: () -> Unit) {
-    var tab by remember { mutableStateOf(startTab) } // 0 Files, 1 Overview, 2 Cleanup
+    var tab by remember { mutableStateOf(startTab) } // 0 Files (Projects or Linux), 1 Space, 2 Cleanup
     val listing by mttyd.files.dir.collectAsState()
     val file by mttyd.files.file.collectAsState()
     var viewing by remember { mutableStateOf(false) }

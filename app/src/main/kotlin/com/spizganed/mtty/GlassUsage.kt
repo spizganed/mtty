@@ -67,8 +67,9 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     // The clock runs while a cache bar counts down.
     val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
-    // RAM is a bar too: read it only when it can be the first bar (first in the order, or the only bar while the agent reports none).
-    val memory by rememberMemory(order.firstOrNull() == "memory" || usage == null)
+    // RAM is a bar too: read it only when it can be the first bar: first in the order, or the only bar because the agent reports
+    // nothing yet or no limit and no context (OpenCode). Was: an agent with no bars showed an empty grey disc.
+    val memory by rememberMemory(order.firstOrNull() == "memory" || usage == null || usageBars(usage, now).isEmpty())
     // RAM needs no report of the agent: with no usage yet the button still shows it when it is first.
     val first = UsageOrder.sort(usageBars(usage ?: Usage.EMPTY, now, memory), order).firstOrNull()?.takeIf { usage != null || it.key == "memory" }
     val percent = first?.percent ?: 0f

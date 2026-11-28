@@ -74,13 +74,10 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     }
     val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
     val harness = choice.harness
-    val isShell = harness == SHELL
-    // No agent installed (mttyd has answered): the shell is the only choice.
+    // No agent installed (mttyd has answered): no chat can start. A shell starts from New Shell in the menu drawer.
     val noAgent = agents.isNotEmpty() && chips.isEmpty()
-    LaunchedEffect(chips, noAgent) {
-        if (chips.isNotEmpty() && harness != SHELL && harness !in chips) choice.pickAgent(chips.first())
-        if (noAgent && harness != SHELL) choice.pickAgent(SHELL)
-    }
+    // A pick that is gone (an agent removed, or "shell" from before New Chat lost its Shell row) moves to the first agent.
+    LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) choice.pickAgent(chips.first()) }
     LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == choice.account }) choice.account = "claude" }
     // A tap on an agent loads its default model. The first pass keeps the choices of the last chat.
     var firstPass by remember { mutableStateOf(true) }
@@ -129,11 +126,6 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
 
     fun startChat(at: String?) {
         Haptic.confirm(view)
-        if (isShell) {
-            mttyd.send("new", "harness" to SHELL, "cwd" to at, *launch.fields())
-            onStart()
-            return
-        }
         launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)
         if (harness == "claude") launch.saveAccount(choice.account)
         // Claude models run on the account that the pick names. The Go and OpenRouter sources have their own login.
@@ -161,9 +153,8 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     GlassFrame("New Chat", onBack = onCancel) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
             // Apple: one pick from a list is a grouped list with a checkmark. The accent stays for the Start button.
-            GlassGroup(header = "Agent", footer = if (noAgent) "No agent is installed yet. Install one in Settings, Agents. A shell needs no agent." else if (isShell) "A terminal, no agent." else harnessHint(harness)) {
+            GlassGroup(header = "Agent", footer = if (noAgent) "No agent is installed yet. Install one in Settings, Agents. New Shell in the menu needs no agent." else harnessHint(harness)) {
                 chips.forEach { c -> row { PickRow(harnessLabel(c), null, c == harness, c) { choice.pickAgent(c) } } }
-                row { PickRow("Shell", "A terminal, no agent", isShell, SHELL) { choice.pickAgent(SHELL) } }
             }
             if (harness == "claude" && claudeAccounts.size > 1) {
                 GlassGroup(header = "Account", footer = "Each account has its own Claude sign-in. Add more in Settings, Agents.") {
@@ -198,12 +189,12 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     GlassButton("Save as Workspace", enabled = cwd != null) { mttyd.send("workspace-add", "path" to cwd); mttyd.send("projects") }
                 }
             }
-            if (branches != null && !isShell && branches.list.size > 1) {
+            if (branches != null && branches.list.size > 1) {
                 GlassGroup(footer = "A branch other than the current one changes the folder when the chat starts.") {
                     row { GlassRow("Branch", value = branchPick ?: branches.current, copy = false, chevron = true) { branchOpen = true } }
                 }
             }
-            if (!isShell) ModelSection(choice, harness, models, hidden, launch)
+            ModelSection(choice, harness, models, hidden, launch)
             if (harness == "claude") {
                 GlassGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
                     PERMISSION_MODES.forEach { (id, label) ->
@@ -212,7 +203,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 }
             }
         }
-        val ready = cwd != null
+        val ready = cwd != null && harness in chips
         val startAlpha by animateFloatAsState(if (ready) 1f else 0.4f, GlassMotion.fade(), label = "start")
         Box(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap).heightIn(min = 52.dp)
@@ -220,7 +211,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 .clickable(enabled = ready, role = Role.Button) {
                     val pick = branchPick
                     when {
-                        isShell || pick == null || branches == null || pick == branches.current -> startChat(cwd)
+                        pick == null || branches == null || pick == branches.current -> startChat(cwd)
                         project in busyPaths -> useBranch("worktree")
                         branches.dirty -> askDirty = true
                         else -> useBranch("checkout")
@@ -230,7 +221,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         ) {
             // The button names the folder: the picked row can be far up the list.
             val where = folderName(cwd)?.let { if (it == "/") " in the Linux System" else " in $it" }.orEmpty()
-            Text((if (isShell) "Start Shell" else "Start Chat") + where, Modifier.padding(horizontal = GlassTokens.margin), style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text("Start Chat" + where, Modifier.padding(horizontal = GlassTokens.margin), style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 

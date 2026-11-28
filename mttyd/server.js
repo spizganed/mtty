@@ -21,7 +21,7 @@ import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
 import { controlRequest, jsonLine, permissionAnswer, cronTools, plainError, streamParser, userMessage } from './headless.js';
-import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, subagentResult, taskNotice, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
+import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, plainTitle, queuedNotice, queuedPrompt, subagentResult, taskNotice, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -1268,11 +1268,10 @@ async function sessionsNow() {
     // Chat only: a bridge that signs its agent in over ACP names the link of the sign-in page (headless.js, auth).
     const login = hl ? acpLogin(headlessSync(hl).parser.state.auth, window) : await loginState(name, text);
     const waiting = isClaude(window) && !hl && !state.prompt && !login ? waitingOther(sf, text) : null;
-    // Claude Code puts a spinner glyph (✳, ✶, ◑, *) before its title; other agents use a braille spinner. The app shows the plain title.
-    // \p{So} holds all these symbols (stars, circles, braille); a path title ("~/p/x") keeps its "~".
+    // The app shows the plain title (plainTitle: no spinner glyph, no agent prefix).
     // pi and Oh My Pi put their state in the title ("π ⠦ PONG", "π > PONG"): it changes each tick. They get no title, so the
     // app shows the stable session name.
-    const plain = isPi(window) ? '' : (title || '').replace(/^[\p{So}·*\s]+/u, '');
+    const plain = isPi(window) ? '' : plainTitle(title);
     // The conversation id: a resume of a chat that is open already opens this session (see chatOpenIn). Two processes on one
     // conversation break it.
     const chat = (hl ? hl.parser.state.sessionId || readJson(`${sf}.headless`).sessionId : isClaude(window) ? readJson(sf).session_id : chatIds.get(name)) || null;

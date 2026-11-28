@@ -58,7 +58,7 @@ internal fun scannedText(at: Long): String {
 
 internal fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 
-// Storage has three tabs on the Files screen (Files.kt): Files, Overview and Cleanup. Every delete asks first.
+// Storage has three tabs on the Files screen (Files.kt): Files (Projects or Linux), Space and Cleanup. Every delete asks first.
 /** The free space, then the folders of one place by size. A tap on a folder goes into it. */
 @Composable
 internal fun StorageOverview(mttyd: Mttyd) {
@@ -94,7 +94,7 @@ private fun DeleteAsk(question: String, onDelete: () -> Unit, onCancel: () -> Un
     )
 }
 
-/** Overview in the Glass style: the free space as a group with a bar, then the folders by size, each with a bar. */
+/** The Space tab in the Glass style: the free space as a group with a bar, then the folders by size, each with a bar. */
 @Composable
 private fun GlassOverview(scan: StorageDir?, disk: android.os.StatFs, onPath: (String) -> Unit, onScan: () -> Unit) {
     GlassGroup(header = "Phone") {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { queuedNotice, queuedPrompt, subagentResult, taskNotice, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
+import { plainTitle, queuedNotice, queuedPrompt, subagentResult, taskNotice, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -486,4 +486,11 @@ test('subagentResult: only the JSON of SendMessage resumes a subagent, not a com
   assert.deepEqual(subagentResult('{"success":true,"message":"Resuming agent a4cd6be","resumedAgentId":"a4cd6be4b11deb936"}'), { running: true, subagent: true });
   assert.deepEqual(subagentResult('function subagentResult(text) {\n  const resumed = text.includes(\'"resumedAgentId"\');'), {});
   assert.deepEqual(subagentResult('Async agent launched successfully.'), { running: true });
+});
+
+test('plainTitle: no spinner glyph, no "OC | " of OpenCode', () => {
+  assert.equal(plainTitle('✳ Fix the bug'), 'Fix the bug');
+  assert.equal(plainTitle('OC | Pear reply'), 'Pear reply');
+  assert.equal(plainTitle('~/p/x'), '~/p/x');
+  assert.equal(plainTitle(undefined), '');
 });

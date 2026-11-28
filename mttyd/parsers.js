@@ -854,3 +854,10 @@ export function subagentResult(text) {
   if (text.startsWith('{')) try { resumed = typeof JSON.parse(text)?.resumedAgentId === 'string'; } catch {}
   return resumed ? { running: true, subagent: true } : /^Async agent launched/.test(text) ? { running: true } : {};
 }
+
+/**
+ * The title of a terminal window as the app shows it. Claude Code puts a spinner glyph (✳, ✶, ◑, *) before its title, other
+ * agents a braille spinner: \p{So} holds them all, and a path title ("~/p/x") keeps its "~". OpenCode puts "OC | " before the
+ * chat title: the agent mark of the app says that already.
+ */
+export const plainTitle = title => (title || '').replace(/^[\p{So}·*\s]+/u, '').replace(/^OC\s*\|\s*/, '');

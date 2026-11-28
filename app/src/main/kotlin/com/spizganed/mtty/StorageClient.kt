@@ -19,7 +19,7 @@ class StorageClient(private val mttyd: Mttyd) {
     val scan = MutableStateFlow<StorageDir?>(null)
     val caches = MutableStateFlow<Caches?>(null)
 
-    /** The folder of the Overview tab ("" is the home folder). It lives here, so the tab keeps it while another tab shows. */
+    /** The folder of the Space tab ("" is the home folder). It lives here, so the tab keeps it while another tab shows. */
     val overviewPath = MutableStateFlow("")
     private var requested: String? = null
 

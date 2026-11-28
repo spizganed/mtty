@@ -467,7 +467,7 @@ private fun Main(
     val terminalView by launch.terminalView.collectAsState()
     val terminal = terminalShown(terminalWanted, current, chatAvailable, terminalView)
     val snackbar = remember { SnackbarHostState() }
-    var filesTab by remember { mutableStateOf(0) } // the Storage screen opens on Files, or on Overview from Settings
+    var filesTab by remember { mutableStateOf(0) } // the Storage screen opens on Files, or on Space from Settings
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
