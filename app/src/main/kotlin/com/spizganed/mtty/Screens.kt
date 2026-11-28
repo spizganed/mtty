@@ -132,7 +132,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /** The screens of the app. Main is the terminal screen; Glass is the home (the tab shell). */
-enum class Screen(val depth: Int) { Main(0), Glass(1), Files(1), Changes(2), About(2), Keys(2), Guides(2), Services(2) }
+/**
+ * The screens of the app. [depth] gives the direction of a push: a deeper screen slides in from the right, a shallower one comes
+ * back from the left. The terminal of a session (Main) opens from Chats or the drawer, so it is deeper than the Glass home.
+ * Was: Main was 0 (the terminal was the home), and a terminal opened from Chats slid in from the left, as a Back.
+ */
+enum class Screen(val depth: Int) { Glass(1), Main(2), Files(3), Changes(4), About(4), Keys(4), Guides(4), Services(4) }
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable

@@ -115,7 +115,7 @@ async function main() {
       const cur = ref ? (await api('GET', '/api/model')).find?.(x => x.id === ref.id && x.providerID === ref.providerID) || m : m;
       state.shown = state.model || `${m.providerID}/${m.modelID || m.id}`;
       state.contextWindow = cur?.limit?.context || null;
-    } catch { state.shown = state.model || 'opencode'; }
+    } catch { state.shown = state.model || null; } // no model name is better than a fake one: the app then names the agent
   };
 
   const startSession = async ({ fresh = false } = {}) => {
@@ -180,8 +180,8 @@ async function main() {
       if (name === 'new') { await startSession({ fresh: true }); say(echo, 'A new conversation started.'); return; }
       if (name === 'compact') { say(echo, 'Compacting the conversation.'); out({ type: 'stream_event', event: { type: 'message_start' } }); await api('POST', `/api/session/${state.session}/compact`, {}); result(false); return; }
       if (name === 'model' && args) { state.model = args.trim(); await learnModel(); say(echo, `Model for the next message: ${state.model}`); return; }
-      if (name === 'model') { const list = await api('GET', '/api/model'); say(echo, `**Models** (now ${state.shown})\n\n${(list || []).slice(0, 60).map(m => `- \`${m.providerID}/${m.id}\`${m.name ? `: ${m.name}` : ''}`).join('\n') || 'none'}`); return; }
-      if (name === 'status') { say(echo, ['**Status**', '', `- Model: ${state.shown}${state.effort ? `, variant ${state.effort}` : ''}`, `- Session: \`${state.session}\``, `- Folder: \`${cwd}\``].join('\n')); return; }
+      if (name === 'model') { const list = await api('GET', '/api/model'); say(echo, `**Models** (now ${state.shown || 'the default model'})\n\n${(list || []).slice(0, 60).map(m => `- \`${m.providerID}/${m.id}\`${m.name ? `: ${m.name}` : ''}`).join('\n') || 'none'}`); return; }
+      if (name === 'status') { say(echo, ['**Status**', '', `- Model: ${state.shown || 'the default model'}${state.effort ? `, variant ${state.effort}` : ''}`, `- Session: \`${state.session}\``, `- Folder: \`${cwd}\``].join('\n')); return; }
       if (name === 'help') { say(echo, `**Commands**\n\n${SLASH.map(c => `- \`/${c.name}\`: ${c.description}`).join('\n')}`); return; }
     } catch (e) { say(echo, `The command failed: ${e.message}`); result(false); }
   };

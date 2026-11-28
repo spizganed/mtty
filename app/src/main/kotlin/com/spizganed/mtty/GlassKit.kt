@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
@@ -168,7 +169,14 @@ fun GlassFrame(
                 shown, Modifier.weight(1f).alpha(collapsed), style = GlassTokens.headline, color = p.label, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             )
-            actions?.invoke(this)
+            // Buttons that come and go with the content (a Storage part) fade, and keep their last look while they leave.
+            var lastActions by remember { androidx.compose.runtime.mutableStateOf(actions) }
+            if (actions != null) lastActions = actions
+            androidx.compose.animation.AnimatedVisibility(
+                actions != null,
+                enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
+                exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
+            ) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { lastActions?.invoke(this) } }
         }
         Column(
             Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
@@ -537,13 +545,17 @@ fun GlassStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () 
 internal fun FadeDialog(
     onDismiss: () -> Unit,
     properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
+    // The exit motion of the content (a panel that slides out), at the same time as the fade. Every close runs it: a tap, Back.
+    exit: (suspend () -> Unit)? = null,
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
     val fade = remember { androidx.compose.animation.core.Animatable(0f) }
     val ms = if (Motion.reduced()) 0 else Motion.SMALL
     var closing by remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(closing) {
+        val out = if (closing && exit != null) launch { exit() } else null
         fade.animateTo(if (closing) 0f else 1f, androidx.compose.animation.core.tween(ms))
+        out?.join()
         if (closing) onDismiss()
     }
     val close = { closing = true }

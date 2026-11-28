@@ -640,6 +640,7 @@ private fun Main(
             // A chat to its terminal and back: the Glass screen opens a hole from the tapped button (switchReveal), no slide.
             if (switchOrigin != null) (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None)
                 .apply { targetContentZIndex = if (targetState == Screen.Glass) 1f else -1f }
+            else if (targetState == Screen.Main || initialState == Screen.Main) GlassMotion.pushTerminal(targetState == Screen.Main, reducedMotion)
             else GlassMotion.push(fwd, reducedMotion)
         },
     ) { s ->

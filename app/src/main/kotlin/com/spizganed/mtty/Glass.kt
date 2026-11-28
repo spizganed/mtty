@@ -227,6 +227,22 @@ object GlassMotion {
             (if (forward) androidx.compose.animation.fadeOut(dim, targetAlpha = 0.6f) else androidx.compose.animation.ExitTransition.None)
         return (enter togetherWith exit).apply { targetContentZIndex = if (forward) 1f else -1f }
     }
+
+    /**
+     * A push to or from the terminal of a session. The terminal draws under every screen, so it cannot slide: the screen over it
+     * slides all the way out to the left (to the terminal) and comes back from the left (from the terminal). Was: the push dimmed
+     * the old screen to 60 % and left it over the terminal until the end.
+     */
+    fun pushTerminal(toTerminal: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
+        if (reduced) return push(toTerminal, true)
+        val slide = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
+        val dim = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
+        return if (toTerminal) (androidx.compose.animation.EnterTransition.None togetherWith
+            (androidx.compose.animation.slideOutHorizontally(slide) { w -> -w } + androidx.compose.animation.fadeOut(dim, targetAlpha = 0.6f)))
+            .apply { targetContentZIndex = -1f }
+        else ((androidx.compose.animation.slideInHorizontally(slide) { w -> -w } + androidx.compose.animation.fadeIn(dim, initialAlpha = 0.6f)) togetherWith
+            androidx.compose.animation.ExitTransition.None).apply { targetContentZIndex = 1f }
+    }
 }
 
 /**

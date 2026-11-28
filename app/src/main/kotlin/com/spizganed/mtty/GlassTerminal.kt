@@ -183,9 +183,11 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
     val desktopRow = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     val history by (nav?.history ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<HistoryEntry>?>(null) }).collectAsState()
     val groups = remember(tabs, history, current) { drawerGroups(tabs, history.orEmpty(), current) }
-    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
+    // The panel slides in from the start edge and slides back out on every close, as the fade of the dim part runs.
+    val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
+    val leave = GlassMotion.collapse<Float>()
+    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), exit = { slide.animateTo(-1f, leave) }) { close ->
         val p = glassPaletteOf()
-        val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
         val enter = GlassMotion.settle<Float>()
         androidx.compose.runtime.LaunchedEffect(Unit) { slide.animateTo(0f, enter) }
         // The session whose close button waits for the second tap.

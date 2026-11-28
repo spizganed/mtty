@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -119,6 +120,13 @@ internal fun GlassStorage(
                 }
             }
             Spacer(Modifier.height(GlassTokens.margin))
+            // A change of part cross-fades: the content does not snap (Projects and Linux share part 0 and change in place).
+            val inSpec = GlassMotion.fade<Float>(Motion.SCREEN)
+            val outSpec = GlassMotion.fade<Float>()
+            androidx.compose.animation.AnimatedContent(tab, Modifier.weight(1f), label = "storagePart", transitionSpec = {
+                androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec)
+            }) { tab ->
+            Column(Modifier.fillMaxSize()) {
             when (tab) {
                 0 -> GlassFilesList(
                     listing, system, onSystem, onOpen, message, busy, canEdit && editing, canEdit, onExport, onDelete,
@@ -127,6 +135,8 @@ internal fun GlassStorage(
                 )
                 1 -> StorageOverview(mttyd)
                 else -> StorageCleanup(mttyd)
+            }
+            }
             }
         }
         }
