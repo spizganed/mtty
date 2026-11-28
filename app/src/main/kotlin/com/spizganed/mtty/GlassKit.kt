@@ -38,6 +38,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -113,12 +115,15 @@ private val GlassBarHeight: Dp = 52.dp
 /**
  * A Glass page frame: a bar with the small title and the page [actions], then the large title, then [content]. The large title
  * scrolls away under the bar as the content scrolls up (any vertical scroll in [content] drives it), and the small title fades in.
- * Content scrolls under the bar with a fade (the scroll edge effect). No back arrow: the system Back goes back.
+ * Content scrolls under the bar with a fade (the scroll edge effect).
+ * The bar starts with one button: [menu] given (a top page of the home) opens the menu drawer; else a back arrow runs [onBack],
+ * or the system Back when [onBack] is null. The system Back gesture goes back too.
  * [copy] false keeps the title as it is (a file or folder name); true gives it title-style capitals.
  */
 @Composable
 fun GlassFrame(
     title: String, subtitle: String? = null, copy: Boolean = true, actions: (@Composable RowScope.() -> Unit)? = null,
+    menu: (() -> Unit)? = null, onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = glassPaletteOf()
@@ -154,6 +159,11 @@ fun GlassFrame(
             Modifier.fillMaxWidth().height(GlassBarHeight).padding(horizontal = GlassTokens.margin),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (menu != null) GlassIconButton(Icons.Rounded.Menu, "Open menu", menu)
+            else {
+                val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { onBack?.invoke() ?: dispatcher?.onBackPressed() })
+            }
             Text(
                 shown, Modifier.weight(1f).alpha(collapsed), style = GlassTokens.headline, color = p.label, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -186,9 +196,10 @@ fun GlassFrame(
 @Composable
 fun GlassPage(
     title: String, subtitle: String? = null, copy: Boolean = true, foot: Dp = GlassTokens.margin * 2,
-    actions: (@Composable RowScope.() -> Unit)? = null, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit,
+    actions: (@Composable RowScope.() -> Unit)? = null, scroll: Boolean = true, menu: (() -> Unit)? = null, onBack: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    GlassFrame(title, subtitle, copy, actions) {
+    GlassFrame(title, subtitle, copy, actions, menu, onBack) {
         Column(
             Modifier.fillMaxSize().let { if (scroll) it.verticalScroll(rememberScrollState()) else it }
                 .padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = foot),

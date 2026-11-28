@@ -87,7 +87,7 @@ internal fun sizeText(bytes: Long) = when {
  * It starts in the folder of the open session, or in the home folder.
  */
 @Composable
-fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, openLine: Int? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, onBack: () -> Unit) {
+fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, openLine: Int? = null, fromLink: Boolean = false, startTab: Int = 0, active: Boolean = true, menu: (() -> Unit)? = null, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(startTab) } // 0 Files, 1 Overview, 2 Cleanup
     val listing by mttyd.files.dir.collectAsState()
     val file by mttyd.files.file.collectAsState()
@@ -184,6 +184,8 @@ fun FilesScreen(mttyd: Mttyd, start: String?, openFile: String? = null, openLine
         recent = recent, onOpenPath = ::showFile, startLine = { f -> jump?.takeIf { it.first == f }?.second },
         searching = searching, onSearch = { searching = it }, onSearchHit = { path, line -> showFile(path, line) },
         searchQuery = searchQuery, onSearchQuery = { searchQuery = it }, searchCase = searchCase, onSearchCase = { searchCase = it },
+        // The menu button only at the top folder of the home page: deeper, the back arrow goes up one folder.
+        onMenu = menu?.takeIf { !fromLink && (up == null || tab != 0) },
     )
 }
 

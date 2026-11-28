@@ -1,0 +1,16 @@
+# The menu drawer is the one navigation (2026-11-28: the home had a tab bar and the chat a drawer with the same pages).
+# It lists the four top pages; History is part of the Chats page, with its search field.
+see Chats
+not_see History
+tap "Open menu"; see "Close Sessions" 5
+for t in Chats Storage Tools Settings; do pp texts | grep -qxF "$t" || fail "no page \"$t\" in the menu"; done
+not_see History
+back
+step "Chats has the History search"
+see "Search chats and messages"
+step "each page opens from the menu"
+tab Tools; see "Modules"
+tab Settings; see "Look and Feel"
+tab Storage; see "Overview"
+step "Back goes to Chats"
+back; see "Search chats and messages"

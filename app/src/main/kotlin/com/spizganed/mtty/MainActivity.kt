@@ -533,6 +533,12 @@ private fun Main(
                 glassChat = null; screen = Screen.Glass
             },
             page = { id -> glassChat = null; glassNewChat.value = false; glassTab = glassTabIndex(id); screen = Screen.Glass },
+            // The Desktop row (Settings, Appearance): Settings, Desktop starts it.
+            desktop = {
+                DesktopLaunch.request.value = true
+                settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB
+                glassChat = null; glassNewChat.value = false; screen = Screen.Glass
+            },
             close = { s -> mttyd.kill(s.name) },
         )
     }
@@ -584,7 +590,7 @@ private fun Main(
     val hidden by hiddenModels.map.collectAsState()
     val shells by mttyd.shells.collectAsState()
     // Settings is the last tab of Glass.
-    val settingsScreen: @Composable ((Boolean) -> Unit) -> Unit = { onDepth ->
+    val settingsScreen: @Composable (() -> Unit) -> Unit = { menu ->
         SettingsScreen(
             mttyd = mttyd,
             startPage = settingsStart,
@@ -608,7 +614,7 @@ private fun Main(
             onGuides = { screen = Screen.Guides },
             onBack = { screen = home },
             listScroll = settingsScroll,
-            onDepth = onDepth,
+            onMenu = menu,
             onStartUsed = { settingsStart = null },
             onExternalBack = { settingsReturn?.let { glassTab = it }; settingsReturn = null },
         )
@@ -656,8 +662,8 @@ private fun Main(
                 onDesktop = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening,
-                storage = { active, back -> FilesScreen(mttyd, start = null, active = active, onBack = back) },
-            ) { onDepth -> settingsScreen(onDepth) }
+                storage = { active, back, menu -> FilesScreen(mttyd, start = null, active = active, menu = menu, onBack = back) },
+            ) { menu -> settingsScreen(menu) }
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })
             Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })

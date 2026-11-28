@@ -157,15 +157,8 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     val start by androidx.compose.runtime.rememberUpdatedState({ at: String? -> startChat(at) })
     LaunchedEffect(Unit) { mttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; start(path) } } }
 
-    GlassFrame(
-        "New Chat",
-        actions = {
-            Box(
-                Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
-                    .clickable(role = Role.Button, onClick = onCancel).padding(horizontal = GlassTokens.margin), contentAlignment = Alignment.Center,
-            ) { Text("Cancel", style = GlassTokens.body, color = p.label) }
-        },
-    ) {
+    // The back arrow of the bar cancels.
+    GlassFrame("New Chat", onBack = onCancel) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
             // Apple: one pick from a list is a grouped list with a checkmark. The accent stays for the Start button.
             GlassGroup(header = "Agent", footer = if (noAgent) "No agent is installed yet. Install one in Settings, Agents. A shell needs no agent." else if (isShell) "A terminal, no agent." else harnessHint(harness)) {

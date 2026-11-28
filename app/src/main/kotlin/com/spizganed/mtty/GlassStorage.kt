@@ -42,11 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** The tabs of Storage. */
-private val STORAGE_TABS = listOf("Files", "Overview", "Cleanup")
+/** The one segmented control of Storage: the files of the projects folder, the files of the whole system, the overview, the cleanup. */
+private val STORAGE_PARTS = listOf("Projects", "System", "Overview", "Cleanup")
 
 /**
- * Storage in the Glass style: a large title, a segmented control for Files, Overview and Cleanup, and grouped lists. A file opens as a
+ * Storage in the Glass style: a large title, one segmented control ([STORAGE_PARTS]), and grouped lists. [onMenu] (the top page of the
+ * home, at its top folder) puts the menu button in the bar; else the bar has a back arrow. A file opens as a
  * push. A long press on a row shows its actions (Apple: a context menu). The state and the file work stay in FilesScreen.
  */
 @Composable
@@ -57,6 +58,7 @@ internal fun GlassStorage(
     recent: List<String> = emptyList(), onOpenPath: (String) -> Unit = {}, startLine: (String) -> Int? = { null },
     searching: Boolean = false, onSearch: (Boolean) -> Unit = {}, onSearchHit: (String, Int) -> Unit = { _, _ -> },
     searchQuery: String = "", onSearchQuery: (String) -> Unit = {}, searchCase: Boolean = false, onSearchCase: (Boolean) -> Unit = {},
+    onMenu: (() -> Unit)? = null,
 ) {
     val reduced = Motion.reduced()
     var editing by remember { mutableStateOf(false) }
@@ -79,7 +81,7 @@ internal fun GlassStorage(
         else {
         val folder = listing?.path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { "/" }?.takeIf { it != "root" && it != PROJECTS_ROOT }
         GlassPage(
-            if (tab == 0) folder ?: "Storage" else "Storage", copy = tab != 0 || folder == null,
+            if (tab == 0) folder ?: "Storage" else "Storage", copy = tab != 0 || folder == null, menu = onMenu,
             actions = if (tab == 0 && listing != null) ({
                 if (busy) GlassSpinner()
                 if (canEdit) GlassIconButton(Icons.Rounded.Add, "New file", onNewFile)
@@ -104,7 +106,14 @@ internal fun GlassStorage(
                 }
             }) else null,
         ) {
-            GlassSegmented(STORAGE_TABS, STORAGE_TABS[tab]) { onTab(STORAGE_TABS.indexOf(it)) }
+            val part = when (tab) { 0 -> if (system) "System" else "Projects"; 1 -> "Overview"; else -> "Cleanup" }
+            GlassSegmented(STORAGE_PARTS, part, copy = false) {
+                when (it) {
+                    "Projects", "System" -> { onTab(0); if ((it == "System") != system) onSystem(it == "System") }
+                    "Overview" -> onTab(1)
+                    else -> onTab(2)
+                }
+            }
             Spacer(Modifier.height(GlassTokens.margin))
             when (tab) {
                 0 -> GlassFilesList(
@@ -157,8 +166,6 @@ private fun GlassFilesList(
     recent: List<String>, onOpenPath: (String) -> Unit, onChanges: (() -> Unit)?, onUp: (String) -> Unit,
 ) {
     val p = glassPaletteOf()
-    GlassSegmented(listOf("Projects", "System"), if (system) "System" else "Projects") { onSystem(it == "System") }
-    Spacer(Modifier.height(GlassTokens.gap))
     // Breadcrumbs: a tap goes to that folder.
     listing?.let { l ->
         val list = crumbs(l.path, system)
@@ -194,7 +201,7 @@ private fun GlassFilesList(
     if (listing.entries.isEmpty()) { GlassNote("This folder is empty."); return }
     if (rows.isEmpty()) { GlassNote(if (filter.isNotBlank()) "No name in this folder has \"${filter.trim()}\"." else "This folder has only hidden files. Show them in the menu."); return }
     var menuFor by remember { mutableStateOf<String?>(null) }
-    GlassGroup(footer = "Back goes up one folder. Hold a row for its actions.") {
+    GlassGroup(footer = "Hold a row for its actions.") {
         rows.forEach { e ->
             row {
                 Box {

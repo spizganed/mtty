@@ -5,7 +5,7 @@ Each bug that the user finds gets a scenario here: a shell script that drives th
 
 ```sh
 sh tests/scenarios/run.sh              # all scenarios (about 10 minutes)
-sh tests/scenarios/run.sh tab-bar      # only the named ones
+sh tests/scenarios/run.sh menu-drawer      # only the named ones
 ```
 
 ## Rules

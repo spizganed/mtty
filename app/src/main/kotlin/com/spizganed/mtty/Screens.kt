@@ -135,15 +135,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/** The screens above Main. Each has a top bar with a back arrow; the system Back goes there too. */
 /** The screens of the app. Main is the terminal screen; Glass is the home (the tab shell). */
 enum class Screen(val depth: Int) { Main(0), Glass(1), Files(1), Changes(2), About(2), Keys(2), Guides(2), Services(2) }
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
-internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
-    // Glass: a large title and no back arrow. The system Back (gesture or button) goes back.
-    GlassFrame(title, actions = action?.let { a -> { a() } }) { content() }
+internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, menu: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    // Glass: a large title under a bar with a back arrow ([onBack]), or the menu button on a top page of the home.
+    GlassFrame(title, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack) { content() }
 }
 
 /** A group of related settings on the surface colour. */
@@ -276,7 +275,7 @@ fun SettingsScreen(
     onGuides: () -> Unit,
     onBack: () -> Unit,
     listScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
-    onDepth: (Boolean) -> Unit = {},
+    onMenu: (() -> Unit)? = null,
     onStartUsed: () -> Unit = {},
     /** Back from a page that another tab opened ([startPage]): the caller goes back to that tab. */
     onExternalBack: () -> Unit = {},
@@ -324,7 +323,6 @@ fun SettingsScreen(
     }
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = from + parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
-    LaunchedEffect(page) { onDepth(page != null) } // Glass hides its tab bar while a page shows
     val reduced = Motion.reduced()
     val accounts by mttyd.accountSetup.accounts.collectAsState()
     val claudeAccounts by mttyd.accountSetup.claudeAccounts.collectAsState()
@@ -341,7 +339,7 @@ fun SettingsScreen(
         label = "settings-page",
     ) { shown ->
     Box(Modifier.backPreview(pageBack, shown)) {
-    ScreenFrame(if (shown == SettingsPage.Agent) agents.firstOrNull { it.id == agentId }?.name ?: "Agent" else shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings) {
+    ScreenFrame(if (shown == SettingsPage.Agent) agents.firstOrNull { it.id == agentId }?.name ?: "Agent" else shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null }) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
@@ -351,7 +349,7 @@ fun SettingsScreen(
                         row { GlassRow("Terminal", icon = Icons.Rounded.Terminal, chevron = true) { page = SettingsPage.Windows } }
                         row { GlassRow("Alerts and bubbles", icon = Icons.Rounded.Notifications, chevron = true) { page = SettingsPage.Notifications } }
                     }
-                    GlassGroup(header = "Agents") {
+                    GlassGroup(header = "Agents and models") {
                         row { GlassRow("Agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true) { page = SettingsPage.Agents } }
                         row { GlassRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
                         row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { modelsOf = null; page = SettingsPage.Models } }

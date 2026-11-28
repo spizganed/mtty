@@ -1,6 +1,6 @@
 # Opens the page of every installed agent in Settings, Agents (GlassAgents), then goes Back.
 settings
-open_row Agents 2; see "Claude Code"
+open_row Agents; see "Claude Code"
 agents=$(pt call '{"t":"agents"}' agents | jq -r '.list[] | select(.installed) | .name')
 [ -n "$agents" ] || fail "mttyd lists no installed agent"
 # adb reads stdin: the loop reads the names on fd 3, so a pp call cannot eat them.

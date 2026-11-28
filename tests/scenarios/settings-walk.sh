@@ -4,8 +4,7 @@ settings
 for row in Appearance Terminal "Alerts and Bubbles" Agents Accounts Models "Scheduled Chats" "Linux Systems" Permissions \
   Servers Desktop "Developer Tools" "mtty Sync" "Backup and Restore" "Errors and Logs" "Setup Guide" "About mtty"; do
   step "$row"
-  # "Agents" is also the header of its section: the row is the second node.
-  if [ "$row" = Agents ]; then open_row Agents 2; else open_row "$row"; fi
+  open_row "$row"
   sleep 2
   alive
   back

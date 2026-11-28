@@ -67,9 +67,10 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     // The clock runs while a cache bar counts down.
     val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
-    // RAM is a bar too: read it only when it is the first bar.
-    val memory by rememberMemory(order.firstOrNull() == "memory")
-    val first = usage?.let { UsageOrder.sort(usageBars(it, now, memory), order).firstOrNull() }
+    // RAM is a bar too: read it only when it can be the first bar (first in the order, or the only bar while the agent reports none).
+    val memory by rememberMemory(order.firstOrNull() == "memory" || usage == null)
+    // RAM needs no report of the agent: with no usage yet the button still shows it when it is first.
+    val first = UsageOrder.sort(usageBars(usage ?: Usage.EMPTY, now, memory), order).firstOrNull()?.takeIf { usage != null || it.key == "memory" }
     val percent = first?.percent ?: 0f
     val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), GlassMotion.settle(), label = "usageFill")
@@ -112,12 +113,12 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
     }
     val waiting = expected.filter { (k, _) -> reported.none { it.key == k } }.map { (k, label) -> UsageBar(k, label, 0f, "Waiting for the agent", "–") }
     val bars = UsageOrder.sort(reported + waiting, rememberUsageOrder())
-    // [onClose]: the terminal screen shows this screen in its own window, so it has a close button. The Glass chat closes it with Back.
+    // [onClose]: the terminal screen shows this screen in its own window: the back arrow closes it. In the Glass chat the arrow is the system Back.
     GlassPage(
         "Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · "),
-        actions = onClose?.let { close -> { GlassIconButton(Icons.Rounded.Close, "Close", close) } },
+        onBack = onClose,
     ) {
-        if (bars.none { it.key != "memory" }) GlassNote("This agent reports no usage.")
+        if (bars.none { it.key != "memory" }) GlassNote("This agent reports no limits.")
         // Hold a limit and drag it: the first one shows on the usage button.
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }

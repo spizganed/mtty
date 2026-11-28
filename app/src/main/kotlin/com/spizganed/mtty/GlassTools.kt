@@ -27,17 +27,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
 /**
- * The Tools tab of the Glass style: the agents (install, remove), the modules (agentADB, Android app builds) and the desktop.
- * Same actions as Settings, Agents and Developer tools; the layout is Glass: a large title and grouped rows with one capsule button each.
+ * The Tools page of the Glass style: one row to the agents (Settings, Agents installs and removes them), the modules (agentADB,
+ * Android app builds) and the desktop. The layout is Glass: a large title and grouped rows with one capsule button each.
  */
 @Composable
-fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onAdb: () -> Unit) {
+fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onDesktop: () -> Unit, onAdb: () -> Unit, onAgents: () -> Unit) {
     val p = glassPalette()
     val haze = LocalGlassHaze.current
     val agents by mttyd.agentSetup.agents.collectAsState()
@@ -49,7 +50,6 @@ fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onAdb: () -> Unit) {
     var line by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet()) }
-    var removing by remember { mutableStateOf<Agent?>(null) }
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     fun install(m: ModuleDef) {
         error = null; busy = m.id; line = "Starting"
@@ -60,30 +60,20 @@ fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onAdb: () -> Unit) {
             if (m.id == "agentadb" && first && error == null && m.id in done) onAdb()
         }
     }
-    // Grouped lists (Apple): the agents, the modules, the desktop. One grey capsule button for each row; a remove asks first.
-    GlassFrame("Tools") {
+    // Grouped lists (Apple): the agents, the modules, the desktop. One grey capsule button for each module row.
+    GlassFrame("Tools", menu = onMenu) {
         Column(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }.verticalScroll(rememberScrollState())
-                .padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = GlassTabBarHeight + 48.dp),
+                .padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = glassFoot()),
         ) {
-            GlassGroup(header = "Agents") {
-                agents.forEach { a ->
-                    row { Column {
-                        GlassRow(
-                            a.name, copy = false, detail = if (a.busy != null) a.line.ifBlank { if (a.busy == "install") "Installing" else "Removing" } else a.about.substringBefore(". ").trimEnd('.') + ".",
-                            leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
-                            trailing = {
-                                when {
-                                    a.busy != null -> GlassSpinner()
-                                    a.installed -> { InstalledMark(); GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { removing = a } }
-                                    else -> GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) }
-                                }
-                            },
-                        )
-                        // The output of the install or remove, live and after a failure, as in Settings, Agents.
-                        androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) }
-                        a.error?.let { GlassNote(it, error = true) }
-                    } }
+            GlassGroup {
+                val have = agents.count { it.installed }
+                val working = agents.firstOrNull { it.busy != null }
+                row {
+                    GlassRow(
+                        "Agents", icon = Icons.Rounded.SmartToy, chevron = true, onClick = onAgents,
+                        detail = working?.let { "${it.name}: ${if (it.busy == "install") "installing" else "removing"}" } ?: "$have of ${agents.size} installed",
+                    )
                 }
             }
             GlassGroup(header = "Modules", footer = error) {
@@ -111,16 +101,6 @@ fun GlassTools(mttyd: Mttyd, onDesktop: () -> Unit, onAdb: () -> Unit) {
                 row { GlassRow("Desktop", detail = "KDE Plasma or XFCE, in Settings, Desktop.", icon = Icons.Rounded.DesktopWindows, chevron = true, onClick = onDesktop) }
             }
         }
-    }
-    // Apple: an alert before an action that destroys data. The destructive button is red, with Cancel.
-    removing?.let { a ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${a.name}?") },
-            text = { Text("The program goes. Your chats and logins stay.") },
-            confirmButton = { androidx.compose.material3.TextButton({ mttyd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { androidx.compose.material3.TextButton({ removing = null }) { Text("Cancel") } },
-        )
     }
 }
 

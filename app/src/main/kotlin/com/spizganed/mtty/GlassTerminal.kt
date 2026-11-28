@@ -15,11 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -132,22 +128,24 @@ private val DRAWER_WIDTH = 320.dp
 private const val DRAWER_SHARE = 0.85f
 
 /**
- * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, and a close for each session.
- * The app gives it ([MainActivity]); a bubble has no drawer. [page] takes a tab id of the home ("chats", "history", "storage",
- * "tools", "settings").
+ * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, the desktop, and a close for each
+ * session. The app gives it ([MainActivity]); a bubble has no drawer. [page] takes the id of a top page ([GLASS_TABS]).
  */
-internal class SessionNav(val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val close: (Session) -> Unit)
+internal class SessionNav(val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val close: (Session) -> Unit)
 
 internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf<SessionNav?> { null }
 
 /**
- * The open sessions in a glass panel that slides in from the start edge over a dim screen. A tap on a session shows it and closes
- * the panel; a tap on the dim part or Back closes it. The panel also starts a chat or a shell, closes a session (two taps: the
- * first arms the button) and opens the pages of the home ([SessionNav]).
+ * The menu drawer: the one navigation of the app, from a chat, a terminal and every top page of the home. The open sessions in a
+ * glass panel that slides in from the start edge over a dim screen. A tap on a session shows it and closes the panel; a tap on the
+ * dim part or Back closes it. The panel also starts a chat or a shell, closes a session (two taps: the first arms the button) and
+ * opens the top pages of the home ([SessionNav]); [page] is the top page on screen (it gets the check), null over a session.
  */
 @Composable
-private fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Session) -> Unit, onClose: () -> Unit) {
+internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Session) -> Unit, page: String? = null, onClose: () -> Unit) {
     val nav = LocalSessionNav.current
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+    val desktopRow = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
         val p = glassPaletteOf()
         val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
@@ -178,7 +176,7 @@ private fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessio
                     Text("Sessions", Modifier.weight(1f), style = GlassTokens.title2, color = p.label)
                     if (nav != null) GlassIconButton(Icons.Rounded.Add, "New Chat", { close(); nav.newChat() })
                 }
-                Box(Modifier.padding(horizontal = 8.dp)) {
+                if (tabs.isNotEmpty()) Box(Modifier.padding(horizontal = 8.dp)) {
                     GlassGroup {
                         tabs.forEach { s ->
                             val harness = s.window.takeIf { it != "shell" }
@@ -208,11 +206,21 @@ private fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessio
                 if (nav != null) Box(Modifier.padding(horizontal = 8.dp)) {
                     GlassGroup {
                         row { GlassRow("New Shell", icon = Icons.Rounded.Terminal) { close(); nav.newShell() } }
-                        row { GlassRow("All Chats", icon = Icons.Rounded.Forum, chevron = true) { close(); nav.page("chats") } }
-                        row { GlassRow("History", icon = Icons.Rounded.Schedule, chevron = true) { close(); nav.page("history") } }
-                        row { GlassRow("Storage", icon = Icons.Rounded.Storage, chevron = true) { close(); nav.page("storage") } }
-                        row { GlassRow("Tools", icon = Icons.Rounded.Extension, chevron = true) { close(); nav.page("tools") } }
-                        row { GlassRow("Settings", icon = Icons.Rounded.Settings, chevron = true) { close(); nav.page("settings") } }
+                        if (desktopRow) row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows) { close(); nav.desktop() } }
+                    }
+                }
+                if (nav != null) Box(Modifier.padding(horizontal = 8.dp)) {
+                    GlassGroup {
+                        // The top pages of the home. The page on screen has the check; a tap on it only closes the drawer.
+                        GLASS_TABS.forEach { t ->
+                            row {
+                                GlassRow(
+                                    t.label, icon = t.icon, copy = false,
+                                    trailing = if (t.id == page) ({ Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent) }) else null,
+                                    chevron = t.id != page,
+                                ) { close(); if (t.id != page) nav.page(t.id) }
+                            }
+                        }
                     }
                 }
             }
@@ -299,7 +307,8 @@ internal fun GlassTerminalBar(
     val waiting = session?.prompt != null
     val sub = when {
         !connected -> "Not connected"
-        else -> if (harness == null) listOfNotNull("Shell", shortPath(session?.path).ifEmpty { null }).joinToString(" · ")
+        // A shell: the title is its folder already.
+        else -> if (harness == null) "Shell"
         // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
         else chatSubtitle(session?.title, waiting)
     }

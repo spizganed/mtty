@@ -140,7 +140,7 @@ fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
         row { GlassToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
         row {
             var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
-            GlassToggleRow("Desktop button", "Adds a Desktop button to the end of the tab bar.", desk, icon = Icons.Rounded.DesktopWindows) {
+            GlassToggleRow("Desktop in the menu", "Adds a Desktop row to the menu drawer.", desk, icon = Icons.Rounded.DesktopWindows) {
                 desk = it; prefs.edit().putBoolean(TABBAR_DESKTOP, it).apply()
             }
         }

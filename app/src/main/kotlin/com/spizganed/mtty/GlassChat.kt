@@ -307,12 +307,14 @@ fun GlassChat(
                 // More: the actions with no button of their own.
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
                 GlassUsageButton(usage, onClick = { usageOpen = true })
-                if (more) GlassMoreButton { close, fromHere ->
-                    if (changes) GlassMenuItem(
-                        if (changed == 0) "Changes" else "Changes ($changed ${if (changed == 1) "File" else "Files"})", Icons.Rounded.Difference,
-                    ) { close(); openChanges!!(folder!!, null) }
-                    if (terminal) GlassMenuItem("Open the Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
+                // Two actions share the More menu. One action alone is its own button: a menu with one item is one tap too many.
+                val changesLabel = if (changed == 0) "Changes" else "Changes ($changed ${if (changed == 1) "File" else "Files"})"
+                if (changes && terminal) GlassMoreButton { close, fromHere ->
+                    GlassMenuItem(changesLabel, Icons.Rounded.Difference) { close(); openChanges!!(folder!!, null) }
+                    GlassMenuItem("Open the Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
                 }
+                else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Open the Terminal", onTerminal)
+                else if (changes) GlassIconButton(Icons.Rounded.Difference, changesLabel, { openChanges!!(folder!!, null) })
             }
             traceEnd()
         }
@@ -537,7 +539,6 @@ fun GlassChat(
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(
                 mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
-                chats = if (onSwitch != null && chats.size > 1) chats else emptyList(), current = name, onPick = { modelOpen = false; switchTo(it) },
                 onClose = { modelOpen = false; mttyd.kill(name); onClosed() },
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
                 session = session, onUsage = { modelOpen = false; usageOpen = true },
@@ -1210,13 +1211,13 @@ private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?) {
 
 /**
  * Two sheets of the chat. [focus] "model" (the model text over the message box): the model and the effort only. Hidden models stay
- * out, a long list gets a search field, effort shows only where the harness has it. Else the chat options: the head, the open chats,
- * the account, the permission mode and the chat actions; the model and the effort stay in their own sheet (the user asked).
+ * out, a long list gets a search field, effort shows only where the harness has it. Else the chat options: the head, the account,
+ * the permission mode and the chat actions (the open chats are in the menu drawer); the model and the effort stay in their own sheet (the user asked).
  */
 @Composable
 private fun GlassModels(
     mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
-    chats: List<Session> = emptyList(), current: String = "", onPick: (Session) -> Unit = {}, onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
+    onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
     session: Session? = null, onUsage: (() -> Unit)? = null,
     agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, focus: String? = null, onDone: () -> Unit,
 ) {
@@ -1230,21 +1231,6 @@ private fun GlassModels(
     val quick = focus == "model"
     Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         if (!quick) session?.let { ChatSheetHead(it, usage, onUsage) }
-        // The open chats come first: a tap goes to that chat. Empty in a bubble and with one chat.
-        if (chats.isNotEmpty() && !quick) {
-            Text("Open Chats", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = p.label)
-            GlassGroup {
-                chats.forEach { s ->
-                    row {
-                        GlassRow(
-                            s.title.ifBlank { s.name }, detail = "${agentLabel(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}", copy = false,
-                            leading = { brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 22.dp) } },
-                            trailing = { if (s.name == current) Icon(Icons.Rounded.Check, "Open now", Modifier.size(22.dp), tint = p.accent) },
-                        ) { if (s.name != current) onPick(s) }
-                    }
-                }
-            }
-        }
         if (quick && models == null) { GlassNote("Loading"); return@Column }
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
