@@ -28,4 +28,15 @@ class ThinkingMergeTest {
         val items = mergeThinking(listOf(tool), ChatItem.Thinking("th-2", "next"))
         assertEquals(listOf("t1", "th-2"), items.map { it.id })
     }
+
+    @Test fun aReloadKeepsTheKeyFromTheLiveRow_noGhostRow() {
+        val keys = HashMap<String, String>()
+        var items: List<ChatItem> = mergeThinking(listOf(ChatItem.User("u", "hi")), ChatItem.Thinking("live-think", "I look"), keys)
+        val liveKey = items.last().key
+        items = mergeThinking(items, ChatItem.Thinking("th-1", "I look."), keys)
+        // A reset (the chat opens again) sends the same item into an empty list: it keeps the row key, so no row fades out.
+        val reloaded = mergeThinking(listOf(ChatItem.User("u", "hi")), ChatItem.Thinking("th-1", "I look."), keys)
+        assertEquals(liveKey, reloaded.last().key)
+        assertEquals("r1", keyOf(keys, "r1", reloaded)) // an item that never streamed keeps its id
+    }
 }

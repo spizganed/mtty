@@ -277,7 +277,7 @@ private var liveSeq = 0
  * Puts a thinking item into the chat. The final item takes the place and the row key of the live one ("live-think").
  * A fixed key stops a ghost row over the step pills and keeps the thinking above the tool calls that follow.
  */
-internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking): List<ChatItem> {
+internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking, keys: MutableMap<String, String> = HashMap()): List<ChatItem> {
     val liveIdx = items.indexOfFirst { it is ChatItem.Thinking && it.id == "live-think" }
     val same = items.indexOfLast { it is ChatItem.Thinking && it.id == think.id }
     return when {
@@ -287,10 +287,15 @@ internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking): Lis
             else items + think.copy(key = "think-${liveSeq++}")
         // mttyd sent a final item again: it replaces itself, and the live row goes.
         same >= 0 -> items.toMutableList().apply { set(same, think.copy(key = items[same].key)) }.filterNot { it is ChatItem.Thinking && it.id == "live-think" }
-        liveIdx >= 0 -> items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) }
-        else -> items + think
+        liveIdx >= 0 -> { keys[think.id] = items[liveIdx].key; items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) } }
+        // A reload of the chat gives the item again: it keeps the key that it took from the live row ([keys]).
+        else -> items + think.copy(key = keyOf(keys, think.id, items))
     }
 }
+
+/** The row key of an item that comes again: the key that it took from a live row before, while no row has that key; else its id. */
+internal fun keyOf(keys: Map<String, String>, id: String, items: List<ChatItem>): String =
+    keys[id]?.takeIf { k -> items.none { it.key == k } } ?: id
 
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
@@ -423,11 +428,12 @@ class Mttyd(private val url: String) {
     /** The text of the bubble that moved back to the chat box: a late transcript line of it is not shown. */
     private var takenBackText: String? = null
     /**
-     * The row key that a transcript line took from the bubble shown at send time (line id to key). A reload of the chat (a tab
-     * switch, a reset) gives the line again: it keeps that key. A new key made the list fade the old row out while it scrolled
-     * to the end, and the fading row stayed on the screen as a ghost bubble (user bug, 2026-11-26).
+     * The row key that an item took from the row shown before it (item id to key): a user line from the bubble shown at send time,
+     * a final reply or thinking from its live bubble. A reload of the chat (a tab switch, a reset) gives the item again: it keeps
+     * that key. A new key made the list fade the old row out over the new one, and the fading row stayed on the screen as a
+     * ghost bubble (user bugs, 2026-11-26 for user lines, 2026-11-28 for replies).
      */
-    private val userKeys = HashMap<String, String>()
+    private val rowKeys = HashMap<String, String>()
     /** The spinner of a working window: the flavour text, the time and the tokens. Null when no window works. */
     val working = MutableStateFlow<Working?>(null)
     /** The messages that wait for the running turn to end, in the order they go in. */
@@ -864,11 +870,11 @@ class Mttyd(private val url: String) {
                     // cid, and showQueued must not add the message again.
                     // Its pictures came as image items before it: the bubble shows those.
                     sent != null -> {
-                        userKeys[user.id] = (sent as ChatItem.User).key
+                        rowKeys[user.id] = (sent as ChatItem.User).key
                         items.map { if (it === sent) user.copy(key = sent.key, cid = sent.cid) else it }
                     }
                     // The old key only while no row has it: a queued bubble that came back holds it (two rows with one key crash the list).
-                    else -> items + user.copy(key = userKeys[user.id]?.takeIf { k -> items.none { it.key == k } } ?: user.key)
+                    else -> items + user.copy(key = rowKeys[user.id]?.takeIf { k -> items.none { it.key == k } } ?: user.key)
                 }
             }
         }
@@ -878,7 +884,8 @@ class Mttyd(private val url: String) {
             val speed = o.optDouble("speed", -1.0).takeIf { it >= 0 }
             // The final reply takes the row key of the live bubble. Each live bubble has its own key.
             val live = items.firstOrNull { it is ChatItem.Reply && it.id == "live" } as ChatItem.Reply?
-            val reply = ChatItem.Reply(id, o.getString("text"), ts, speed, live?.key ?: if (id == "live") "live-${liveSeq++}" else id)
+            val reply = ChatItem.Reply(id, o.getString("text"), ts, speed, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(rowKeys, id, items))
+            if (live != null && id != "live") rowKeys[id] = live.key
             // The final reply takes the place of the live bubble: a tool call that came after the live text stays below it.
             val same = items.indexOfLast { it is ChatItem.Reply && it.id == id }
             val liveIdx = items.indexOfFirst { it is ChatItem.Reply && it.id == "live" }
@@ -889,7 +896,7 @@ class Mttyd(private val url: String) {
             }
             if (id == "live") placed else placed.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
         }
-        "thinking" -> mergeThinking(items, ChatItem.Thinking(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }))
+        "thinking" -> mergeThinking(items, ChatItem.Thinking(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }), rowKeys)
         "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(
             o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null },
             o.optBoolean("task"), o.optString("event").ifEmpty { null }, o.optString("status").ifEmpty { null },
