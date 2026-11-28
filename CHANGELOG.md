@@ -6,6 +6,21 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+## 1.0.10
+
+- The chat shows what runs in the background: shells, monitors and scheduled jobs, in one button over the message box. A tap lists them.
+- A background task that ends or a monitor event is its own row, with an icon for done, failed, stopped or event, and the event text.
+- Fixed: a copy of a reply stayed faded over the chat after you opened it again or switched chats.
+- Fixed: after a restart of the chat service, a Claude Code chat showed the old model, and messages you sent during a turn were gone until Claude took them.
+- Fixed: a command output that quoted a subagent result showed as a running subagent.
+- The menu groups your sessions and recent chats by project. Tap an earlier chat to open it again. New Chat, New Shell and the pages are at the bottom, in reach of your thumb.
+- The subagents button is the last button at the right of the chat bar.
+- One way to each action: New Chat and New Shell are only in the menu; Tools has only the modules; the New Chat page has no Shell row.
+- OpenCode titles have no "OC |" before them. The usage button shows the RAM when an agent reports no limits.
+- Storage parts are Projects, Linux, Space and Cleanup.
+- A terminal opens with a slide from the right side; the menu slides out when it closes; Storage parts cross-fade.
+- More screens use the glass style: setup, sheets, guides, keys row, sync, agents, file viewer, alerts and progress bars.
+
 ## 1.0.9
 
 - One way to move around: the menu button (top left of each page, or the sessions button in a chat) opens the menu with your sessions and the pages Chats, Storage, Tools and Settings. The tab bar at the bottom is gone.
